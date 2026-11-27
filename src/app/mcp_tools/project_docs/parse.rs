@@ -48,6 +48,8 @@ pub(super) fn line_type_key(lt: LineType) -> &'static str {
 pub(in crate::app::mcp_tools) fn parse_scale(raw: &str) -> Option<DrawingScale> {
     let clean = raw.trim().to_lowercase().replace(' ', "");
     match clean.as_str() {
+        "1:10" | "10" => Some(DrawingScale::S1_10),
+        "1:20" | "20" => Some(DrawingScale::S1_20),
         "1:25" | "25" => Some(DrawingScale::S1_25),
         "1:50" | "50" => Some(DrawingScale::S1_50),
         "1:75" | "75" => Some(DrawingScale::S1_75),

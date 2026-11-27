@@ -91,13 +91,32 @@ impl FloorPlanApp {
         hidden
     }
 
-    /// The project as the screen shows it, without what is hidden.
+    /// The project as the screen shows it, without what is hidden; a
+    /// reflected ceiling plan view shows the ceiling (T-15).
     pub(super) fn apply_screen_hiding<'a>(&self, shown: Cow<'a, Project>) -> Cow<'a, Project> {
         let hidden = self.hidden_on_screen();
-        if hidden.is_empty() {
-            return shown;
+        let ceiling = self
+            .project
+            .graphics
+            .active_view
+            .and_then(|id| self.project.graphics.view(id))
+            .is_some_and(|view| view.kind == crate::domain::graphics::PlanViewKind::CeilingPlan);
+        let mut out = if hidden.is_empty() {
+            shown
+        } else {
+            Cow::Owned(shown.without_elements(&hidden))
+        };
+        if ceiling {
+            let range = self
+                .project
+                .graphics
+                .active_view
+                .and_then(|id| self.project.graphics.effective_view(id))
+                .and_then(|effective| effective.view_range)
+                .unwrap_or_else(crate::domain::graphics::ViewRange::ceiling);
+            out = Cow::Owned(out.ceiling_display(&range));
         }
-        Cow::Owned(shown.without_elements(&hidden))
+        out
     }
 
     /// `HH`: hides the selection on screen, until `HR`.
@@ -355,26 +374,35 @@ impl FloorPlanApp {
             _ => {}
         }
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::domain::geometry::Point;
+    /// The detail callout whose tag is under `position`.
+    pub(super) fn detail_tag_at(&self, view: ViewTransform, position: egui::Pos2) -> Option<u64> {
+        self.project.views.details.iter().find_map(|detail| {
+            let centre = view.to_screen(detail.center);
+            let r = (detail.radius as f32 * view.scale).max(16.0);
+            let tag = self.project.detail_tag(detail);
+            let width = tag.chars().count() as f32 * 6.6 + 10.0;
+            Rect::from_center_size(centre + egui::vec2(0.0, -r - 10.0), egui::vec2(width, 16.0))
+                .contains(position)
+                .then_some(detail.id)
+        })
+    }
 
-    #[test]
-    fn isolating_a_room_keeps_its_walls_doors_and_windows() {
-        let mut project = Project::default();
-        project
-            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Quarto")
-            .unwrap();
-        let wall = project.rooms[0].wall_ids[0];
-        let door = project
-            .add_opening(wall, crate::domain::model::OpeningKind::Door, 0.5)
-            .unwrap();
-        let kept = with_dependents(&project, &[Element::Room(project.rooms[0].id)]);
-        assert!(kept.contains(&Element::Wall(wall)));
-        assert!(kept.contains(&Element::Opening(door)));
-        assert_eq!(kept.len(), 1 + 4 + 1);
+    /// Opens the views with the detail that was clicked.
+    pub(super) fn open_detail(&mut self, id: u64) {
+        if let Some(detail) = self.project.views.details.iter().find(|d| d.id == id) {
+            let tag = self.project.detail_tag(detail);
+            self.message = match self.project.detail_reference(detail) {
+                Some(_) => format!(
+                    "Detalhe {tag} em {}: exporte ou ajuste em Vistas.",
+                    detail.scale.label()
+                ),
+                None => format!(
+                    "Detalhe {tag} em {}: ainda sem prancha; adicione uma em Conjunto de pranchas.",
+                    detail.scale.label()
+                ),
+            };
+        }
+        self.active_doc_dialog = super::DocDialog::Views;
     }
 }

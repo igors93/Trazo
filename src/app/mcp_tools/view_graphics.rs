@@ -8,8 +8,8 @@ use crate::{
     app::FloorPlanApp,
     domain::{
         graphics::{
-            DetailLevel, FilterOp, FilterRule, GraphicOverride, GraphicsTarget, StyleCategory,
-            ViewFilter,
+            BackgroundGrid, DetailLevel, DuplicateMode, FilterOp, FilterRule, GraphicOverride,
+            GraphicsTarget, PlanViewKind, StyleCategory, TraceReference, ViewFilter,
         },
         sheet::DrawingScale,
     },
@@ -101,6 +101,10 @@ impl FloorPlanApp {
             }),
             "ativar_vista" => optional_count(args, "vista_id")
                 .and_then(|id| self.activate_plan_view(id).map(ToolOutput::ok)),
+            "duplicar_vista" => self.duplicate_plan_view(args),
+            "recortar_vista" => self.crop_plan_view(args),
+            "grade" => self.background_grid(args),
+            "referencia" => self.trace_reference(args),
             "vv_categoria" => self.vv_category(args),
             "vv_elemento" => self.vv_element(args),
             "criar_filtro" => self.create_view_filter(args),
@@ -148,6 +152,9 @@ impl FloorPlanApp {
                 json!({
                     "id": view.id,
                     "nome": view.name,
+                    "tipo": view.kind.label(),
+                    "dependente_de": view.parent,
+                    "recorte": view.crop.map(|[a, b]| json!([super::xy(a), super::xy(b)])),
                     "pavimento_id": view.floor_id,
                     "escala": effective.as_ref().map(|e| e.scale.label()),
                     "detalhe": effective.as_ref().map(|e| e.detail.label()),
@@ -218,9 +225,130 @@ impl FloorPlanApp {
         let name = text(args, "nome").ok_or("Informe 'nome' da vista.")?;
         let floor = optional_count(args, "pavimento_id")?.or(self.project.floors.active_floor_id);
         let scale = optional_scale(args)?.unwrap_or(self.project.sheet.scale);
+        let kind = match text(args, "tipo").as_deref() {
+            None | Some("planta") => PlanViewKind::FloorPlan,
+            Some("forro") => PlanViewKind::CeilingPlan,
+            Some(other) => return Err(format!("'tipo' deve ser planta ou forro, não {other}.")),
+        };
         self.apply_change(None, |project| {
             let id = project.graphics.add_view(&name, floor, scale)?;
-            Ok(Change::new(format!("Vista \"{name}\" criada ({id}).")).data(json!({ "id": id })))
+            project.graphics.set_view_kind(id, kind)?;
+            Ok(Change::new(format!(
+                "Vista \"{name}\" ({}) criada ({id}).",
+                kind.label().to_lowercase()
+            ))
+            .data(json!({ "id": id })))
+        })
+    }
+
+    fn duplicate_plan_view(&mut self, args: &Value) -> Result<ToolOutput, String> {
+        let id = element_id(args, "vista_id")?;
+        let mode = match text(args, "modo").as_deref() {
+            None | Some("simples") => DuplicateMode::Plain,
+            Some("com_anotacoes") => DuplicateMode::WithAnnotations,
+            Some("dependente") => DuplicateMode::Dependent,
+            Some(other) => {
+                return Err(format!(
+                    "'modo' deve ser simples, com_anotacoes ou dependente, não {other}."
+                ));
+            }
+        };
+        let name = text(args, "nome");
+        self.apply_change(None, |project| {
+            let new_id = project.graphics.duplicate_view(id, mode, name.as_deref())?;
+            Ok(
+                Change::new(format!("Vista {id} duplicada: nova vista {new_id}."))
+                    .data(json!({ "id": new_id })),
+            )
+        })
+    }
+
+    fn crop_plan_view(&mut self, args: &Value) -> Result<ToolOutput, String> {
+        let id = element_id(args, "vista_id")?;
+        let crop = if flag(args, "limpar") {
+            None
+        } else {
+            let corner = |x: &str, y: &str| -> Result<crate::domain::geometry::Point, String> {
+                Ok(super::to_model(
+                    super::required_number(args, x)?,
+                    super::required_number(args, y)?,
+                ))
+            };
+            Some((corner("x1", "y1")?, corner("x2", "y2")?))
+        };
+        self.apply_change(Some("O recorte já era esse."), |project| {
+            project.graphics.set_view_crop(id, crop)?;
+            Ok(Change::new(if crop.is_some() {
+                format!("Vista {id} recortada; a prancha mostra só esse trecho.")
+            } else {
+                format!("Recorte da vista {id} removido.")
+            }))
+        })
+    }
+
+    fn background_grid(&mut self, args: &Value) -> Result<ToolOutput, String> {
+        let current = self.project.graphics.grid;
+        let grid = if flag(args, "padrao") {
+            BackgroundGrid::default()
+        } else {
+            let origin = match (
+                super::number(args, "origem_x")?,
+                super::number(args, "origem_y")?,
+            ) {
+                (Some(x), Some(y)) => super::to_model(x, y),
+                _ => current.origin,
+            };
+            BackgroundGrid {
+                spacing_m: super::number(args, "espacamento")?.unwrap_or(current.spacing_m),
+                divisions: optional_count(args, "divisoes")?
+                    .map(|value| value as u32)
+                    .unwrap_or(current.divisions),
+                angle_deg: super::number(args, "angulo")?.unwrap_or(current.angle_deg),
+                origin,
+            }
+        };
+        grid.validate()?;
+        self.apply_change(Some("A grade já era essa."), |project| {
+            project.graphics.grid = grid;
+            Ok(Change::new(format!(
+                "Grade de {:.2} m com {} divisões a {:.1}°; o encaixe segue a grade.",
+                grid.spacing_m, grid.divisions, grid.angle_deg
+            )))
+        })
+    }
+
+    fn trace_reference(&mut self, args: &Value) -> Result<ToolOutput, String> {
+        let trace = if flag(args, "remover") {
+            None
+        } else {
+            let floor = element_id(args, "pavimento_id")?;
+            let current = self.project.graphics.trace;
+            let offset = match (super::number(args, "dx")?, super::number(args, "dy")?) {
+                (Some(x), Some(y)) => crate::domain::geometry::Point::new(x, -y),
+                _ => current.map(|trace| trace.offset).unwrap_or_default(),
+            };
+            Some(TraceReference {
+                floor_id: floor,
+                color: text(args, "cor")
+                    .map(|value| super::graphics::parse_color(&value))
+                    .transpose()?
+                    .or(current.map(|trace| trace.color))
+                    .unwrap_or([214, 120, 40]),
+                offset,
+                rotation_deg: super::number(args, "rotacao")?
+                    .or(current.map(|trace| trace.rotation_deg))
+                    .unwrap_or(0.0),
+            })
+        };
+        self.apply_change(Some("A referência já era essa."), |project| {
+            project.set_trace(trace)?;
+            Ok(Change::new(match trace {
+                Some(trace) => format!(
+                    "Pavimento {} sobreposto como referência (não é selecionável nem impresso).",
+                    trace.floor_id
+                ),
+                None => "Referência removida.".to_owned(),
+            }))
         })
     }
 

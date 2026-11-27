@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::{ProjectGraphics, StyleCategory, ViewFilter, ViewRange};
-use crate::domain::{element::Element, model::Project, sheet::DrawingScale};
+use crate::domain::{element::Element, geometry::Point, model::Project, sheet::DrawingScale};
 
 /// How many filters a project may have.
 pub const MAX_FILTERS: usize = 64;
@@ -73,6 +73,10 @@ pub struct GraphicOverride {
 
 fn is_zero(value: &u8) -> bool {
     *value == 0
+}
+
+fn is_floor_plan(kind: &PlanViewKind) -> bool {
+    *kind == PlanViewKind::FloorPlan
 }
 
 impl GraphicOverride {
@@ -207,11 +211,50 @@ pub struct ViewTemplate {
     pub filters: Vec<FilterUse>,
 }
 
+/// What a plan view shows (T-15).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanViewKind {
+    /// The floor plan, cut at 1,20 m looking down.
+    #[default]
+    FloorPlan,
+    /// The reflected ceiling plan, cut at 2,30 m looking up.
+    CeilingPlan,
+}
+
+impl PlanViewKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            PlanViewKind::FloorPlan => "Planta baixa",
+            PlanViewKind::CeilingPlan => "Forro refletido",
+        }
+    }
+}
+
+/// How a view is duplicated (`DP`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DuplicateMode {
+    /// A copy without dimensions and annotations.
+    Plain,
+    /// A copy with them.
+    WithAnnotations,
+    /// A crop of the same view: it keeps following its parent's graphics.
+    Dependent,
+}
+
 /// A named plan view of a floor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlanView {
     pub id: u64,
     pub name: String,
+    #[serde(default, skip_serializing_if = "is_floor_plan")]
+    pub kind: PlanViewKind,
+    /// A dependent view's parent: its graphics, scale and template.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<u64>,
+    /// The part of the plan the view shows (corners, metres).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<[Point; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor_id: Option<u64>,
     #[serde(default)]
@@ -241,6 +284,8 @@ pub struct EffectiveView {
 /// What a view hides and how it draws the rest, ready to paint.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ResolvedView {
+    /// The crop of the view on the plan, when it has one (T-15).
+    pub crop: Option<[Point; 2]>,
     pub hidden: HashSet<Element>,
     pub hidden_categories: Vec<StyleCategory>,
     pub elements: Vec<(Element, GraphicOverride)>,
@@ -325,6 +370,9 @@ impl ProjectGraphics {
         self.views.push(PlanView {
             id,
             name: name.to_owned(),
+            kind: PlanViewKind::FloorPlan,
+            parent: None,
+            crop: None,
             floor_id,
             scale,
             detail: DetailLevel::Medium,
@@ -336,13 +384,105 @@ impl ProjectGraphics {
         Ok(id)
     }
 
+    /// Removes view `id` and the views dependent on it.
     pub fn remove_view(&mut self, id: u64) -> bool {
         let before = self.views.len();
-        self.views.retain(|view| view.id != id);
-        if self.active_view == Some(id) {
+        self.views
+            .retain(|view| view.id != id && view.parent != Some(id));
+        if self
+            .active_view
+            .is_some_and(|active| self.view(active).is_none())
+        {
             self.active_view = None;
         }
         self.views.len() < before
+    }
+
+    /// Makes view `id` a floor plan or a reflected ceiling plan.
+    pub fn set_view_kind(&mut self, id: u64, kind: PlanViewKind) -> Result<(), String> {
+        let view = self
+            .views
+            .iter_mut()
+            .find(|view| view.id == id)
+            .ok_or("Vista não encontrada.")?;
+        view.kind = kind;
+        Ok(())
+    }
+
+    /// Duplicates view `id` (`DP`); returns the new view's id.
+    pub fn duplicate_view(
+        &mut self,
+        id: u64,
+        mode: DuplicateMode,
+        name: Option<&str>,
+    ) -> Result<u64, String> {
+        let source = self.view(id).ok_or("Vista não encontrada.")?.clone();
+        if mode == DuplicateMode::Dependent && source.parent.is_some() {
+            return Err(
+                "Uma vista dependente não tem dependentes; duplique a vista principal.".to_owned(),
+            );
+        }
+        let suffix = match mode {
+            DuplicateMode::Plain => "cópia",
+            DuplicateMode::WithAnnotations => "cópia com anotações",
+            DuplicateMode::Dependent => "dependente",
+        };
+        let name = name
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{} — {suffix}", source.name));
+        let new_id = self.add_view(&name, source.floor_id, source.scale)?;
+        let Some(view) = self.views.iter_mut().find(|view| view.id == new_id) else {
+            return Err("Vista não encontrada.".to_owned());
+        };
+        view.kind = source.kind;
+        match mode {
+            DuplicateMode::Dependent => {
+                view.parent = Some(id);
+                view.crop = source.crop;
+            }
+            DuplicateMode::Plain | DuplicateMode::WithAnnotations => {
+                view.detail = source.detail;
+                view.view_range = source.view_range;
+                view.visibility = source.visibility.clone();
+                view.filters = source.filters.clone();
+                view.template_id = source.template_id;
+                view.crop = source.crop;
+                if mode == DuplicateMode::Plain {
+                    for category in [StyleCategory::Dimensions, StyleCategory::Annotations] {
+                        view.visibility
+                            .set_category(category, false, GraphicOverride::default());
+                    }
+                }
+            }
+        }
+        Ok(new_id)
+    }
+
+    /// Crops view `id` to the rectangle between `a` and `b` (or uncrops).
+    pub fn set_view_crop(&mut self, id: u64, crop: Option<(Point, Point)>) -> Result<(), String> {
+        let crop = match crop {
+            Some((a, b)) => {
+                if !a.is_finite() || !b.is_finite() {
+                    return Err("Recorte inválido.".to_owned());
+                }
+                let min = Point::new(a.x.min(b.x), a.y.min(b.y));
+                let max = Point::new(a.x.max(b.x), a.y.max(b.y));
+                if max.x - min.x < 0.5 || max.y - min.y < 0.5 {
+                    return Err("O recorte precisa de pelo menos 0,5 × 0,5 m.".to_owned());
+                }
+                Some([min, max])
+            }
+            None => None,
+        };
+        let view = self
+            .views
+            .iter_mut()
+            .find(|view| view.id == id)
+            .ok_or("Vista não encontrada.")?;
+        view.crop = crop;
+        Ok(())
     }
 
     /// A named template copied from view `view_id`'s current settings.
@@ -395,9 +535,14 @@ impl ProjectGraphics {
         Ok(())
     }
 
-    /// The settings view `id` really uses, its template applied.
+    /// The settings view `id` really uses, its template applied; a
+    /// dependent view uses its parent's.
     pub fn effective_view(&self, id: u64) -> Option<EffectiveView> {
-        let view = self.view(id)?;
+        let own = self.view(id)?;
+        let view = match own.parent.and_then(|parent| self.view(parent)) {
+            Some(parent) if parent.parent.is_none() => parent,
+            _ => own,
+        };
         let mut out = EffectiveView {
             scale: view.scale,
             detail: view.detail,
@@ -569,7 +714,10 @@ impl Project {
     /// What view `id` hides and how it draws the rest.
     pub fn resolve_view(&self, id: u64) -> Option<ResolvedView> {
         let effective = self.graphics.effective_view(id)?;
-        let mut out = ResolvedView::default();
+        let mut out = ResolvedView {
+            crop: self.graphics.view(id).and_then(|view| view.crop),
+            ..ResolvedView::default()
+        };
         for entry in &effective.visibility.categories {
             if entry.visible {
                 if !entry.graphics.is_empty() {
@@ -677,6 +825,13 @@ impl Project {
         if let Some(range) = effective.view_range {
             out.graphics.view_range = range;
             out.graphics.floor_ranges.clear();
+        }
+        // The reflected ceiling plan (T-15).
+        if view.kind == PlanViewKind::CeilingPlan {
+            let range = effective
+                .view_range
+                .unwrap_or_else(super::ViewRange::ceiling);
+            out = out.ceiling_display(&range);
         }
         out.graphics.rendering = Some(resolved);
         Some(out)
@@ -848,5 +1003,111 @@ mod tests {
         );
         assert!(project.graphics.remove_template(template));
         assert_eq!(project.graphics.view(second).unwrap().template_id, None);
+    }
+
+    #[test]
+    fn duplicates_copy_the_view_and_dependents_follow_their_parent_with_their_own_crop() {
+        let mut project = house();
+        let main = project
+            .graphics
+            .add_view("Térreo", None, DrawingScale::S1_50)
+            .unwrap();
+        project
+            .graphics
+            .set_category_graphics(
+                GraphicsTarget::View(main),
+                StyleCategory::Fixtures,
+                false,
+                GraphicOverride::default(),
+            )
+            .unwrap();
+        // Without annotations: dimensions and notes hidden in the copy.
+        let plain = project
+            .graphics
+            .duplicate_view(main, DuplicateMode::Plain, None)
+            .unwrap();
+        let copy = project.graphics.view(plain).unwrap();
+        assert!(copy.name.contains("cópia"));
+        assert!(
+            copy.visibility
+                .category(StyleCategory::Dimensions)
+                .is_some_and(|c| !c.visible)
+        );
+        assert!(
+            copy.visibility
+                .category(StyleCategory::Fixtures)
+                .is_some_and(|c| !c.visible)
+        );
+        let annotated = project
+            .graphics
+            .duplicate_view(main, DuplicateMode::WithAnnotations, Some("Com cotas"))
+            .unwrap();
+        assert!(
+            project
+                .graphics
+                .view(annotated)
+                .unwrap()
+                .visibility
+                .category(StyleCategory::Dimensions)
+                .is_none()
+        );
+
+        // A dependent view keeps following the parent and has its own crop.
+        let left = project
+            .graphics
+            .duplicate_view(main, DuplicateMode::Dependent, Some("Térreo — parte 1"))
+            .unwrap();
+        project
+            .graphics
+            .set_view_crop(left, Some((Point::new(0.0, 0.0), Point::new(2.0, 3.0))))
+            .unwrap();
+        project
+            .graphics
+            .set_category_graphics(
+                GraphicsTarget::View(main),
+                StyleCategory::Rooms,
+                false,
+                GraphicOverride::default(),
+            )
+            .unwrap();
+        let effective = project.graphics.effective_view(left).unwrap();
+        assert!(
+            effective
+                .visibility
+                .category(StyleCategory::Rooms)
+                .is_some_and(|c| !c.visible)
+        );
+        let resolved = project.resolve_view(left).unwrap();
+        assert_eq!(
+            resolved.crop,
+            Some([Point::new(0.0, 0.0), Point::new(2.0, 3.0)])
+        );
+        assert!(
+            project
+                .graphics
+                .duplicate_view(left, DuplicateMode::Dependent, None)
+                .is_err()
+        );
+        assert!(
+            project
+                .graphics
+                .set_view_crop(left, Some((Point::new(0.0, 0.0), Point::new(0.1, 0.1))))
+                .is_err()
+        );
+
+        // A ceiling plan view draws the reflected ceiling plan.
+        project
+            .graphics
+            .set_view_kind(plain, PlanViewKind::CeilingPlan)
+            .unwrap();
+        let ceiling = project.for_plan_view(plain).unwrap();
+        assert_eq!(
+            ceiling.graphics.view_range,
+            crate::domain::graphics::ViewRange::ceiling()
+        );
+
+        // Removing the parent removes its dependents.
+        assert!(project.graphics.remove_view(main));
+        assert!(project.graphics.view(left).is_none());
     }
 }

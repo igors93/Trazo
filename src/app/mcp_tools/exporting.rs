@@ -11,7 +11,7 @@ impl FloorPlanApp {
     pub(super) fn tool_export(&self, args: &Value) -> Result<ToolOutput, String> {
         let format = text(args, "formato")
             .map(|format| format.to_lowercase())
-            .ok_or("Informe 'formato': pdf, pdf_abas, png, dxf, svg, prancha_pdf, prancha_pdf_abas, prancha_svg, memorial_pdf, caderno_familia_pdf, conjunto_obra_pdf, primeira_fiada_svg, paginacao_pdf, locacao_svg, locacao_pdf, cobertura_svg, cobertura_pdf, hidrossanitario_pdf, isometrico_svg, unifilar_svg, unifilar_pdf, esforcos_svg, esforcos_pdf, porticos_svg, porticos_pdf, grelha_svg, grelha_pdf, armaduras_svg, armaduras_pdf, quantitativos_csv, quantitativos_svg, quantitativos_pdf, tabela_aco_csv ou csv.")?;
+            .ok_or("Informe 'formato': pdf, pdf_abas, png, dxf, svg, prancha_pdf, prancha_pdf_abas, prancha_svg, forro_svg, forro_pdf, memorial_pdf, caderno_familia_pdf, conjunto_obra_pdf, primeira_fiada_svg, paginacao_pdf, locacao_svg, locacao_pdf, cobertura_svg, cobertura_pdf, hidrossanitario_pdf, isometrico_svg, unifilar_svg, unifilar_pdf, esforcos_svg, esforcos_pdf, porticos_svg, porticos_pdf, grelha_svg, grelha_pdf, armaduras_svg, armaduras_pdf, quantitativos_csv, quantitativos_svg, quantitativos_pdf, tabela_aco_csv ou csv.")?;
         let (ext, suffix) = match format.as_str() {
             "pdf" => ("pdf", ""),
             "pdf_abas" => ("pdf", "-abas"),
@@ -21,6 +21,8 @@ impl FloorPlanApp {
             "prancha_pdf" => ("pdf", "-prancha"),
             "prancha_pdf_abas" => ("pdf", "-pranchas-abas"),
             "prancha_svg" => ("svg", "-prancha"),
+            "forro_svg" => ("svg", "-forro-refletido"),
+            "forro_pdf" => ("pdf", "-forro-refletido"),
             "memorial_pdf" => ("pdf", "-memorial"),
             "caderno_familia_pdf" => ("pdf", "-caderno-da-familia"),
             "conjunto_obra_pdf" => ("pdf", "-conjunto-para-obra"),
@@ -48,7 +50,7 @@ impl FloorPlanApp {
             "tabela_aco_csv" => ("csv", "-tabela-aco"),
             "csv" => ("csv", "-quadros"),
             _ => {
-                return Err("Formato inválido. Use: pdf, pdf_abas, png, dxf, svg, prancha_pdf, prancha_pdf_abas, prancha_svg, memorial_pdf, caderno_familia_pdf, conjunto_obra_pdf, primeira_fiada_svg, paginacao_pdf, locacao_svg, locacao_pdf, cobertura_svg, cobertura_pdf, hidrossanitario_pdf, isometrico_svg, unifilar_svg, unifilar_pdf, esforcos_svg, esforcos_pdf, porticos_svg, porticos_pdf, grelha_svg, grelha_pdf, armaduras_svg, armaduras_pdf, quantitativos_csv, quantitativos_svg, quantitativos_pdf, tabela_aco_csv ou csv.".to_owned());
+                return Err("Formato inválido. Use: pdf, pdf_abas, png, dxf, svg, prancha_pdf, prancha_pdf_abas, prancha_svg, forro_svg, forro_pdf, memorial_pdf, caderno_familia_pdf, conjunto_obra_pdf, primeira_fiada_svg, paginacao_pdf, locacao_svg, locacao_pdf, cobertura_svg, cobertura_pdf, hidrossanitario_pdf, isometrico_svg, unifilar_svg, unifilar_pdf, esforcos_svg, esforcos_pdf, porticos_svg, porticos_pdf, grelha_svg, grelha_pdf, armaduras_svg, armaduras_pdf, quantitativos_csv, quantitativos_svg, quantitativos_pdf, tabela_aco_csv ou csv.".to_owned());
             }
         };
         let explicit_discipline = text(args, "disciplina");
@@ -91,6 +93,18 @@ impl FloorPlanApp {
                 )?);
             }
             "prancha_svg" => export::export_scaled_svg_for_view(&self.project, &view, &path)?,
+            "forro_svg" | "forro_pdf" => {
+                // The reflected ceiling plan of the floor (T-15).
+                let mut ceiling = self
+                    .project
+                    .ceiling_display(&crate::domain::graphics::ViewRange::ceiling());
+                ceiling.graphics.active_view = None;
+                if format == "forro_pdf" {
+                    export::export_scaled_pdf_for_view(&ceiling, &view, &path)?;
+                } else {
+                    export::export_scaled_svg_for_view(&ceiling, &view, &path)?;
+                }
+            }
             "conjunto_obra_pdf" => {
                 let pages = crate::io::construction::set::export_construction_set_pdf(
                     &self.project,

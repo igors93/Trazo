@@ -65,22 +65,29 @@ pub(super) fn paint_views(painter: &Painter, view: ViewTransform, project: &Proj
         let c = view.to_screen(detail.center);
         let r = (detail.radius as f32 * view.scale).max(16.0);
         let steps = 36;
-        let pts: Vec<Pos2> = (0..=steps)
-            .map(|i| {
-                let ang = std::f32::consts::TAU * i as f32 / steps as f32;
-                c + egui::vec2(ang.cos() * r, ang.sin() * r)
-            })
-            .collect();
+        let pts: Vec<Pos2> = if detail.rectangle {
+            vec![
+                c + egui::vec2(-r, -r),
+                c + egui::vec2(r, -r),
+                c + egui::vec2(r, r),
+                c + egui::vec2(-r, r),
+                c + egui::vec2(-r, -r),
+            ]
+        } else {
+            (0..=steps)
+                .map(|i| {
+                    let ang = std::f32::consts::TAU * i as f32 / steps as f32;
+                    c + egui::vec2(ang.cos() * r, ang.sin() * r)
+                })
+                .collect()
+        };
         painter.extend(Shape::dashed_line(
             &pts,
             Stroke::new(1.4, theme::WARNING),
             7.0,
             4.0,
         ));
-        let tag = match &detail.target_sheet {
-            Some(sheet) => format!("{} ({sheet})", detail.label),
-            None => detail.label.clone(),
-        };
+        let tag = project.detail_tag(detail);
         painter.text(
             c + egui::vec2(0.0, -r - 10.0),
             egui::Align2::CENTER_CENTER,

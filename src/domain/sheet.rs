@@ -123,6 +123,9 @@ impl SheetMargins {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "scale", rename_all = "snake_case")]
 pub enum DrawingScale {
+    /// Details (T-15).
+    S1_10,
+    S1_20,
     S1_25,
     #[default]
     S1_50,
@@ -143,8 +146,17 @@ impl DrawingScale {
         DrawingScale::S1_200,
     ];
 
+    /// The scales of detail callouts.
+    pub const DETAIL: [DrawingScale; 3] = [
+        DrawingScale::S1_10,
+        DrawingScale::S1_20,
+        DrawingScale::S1_25,
+    ];
+
     pub fn denominator(self) -> f64 {
         match self {
+            DrawingScale::S1_10 => 10.0,
+            DrawingScale::S1_20 => 20.0,
             DrawingScale::S1_25 => 25.0,
             DrawingScale::S1_50 => 50.0,
             DrawingScale::S1_75 => 75.0,

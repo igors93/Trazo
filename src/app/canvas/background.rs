@@ -146,3 +146,74 @@ pub(super) fn paint_grid(painter: &Painter, view: ViewTransform) {
         );
     }
 }
+
+/// A grid with its own spacing, sub-grid and angle (T-15): the main lines
+/// darker, the sub-grid only while its lines stay 6 px apart.
+pub(super) fn paint_custom_grid(
+    painter: &Painter,
+    view: ViewTransform,
+    grid: &crate::domain::graphics::BackgroundGrid,
+) {
+    let corners = [
+        view.rect.left_top(),
+        view.rect.right_top(),
+        view.rect.right_bottom(),
+        view.rect.left_bottom(),
+    ]
+    .map(|corner| grid.to_grid(view.to_world(corner)));
+    let (mut low, mut high) = (corners[0], corners[0]);
+    for corner in corners {
+        low = Point::new(low.x.min(corner.x), low.y.min(corner.y));
+        high = Point::new(high.x.max(corner.x), high.y.max(corner.y));
+    }
+    let minor = grid.step_m();
+    let step = if minor as f32 * view.scale >= 6.0 {
+        minor
+    } else {
+        grid.spacing_m
+    };
+    if (step as f32 * view.scale) < 4.0 {
+        return;
+    }
+    let every = (grid.spacing_m / step).round().max(1.0) as i64;
+    let line = |a: Point, b: Point, index: i64| {
+        let color = if index % every == 0 {
+            theme::GRID_MAJOR
+        } else {
+            theme::GRID_MINOR
+        };
+        painter.line_segment(
+            [
+                view.to_screen(grid.from_grid(a)),
+                view.to_screen(grid.from_grid(b)),
+            ],
+            Stroke::new(1.0, color),
+        );
+    };
+    let (x0, x1) = ((low.x / step).floor() as i64, (high.x / step).ceil() as i64);
+    let (y0, y1) = ((low.y / step).floor() as i64, (high.y / step).ceil() as i64);
+    if (x1 - x0) + (y1 - y0) > 4000 {
+        return;
+    }
+    for i in x0..=x1 {
+        let x = i as f64 * step;
+        line(Point::new(x, low.y), Point::new(x, high.y), i);
+    }
+    for j in y0..=y1 {
+        let y = j as f64 * step;
+        line(Point::new(low.x, y), Point::new(high.x, y), j);
+    }
+}
+
+/// Trace & reference (T-15): another floor's walls in one colour, moved
+/// and turned; never picked, never printed.
+pub(super) fn paint_trace(painter: &Painter, view: ViewTransform, project: &Project) {
+    let Some(trace) = project.graphics.trace else {
+        return;
+    };
+    let [r, g, b] = trace.color;
+    let stroke = Stroke::new(1.6, Color32::from_rgba_unmultiplied(r, g, b, 170));
+    for (a, b) in project.trace_segments() {
+        painter.line_segment([view.to_screen(a), view.to_screen(b)], stroke);
+    }
+}

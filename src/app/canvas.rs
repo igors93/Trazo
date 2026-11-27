@@ -38,7 +38,9 @@ pub use drawings::paint_draw_draft;
 
 use labels::{paint_room_labels, paint_terrain_label, paint_wall_labels};
 
-use background::{paint_empty_state, paint_floor_underlay, paint_grid};
+use background::{
+    paint_custom_grid, paint_empty_state, paint_floor_underlay, paint_grid, paint_trace,
+};
 use circulation::paint_circulations;
 pub use dimensions::paint_measurement;
 use dimensions::{paint_associative_dimensions, paint_dimensions, paint_frame_tags};
@@ -157,7 +159,11 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
     };
     painter.rect_filled(view.rect, 0.0, theme::CANVAS);
     if show_grid {
-        paint_grid(painter, view);
+        if project.graphics.grid.is_default() {
+            paint_grid(painter, view);
+        } else {
+            paint_custom_grid(painter, view, &project.graphics.grid);
+        }
     }
 
     if project.category_visible(crate::domain::layers::LayerCategory::Terrain)
@@ -226,6 +232,7 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
 
     super::ui::paint_image_underlays(painter, view, project, underlay_textures);
     paint_floor_underlay(painter, view, project);
+    paint_trace(painter, view, project);
 
     if project.category_visible(crate::domain::layers::LayerCategory::Rooms) {
         for room in &project.rooms {

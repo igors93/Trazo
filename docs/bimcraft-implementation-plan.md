@@ -160,7 +160,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Controles rápidos na barra da vista: **Ocultar/Isolar Temporário (`HH`/`HI`/`HR`)** e **Revelar Elementos Ocultos (`RH`)**.
   - **Critério de pronto:** alterar um View Template atualiza imediatamente a tela e o PDF das pranchas que o usam.
 
-- [ ] **T-15 · Planta de Forro Refletido (RCP), Vistas Duplicadas/Dependentes, Callouts de Detalhe e `Trace & Reference`** *(Tamanho: M)*
+- [x] **T-15 · Planta de Forro Refletido (RCP), Vistas Duplicadas/Dependentes, Callouts de Detalhe e `Trace & Reference`** *(Tamanho: M)*
   - **Ref. BIMCraft:** `crates/core/src/underlay.rs`, `render.rs` (`DetailView`, RCP, `duplicate_view`), `background_grid.rs`.
   - **O que implementar:**
     - **Planta de Forro Refletido (RCP)** por pavimento (corte a 2,30 m olhando para cima: forro, luminárias, vigas, shafts e sancas).

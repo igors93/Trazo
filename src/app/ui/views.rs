@@ -242,26 +242,34 @@ impl FloorPlanApp {
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            if primary_button(ui, "+ Novo detalhe (1:25)").clicked()
-                                            {
-                                                let center = self
-                                                    .project
-                                                    .content_bounds()
-                                                    .map(|(a, b)| a.midpoint(b))
-                                                    .unwrap_or(Point::new(2.0, 2.0));
-                                                let prev = self.project.clone();
-                                                if self
-                                                    .project
-                                                    .add_detail_callout(
+                                            // Details at 1:10, 1:20 or 1:25, round or square (T-15).
+                                            for scale in DrawingScale::DETAIL.into_iter().rev() {
+                                                let label = format!("+ Detalhe {}", scale.label());
+                                                if primary_button(ui, &label).clicked() {
+                                                    let center = self
+                                                        .project
+                                                        .content_bounds()
+                                                        .map(|(a, b)| a.midpoint(b))
+                                                        .unwrap_or(Point::new(2.0, 2.0));
+                                                    let prev = self.project.clone();
+                                                    if let Ok(id) = self.project.add_detail_callout(
                                                         "",
                                                         center,
                                                         1.2,
-                                                        DrawingScale::S1_25,
+                                                        scale,
                                                         None,
-                                                    )
-                                                    .is_ok()
-                                                {
-                                                    self.record_change(prev);
+                                                    ) {
+                                                        if let Some(detail) = self
+                                                            .project
+                                                            .views
+                                                            .details
+                                                            .iter_mut()
+                                                            .find(|detail| detail.id == id)
+                                                        {
+                                                            detail.rectangle = true;
+                                                        }
+                                                        self.record_change(prev);
+                                                    }
                                                 }
                                             }
                                         },

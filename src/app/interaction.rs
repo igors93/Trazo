@@ -51,6 +51,34 @@ impl FloorPlanApp {
             None
         };
 
+        // The background grid's own spacing and angle (T-15).
+        if let Some(h) = &mut hit
+            && h.kind == SnapKind::Grid
+            && !self.project.graphics.grid.is_default()
+        {
+            h.point = self.project.graphics.grid.snap(point);
+        }
+        // The traced floor's wall ends (T-15).
+        if self.snap_enabled
+            && self.project.graphics.trace.is_some()
+            && hit.is_none_or(|h| matches!(h.kind, SnapKind::Grid | SnapKind::Extension))
+        {
+            let reach = self.screen_metres(10.0).clamp(0.08, 0.35);
+            if let Some(end) = self
+                .project
+                .trace_segments()
+                .into_iter()
+                .flat_map(|(a, b)| [a, b])
+                .filter(|end| end.distance(point) <= reach)
+                .min_by(|a, b| a.distance(point).total_cmp(&b.distance(point)))
+            {
+                hit = Some(SnapResult {
+                    point: end,
+                    kind: SnapKind::Endpoint,
+                    guide: None,
+                });
+            }
+        }
         let mut result = hit.map(|h| h.point).unwrap_or(point);
         let ortho_tool = match self.tool {
             Tool::Wall | Tool::RoomPolygon | Tool::Draw(_) => true,
@@ -437,6 +465,8 @@ impl FloorPlanApp {
                 let linked = self.linked_dimensions();
                 if !shift && let Some((id, at)) = self.dimension_value_at(view, position, &linked) {
                     self.begin_dimension_edit(id, at);
+                } else if !shift && let Some(detail) = self.detail_tag_at(view, position) {
+                    self.open_detail(detail);
                 } else {
                     self.begin_item_drag_with(view.to_world(position), shift, alone);
                 }

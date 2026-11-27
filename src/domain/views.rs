@@ -89,6 +89,9 @@ pub struct DetailCallout {
     pub scale: DrawingScale,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_sheet: Option<String>,
+    /// A square callout (side twice the radius) instead of a circle (T-15).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rectangle: bool,
 }
 
 fn default_detail_scale() -> DrawingScale {
@@ -220,8 +223,30 @@ impl Project {
             radius,
             scale,
             target_sheet: normalize_ref(target_sheet),
+            rectangle: false,
         });
         Ok(id)
+    }
+
+    /// The sheet a detail is drawn on: the sheet of the set that shows it
+    /// (kept in step as sheets are renumbered), else the one typed by hand.
+    pub fn detail_reference(&self, detail: &DetailCallout) -> Option<String> {
+        self.sheet_set
+            .sheets
+            .iter()
+            .find(|sheet| {
+                matches!(sheet.content, super::sheet_set::SheetContent::Detail { id } if id == detail.id)
+            })
+            .map(|sheet| sheet.number.clone())
+            .or_else(|| detail.target_sheet.clone())
+    }
+
+    /// The callout's tag: `DET-01 (03/05)`.
+    pub fn detail_tag(&self, detail: &DetailCallout) -> String {
+        match self.detail_reference(detail) {
+            Some(sheet) => format!("{} ({sheet})", detail.label),
+            None => detail.label.clone(),
+        }
     }
 
     pub fn remove_detail_callout(&mut self, id: u64) -> bool {
@@ -667,11 +692,22 @@ pub fn detail_svg(project: &Project, detail: &DetailCallout) -> String {
     let op_col = style.opening_color();
     let font = esc(&style.font_family);
 
+    let clip_shape = if detail.rectangle {
+        format!(
+            "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\"/>",
+            cx - radius_px,
+            cy - radius_px,
+            radius_px * 2.0,
+            radius_px * 2.0
+        )
+    } else {
+        format!("<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{radius_px:.1}\"/>")
+    };
     let mut svg = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{svg_w:.0}\" height=\"{svg_h:.0}\" viewBox=\"0 0 {svg_w:.0} {svg_h:.0}\">\n\
          <rect width=\"{svg_w:.0}\" height=\"{svg_h:.0}\" fill=\"#ffffff\"/>\n\
-         <defs><clipPath id=\"detail-clip\"><circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{radius_px:.1}\"/></clipPath></defs>\n\
+         <defs><clipPath id=\"detail-clip\">{clip_shape}</clipPath></defs>\n\
          <g clip-path=\"url(#detail-clip)\">\n"
     );
 
@@ -740,10 +776,13 @@ pub fn detail_svg(project: &Project, detail: &DetailCallout) -> String {
     }
 
     svg.push_str("</g>\n");
-    let _ = writeln!(
-        svg,
-        "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{radius_px:.1}\" fill=\"none\" stroke=\"{wall_col}\" stroke-width=\"2.0\" stroke-dasharray=\"10 5\"/>"
+    let border = clip_shape.replace(
+        "/>",
+        &format!(
+            " fill=\"none\" stroke=\"{wall_col}\" stroke-width=\"2.0\" stroke-dasharray=\"10 5\"/>"
+        ),
     );
+    let _ = writeln!(svg, "{border}");
 
     let ref_str = detail
         .target_sheet

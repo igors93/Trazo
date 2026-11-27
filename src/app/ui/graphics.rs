@@ -63,6 +63,7 @@ impl FloorPlanApp {
                         self.plan_views_section(ui);
                         self.visibility_section(ui);
                         self.filters_section(ui);
+                        self.grid_and_trace_section(ui);
                         self.view_range_section(ui);
                         self.object_styles_section(ui);
                         self.pens_section(ui);

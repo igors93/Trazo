@@ -6,8 +6,8 @@ use eframe::egui::{self, RichText};
 use super::super::{FloorPlanApp, theme::*};
 use super::widgets::secondary_button;
 use crate::domain::graphics::{
-    FilterOp, FilterRule, GraphicOverride, GraphicsTarget, StyleCategory, ViewFilter,
-    filters::BUILTIN_PARAMETERS,
+    BackgroundGrid, DuplicateMode, FilterOp, FilterRule, GraphicOverride, GraphicsTarget,
+    PlanViewKind, StyleCategory, TraceReference, ViewFilter, filters::BUILTIN_PARAMETERS,
 };
 
 /// Colours offered for highlighting.
@@ -135,6 +135,45 @@ impl FloorPlanApp {
                             match self.activate_plan_view(Some(view.id)) {
                                 Ok(message) | Err(message) => self.message = message,
                             }
+                        }
+                        // T-15: duplicate (DP), dependent views and the ceiling plan.
+                        let id = view.id;
+                        if secondary_button(ui, "Duplicar")
+                            .on_hover_text("Cópia sem cotas e notas (DP)")
+                            .clicked()
+                        {
+                            self.apply_graphics_edit(|project| {
+                                project
+                                    .graphics
+                                    .duplicate_view(id, DuplicateMode::Plain, None)
+                                    .map(|_| ())
+                            });
+                        }
+                        if view.parent.is_none()
+                            && secondary_button(ui, "Dependente")
+                                .on_hover_text("Recorte que segue os gráficos desta vista")
+                                .clicked()
+                        {
+                            self.apply_graphics_edit(|project| {
+                                project
+                                    .graphics
+                                    .duplicate_view(id, DuplicateMode::Dependent, None)
+                                    .map(|_| ())
+                            });
+                        }
+                        let ceiling = view.kind == PlanViewKind::CeilingPlan;
+                        if secondary_button(ui, if ceiling { "Forro" } else { "Planta" })
+                            .on_hover_text("Alternar entre planta baixa e forro refletido")
+                            .clicked()
+                        {
+                            let kind = if ceiling {
+                                PlanViewKind::FloorPlan
+                            } else {
+                                PlanViewKind::CeilingPlan
+                            };
+                            self.apply_graphics_edit(|project| {
+                                project.graphics.set_view_kind(id, kind)
+                            });
                         }
                         if secondary_button(ui, "Remover").clicked() {
                             let id = view.id;
@@ -491,6 +530,112 @@ impl FloorPlanApp {
                         });
                     }
                 });
+            });
+    }
+
+    /// The background grid and trace & reference (T-15).
+    pub(super) fn grid_and_trace_section(&mut self, ui: &mut egui::Ui) {
+        egui::CollapsingHeader::new(RichText::new("Grade e referência").font(strong(13.0)))
+            .default_open(false)
+            .show(ui, |ui| {
+                let mut grid = self.project.graphics.grid;
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Grade").size(12.0).color(TEXT_2));
+                    ui.add(
+                        egui::DragValue::new(&mut grid.spacing_m)
+                            .speed(0.05)
+                            .range(0.05..=100.0)
+                            .suffix(" m"),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut grid.divisions)
+                            .range(1..=20)
+                            .suffix(" div."),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut grid.angle_deg)
+                            .speed(1.0)
+                            .range(-180.0..=180.0)
+                            .suffix("°"),
+                    );
+                    if secondary_button(ui, "Padrão").clicked() {
+                        grid = BackgroundGrid::default();
+                    }
+                });
+                if grid != self.project.graphics.grid && grid.validate().is_ok() {
+                    self.project.graphics.grid = grid;
+                    self.mark_edited_outside_history();
+                }
+                let floors: Vec<(u64, String)> = self
+                    .project
+                    .floors
+                    .levels
+                    .iter()
+                    .map(|level| (level.id, level.name.clone()))
+                    .collect();
+                if floors.is_empty() {
+                    ui.label(
+                        RichText::new("Referência de outro pavimento: crie pavimentos primeiro.")
+                            .size(11.5)
+                            .color(MUTED),
+                    );
+                    return;
+                }
+                let current = self.project.graphics.trace;
+                let mut next = current;
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Referência").size(12.0).color(TEXT_2));
+                    let label = current
+                        .and_then(|trace| floors.iter().find(|(id, _)| *id == trace.floor_id))
+                        .map(|(_, name)| name.clone())
+                        .unwrap_or_else(|| "nenhuma".to_owned());
+                    egui::ComboBox::from_id_salt("trace_floor")
+                        .width(130.0)
+                        .selected_text(label)
+                        .show_ui(ui, |ui| {
+                            if ui.selectable_label(current.is_none(), "nenhuma").clicked() {
+                                next = None;
+                            }
+                            for (id, name) in &floors {
+                                if ui
+                                    .selectable_label(
+                                        current.is_some_and(|t| t.floor_id == *id),
+                                        name,
+                                    )
+                                    .clicked()
+                                {
+                                    next = Some(TraceReference {
+                                        floor_id: *id,
+                                        color: current.map(|t| t.color).unwrap_or([214, 120, 40]),
+                                        offset: current.map(|t| t.offset).unwrap_or_default(),
+                                        rotation_deg: current
+                                            .map(|t| t.rotation_deg)
+                                            .unwrap_or(0.0),
+                                    });
+                                }
+                            }
+                        });
+                    if let Some(trace) = &mut next {
+                        ui.add(
+                            egui::DragValue::new(&mut trace.offset.x)
+                                .speed(0.05)
+                                .prefix("dx "),
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut trace.offset.y)
+                                .speed(0.05)
+                                .prefix("dy "),
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut trace.rotation_deg)
+                                .speed(1.0)
+                                .suffix("°"),
+                        );
+                    }
+                });
+                if next != current && self.project.set_trace(next).is_ok() {
+                    self.mark_edited_outside_history();
+                }
             });
     }
 }

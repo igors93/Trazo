@@ -5,6 +5,7 @@
 //! overrides on single elements of the view. Plan views carry their own
 //! visibility and graphics (`VV`), view filters and view templates (T-14).
 
+pub mod ceiling;
 pub mod filters;
 pub mod patterns;
 pub mod pens;
@@ -13,12 +14,14 @@ pub mod views;
 
 use serde::{Deserialize, Serialize};
 
+pub use ceiling::{BackgroundGrid, TraceReference};
 pub use filters::{FilterOp, FilterRule, ViewFilter};
 pub use patterns::{LinePattern, PatternShape, builtin_patterns};
 pub use pens::{PEN_COUNT, PenTable, SCALE_COLUMNS, column_for, column_label};
 pub use view_range::{FloorViewRange, RangeZone, ViewRange};
 pub use views::{
-    DetailLevel, GraphicOverride, GraphicsTarget, PlanView, ResolvedView, ViewTemplate,
+    DetailLevel, DuplicateMode, GraphicOverride, GraphicsTarget, PlanView, PlanViewKind,
+    ResolvedView, ViewTemplate,
 };
 
 use super::{
@@ -192,6 +195,12 @@ pub struct ProjectGraphics {
     /// The plan view shown on screen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_view: Option<u64>,
+    /// The background grid: spacing, sub-grid, angle and origin (T-15).
+    #[serde(skip_serializing_if = "BackgroundGrid::is_default")]
+    pub grid: BackgroundGrid,
+    /// Another floor shown under the plan to draw over it (T-15).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trace: Option<TraceReference>,
     /// What the view being drawn hides and recolours; only set on the copy
     /// a sheet is drawn from, never saved.
     #[serde(skip)]
@@ -459,6 +468,9 @@ impl ProjectGraphics {
     /// A file read from disk keeps a sane pen table.
     pub fn sanitize(&mut self) {
         self.pens = std::mem::take(&mut self.pens).sanitized();
+        if self.grid.validate().is_err() {
+            self.grid = BackgroundGrid::default();
+        }
         if self.view_range.validate().is_err() {
             self.view_range = ViewRange::default();
         }

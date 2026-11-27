@@ -154,6 +154,7 @@ impl FloorPlanApp {
                     None => DrawingScale::S1_25,
                 };
                 let target_sheet = text(args, "prancha_ref");
+                let rectangle = super::super::flag(args, "retangular");
                 self.apply_change(None, |project| {
                     let id = project.add_detail_callout(
                         &label,
@@ -162,6 +163,9 @@ impl FloorPlanApp {
                         scale,
                         target_sheet.clone(),
                     )?;
+                    if rectangle && let Some(detail) = project.views.details.iter_mut().find(|d| d.id == id) {
+                        detail.rectangle = true;
+                    }
                     let saved = project
                         .views
                         .details

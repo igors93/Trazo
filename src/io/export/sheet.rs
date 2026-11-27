@@ -316,9 +316,18 @@ fn scaled_sheet_svg_with_overlay(
     let mm_per_m = layout.scale.mm_per_meter();
 
     let bounds_source = focused_overlay.map_or(project, |(overlay, _)| overlay);
-    let (min, max) = super::markups::bounds(bounds_source)
-        .or_else(|| super::markups::bounds(project))
-        .unwrap_or((Point::new(0.0, 0.0), Point::new(8.0, 6.0)));
+    // A cropped view (a dependent view's part) fits and shows its crop (T-15).
+    let crop = project
+        .graphics
+        .rendering
+        .as_ref()
+        .and_then(|rendering| rendering.crop);
+    let (min, max) = match crop {
+        Some([low, high]) => (low, high),
+        None => super::markups::bounds(bounds_source)
+            .or_else(|| super::markups::bounds(project))
+            .unwrap_or((Point::new(0.0, 0.0), Point::new(8.0, 6.0))),
+    };
     let plan_w_m = (max.x - min.x).max(0.5);
     let plan_h_m = (max.y - min.y).max(0.5);
     let plan_w_mm = plan_w_m * mm_per_m;
@@ -356,6 +365,16 @@ fn scaled_sheet_svg_with_overlay(
         svg,
         "<g id=\"planta-escala\" clip-path=\"url(#sheet-viewport)\">"
     );
+    if let Some([low, high]) = crop {
+        let (x0, y0) = pt(low);
+        let (x1, y1) = pt(high);
+        let _ = writeln!(
+            svg,
+            "<defs><clipPath id=\"vista-recorte\"><rect x=\"{x0:.2}\" y=\"{y0:.2}\" width=\"{:.2}\" height=\"{:.2}\"/></clipPath></defs><g clip-path=\"url(#vista-recorte)\" data-recorte=\"vista\">",
+            x1 - x0,
+            y1 - y0
+        );
+    }
 
     let terrain_start = svg.len();
     // Terrain.
@@ -1245,13 +1264,24 @@ fn scaled_sheet_svg_with_overlay(
         for detail in &project.views.details {
             let (cx, cy) = pt(detail.center);
             let r = detail.radius * mm_per_m;
-            let tag = match &detail.target_sheet {
-                Some(s) => format!("{} ({s})", detail.label),
-                None => detail.label.clone(),
+            // The tag follows the sheet that shows the detail (T-15).
+            let tag = project.detail_tag(detail);
+            let outline = if detail.rectangle {
+                format!(
+                    "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"none\" stroke=\"{wall_color}\" stroke-width=\"0.28\" stroke-dasharray=\"2.2 1.2\"/>",
+                    cx - r,
+                    cy - r,
+                    r * 2.0,
+                    r * 2.0
+                )
+            } else {
+                format!(
+                    "<circle cx=\"{cx:.2}\" cy=\"{cy:.2}\" r=\"{r:.2}\" fill=\"none\" stroke=\"{wall_color}\" stroke-width=\"0.28\" stroke-dasharray=\"2.2 1.2\"/>"
+                )
             };
             let _ = writeln!(
                 svg,
-                "<circle cx=\"{cx:.2}\" cy=\"{cy:.2}\" r=\"{r:.2}\" fill=\"none\" stroke=\"{wall_color}\" stroke-width=\"0.28\" stroke-dasharray=\"2.2 1.2\"/><text x=\"{cx:.2}\" y=\"{:.2}\" font-family=\"{font_family}\" font-size=\"2.2\" font-weight=\"700\" fill=\"{wall_color}\" text-anchor=\"middle\">{}</text>",
+                "{outline}<text x=\"{cx:.2}\" y=\"{:.2}\" font-family=\"{font_family}\" font-size=\"2.2\" font-weight=\"700\" fill=\"{wall_color}\" text-anchor=\"middle\">{}</text>",
                 cy - r - 1.2,
                 escaped(&tag)
             );
@@ -1266,6 +1296,9 @@ fn scaled_sheet_svg_with_overlay(
         write_sheet_discipline_overlay(&mut svg, overlay_project, discipline, &pt, mm_per_m);
     }
 
+    if crop.is_some() {
+        svg.push_str("</g>\n");
+    }
     svg.push_str("</g>\n");
 
     super::markups::write(&mut svg, bounds_source, pt, 3.0);
