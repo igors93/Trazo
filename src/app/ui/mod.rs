@@ -56,6 +56,8 @@ mod underlay;
 pub(in crate::app) use underlay::{UnderlayUiState, paint_image_underlays};
 mod updates;
 mod view;
+mod view_graphics;
+pub(in crate::app) use view_graphics::ViewsDraft;
 mod views;
 mod whatif;
 mod widgets;

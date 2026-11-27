@@ -259,7 +259,12 @@ pub fn scaled_sheet_svg_for_view(
     sheet_page: Option<(usize, usize)>,
 ) -> String {
     let base = project_on_floor(project, view.floor_id);
-    let mut themed_base = base.into_owned();
+    let mut themed_base = match base.graphics.active_view {
+        Some(active) => base
+            .for_plan_view(active)
+            .unwrap_or_else(|| base.into_owned()),
+        None => base.into_owned(),
+    };
     let multi_floor = themed_base.floors.levels.len() > 1;
     let floor_suffix = if multi_floor {
         themed_base
@@ -352,6 +357,7 @@ fn scaled_sheet_svg_with_overlay(
         "<g id=\"planta-escala\" clip-path=\"url(#sheet-viewport)\">"
     );
 
+    let terrain_start = svg.len();
     // Terrain.
     if project.category_visible(LayerCategory::Terrain)
         && let Some(terrain) = &project.terrain
@@ -371,9 +377,18 @@ fn scaled_sheet_svg_with_overlay(
         );
     }
 
+    super::view_graphics::finish_override(
+        &mut svg,
+        terrain_start,
+        project,
+        None,
+        crate::domain::graphics::StyleCategory::Terrain,
+    );
+
     // Rooms and material hatches.
     if project.category_visible(LayerCategory::Rooms) {
         for room in &project.rooms {
+            let room_start = svg.len();
             let Some(poly) = project.room_polygon(room) else {
                 continue;
             };
@@ -408,6 +423,13 @@ fn scaled_sheet_svg_with_overlay(
                     );
                 }
             }
+            super::view_graphics::finish_override(
+                &mut svg,
+                room_start,
+                project,
+                Some(crate::domain::element::Element::Room(room.id)),
+                crate::domain::graphics::StyleCategory::Rooms,
+            );
         }
     }
 
@@ -463,6 +485,7 @@ fn scaled_sheet_svg_with_overlay(
         Vec::new()
     };
 
+    let walls_start = svg.len();
     // Pass 1: outer contours.
     if project.category_visible(LayerCategory::Walls) {
         for junction in project.wall_junctions() {
@@ -536,6 +559,15 @@ fn scaled_sheet_svg_with_overlay(
         svg.push_str("</g>\n");
     }
 
+    super::view_graphics::finish_override(
+        &mut svg,
+        walls_start,
+        project,
+        None,
+        crate::domain::graphics::StyleCategory::Walls,
+    );
+    super::view_graphics::wall_overlays(&mut svg, project, &pt);
+
     // Pass 3: openings (jambs, doors, windows, passages) on top of walls.
     for &(wall_w_mm, half_w, x, y, len_mm, angle, ref openings, _) in &sheet_walls {
         if openings.is_empty() {
@@ -546,6 +578,7 @@ fn scaled_sheet_svg_with_overlay(
             "<g transform=\"translate({x:.2} {y:.2}) rotate({angle:.3})\">"
         );
         for op in openings {
+            let opening_start = svg.len();
             let half = op.width() * mm_per_m * 0.5;
             let center = op.t * len_mm;
             let left = center - half;
@@ -784,12 +817,20 @@ fn scaled_sheet_svg_with_overlay(
             if group_dash.is_some() {
                 svg.push_str("</g>\n");
             }
+            super::view_graphics::finish_override(
+                &mut svg,
+                opening_start,
+                project,
+                Some(crate::domain::element::Element::Opening(op.id)),
+                crate::domain::graphics::StyleCategory::Openings,
+            );
         }
         svg.push_str("</g>\n");
     }
 
     // Fixtures, by where they fall in the view range (T-13).
     for fixture in &project.fixtures {
+        let fixture_start = svg.len();
         if !project.category_visible(Project::fixture_category(fixture)) {
             continue;
         }
@@ -821,8 +862,16 @@ fn scaled_sheet_svg_with_overlay(
         if group.is_some() {
             svg.push_str("</g>\n");
         }
+        super::view_graphics::finish_override(
+            &mut svg,
+            fixture_start,
+            project,
+            Some(crate::domain::element::Element::Fixture(fixture.id)),
+            crate::domain::graphics::StyleCategory::Fixtures,
+        );
     }
 
+    let structure_start = svg.len();
     // Beams and labels of the formwork plan.
     if project.category_visible(LayerCategory::Structure) {
         super::conduits::write_structure(
@@ -834,6 +883,15 @@ fn scaled_sheet_svg_with_overlay(
         );
     }
 
+    super::view_graphics::finish_override(
+        &mut svg,
+        structure_start,
+        project,
+        None,
+        crate::domain::graphics::StyleCategory::Structure,
+    );
+
+    let electrical_start = svg.len();
     // Conduits and their wiring.
     if project.category_visible(LayerCategory::Electrical) {
         super::conduits::write_conduits(
@@ -845,8 +903,17 @@ fn scaled_sheet_svg_with_overlay(
         );
     }
 
+    super::view_graphics::finish_override(
+        &mut svg,
+        electrical_start,
+        project,
+        None,
+        crate::domain::graphics::StyleCategory::Electrical,
+    );
+
     // CAD Drawings.
     for drawing in &project.drawings {
+        let drawing_start = svg.len();
         if !project.is_drawing_visible(drawing) {
             continue;
         }
@@ -907,8 +974,16 @@ fn scaled_sheet_svg_with_overlay(
             svg,
             "<path d=\"{path}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{width_mm:.2}\" stroke-linejoin=\"round\" stroke-linecap=\"round\"{dash}/>"
         );
+        super::view_graphics::finish_override(
+            &mut svg,
+            drawing_start,
+            project,
+            Some(crate::domain::element::Element::Drawing(drawing.id)),
+            crate::domain::graphics::StyleCategory::Drawings,
+        );
     }
 
+    let stairs_start = svg.len();
     // Stairs, ramps, landings, railings and level transitions.
     for elem in &project.circulations {
         let geom = elem.plan_geometry();
@@ -955,6 +1030,15 @@ fn scaled_sheet_svg_with_overlay(
         }
     }
 
+    super::view_graphics::finish_override(
+        &mut svg,
+        stairs_start,
+        project,
+        None,
+        crate::domain::graphics::StyleCategory::Stairs,
+    );
+
+    let dimensions_start = svg.len();
     // Building dimension chains & associative dimensions.
     if project.category_visible(LayerCategory::Dimensions) {
         if let Some(dims) = building_dimensions(project) {
@@ -1078,6 +1162,14 @@ fn scaled_sheet_svg_with_overlay(
             }
         }
     }
+
+    super::view_graphics::finish_override(
+        &mut svg,
+        dimensions_start,
+        project,
+        None,
+        crate::domain::graphics::StyleCategory::Dimensions,
+    );
 
     // Room labels.
     if project.category_visible(LayerCategory::Rooms) {
@@ -1670,9 +1762,20 @@ pub fn scaled_sheet_item_svg(
     }
     let item = &effective;
     // Each sheet shows its own discipline (#96) with the same faded reference
-    // underlay used on screen for specialized disciplines.
-    let mut themed = project.clone();
+    // underlay used on screen for specialized disciplines. A sheet of a plan
+    // view draws that view: its floor, scale, VV, filters and template (T-14).
+    let view_id = match item.content {
+        crate::domain::sheet_set::SheetContent::PlanView { id } => Some(id),
+        _ => None,
+    };
+    let mut themed = view_id
+        .and_then(|id| project.for_plan_view(id))
+        .unwrap_or_else(|| project.clone());
+    let view_scale = view_id.map(|_| themed.sheet.scale);
     themed.sheet = item.layout.clone();
+    if let Some(scale) = view_scale {
+        themed.sheet.scale = scale;
+    }
     themed.sheet.title_block.sheet_number = item.number.clone();
     themed.sheet.title_block.revision = item.latest_revision_code().to_owned();
     let title = if item.title.trim().is_empty() {

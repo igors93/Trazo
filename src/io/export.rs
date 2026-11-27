@@ -28,6 +28,7 @@ mod csv;
 mod drawings;
 mod labels;
 pub mod sheet;
+mod view_graphics;
 
 pub use sheet::{export_scaled_pdf_for_view, export_scaled_pdf_views, export_scaled_svg_for_view};
 mod markups;

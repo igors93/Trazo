@@ -395,6 +395,12 @@ Each tab of the window keeps its own view. Every sheet in a sheet set has a disc
   - *Padrões de linha*: dashes, spaces, dots and text in paper millimetres, such as `traço 6; espaço 1; texto AF; espaço 1` for `--- AF ---` (cold water, hot water, sewage, rain, gas and electrical come ready), plus zigzag and wave lines.
   - *Linework na seleção*: a door, window, fixture or drawing printed with its own pen or pattern, or not at all (*Linha invisível*).
 - **TL** (status bar): thin lines on screen, every line one pixel wide; the sheets keep their pens.
+- **Plan views, VV, filters and view templates** (*Gráficos da vista*, or the bar at the foot of the plan):
+  - *Vistas de planta*: named views of a floor at a scale and detail level (*Baixo*, *Médio*, *Alto*). The bar at the foot of the plan picks the view shown on screen; *Planta (sem vista)* shows everything. A sheet added to the set from a view (`prancha` → `adicionar_ao_conjunto` with `vista_id`) draws that view.
+  - *Visibilidade/gráficos (VV)*: per category of the active view or of a template, visible or hidden, halftone and a highlight colour; *Ocultar/Mostrar seleção nesta vista* hides single elements in the view for good.
+  - *Filtros de vista*: up to 64 filters, each a category and a rule on a parameter (Categoria, Camada, Tipo, Nome, Material, Comprimento, Espessura, Altura, Largura, Peitoril, Área, Perímetro, Estrutural...) with one of 14 operators (equal, different, greater, contains, begins with, has a value...). In a view a filter hides what passes or draws it blue, orange or faded — for example *Material contém estrutural* to show the load-bearing walls in blue.
+  - *Modelos de vista*: a template made from a view governs its scale, detail level, view range, category VV and filters (each group can be left out). Changing the template changes the screen and the PDF of every view and sheet that follows it.
+  - **HH** hides the selection on screen only, **HI** isolates it (with its walls, doors and windows), **HR** shows everything again, **RH** reveals what is hidden, outlined in magenta, and **VV** opens the dialog. None of them changes the project.
 - **Medir** (measure, `M`): click two points to keep a measurement on screen; it never changes the project. `Esc` or **Limpar medidas** clears them.
 
 ### Sheets and views

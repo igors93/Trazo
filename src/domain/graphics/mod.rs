@@ -2,17 +2,24 @@
 //! by scale (pens 1–16), object styles (cut and projection pen, pattern and
 //! colour by category and subcategory), line patterns with text, the plan's
 //! view range (top, cut plane, bottom and view depth) and linework
-//! overrides on single elements of the view.
+//! overrides on single elements of the view. Plan views carry their own
+//! visibility and graphics (`VV`), view filters and view templates (T-14).
 
+pub mod filters;
 pub mod patterns;
 pub mod pens;
 pub mod view_range;
+pub mod views;
 
 use serde::{Deserialize, Serialize};
 
+pub use filters::{FilterOp, FilterRule, ViewFilter};
 pub use patterns::{LinePattern, PatternShape, builtin_patterns};
 pub use pens::{PEN_COUNT, PenTable, SCALE_COLUMNS, column_for, column_label};
 pub use view_range::{FloorViewRange, RangeZone, ViewRange};
+pub use views::{
+    DetailLevel, GraphicOverride, GraphicsTarget, PlanView, ResolvedView, ViewTemplate,
+};
 
 use super::{
     doc_style::DocStyle,
@@ -175,6 +182,20 @@ pub struct ProjectGraphics {
     pub floor_ranges: Vec<FloorViewRange>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub linework: Vec<Linework>,
+    /// Named plan views with their own `VV`, filters and template (T-14).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<PlanView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<ViewTemplate>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub filters: Vec<ViewFilter>,
+    /// The plan view shown on screen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_view: Option<u64>,
+    /// What the view being drawn hides and recolours; only set on the copy
+    /// a sheet is drawn from, never saved.
+    #[serde(skip)]
+    pub rendering: Option<ResolvedView>,
 }
 
 fn is_default_range(range: &ViewRange) -> bool {
@@ -503,7 +524,24 @@ impl Project {
         self.graphics
             .linework
             .retain(|_| flags.next().unwrap_or(false));
-        before - self.graphics.linework.len()
+        let mut gone = before - self.graphics.linework.len();
+        // View settings of elements that are gone go too (T-14).
+        let existing: std::collections::HashSet<Element> = self.elements().into_iter().collect();
+        for view in &mut self.graphics.views {
+            let count = view.visibility.elements.len();
+            view.visibility
+                .elements
+                .retain(|entry| existing.contains(&entry.element));
+            gone += count - view.visibility.elements.len();
+        }
+        if self
+            .graphics
+            .active_view
+            .is_some_and(|id| self.graphics.view(id).is_none())
+        {
+            self.graphics.active_view = None;
+        }
+        gone
     }
 }
 

@@ -1,0 +1,380 @@
+//! The plan view on screen (T-14): the active plan view's `VV` and filters
+//! hide what they hide, the temporary hide and isolate (`HH`, `HI`, `HR`)
+//! leave the project untouched, and reveal hidden (`RH`) shows everything
+//! with the hidden elements outlined. A small bar at the foot of the plan
+//! picks the view and holds the four controls.
+
+use std::{borrow::Cow, collections::HashSet};
+
+use eframe::egui::{self, Rect, Stroke};
+
+use super::{FloorPlanApp, canvas::ViewTransform, theme};
+use crate::domain::{element::Element, model::Project};
+
+/// What is hidden on screen only, until reset.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct TemporaryView {
+    pub hidden: HashSet<Element>,
+    /// When set, only these (and what they need) show.
+    pub isolated: Option<HashSet<Element>>,
+}
+
+impl TemporaryView {
+    pub fn is_active(&self) -> bool {
+        !self.hidden.is_empty() || self.isolated.is_some()
+    }
+}
+
+/// `elements` plus what they need to show: a room's walls, a wall's doors
+/// and windows.
+fn with_dependents(project: &Project, elements: &[Element]) -> HashSet<Element> {
+    let mut out: HashSet<Element> = elements.iter().copied().collect();
+    for element in elements {
+        match element {
+            Element::Room(id) => {
+                if let Some(room) = project.rooms.iter().find(|room| room.id == *id) {
+                    out.extend(room.wall_ids.iter().map(|wall| Element::Wall(*wall)));
+                }
+            }
+            Element::Wall(id) => {
+                out.extend(
+                    project
+                        .openings
+                        .iter()
+                        .filter(|opening| opening.wall_id == *id)
+                        .map(|opening| Element::Opening(opening.id)),
+                );
+            }
+            _ => {}
+        }
+    }
+    let walls: Vec<u64> = out
+        .iter()
+        .filter_map(|element| match element {
+            Element::Wall(id) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    out.extend(
+        project
+            .openings
+            .iter()
+            .filter(|opening| walls.contains(&opening.wall_id))
+            .map(|opening| Element::Opening(opening.id)),
+    );
+    out
+}
+
+impl FloorPlanApp {
+    /// Everything the screen leaves out: the active view's hidden elements
+    /// and the temporary hide or isolate (none while revealing).
+    pub(super) fn hidden_on_screen(&self) -> HashSet<Element> {
+        if self.reveal_hidden {
+            return HashSet::new();
+        }
+        let mut hidden = self
+            .project
+            .graphics
+            .active_view
+            .and_then(|id| self.project.resolve_view(id))
+            .map(|resolved| resolved.hidden)
+            .unwrap_or_default();
+        hidden.extend(self.temporary_view.hidden.iter().copied());
+        if let Some(kept) = &self.temporary_view.isolated {
+            hidden.extend(
+                self.project
+                    .elements()
+                    .into_iter()
+                    .filter(|element| !kept.contains(element)),
+            );
+        }
+        hidden
+    }
+
+    /// The project as the screen shows it, without what is hidden.
+    pub(super) fn apply_screen_hiding<'a>(&self, shown: Cow<'a, Project>) -> Cow<'a, Project> {
+        let hidden = self.hidden_on_screen();
+        if hidden.is_empty() {
+            return shown;
+        }
+        Cow::Owned(shown.without_elements(&hidden))
+    }
+
+    /// `HH`: hides the selection on screen, until `HR`.
+    pub(super) fn temporary_hide(&mut self) {
+        let selected = self.selected();
+        if selected.is_empty() {
+            self.message = "Selecione o que ocultar temporariamente (HH).".to_owned();
+            return;
+        }
+        self.temporary_view.hidden.extend(selected.iter().copied());
+        self.set_selection(None);
+        self.message = format!(
+            "{} elemento(s) ocultos só na tela; HR mostra de novo (o projeto não muda).",
+            selected.len()
+        );
+    }
+
+    /// `HI`: shows only the selection (with its walls, doors and windows).
+    pub(super) fn temporary_isolate(&mut self) {
+        let selected = self.selected();
+        if selected.is_empty() {
+            self.message = "Selecione o que isolar (HI).".to_owned();
+            return;
+        }
+        self.temporary_view.isolated = Some(with_dependents(&self.project, &selected));
+        self.message = "Só a seleção na tela; HR mostra tudo de novo.".to_owned();
+    }
+
+    /// `HR`: undoes the temporary hide and isolate.
+    pub(super) fn temporary_reset(&mut self) {
+        self.temporary_view = TemporaryView::default();
+        self.message = "Ocultar/isolar temporário desfeito.".to_owned();
+    }
+
+    /// `RH`: shows the hidden elements, outlined, to bring them back.
+    pub(super) fn toggle_reveal_hidden(&mut self) {
+        self.reveal_hidden = !self.reveal_hidden;
+        self.message = if self.reveal_hidden {
+            "Revelando ocultos (contorno magenta); selecione e use Mostrar na vista para trazê-los de volta."
+        } else {
+            "Ocultos escondidos de novo."
+        }
+        .to_owned();
+    }
+
+    /// Brings the selection back in the active view (and the temporary one).
+    pub(super) fn unhide_selection(&mut self) {
+        let selected = self.selected();
+        for element in &selected {
+            self.temporary_view.hidden.remove(element);
+        }
+        let Some(view) = self.project.graphics.active_view else {
+            return;
+        };
+        let previous = self.project.clone();
+        let mut changed = false;
+        for element in selected {
+            let current = self
+                .project
+                .graphics
+                .view(view)
+                .and_then(|v| v.visibility.elements.iter().find(|e| e.element == element))
+                .cloned();
+            if let Some(entry) = current
+                && !entry.visible
+            {
+                changed |= self
+                    .project
+                    .graphics
+                    .set_element_graphics(view, element, true, entry.graphics)
+                    .is_ok();
+            }
+        }
+        if changed && self.record_change(previous) {
+            self.message = "Elementos mostrados de novo na vista.".to_owned();
+        }
+    }
+
+    /// Hides the selection in the active view for good (saved).
+    pub(super) fn hide_selection_in_view(&mut self) {
+        let Some(view) = self.project.graphics.active_view else {
+            self.message = "Ative uma vista de planta para ocultar nela.".to_owned();
+            return;
+        };
+        let selected = self.selected();
+        if selected.is_empty() {
+            return;
+        }
+        let previous = self.project.clone();
+        for element in &selected {
+            let _ = self.project.graphics.set_element_graphics(
+                view,
+                *element,
+                false,
+                Default::default(),
+            );
+        }
+        if self.record_change(previous) {
+            self.set_selection(None);
+            self.message = format!("{} elemento(s) ocultos nesta vista.", selected.len());
+        }
+    }
+
+    /// Shows plan view `id` (or the plain plan, `None`): its floor comes up.
+    pub(super) fn activate_plan_view(&mut self, id: Option<u64>) -> Result<String, String> {
+        let floor = match id {
+            Some(id) => {
+                let view = self
+                    .project
+                    .graphics
+                    .view(id)
+                    .ok_or("Vista não encontrada.")?;
+                view.floor_id
+            }
+            None => None,
+        };
+        self.project.graphics.active_view = id;
+        if let Some(floor) = floor
+            && self.project.floors.active_floor_id != Some(floor)
+            && self
+                .project
+                .floors
+                .levels
+                .iter()
+                .any(|level| level.id == floor)
+        {
+            self.project.switch_floor(floor)?;
+            self.active_tab_floor_id = Some(floor);
+            self.set_selection(None);
+        }
+        self.mark_edited_outside_history();
+        Ok(match id {
+            Some(id) => format!(
+                "Vista \"{}\" na tela.",
+                self.project
+                    .graphics
+                    .view(id)
+                    .map(|view| view.name.clone())
+                    .unwrap_or_default()
+            ),
+            None => "Planta sem vista: tudo visível.".to_owned(),
+        })
+    }
+
+    /// While revealing, the elements hidden in the view are outlined.
+    pub(super) fn paint_revealed_hidden(&self, painter: &egui::Painter, view: ViewTransform) {
+        if !self.reveal_hidden {
+            return;
+        }
+        let mut hidden = self
+            .project
+            .graphics
+            .active_view
+            .and_then(|id| self.project.resolve_view(id))
+            .map(|resolved| resolved.hidden)
+            .unwrap_or_default();
+        hidden.extend(self.temporary_view.hidden.iter().copied());
+        let magenta = egui::Color32::from_rgb(200, 40, 160);
+        for element in hidden {
+            let Some(outline) = self.project.element_outline(element) else {
+                continue;
+            };
+            let points: Vec<egui::Pos2> =
+                outline.iter().map(|point| view.to_screen(*point)).collect();
+            if points.len() >= 2 {
+                painter.add(egui::Shape::closed_line(points, Stroke::new(1.6, magenta)));
+            }
+        }
+        painter.rect_stroke(
+            view.rect.shrink(2.0),
+            0.0,
+            Stroke::new(3.0, magenta),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    /// The bar at the foot of the plan: the view, `HH`, `HI`, `HR`, `RH`.
+    pub(super) fn view_control_bar(&mut self, ui: &egui::Ui, rect: Rect) {
+        let names: Vec<(u64, String)> = self
+            .project
+            .graphics
+            .views
+            .iter()
+            .map(|view| (view.id, view.name.clone()))
+            .collect();
+        let active = self.project.graphics.active_view;
+        let mut pick: Option<Option<u64>> = None;
+        let mut command: Option<&str> = None;
+        egui::Area::new(egui::Id::unique("trazo_view_control_bar"))
+            .fixed_pos(rect.left_bottom() + egui::vec2(10.0, -58.0))
+            .order(egui::Order::Middle)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style())
+                    .inner_margin(egui::Margin::symmetric(6, 3))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            let label = active
+                                .and_then(|id| names.iter().find(|(v, _)| *v == id))
+                                .map(|(_, name)| name.clone())
+                                .unwrap_or_else(|| "Planta (sem vista)".to_owned());
+                            egui::ComboBox::from_id_salt("active_plan_view")
+                                .width(150.0)
+                                .selected_text(egui::RichText::new(label).size(11.5))
+                                .show_ui(ui, |ui| {
+                                    if ui
+                                        .selectable_label(active.is_none(), "Planta (sem vista)")
+                                        .clicked()
+                                    {
+                                        pick = Some(None);
+                                    }
+                                    for (id, name) in &names {
+                                        if ui.selectable_label(active == Some(*id), name).clicked()
+                                        {
+                                            pick = Some(Some(*id));
+                                        }
+                                    }
+                                });
+                            for (code, tip) in [
+                                ("HH", "Ocultar a seleção só na tela"),
+                                ("HI", "Isolar a seleção só na tela"),
+                                ("HR", "Desfazer ocultar/isolar temporário"),
+                                ("RH", "Revelar elementos ocultos"),
+                                ("VV", "Visibilidade/gráficos da vista"),
+                            ] {
+                                let on = match code {
+                                    "HR" => self.temporary_view.is_active(),
+                                    "RH" => self.reveal_hidden,
+                                    _ => false,
+                                };
+                                let text =
+                                    egui::RichText::new(code).size(11.0).strong().color(if on {
+                                        theme::ACCENT_TEXT
+                                    } else {
+                                        theme::TEXT_2
+                                    });
+                                if ui.small_button(text).on_hover_text(tip).clicked() {
+                                    command = Some(code);
+                                }
+                            }
+                        });
+                    });
+            });
+        if let Some(choice) = pick {
+            match self.activate_plan_view(choice) {
+                Ok(message) | Err(message) => self.message = message,
+            }
+        }
+        match command {
+            Some("HH") => self.temporary_hide(),
+            Some("HI") => self.temporary_isolate(),
+            Some("HR") => self.temporary_reset(),
+            Some("RH") => self.toggle_reveal_hidden(),
+            Some("VV") => self.active_doc_dialog = super::DocDialog::Graphics,
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::geometry::Point;
+
+    #[test]
+    fn isolating_a_room_keeps_its_walls_doors_and_windows() {
+        let mut project = Project::default();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Quarto")
+            .unwrap();
+        let wall = project.rooms[0].wall_ids[0];
+        let door = project
+            .add_opening(wall, crate::domain::model::OpeningKind::Door, 0.5)
+            .unwrap();
+        let kept = with_dependents(&project, &[Element::Room(project.rooms[0].id)]);
+        assert!(kept.contains(&Element::Wall(wall)));
+        assert!(kept.contains(&Element::Opening(door)));
+        assert_eq!(kept.len(), 1 + 4 + 1);
+    }
+}

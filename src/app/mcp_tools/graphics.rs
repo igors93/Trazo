@@ -54,6 +54,10 @@ impl FloorPlanApp {
         let action = text(args, "acao")
             .unwrap_or_else(|| "listar".to_owned())
             .to_lowercase();
+        // Plan views, VV, filters and view templates (T-14).
+        if let Some(result) = self.view_graphics_action(&action, args) {
+            return result;
+        }
         match action.as_str() {
             "listar" => Ok(self.graphics_listing()),
             "pena" => {
@@ -180,7 +184,7 @@ impl FloorPlanApp {
                 })
             }
             _ => Err(
-                "Informe 'acao': listar, pena, estilo_objeto, padrao_linha, remover_padrao, intervalo_vista, linework ou remover_linework."
+                "Informe 'acao': listar, pena, estilo_objeto, padrao_linha, remover_padrao, intervalo_vista, linework, remover_linework, vistas, criar_vista, editar_vista, remover_vista, ativar_vista, vv_categoria, vv_elemento, criar_filtro, remover_filtro, aplicar_filtro, criar_modelo, aplicar_modelo, incluir_no_modelo ou remover_modelo."
                     .to_owned(),
             ),
         }

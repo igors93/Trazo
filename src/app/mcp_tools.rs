@@ -38,6 +38,7 @@ mod tabs;
 mod terrain;
 #[cfg(test)]
 mod tests;
+mod view_graphics;
 
 use crate::{
     domain::{geometry::format_meters, model::Project},

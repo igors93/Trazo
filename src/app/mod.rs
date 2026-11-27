@@ -26,6 +26,7 @@ mod ui;
 #[cfg(test)]
 mod ui_tests;
 mod undo;
+mod view_controls;
 mod viewport;
 
 use std::path::PathBuf;
@@ -223,6 +224,12 @@ pub struct FloorPlanApp {
     thin_lines: bool,
     /// What the view graphics dialog is typing (T-13).
     graphics_draft: ui::GraphicsDraft,
+    /// Hidden or isolated on screen only, until `HR` (T-14).
+    temporary_view: view_controls::TemporaryView,
+    /// `RH`: the hidden elements shown outlined (T-14).
+    reveal_hidden: bool,
+    /// What the views, VV and filters sections are typing (T-14).
+    views_draft: ui::ViewsDraft,
     show_browser: bool,
     show_properties: bool,
     show_help: bool,

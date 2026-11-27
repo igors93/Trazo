@@ -55,11 +55,14 @@ impl FloorPlanApp {
                     ui,
                     Icon::Layers,
                     "Gráficos da vista",
-                    "Intervalo de vista, estilos de objeto, penas por escala, padrões de linha e linework das pranchas.",
+                    "Vistas de planta com visibilidade/gráficos (VV), filtros e modelos; intervalo de vista, estilos de objeto, penas, padrões e linework das pranchas.",
                 );
                 egui::ScrollArea::vertical()
                     .max_height(420.0)
                     .show(ui, |ui| {
+                        self.plan_views_section(ui);
+                        self.visibility_section(ui);
+                        self.filters_section(ui);
                         self.view_range_section(ui);
                         self.object_styles_section(ui);
                         self.pens_section(ui);

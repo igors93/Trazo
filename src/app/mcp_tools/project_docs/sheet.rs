@@ -75,8 +75,16 @@ impl FloorPlanApp {
             }
             "adicionar_ao_conjunto" => {
                 let title = text(args, "titulo").unwrap_or_else(|| "Planta Baixa".to_owned());
+                // A sheet of a plan view draws that view (T-14).
+                let view = super::super::optional_count(args, "vista_id")?;
+                if let Some(id) = view
+                    && self.project.graphics.view(id).is_none()
+                {
+                    return Err(format!("Vista {id} não existe; veja graficos_vista › vistas."));
+                }
+                let content = view.map_or(SheetContent::FloorPlan, |id| SheetContent::PlanView { id });
                 self.apply_change(None, |project| {
-                    let id = project.sheet_set.add_sheet(&title, SheetContent::FloorPlan, &project.sheet);
+                    let id = project.sheet_set.add_sheet(&title, content, &project.sheet);
                     if let Some(sheet) = project.sheet_set.sheets.iter_mut().find(|s| s.id == id) {
                         sheet.discipline = crate::domain::discipline::Discipline::Architecture;
                     }

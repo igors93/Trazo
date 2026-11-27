@@ -151,7 +151,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Adicionar **Line Patterns** editáveis (traços, pontos, ondas, zigue-zague e texto em mm de papel, ex.: `--- AF ---`, `--- ESG ---`) e ferramenta **Linework (`LW`)** para sobrescrever o estilo de uma aresta individual na vista (inclusive `<Linha invisível>`).
   - **Critério de pronto:** mesma planta impressa em 1:50 e 1:100 respeita a tabela de penas por escala; `ViewRange` controla corretamente o que aparece acima/abaixo do plano de corte.
 
-- [ ] **T-14 · Visibility/Graphics Overrides (`VV`), Filtros de Vista, View Templates e Hide/Isolate Temporário** *(Tamanho: M)*
+- [x] **T-14 · Visibility/Graphics Overrides (`VV`), Filtros de Vista, View Templates e Hide/Isolate Temporário** *(Tamanho: M)*
   - **Ref. BIMCraft:** `crates/core/src/graphics.rs`, `ui-egui/src/{graphics.rs, templates.rs, halftone.rs}`.
   - **O que implementar:**
     - Dialog `VV` por vista controlando visibilidade, cor/pena/padrão de corte e projeção, halftone (%) e transparência por categoria, subcategoria e por elemento individual.

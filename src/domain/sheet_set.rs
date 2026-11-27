@@ -68,6 +68,10 @@ pub enum SheetContent {
     Detail {
         id: u64,
     },
+    /// A plan view with its own VV, filters and template (T-14).
+    PlanView {
+        id: u64,
+    },
 }
 
 impl SheetContent {
@@ -77,6 +81,7 @@ impl SheetContent {
             Self::Section { .. } => "Corte",
             Self::Elevation { .. } => "Fachada",
             Self::Detail { .. } => "Detalhamento",
+            Self::PlanView { .. } => "Vista de planta",
         }
     }
 }

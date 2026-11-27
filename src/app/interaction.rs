@@ -197,6 +197,12 @@ impl FloorPlanApp {
     /// modified from a specialized discipline tab (e.g. Structure or Electrical),
     /// and hidden structural/electrical elements cannot be picked in Visão geral.
     fn pick(&self, point: Point) -> Option<Selection> {
+        // What the view or a temporary hide leaves out cannot be picked (T-14).
+        let hidden = self.hidden_on_screen();
+        self.pick_any(point).filter(|item| !hidden.contains(item))
+    }
+
+    fn pick_any(&self, point: Point) -> Option<Selection> {
         let pick_fixture = || {
             self.project
                 .fixture_at_in_discipline(point, self.discipline)
@@ -622,6 +628,8 @@ impl FloorPlanApp {
             self.project
                 .for_view(self.discipline, &self.active_hidden_layers)
         };
+        // The active plan view's VV and filters, and HH/HI (T-14).
+        let shown = self.apply_screen_hiding(shown);
         canvas::paint(
             &painter,
             view,
@@ -644,6 +652,7 @@ impl FloorPlanApp {
         if let Some(first) = thin_from {
             super::listening_dimensions::thin_shapes_since(ui.ctx(), painter.layer_id(), first);
         }
+        self.paint_revealed_hidden(&painter, view);
         self.paint_xrefs_overlay(&painter, view);
         self.paint_compare_overlay(&painter, view);
         if focused {
@@ -911,6 +920,7 @@ impl FloorPlanApp {
         }
 
         self.canvas_navigation(ui, navigation);
+        self.view_control_bar(ui, rect);
 
         if response.secondary_clicked() {
             let point = response
