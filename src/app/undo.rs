@@ -54,6 +54,7 @@ impl FloorPlanApp {
         self.project.prune_groups();
         self.project.prune_conduits();
         self.project.prune_structure();
+        self.project.prune_linework();
         let edited = previous != self.project;
         if let Err(error) = self.project.settle_constraints(&previous) {
             self.project = previous;

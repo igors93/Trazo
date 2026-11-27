@@ -143,7 +143,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Desenhar régua graduada dinâmica junto à linha sendo traçada, com arco de ângulo no vértice e guias magnéticas inteligentes (5°/15°/30°/45°/90°, paralelo e perpendicular a segmentos vizinhos).
   - **Critério de pronto:** editar uma cota de 3,00 m para 3,50 m desloca a parede e preserva junções; cadeia `EQ` redistribui divisórias igualmente após mover a parede externa.
 
-- [ ] **T-13 · Hierarquia Gráfica Profissional: `View Range` (4 planos), `Object Styles`, `Line Weights` (Penas 1–16) e `Linework` (`LW`)** *(Tamanho: M)*
+- [x] **T-13 · Hierarquia Gráfica Profissional: `View Range` (4 planos), `Object Styles`, `Line Weights` (Penas 1–16) e `Linework` (`LW`)** *(Tamanho: M)*
   - **Ref. BIMCraft:** `crates/core/src/view_range.rs`, `styles.rs`, `pen.rs`, `lines.rs`.
   - **O que implementar:**
     - Introduzir `ViewRange` por vista de planta (`Top`, `Cut Plane` 1,20 m padrão, `Bottom`, `View Depth`) dividindo o desenho em projeção acima do corte (tracejada, ex.: telhados/vigas), corte (poché), projeção abaixo e profundidade em halftone.

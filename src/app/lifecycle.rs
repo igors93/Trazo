@@ -113,6 +113,8 @@ impl FloorPlanApp {
             ortho_enabled: preferences.ortho_enabled,
             angle_guides_enabled: preferences.angle_guides,
             dimension_edit: None,
+            thin_lines: false,
+            graphics_draft: Default::default(),
             show_browser: preferences.show_browser,
             show_properties: preferences.show_properties,
             show_help: false,

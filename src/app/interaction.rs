@@ -612,6 +612,9 @@ impl FloorPlanApp {
         // furniture like stoves, beds or tables) behind the contrast veil.
         let focused = self.discipline.focus().is_some();
         let linked_dimensions = self.linked_dimensions();
+        let thin_from = self
+            .thin_lines
+            .then(|| super::listening_dimensions::next_shape_index(ui.ctx(), painter.layer_id()));
         let shown = if focused {
             self.project
                 .for_underlay(self.discipline, &self.active_hidden_layers)
@@ -638,6 +641,9 @@ impl FloorPlanApp {
             },
         );
         drop(shown);
+        if let Some(first) = thin_from {
+            super::listening_dimensions::thin_shapes_since(ui.ctx(), painter.layer_id(), first);
+        }
         self.paint_xrefs_overlay(&painter, view);
         self.paint_compare_overlay(&painter, view);
         if focused {

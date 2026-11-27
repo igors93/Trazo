@@ -119,6 +119,16 @@ Clique para ver como conectar uma IA."
                 }
                 if toggle_pill(
                     ui,
+                    "TL",
+                    self.thin_lines,
+                    "Linhas finas na tela: todas as linhas com 1 px; as pranchas mantêm as penas",
+                )
+                .clicked()
+                {
+                    self.toggle_thin_lines();
+                }
+                if toggle_pill(
+                    ui,
                     "Guias",
                     self.angle_guides_enabled,
                     "Guias angulares 5°/15°/30°/45°/90°, paralelas e perpendiculares, com régua (F9)",

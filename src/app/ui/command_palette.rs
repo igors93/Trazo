@@ -312,6 +312,14 @@ impl FloorPlanApp {
             },
             PaletteItem {
                 category: "Documentação",
+                label: "Gráficos da vista (penas, estilos, intervalo)".to_owned(),
+                shortcut: "",
+                keywords: "view range intervalo corte penas line weights object styles estilos padroes linework tl",
+                icon: Icon::Layers,
+                action: PaletteAction::Dialog(DocDialog::Graphics),
+            },
+            PaletteItem {
+                category: "Documentação",
                 label: "Cotas associativas".to_owned(),
                 shortcut: "",
                 keywords: "dimensions cotas medidas",

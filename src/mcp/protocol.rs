@@ -1260,6 +1260,37 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "graficos_vista",
+            title: "Gráficos da vista: penas, estilos, padrões e intervalo",
+            description: "Hierarquia gráfica das pranchas (T-13). listar mostra as 16 penas por escala (1:10 a 1:500), as penas de corte e projeção de cada categoria, os padrões de linha (inclusive com texto, como --- AF ---) e o intervalo de vista. pena muda a espessura de uma pena numa escala; estilo_objeto escolhe pena de corte/projeção, padrão e cor de uma categoria (ou subcategoria; limpar volta ao padrão); padrao_linha cria um padrão a partir de \"traço 6; espaço 1; texto AF; espaço 1\" (também ponto, zigue-zague, ondas); intervalo_vista define superior, corte (1,20 m), inferior e profundidade do pavimento ou do projeto: janelas e objetos acima do corte saem tracejados, abaixo do piso esmaecidos; linework desenha um elemento com outra pena, outro padrão ou invisível.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["listar", "pena", "estilo_objeto", "padrao_linha", "remover_padrao", "intervalo_vista", "linework", "remover_linework"], "description": "O que fazer; padrão listar." },
+                "pena": integer("Número da pena (1 a 16; 0 é a linha fina) para pena ou linework."),
+                "escala": string("Para pena: escala da coluna (\"1:100\" ou 100)."),
+                "espessura_mm": number("Para pena: espessura no papel em mm."),
+                "categoria": string("Para estilo_objeto: paredes, esquadrias, comodos, hachuras, mobiliario, desenhos, cotas, anotacoes, estrutura, eletrica, hidrossanitario, terreno ou escadas."),
+                "subcategoria": string("Para estilo_objeto (opcional): subcategoria, ex.: Vidro."),
+                "pena_corte": integer("Para estilo_objeto: pena do que é cortado."),
+                "pena_projecao": integer("Para estilo_objeto: pena do que é visto em projeção."),
+                "padrao": string("Nome do padrão de linha (estilo_objeto ou linework)."),
+                "cor": string("Para estilo_objeto: cor #rrggbb."),
+                "limpar": boolean("Para estilo_objeto: volta a categoria ao padrão."),
+                "nome": string("Para padrao_linha ou remover_padrao: nome do padrão."),
+                "especificacao": string("Para padrao_linha: partes separadas por ';' (traço N, espaço N, ponto, texto XX, zigue-zague N, ondas N), em mm no papel."),
+                "pavimento_id": integer("Para intervalo_vista (opcional): pavimento; sem ele vale para o projeto."),
+                "predefinido": { "type": "string", "enum": ["planta", "forro"], "description": "Para intervalo_vista: parte da planta (corte 1,20 m) ou do forro refletido (corte 2,30 m olhando para cima)." },
+                "superior": number("Para intervalo_vista: plano superior em m acima do piso."),
+                "corte": number("Para intervalo_vista: plano de corte em m (padrão 1,20)."),
+                "inferior": number("Para intervalo_vista: plano inferior em m (padrão 0)."),
+                "profundidade": number("Para intervalo_vista: profundidade da vista em m (padrão -0,30)."),
+                "id": integer("Para linework/remover_linework: id do elemento."),
+                "invisivel": boolean("Para linework: true não desenha o elemento (<Linha invisível>)."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "circulacao",
             title: "Circulação vertical e desníveis",
             description: "Lista, adiciona, edita ou remove escadas, rampas, patamares, guarda-corpos e desníveis. Editar mantém o id e permite mudar origem, rotação e medidas, com verificações de Blondel e inclinação.",
@@ -1520,7 +1551,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 70);
+        assert_eq!(tools.len(), 71);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -1601,7 +1632,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 70);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 71);
     }
 }
 

@@ -296,7 +296,11 @@ fn scaled_sheet_svg_with_overlay(
     focused_overlay: Option<(&Project, Discipline)>,
 ) -> String {
     let layout = &project.sheet;
-    let doc_style = &project.doc_style;
+    // Pens follow the scale through the pen table and object styles (T-13).
+    let scaled_style = project
+        .graphics
+        .scaled_doc_style(&project.doc_style, layout.scale);
+    let doc_style = &scaled_style;
     let wall_color = doc_style.wall_color();
     let opening_color = doc_style.opening_color();
     let dim_color = doc_style.dimension_color();
@@ -553,6 +557,29 @@ fn scaled_sheet_svg_with_overlay(
                     -half_w
                 );
             }
+            let linework = project
+                .graphics
+                .linework_for(crate::domain::element::Element::Opening(op.id));
+            if linework.is_some_and(|line| line.invisible) {
+                continue;
+            }
+            // A window above the cut plane is seen from below: dashed (T-13).
+            let above = matches!(
+                project.opening_range_zone(op),
+                crate::domain::graphics::RangeZone::Above
+                    | crate::domain::graphics::RangeZone::Hidden
+            );
+            let pattern_dash = linework
+                .and_then(|line| line.pattern.as_deref())
+                .and_then(|name| project.graphics.pattern(name))
+                .and_then(|pattern| pattern.dasharray());
+            let group_dash = pattern_dash.or_else(|| above.then(|| "1.20 0.80".to_owned()));
+            if let Some(dash) = &group_dash {
+                let _ = writeln!(
+                    svg,
+                    "<g stroke-dasharray=\"{dash}\" data-intervalo-vista=\"acima\">"
+                );
+            }
             match op.kind {
                 OpeningKind::Door | OpeningKind::Gate => {
                     use crate::domain::openings::DoorType;
@@ -754,16 +781,46 @@ fn scaled_sheet_svg_with_overlay(
                     }
                 }
             }
+            if group_dash.is_some() {
+                svg.push_str("</g>\n");
+            }
         }
         svg.push_str("</g>\n");
     }
 
-    // Fixtures.
+    // Fixtures, by where they fall in the view range (T-13).
     for fixture in &project.fixtures {
         if !project.category_visible(Project::fixture_category(fixture)) {
             continue;
         }
+        let linework = project
+            .graphics
+            .linework_for(crate::domain::element::Element::Fixture(fixture.id));
+        if linework.is_some_and(|line| line.invisible) {
+            continue;
+        }
+        let pattern_dash = linework
+            .and_then(|line| line.pattern.as_deref())
+            .and_then(|name| project.graphics.pattern(name))
+            .and_then(|pattern| pattern.dasharray());
+        let group = match project.fixture_range_zone(fixture) {
+            crate::domain::graphics::RangeZone::Hidden => continue,
+            crate::domain::graphics::RangeZone::Above => Some(format!(
+                "<g stroke-dasharray=\"{}\" data-intervalo-vista=\"acima\">",
+                pattern_dash.as_deref().unwrap_or("1.50 1.00")
+            )),
+            crate::domain::graphics::RangeZone::Depth => {
+                Some("<g opacity=\"0.45\" data-intervalo-vista=\"profundidade\">".to_owned())
+            }
+            _ => pattern_dash.map(|dash| format!("<g stroke-dasharray=\"{dash}\">")),
+        };
+        if let Some(open) = &group {
+            let _ = writeln!(svg, "{open}");
+        }
         write_sheet_fixture(&mut svg, fixture, &pt, mm_per_m);
+        if group.is_some() {
+            svg.push_str("</g>\n");
+        }
     }
 
     // Beams and labels of the formwork plan.
@@ -811,9 +868,39 @@ fn scaled_sheet_svg_with_overlay(
                 .map(|l| l.hex_color())
                 .unwrap_or_else(|| wall_color.to_owned())
         };
-        let width_mm = layer.map(|l| l.line_weight_mm).unwrap_or(0.20);
-        let dash = layer
-            .and_then(|l| l.line_type.svg_dasharray_mm())
+        // Linework (T-13): its own pen, its own pattern or not drawn at all.
+        let linework = project
+            .graphics
+            .linework_for(crate::domain::element::Element::Drawing(drawing.id));
+        if linework.is_some_and(|line| line.invisible) {
+            continue;
+        }
+        let width_mm = linework
+            .and_then(|line| line.pen)
+            .map(|pen| project.graphics.pens.width(pen, layout.scale.denominator()))
+            .or_else(|| layer.map(|l| l.line_weight_mm))
+            .unwrap_or(0.20);
+        if let Some(pattern) = linework
+            .and_then(|line| line.pattern.as_deref())
+            .and_then(|name| project.graphics.pattern(name))
+            .filter(|pattern| {
+                pattern.has_text()
+                    || pattern.shape != crate::domain::graphics::PatternShape::Straight
+            })
+        {
+            let paper: Vec<(f64, f64)> = outline.iter().map(|corner| pt(*corner)).collect();
+            svg.push_str(&pattern.svg_along(&paper, width_mm, &color, &font_family));
+            continue;
+        }
+        let dash = linework
+            .and_then(|line| line.pattern.as_deref())
+            .and_then(|name| project.graphics.pattern(name))
+            .map(|pattern| pattern.dasharray())
+            .unwrap_or_else(|| {
+                layer
+                    .and_then(|l| l.line_type.svg_dasharray_mm())
+                    .map(str::to_owned)
+            })
             .map(|d| format!(" stroke-dasharray=\"{d}\""))
             .unwrap_or_default();
         let _ = writeln!(

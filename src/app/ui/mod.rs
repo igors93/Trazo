@@ -17,6 +17,8 @@ mod ergonomics;
 mod floors;
 mod foundations;
 mod frames;
+mod graphics;
+pub(in crate::app) use graphics::GraphicsDraft;
 mod grid;
 mod header;
 mod help_panel;
@@ -148,6 +150,7 @@ impl FloorPlanApp {
         self.connect_dialog(&context);
         self.layers_dialog(&context);
         self.dimensions_dialog(&context);
+        self.graphics_dialog(&context);
         self.notes_dialog(&context);
         self.markups_dialog(&context);
         self.sheet_dialog(&context);

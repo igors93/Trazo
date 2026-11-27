@@ -22,6 +22,7 @@ mod electrical;
 mod exporting;
 #[cfg(test)]
 mod gate_tests;
+mod graphics;
 mod markups;
 mod openings_fixtures;
 mod paths;
@@ -270,6 +271,7 @@ impl FloorPlanApp {
             "acabamentos" => self.tool_finishes(args),
             "terreno" => self.tool_site(args),
             "cotas" => self.tool_dimensions(args),
+            "graficos_vista" => self.tool_view_graphics(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

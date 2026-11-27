@@ -207,6 +207,14 @@ pub struct Project {
     )]
     pub construction: super::construction::ConstructionPlan,
 
+    /// Pens by scale, object styles, line patterns, the plan's view range
+    /// and linework overrides (T-13).
+    #[serde(
+        default,
+        skip_serializing_if = "super::graphics::ProjectGraphics::is_default"
+    )]
+    pub graphics: super::graphics::ProjectGraphics,
+
     next_id: u64,
 }
 
@@ -293,6 +301,7 @@ impl Default for Project {
             plumbing: super::plumbing::PlumbingSettings::default(),
             construction: super::construction::ConstructionPlan::default(),
 
+            graphics: super::graphics::ProjectGraphics::default(),
             next_id: 1,
         }
     }
@@ -1834,6 +1843,8 @@ impl Project {
                 "{dissolved} grupos sem elementos suficientes foram desfeitos."
             ));
         }
+        self.graphics.sanitize();
+        self.prune_linework();
         let dropped = self.prune_constraints();
         if dropped > 0 {
             warnings.push(format!(

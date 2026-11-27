@@ -25,6 +25,7 @@ pub mod floors;
 pub mod foundations;
 pub mod frame2d;
 pub mod geometry;
+pub mod graphics;
 pub mod grid_analysis;
 pub mod guid;
 pub mod hatch;

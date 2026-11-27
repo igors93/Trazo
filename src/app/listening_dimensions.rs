@@ -187,6 +187,18 @@ impl FloorPlanApp {
         }
     }
 
+    /// Thin lines (`TL`): every line on the plan one pixel wide, to judge a
+    /// dense drawing; the sheets keep their pens (T-13).
+    pub(super) fn toggle_thin_lines(&mut self) {
+        self.thin_lines = !self.thin_lines;
+        self.message = if self.thin_lines {
+            "Linhas finas na tela: todas as linhas com 1 px (as pranchas mantêm as penas)."
+        } else {
+            "Linhas finas desligadas: a tela volta às espessuras."
+        }
+        .to_owned();
+    }
+
     /// The magnetic drafting guides and the ruler while drawing (F9).
     pub(super) fn toggle_angle_guides(&mut self) {
         self.angle_guides_enabled = !self.angle_guides_enabled;
@@ -244,4 +256,35 @@ mod tests {
         assert_eq!(parse_metres("abc"), None);
         assert_eq!(parse_metres("-2"), None);
     }
+}
+
+/// Where the next shape of `layer` will go, to thin what follows.
+pub(super) fn next_shape_index(ctx: &egui::Context, layer: egui::LayerId) -> usize {
+    ctx.graphics_mut(|graphics| graphics.entry(layer).next_idx().0)
+}
+
+/// Makes every line painted on `layer` since `first` at most 1 px wide.
+pub(super) fn thin_shapes_since(ctx: &egui::Context, layer: egui::LayerId, first: usize) {
+    fn thin(shape: &mut egui::Shape) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter_mut().for_each(thin),
+            egui::Shape::LineSegment { stroke, .. } => stroke.width = stroke.width.min(1.0),
+            egui::Shape::Path(path) => path.stroke.width = path.stroke.width.min(1.0),
+            egui::Shape::Rect(rect) => rect.stroke.width = rect.stroke.width.min(1.0),
+            egui::Shape::Circle(circle) => circle.stroke.width = circle.stroke.width.min(1.0),
+            egui::Shape::Ellipse(ellipse) => ellipse.stroke.width = ellipse.stroke.width.min(1.0),
+            egui::Shape::QuadraticBezier(curve) => curve.stroke.width = curve.stroke.width.min(1.0),
+            egui::Shape::CubicBezier(curve) => curve.stroke.width = curve.stroke.width.min(1.0),
+            _ => {}
+        }
+    }
+    ctx.graphics_mut(|graphics| {
+        let list = graphics.entry(layer);
+        let end = list.next_idx().0;
+        for index in first..end {
+            list.mutate_shape(egui::layers::ShapeIdx(index), |clipped| {
+                thin(&mut clipped.shape)
+            });
+        }
+    });
 }

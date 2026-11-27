@@ -388,6 +388,13 @@ Each tab of the window keeps its own view. Every sheet in a sheet set has a disc
 - **Texts and symbols:** notes, leaders, callouts, north arrow, level marks, slope and entry arrows.
 - **Hatches** by material, with exact clipping on screen and in vector export.
 - **Layers** (*Camadas*) with colour, line weight, line type, visibility and lock.
+- **Gráficos da vista** (*Documentação* tab): the graphic hierarchy of the sheets.
+  - *Intervalo de vista* of the active floor, in metres from the floor: top (3.30), cut plane (1.20), bottom (0) and view depth (−0.30). What the cut crosses is drawn cut; windows with a sill above the cut, the water tank and wall lights are seen from below and drawn dashed; footings and pile caps below the floor are faded; anything outside is left out.
+  - *Estilos de objeto*: the cut and projection pen and the line pattern of each category (walls, doors and windows, hatches, dimensions...).
+  - *Penas por escala*: sixteen pens with their own width at 1:10, 1:20, 1:25, 1:50, 1:75, 1:100, 1:200 and 1:500; the same plan printed at 1:50 and at 1:100 uses the same pens at the width of each scale. Pen 0 is the hairline.
+  - *Padrões de linha*: dashes, spaces, dots and text in paper millimetres, such as `traço 6; espaço 1; texto AF; espaço 1` for `--- AF ---` (cold water, hot water, sewage, rain, gas and electrical come ready), plus zigzag and wave lines.
+  - *Linework na seleção*: a door, window, fixture or drawing printed with its own pen or pattern, or not at all (*Linha invisível*).
+- **TL** (status bar): thin lines on screen, every line one pixel wide; the sheets keep their pens.
 - **Medir** (measure, `M`): click two points to keep a measurement on screen; it never changes the project. `Esc` or **Limpar medidas** clears them.
 
 ### Sheets and views
@@ -453,7 +460,7 @@ Each tab of the window keeps its own view. Every sheet in a sheet set has a disc
 | `Ctrl+G` / `Ctrl+Shift+G` / `Ctrl`+click | Group, ungroup, pick one member of a group |
 | `Esc` | Cancel the current action, or clear the selection |
 | `F` | Zoom to fit the whole plan |
-| `F3` / `F7` / `F8` | Snapping, grid, ortho mode |
+| `F3` / `F7` / `F8` / `F9` | Snapping, grid, ortho mode, angle guides and ruler |
 | `F1` | Shortcuts and quick guide |
 | Mouse wheel / middle button / right button | Zoom at the cursor / pan / context menu |
 

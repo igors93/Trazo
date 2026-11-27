@@ -933,6 +933,21 @@ impl FloorPlanApp {
                     self.active_doc_dialog = super::super::DocDialog::Layers;
                 }
             });
+            ribbon_stack(ui, |ui| {
+                if tip(
+                    ribbon_small(
+                        ui,
+                        Icon::Layers,
+                        "Gráficos da vista",
+                        self.active_doc_dialog == super::super::DocDialog::Graphics,
+                    ),
+                    "Intervalo de vista, estilos de objeto, penas por escala, padrões de linha e linework",
+                )
+                .clicked()
+                {
+                    self.active_doc_dialog = super::super::DocDialog::Graphics;
+                }
+            });
         });
         vertical_divider(ui, RIBBON_PANEL_HEIGHT);
         ribbon_panel(ui, "Modelos e IA", |ui| {

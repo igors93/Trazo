@@ -79,6 +79,8 @@ enum DocDialog {
     Xref,
     Compare,
     Codes,
+    /// View range, object styles, pens, patterns and linework (T-13).
+    Graphics,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,6 +219,10 @@ pub struct FloorPlanApp {
     angle_guides_enabled: bool,
     /// A dimension's value being typed in place (T-12).
     dimension_edit: Option<listening_dimensions::DimensionEdit>,
+    /// Thin lines on screen (`TL`): every line one pixel wide (T-13).
+    thin_lines: bool,
+    /// What the view graphics dialog is typing (T-13).
+    graphics_draft: ui::GraphicsDraft,
     show_browser: bool,
     show_properties: bool,
     show_help: bool,
