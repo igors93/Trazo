@@ -947,6 +947,19 @@ impl FloorPlanApp {
                 {
                     self.active_doc_dialog = super::super::DocDialog::Graphics;
                 }
+                if tip(
+                    ribbon_small(
+                        ui,
+                        Icon::Layers,
+                        "Fases e opções",
+                        self.active_doc_dialog == super::super::DocDialog::Phasing,
+                    ),
+                    "Reforma: existente, demolir (DW) e construir; opções de projeto para comparar",
+                )
+                .clicked()
+                {
+                    self.active_doc_dialog = super::super::DocDialog::Phasing;
+                }
             });
         });
         vertical_divider(ui, RIBBON_PANEL_HEIGHT);

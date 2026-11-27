@@ -26,6 +26,7 @@ mod graphics;
 mod markups;
 mod openings_fixtures;
 mod paths;
+mod phasing;
 mod plumbing;
 mod project_docs;
 mod protection;
@@ -273,6 +274,7 @@ impl FloorPlanApp {
             "terreno" => self.tool_site(args),
             "cotas" => self.tool_dimensions(args),
             "graficos_vista" => self.tool_view_graphics(args),
+            "fases" => self.tool_phasing(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

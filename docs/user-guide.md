@@ -127,6 +127,17 @@ In *Cotas associativas*, **Lock** keeps a dimension at its value through every l
 
 While drawing walls, rooms or lines, the **Guias** switch (`F9`, on by default) locks the direction to 90°, 45°, 30°, 15° or 5° and to lines parallel or perpendicular to the walls nearby, and shows a ruler graduated every 10 cm beside the side being drawn, with the angle from the previous side. *Orto* takes precedence when it is on.
 
+## Reforms: phases and design options
+
+Most self-built houses grow over an older one. **Fases e opções** (*Documentação* tab) keeps the phases of the work in order (*Existente* → *Construção nova*; more can be added) and, for every element, when it is built and when it is demolished; doors and windows follow their wall unless they have their own phases.
+
+- **Survey the existing house.** Choose *Desenhar na fase: Existente* and draw what is there; everything drawn then belongs to the existing house. Or select elements already drawn and press **Existente (a conservar)**.
+- **Demolir (DW)** marks the selection for demolition in the current phase; **Construção nova** sets it back.
+- **Mostrar** picks what the screen shows: *Mostrar tudo* (what stays in grey, what goes dashed in yellow, what is built in red, as in NBR 6492 reform drawings), *Existente* (the house as it is), *Demolição*, *Construção nova* and *Final* (the finished house in one colour). Plan views have their own phase filter.
+- The **quantities** split demolition (wall area, volume and rubble, with 30 % swell) from new work and from what is kept, and the *Segurança* checks judge the finished house: a demolished wall carries nothing.
+- **Gerar pranchas da reforma** adds three sheets to the set: *Existente*, *Demolir e construir* and *Final*.
+- **Opções de projeto**: alternatives for part of the plan, such as *Layout cozinha: Ilha; Península*. Put the selection in the option shown, switch the option on screen, compare each option's room area, wall area and construction cost, choose the primary (★) and **Aceitar principal** to keep it and delete the others.
+
 ## Architecture tools
 
 - **Areas.** Usable, built, projection and lot areas are computed separately, along with the occupancy rate, live in Properties and in the schedules.

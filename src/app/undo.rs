@@ -55,6 +55,18 @@ impl FloorPlanApp {
         self.project.prune_conduits();
         self.project.prune_structure();
         self.project.prune_linework();
+        self.project.prune_phasing();
+        // What is drawn while the current phase is not the last one (the
+        // survey of the existing house) is created in that phase (T-16).
+        if self.project.phasing.current != self.project.phasing.last() {
+            let before: std::collections::HashSet<_> = previous.elements().into_iter().collect();
+            let current = self.project.phasing.current;
+            for element in self.project.elements() {
+                if !before.contains(&element) {
+                    let _ = self.project.set_element_phase(element, current, None);
+                }
+            }
+        }
         let edited = previous != self.project;
         if let Err(error) = self.project.settle_constraints(&previous) {
             self.project = previous;

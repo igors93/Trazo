@@ -1322,6 +1322,27 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "fases",
+            title: "Fases de obra (reforma) e opções de projeto",
+            description: "Reformas (T-16): fases em ordem (Existente → Construção nova) e, para cada elemento, a fase em que é construído e em que é demolido (portas e janelas seguem a parede). existente marca o que já existe (a conservar), demolir marca para demolir na fase atual (DW), construir volta a construção nova, definir escolhe as fases. fase_atual muda a fase em que se desenha (desenhar com a fase Existente faz o levantamento da casa); filtro mostra tudo (existente cinza, demolir amarelo tracejado, construir vermelho), existente, demolicao, construcao_nova ou final, na tela ou numa vista. quantitativos separa demolição (m², m³ e entulho) de construção nova; a estrutura e o semáforo da Segurança avaliam a casa final, sem o que é demolido. gerar_pranchas cria as pranchas Existente, Demolir e construir e Final. Opções de projeto: criar_opcoes (ex.: Layout cozinha: Ilha, Península), atribuir_opcao, mostrar_opcao (tela ou vista), principal, comparar (área, paredes e custo da obra de cada opção) e aceitar_principal (mantém a principal e apaga as outras).",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["listar", "criar_fase", "renomear_fase", "fase_atual", "filtro", "existente", "demolir", "construir", "definir", "quantitativos", "gerar_pranchas", "criar_opcoes", "atribuir_opcao", "mostrar_opcao", "principal", "comparar", "aceitar_principal"], "description": "O que fazer; padrão listar." },
+                "ids": ids(),
+                "nome": string("Nome da fase ou do conjunto de opções."),
+                "fase_id": integer("Fase (renomear_fase, fase_atual, filtro numa vista)."),
+                "filtro": { "type": "string", "enum": ["tudo", "existente", "demolicao", "construcao_nova", "final"], "description": "Filtro de fase da tela ou da vista." },
+                "vista_id": integer("Para filtro ou mostrar_opcao numa vista de planta."),
+                "criado_em": integer("Para definir: fase em que o elemento é construído."),
+                "demolido_em": integer("Para definir (opcional): fase em que é demolido."),
+                "opcoes": { "type": "array", "items": { "type": "string" }, "description": "Para criar_opcoes: nomes das opções; a primeira é a principal." },
+                "conjunto_id": integer("Conjunto de opções."),
+                "opcao_id": integer("Opção do conjunto."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "circulacao",
             title: "Circulação vertical e desníveis",
             description: "Lista, adiciona, edita ou remove escadas, rampas, patamares, guarda-corpos e desníveis. Editar mantém o id e permite mudar origem, rotação e medidas, com verificações de Blondel e inclinação.",
@@ -1584,7 +1605,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 71);
+        assert_eq!(tools.len(), 72);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -1665,7 +1686,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 71);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 72);
     }
 }
 

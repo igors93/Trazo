@@ -43,6 +43,7 @@ pub mod model;
 pub mod notes;
 pub mod offset;
 pub mod openings;
+pub mod phasing;
 pub mod plan_results;
 pub mod plumbing;
 pub mod pool;

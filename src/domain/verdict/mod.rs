@@ -259,6 +259,9 @@ pub fn assumptions(project: &Project) -> Vec<String> {
 
 /// Every verdict of the project, worst first.
 pub fn safety_summary(project: &Project) -> SafetySummary {
+    // What is demolished, or in an option not chosen, carries nothing (T-16).
+    let finished = project.final_state();
+    let project = finished.as_ref();
     let mut verdicts = structure_verdicts(project, &project.structure_report());
     verdicts.extend(site_works_verdicts(project));
     verdicts.extend(electrical_project_verdicts(

@@ -682,6 +682,7 @@ impl FloorPlanApp {
         if let Some(first) = thin_from {
             super::listening_dimensions::thin_shapes_since(ui.ctx(), painter.layer_id(), first);
         }
+        self.paint_phase_colours(&painter, view);
         self.paint_revealed_hidden(&painter, view);
         self.paint_xrefs_overlay(&painter, view);
         self.paint_compare_overlay(&painter, view);

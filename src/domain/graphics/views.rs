@@ -179,6 +179,8 @@ pub struct TemplateIncludes {
     pub visibility: bool,
     pub view_range: bool,
     pub filters: bool,
+    /// The phase filter (T-16).
+    pub phase: bool,
 }
 
 impl Default for TemplateIncludes {
@@ -189,6 +191,7 @@ impl Default for TemplateIncludes {
             visibility: true,
             view_range: true,
             filters: true,
+            phase: true,
         }
     }
 }
@@ -209,6 +212,8 @@ pub struct ViewTemplate {
     pub visibility: VisibilityGraphics,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub filters: Vec<FilterUse>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_filter: Option<crate::domain::phasing::PhaseFilter>,
 }
 
 /// What a plan view shows (T-15).
@@ -269,6 +274,14 @@ pub struct PlanView {
     pub filters: Vec<FilterUse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template_id: Option<u64>,
+    /// The phase the view looks at (the last when `None`) and its filter (T-16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_filter: Option<crate::domain::phasing::PhaseFilter>,
+    /// The design options the view shows (the primary when a set is missing).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<crate::domain::phasing::OptionChoice>,
 }
 
 /// A view's settings once its template has been applied.
@@ -279,6 +292,7 @@ pub struct EffectiveView {
     pub view_range: Option<ViewRange>,
     pub visibility: VisibilityGraphics,
     pub filters: Vec<FilterUse>,
+    pub phase_filter: Option<crate::domain::phasing::PhaseFilter>,
 }
 
 /// What a view hides and how it draws the rest, ready to paint.
@@ -380,6 +394,9 @@ impl ProjectGraphics {
             visibility: VisibilityGraphics::default(),
             filters: Vec::new(),
             template_id: None,
+            phase: None,
+            phase_filter: None,
+            options: Vec::new(),
         });
         Ok(id)
     }
@@ -449,6 +466,9 @@ impl ProjectGraphics {
                 view.filters = source.filters.clone();
                 view.template_id = source.template_id;
                 view.crop = source.crop;
+                view.phase = source.phase;
+                view.phase_filter = source.phase_filter;
+                view.options = source.options.clone();
                 if mode == DuplicateMode::Plain {
                     for category in [StyleCategory::Dimensions, StyleCategory::Annotations] {
                         view.visibility
@@ -504,6 +524,7 @@ impl ProjectGraphics {
             view_range: effective.view_range.unwrap_or(self.view_range),
             visibility: effective.visibility,
             filters: effective.filters,
+            phase_filter: effective.phase_filter,
         });
         Ok(id)
     }
@@ -549,6 +570,7 @@ impl ProjectGraphics {
             view_range: view.view_range,
             visibility: view.visibility.clone(),
             filters: view.filters.clone(),
+            phase_filter: view.phase_filter,
         };
         if let Some(template) = view.template_id.and_then(|id| self.template(id)) {
             let includes = template.includes;
@@ -567,6 +589,9 @@ impl ProjectGraphics {
             }
             if includes.filters {
                 out.filters = template.filters.clone();
+            }
+            if includes.phase && template.phase_filter.is_some() {
+                out.phase_filter = template.phase_filter;
             }
         }
         Some(out)
@@ -736,6 +761,19 @@ impl Project {
             {
                 out.hidden.insert(*element);
             }
+        }
+        // Phases and design options come before the filters (T-16).
+        if self.phasing.is_active() {
+            let view = self.graphics.view(id);
+            let phase = view
+                .and_then(|view| view.phase)
+                .unwrap_or_else(|| self.phasing.last());
+            let filter = effective.phase_filter.unwrap_or_default();
+            let (hidden, overrides) = self.phase_graphics(phase, filter);
+            out.hidden.extend(hidden);
+            out.elements.extend(overrides);
+            let choices = view.map(|view| view.options.clone()).unwrap_or_default();
+            out.hidden.extend(self.hidden_by_options(&choices));
         }
         // Filters, in order: hide what passes, or draw it their way.
         for used in &effective.filters {

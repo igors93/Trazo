@@ -82,6 +82,8 @@ enum DocDialog {
     Codes,
     /// View range, object styles, pens, patterns and linework (T-13).
     Graphics,
+    /// Phases of a reform and design options (T-16).
+    Phasing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,6 +232,8 @@ pub struct FloorPlanApp {
     reveal_hidden: bool,
     /// What the views, VV and filters sections are typing (T-14).
     views_draft: ui::ViewsDraft,
+    /// What the phases and options dialog is typing (T-16).
+    phasing_draft: ui::PhasingDraft,
     show_browser: bool,
     show_properties: bool,
     show_help: bool,

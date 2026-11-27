@@ -170,7 +170,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - **Background Grid** configurável (grade principal + subgrade rotacionável com snap).
   - **Critério de pronto:** um projeto gera planta baixa, RCP, planta de detalhes 1:20 e vistas dependentes sobre o mesmo modelo único.
 
-- [ ] **T-16 · Fases de Obra (*Existente / Demolir / Construir*) e Opções de Projeto (*Design Options*)** *(Tamanho: L · Altíssimo valor para reformas no Brasil!)*
+- [x] **T-16 · Fases de Obra (*Existente / Demolir / Construir*) e Opções de Projeto (*Design Options*)** *(Tamanho: L · Altíssimo valor para reformas no Brasil!)*
   - **Ref. BIMCraft:** `crates/core/src/phasing.rs`, `ui-egui/src/phasing.rs`.
   - **O que implementar:**
     - Fases ordenadas no projeto (padrão: `Existente` → `Construção Nova`), com `fase_criacao` e `fase_demolicao` em cada elemento (aberturas herdam da parede hospedeira).

@@ -80,6 +80,15 @@ impl FloorPlanApp {
             .map(|resolved| resolved.hidden)
             .unwrap_or_default();
         hidden.extend(self.temporary_view.hidden.iter().copied());
+        if self.project.graphics.active_view.is_none() && self.project.phasing.is_active() {
+            let phasing = &self.project.phasing;
+            hidden.extend(
+                self.project
+                    .phase_graphics(phasing.current, phasing.filter)
+                    .0,
+            );
+            hidden.extend(self.project.hidden_by_options(&phasing.shown_options));
+        }
         if let Some(kept) = &self.temporary_view.isolated {
             hidden.extend(
                 self.project
@@ -404,6 +413,72 @@ impl FloorPlanApp {
             };
         }
         self.active_doc_dialog = super::DocDialog::Views;
+    }
+
+    /// The phase colours on screen (T-16): each wall's footprint washed in
+    /// grey, yellow (dashed outline) or red by its status.
+    pub(super) fn paint_phase_colours(&self, painter: &egui::Painter, view: ViewTransform) {
+        if !self.project.phasing.is_active() {
+            return;
+        }
+        let overrides = match self.project.graphics.active_view {
+            Some(id) => self
+                .project
+                .resolve_view(id)
+                .map(|resolved| resolved.elements)
+                .unwrap_or_default(),
+            None => {
+                let phasing = &self.project.phasing;
+                self.project
+                    .phase_graphics(phasing.current, phasing.filter)
+                    .1
+            }
+        };
+        let hidden = self.hidden_on_screen();
+        for (element, graphics) in overrides {
+            let (Element::Wall(id), Some([r, g, b])) = (element, graphics.color) else {
+                continue;
+            };
+            if hidden.contains(&element) {
+                continue;
+            }
+            let Some(wall) = self.project.walls.iter().find(|wall| wall.id == id) else {
+                continue;
+            };
+            let Some(dir) = wall.end.minus(wall.start).normalized() else {
+                continue;
+            };
+            let half = wall.thickness() * 0.5;
+            let n = crate::domain::geometry::Point::new(-dir.y, dir.x).scaled(half);
+            let corners: Vec<egui::Pos2> = [
+                wall.start.translated(n),
+                wall.end.translated(n),
+                wall.end.translated(n.scaled(-1.0)),
+                wall.start.translated(n.scaled(-1.0)),
+            ]
+            .iter()
+            .map(|corner| view.to_screen(*corner))
+            .collect();
+            let alpha = if graphics.halftone { 70 } else { 150 };
+            let colour = egui::Color32::from_rgba_unmultiplied(r, g, b, alpha);
+            painter.add(egui::Shape::convex_polygon(
+                corners.clone(),
+                colour,
+                Stroke::NONE,
+            ));
+            if graphics.pattern.is_some() {
+                let mut ring = corners;
+                if let Some(first) = ring.first().copied() {
+                    ring.push(first);
+                }
+                painter.extend(egui::Shape::dashed_line(
+                    &ring,
+                    Stroke::new(1.4, egui::Color32::from_rgb(r, g, b)),
+                    5.0,
+                    3.0,
+                ));
+            }
+        }
     }
 }
 

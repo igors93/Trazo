@@ -320,6 +320,14 @@ impl FloorPlanApp {
             },
             PaletteItem {
                 category: "Documentação",
+                label: "Fases da reforma e opções de projeto".to_owned(),
+                shortcut: "",
+                keywords: "fases phasing reforma existente demolir construir dw design options opcoes",
+                icon: Icon::Layers,
+                action: PaletteAction::Dialog(DocDialog::Phasing),
+            },
+            PaletteItem {
+                category: "Documentação",
                 label: "Cotas associativas".to_owned(),
                 shortcut: "",
                 keywords: "dimensions cotas medidas",

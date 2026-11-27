@@ -215,6 +215,10 @@ pub struct Project {
     )]
     pub graphics: super::graphics::ProjectGraphics,
 
+    /// Construction phases (existing, demolish, new) and design options (T-16).
+    #[serde(default, skip_serializing_if = "super::phasing::Phasing::is_default")]
+    pub phasing: super::phasing::Phasing,
+
     next_id: u64,
 }
 
@@ -302,6 +306,7 @@ impl Default for Project {
             construction: super::construction::ConstructionPlan::default(),
 
             graphics: super::graphics::ProjectGraphics::default(),
+            phasing: super::phasing::Phasing::default(),
             next_id: 1,
         }
     }
@@ -1845,6 +1850,7 @@ impl Project {
         }
         self.graphics.sanitize();
         self.prune_linework();
+        self.prune_phasing();
         let dropped = self.prune_constraints();
         if dropped > 0 {
             warnings.push(format!(
