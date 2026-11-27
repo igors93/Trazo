@@ -29,13 +29,14 @@ pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Proj
                 painter.text(
                     pos,
                     egui::Align2::LEFT_CENTER,
-                    &note.text,
+                    project.note_text(note).as_ref(),
                     font,
                     theme::TEXT,
                 );
             }
             NoteKind::Note => {
-                let galley = painter.layout_no_wrap(note.text.clone(), font, theme::TEXT);
+                let galley =
+                    painter.layout_no_wrap(project.note_text(note).into_owned(), font, theme::TEXT);
                 let box_rect = Rect::from_min_size(pos, galley.size() + egui::vec2(10.0, 6.0));
                 painter.rect(
                     box_rect,
@@ -50,7 +51,8 @@ pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Proj
                 let dst = view.to_screen(target);
                 painter.line_segment([pos, dst], Stroke::new(1.1, theme::ACCENT_TEXT));
                 painter.circle_filled(dst, 3.2, theme::ACCENT);
-                let galley = painter.layout_no_wrap(note.text.clone(), font, theme::TEXT);
+                let galley =
+                    painter.layout_no_wrap(project.note_text(note).into_owned(), font, theme::TEXT);
                 let pill = Rect::from_min_size(
                     pos + egui::vec2(4.0, -galley.size().y * 0.5 - 3.0),
                     galley.size() + egui::vec2(8.0, 6.0),
@@ -77,7 +79,7 @@ pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Proj
                 painter.text(
                     pos + egui::vec2(12.0, -2.0),
                     egui::Align2::LEFT_CENTER,
-                    &note.text,
+                    project.note_text(note).as_ref(),
                     theme::strong(11.0),
                     theme::TEXT,
                 );
@@ -90,7 +92,7 @@ pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Proj
                 painter.text(
                     pos + egui::vec2(16.0, -9.0),
                     egui::Align2::CENTER_CENTER,
-                    &note.text,
+                    project.note_text(note).as_ref(),
                     theme::regular(10.5),
                     theme::TEXT_2,
                 );
@@ -109,7 +111,7 @@ pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Proj
                 painter.text(
                     pos + egui::vec2(0.0, -17.0),
                     egui::Align2::CENTER_CENTER,
-                    &note.text,
+                    project.note_text(note).as_ref(),
                     theme::strong(11.0),
                     theme::TEXT,
                 );
@@ -127,7 +129,7 @@ pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Proj
                 painter.text(
                     pos + egui::vec2(0.0, 14.0),
                     egui::Align2::CENTER_CENTER,
-                    &note.text,
+                    project.note_text(note).as_ref(),
                     theme::strong(10.0),
                     theme::ACCENT_TEXT,
                 );

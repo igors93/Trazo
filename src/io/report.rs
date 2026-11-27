@@ -267,10 +267,16 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
     );
     pages.line(LEFT, 76.0, RIGHT, 76.0, 0.5, INK);
     let mut y = 88.0;
-    for (label, value) in [
+    let mut rows = vec![
         ("Projeto", project.name.clone()),
         ("Cliente", tb.client.clone()),
         ("Endereço", tb.address.clone()),
+    ];
+    // The city hall's process number, from the project information (T-17).
+    if !tb.permit_number.trim().is_empty() {
+        rows.push(("Processo", tb.permit_number.clone()));
+    }
+    for (label, value) in rows.into_iter().chain([
         ("Elaborado por", tb.author.clone()),
         ("Registro", tb.registration.clone()),
         (
@@ -281,7 +287,7 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
                 tb.date.clone()
             },
         ),
-    ] {
+    ]) {
         pages.text(LEFT, y, 3.0, true, MUTED, label);
         pages.text(
             LEFT + 35.0,

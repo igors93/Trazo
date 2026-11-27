@@ -1124,7 +1124,7 @@ fn document_with_options(
         use crate::domain::notes::{NoteKind, TechnicalSymbol};
         for note in &project.notes {
             let (x, y) = point(note.position);
-            let text = escaped(&note.text);
+            let text = escaped(&project.note_text(note));
             match note.kind {
                 NoteKind::Text => {
                     let _ = writeln!(

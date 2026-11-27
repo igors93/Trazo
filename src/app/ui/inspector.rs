@@ -203,6 +203,7 @@ impl FloorPlanApp {
                     self.constraints_section(ui, entity);
                 }
                 if let Some(selected) = self.selection {
+                    self.custom_parameters_section(ui, selected);
                     self.element_identity_section(ui, selected.id());
                 }
             });

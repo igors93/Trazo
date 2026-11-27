@@ -179,7 +179,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - **Opções de Projeto (`Design Options`)**: conjuntos de alternativas (ex.: *Layout Cozinha: Ilha vs. Península*) com visualização alternável, comparação de áreas/custos e botão *Aceitar Principal*.
   - **Critério de pronto:** planta de reforma gera automaticamente pranchas de Existente, Demolir/Construir e Final; quantitativos e estrutura respeitam a fase ativa.
 
-- [ ] **T-17 · Parâmetros Customizados por GUID (Instância/Tipo), Dicionários `.trazoparams` e `Project Information`** *(Tamanho: M)*
+- [x] **T-17 · Parâmetros Customizados por GUID (Instância/Tipo), Dicionários `.trazoparams` e `Project Information`** *(Tamanho: M)*
   - **Ref. BIMCraft:** `crates/core/src/parameters.rs`, `shared_parameters.rs`, `project_info.rs`.
   - **O que implementar:**
     - Permitir criar parâmetros customizados (texto, inteiro, número, comprimento, área, volume, ângulo, sim/não) com escopo `Instância` ou `Tipo`, identificados por GUID (unificando project/shared parameters).

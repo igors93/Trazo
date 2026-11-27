@@ -328,6 +328,14 @@ impl FloorPlanApp {
             },
             PaletteItem {
                 category: "Documentação",
+                label: "Parâmetros e informações do projeto".to_owned(),
+                shortcut: "",
+                keywords: "parametros parameters shared trazoparams sinapi project information carimbo processo",
+                icon: Icon::Layers,
+                action: PaletteAction::Dialog(DocDialog::Parameters),
+            },
+            PaletteItem {
+                category: "Documentação",
                 label: "Cotas associativas".to_owned(),
                 shortcut: "",
                 keywords: "dimensions cotas medidas",

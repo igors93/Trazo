@@ -84,6 +84,8 @@ enum DocDialog {
     Graphics,
     /// Phases of a reform and design options (T-16).
     Phasing,
+    /// Custom parameters and project information (T-17).
+    Parameters,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,6 +236,8 @@ pub struct FloorPlanApp {
     views_draft: ui::ViewsDraft,
     /// What the phases and options dialog is typing (T-16).
     phasing_draft: ui::PhasingDraft,
+    /// What the parameters panel and dialog are typing (T-17).
+    parameters_draft: ui::ParametersDraft,
     show_browser: bool,
     show_properties: bool,
     show_help: bool,

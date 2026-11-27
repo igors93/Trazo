@@ -219,6 +219,20 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "super::phasing::Phasing::is_default")]
     pub phasing: super::phasing::Phasing,
 
+    /// Custom parameters by GUID, their values per element or type (T-17).
+    #[serde(
+        default,
+        skip_serializing_if = "super::parameters::ProjectParameters::is_empty"
+    )]
+    pub parameters: super::parameters::ProjectParameters,
+
+    /// The work's information, written into every title block (T-17).
+    #[serde(
+        default,
+        skip_serializing_if = "super::parameters::ProjectInformation::is_empty"
+    )]
+    pub info: super::parameters::ProjectInformation,
+
     next_id: u64,
 }
 
@@ -307,6 +321,8 @@ impl Default for Project {
 
             graphics: super::graphics::ProjectGraphics::default(),
             phasing: super::phasing::Phasing::default(),
+            parameters: super::parameters::ProjectParameters::default(),
+            info: super::parameters::ProjectInformation::default(),
             next_id: 1,
         }
     }
@@ -1851,6 +1867,7 @@ impl Project {
         self.graphics.sanitize();
         self.prune_linework();
         self.prune_phasing();
+        self.prune_parameters();
         let dropped = self.prune_constraints();
         if dropped > 0 {
             warnings.push(format!(

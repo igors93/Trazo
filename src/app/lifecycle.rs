@@ -119,6 +119,7 @@ impl FloorPlanApp {
             reveal_hidden: false,
             views_draft: Default::default(),
             phasing_draft: Default::default(),
+            parameters_draft: Default::default(),
             show_browser: preferences.show_browser,
             show_properties: preferences.show_properties,
             show_help: false,

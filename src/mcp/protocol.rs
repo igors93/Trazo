@@ -1343,6 +1343,35 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "parametros",
+            title: "Parâmetros customizados e informações do projeto",
+            description: "Parâmetros próprios por GUID (T-17): criar com tipo (texto, inteiro, numero, comprimento, area, volume, angulo, sim_nao), escopo (instancia: cada elemento; tipo: todos do mesmo bloco, tamanho de porta ou objeto) e categorias, ex.: Código SINAPI, Resistência ao fogo. definir_valor e valores por elemento; os filtros de vista e as tabelas leem esses parâmetros, e notas com {param:Nome} mostram o valor do elemento apontado. Dicionários .trazoparams (JSON versionado) e arquivos .txt de parâmetros compartilhados do Revit se importam e exportam; purgar remove os sem uso; valores vão e voltam em CSV. informacoes grava obra, cliente, endereço, nº do processo na prefeitura, autor, CREA/CAU, data e revisão nos carimbos de todas as pranchas e no memorial.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["listar", "criar", "remover", "definir_valor", "valores", "purgar", "exportar_dicionario", "importar_dicionario", "exportar_valores_csv", "importar_valores_csv", "informacoes"], "description": "O que fazer; padrão listar." },
+                "nome": string("Nome do parâmetro."),
+                "guid": string("GUID do parâmetro (opcional ao criar; gerado quando vazio)."),
+                "tipo": { "type": "string", "enum": ["texto", "inteiro", "numero", "comprimento", "area", "volume", "angulo", "sim_nao"], "description": "Para criar: tipo de dado." },
+                "escopo": { "type": "string", "enum": ["instancia", "tipo"], "description": "Para criar: um valor por elemento ou por tipo." },
+                "categorias": { "type": "array", "items": { "type": "string" }, "description": "Para criar: paredes, esquadrias, comodos, mobiliario...; vazio vale para todas." },
+                "grupo": string("Para criar: grupo do parâmetro (ex.: Orçamento)."),
+                "descricao": string("Para criar: descrição."),
+                "id": integer("Para definir_valor ou valores: id do elemento."),
+                "valor": string("Para definir_valor: valor (vazio limpa)."),
+                "caminho": string("Arquivo para exportar/importar (.trazoparams, .txt do Revit ou .csv)."),
+                "obra": string("Para informacoes: nome da obra."),
+                "cliente": string("Para informacoes: cliente."),
+                "endereco": string("Para informacoes: endereço da obra."),
+                "processo": string("Para informacoes: nº do processo na prefeitura."),
+                "autor": string("Para informacoes: autor do projeto."),
+                "registro": string("Para informacoes: CREA ou CAU do responsável."),
+                "data": string("Para informacoes: data."),
+                "revisao": string("Para informacoes: revisão (ex.: R01)."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "circulacao",
             title: "Circulação vertical e desníveis",
             description: "Lista, adiciona, edita ou remove escadas, rampas, patamares, guarda-corpos e desníveis. Editar mantém o id e permite mudar origem, rotação e medidas, com verificações de Blondel e inclinação.",
@@ -1605,7 +1634,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 72);
+        assert_eq!(tools.len(), 73);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -1686,7 +1715,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 72);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 73);
     }
 }
 

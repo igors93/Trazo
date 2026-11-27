@@ -56,6 +56,7 @@ impl FloorPlanApp {
         self.project.prune_structure();
         self.project.prune_linework();
         self.project.prune_phasing();
+        self.project.prune_parameters();
         // What is drawn while the current phase is not the last one (the
         // survey of the existing house) is created in that phase (T-16).
         if self.project.phasing.current != self.project.phasing.last() {

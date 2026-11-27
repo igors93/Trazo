@@ -33,6 +33,8 @@ mod markups;
 mod modify_menu;
 mod notes;
 mod options_bar;
+mod parameters;
+pub(in crate::app) use parameters::ParametersDraft;
 mod phasing;
 pub(in crate::app) use phasing::PhasingDraft;
 mod print;
@@ -156,6 +158,7 @@ impl FloorPlanApp {
         self.dimensions_dialog(&context);
         self.graphics_dialog(&context);
         self.phasing_dialog(&context);
+        self.parameters_dialog(&context);
         self.notes_dialog(&context);
         self.markups_dialog(&context);
         self.sheet_dialog(&context);

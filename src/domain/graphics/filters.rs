@@ -402,9 +402,11 @@ impl Project {
         }
     }
 
-    /// Any parameter of `element`, by name.
+    /// Any parameter of `element`, by name: its custom parameters (T-17)
+    /// first, then the built-in ones.
     pub fn element_parameter(&self, element: Element, name: &str) -> Option<ParamValue> {
-        self.builtin_parameter(element, name)
+        self.custom_parameter_value(element, name)
+            .or_else(|| self.builtin_parameter(element, name))
     }
 
     /// Whether `element` passes `filter`.

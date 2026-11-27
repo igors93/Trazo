@@ -1215,7 +1215,7 @@ fn scaled_sheet_svg_with_overlay(
     if project.category_visible(LayerCategory::Annotations) {
         for note in &project.notes {
             let (x, y) = pt(note.position);
-            let txt = escaped(&note.text);
+            let txt = escaped(&project.note_text(note));
             match note.kind {
                 NoteKind::Text | NoteKind::Note => {
                     let _ = writeln!(
@@ -1584,10 +1584,17 @@ pub(crate) fn write_title_block(
         y + 25.0,
         x + 2.5,
         y + 29.5,
-        escaped(&if tb.address.trim().is_empty() {
-            client.to_owned()
-        } else {
-            format!("{client} · {}", tb.address.trim())
+        escaped(&{
+            let mut line = if tb.address.trim().is_empty() {
+                client.to_owned()
+            } else {
+                format!("{client} · {}", tb.address.trim())
+            };
+            // The city hall's process number (T-17).
+            if !tb.permit_number.trim().is_empty() {
+                line.push_str(&format!(" · Proc. {}", tb.permit_number.trim()));
+            }
+            line
         })
     );
     let _ = writeln!(

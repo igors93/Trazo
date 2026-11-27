@@ -25,6 +25,7 @@ mod gate_tests;
 mod graphics;
 mod markups;
 mod openings_fixtures;
+mod parameters;
 mod paths;
 mod phasing;
 mod plumbing;
@@ -275,6 +276,7 @@ impl FloorPlanApp {
             "cotas" => self.tool_dimensions(args),
             "graficos_vista" => self.tool_view_graphics(args),
             "fases" => self.tool_phasing(args),
+            "parametros" => self.tool_parameters(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

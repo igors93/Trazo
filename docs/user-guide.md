@@ -127,6 +127,15 @@ In *Cotas associativas*, **Lock** keeps a dimension at its value through every l
 
 While drawing walls, rooms or lines, the **Guias** switch (`F9`, on by default) locks the direction to 90°, 45°, 30°, 15° or 5° and to lines parallel or perpendicular to the walls nearby, and shows a ruler graduated every 10 cm beside the side being drawn, with the angle from the previous side. *Orto* takes precedence when it is on.
 
+## Custom parameters and project information
+
+**Parâmetros** (*Documentação* tab) adds your own parameters to the elements: a name, a kind (text, integer, number, length, area, volume, angle, yes/no), a scope (each element, or each type: every wall of the same block, every door of the same size, every fixture of the same kind) and the categories it applies to. *Código SINAPI* for the budget or *Resistência ao fogo* are typical. Each parameter has a GUID, so the same parameter means the same in every project that shares it.
+
+- The values are typed in the properties panel, section *Parâmetros*; a type value changes every element of the type.
+- View filters (*Gráficos da vista*) and schedules read them, and a note written as `RF {param:Resistência ao fogo} min` shows the value of the element it points at.
+- **Exportar dicionário** saves the definitions as a `.trazoparams` file (versioned JSON, fit for Git or for sharing between offices); **Importar** merges a `.trazoparams` or a Revit shared parameter file (`.txt`). **Purgar sem uso** removes parameters without values. Values travel as CSV through MCP.
+- **Informações do projeto**: the work, client, address, the city hall's process number, author, CREA/CAU, date and revision; *Gravar nos carimbos* writes them into the title block of every sheet and into the technical memorial.
+
 ## Reforms: phases and design options
 
 Most self-built houses grow over an older one. **Fases e opções** (*Documentação* tab) keeps the phases of the work in order (*Existente* → *Construção nova*; more can be added) and, for every element, when it is built and when it is demolished; doors and windows follow their wall unless they have their own phases.

@@ -960,6 +960,19 @@ impl FloorPlanApp {
                 {
                     self.active_doc_dialog = super::super::DocDialog::Phasing;
                 }
+                if tip(
+                    ribbon_small(
+                        ui,
+                        Icon::Layers,
+                        "Parâmetros",
+                        self.active_doc_dialog == super::super::DocDialog::Parameters,
+                    ),
+                    "Parâmetros customizados por GUID, dicionários e informações do projeto nos carimbos",
+                )
+                .clicked()
+                {
+                    self.active_doc_dialog = super::super::DocDialog::Parameters;
+                }
             });
         });
         vertical_divider(ui, RIBBON_PANEL_HEIGHT);

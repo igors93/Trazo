@@ -214,6 +214,9 @@ pub struct TitleBlock {
     pub sheet_number: String,
     pub revision: String,
     pub notes: String,
+    /// The city hall's process number (T-17).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub permit_number: String,
     #[serde(default = "default_true")]
     pub show_title_block: bool,
     #[serde(default = "default_true")]
@@ -236,6 +239,7 @@ impl Default for TitleBlock {
             sheet_number: "01/01".to_owned(),
             revision: "R00".to_owned(),
             notes: String::new(),
+            permit_number: String::new(),
             show_title_block: true,
             show_legend: true,
             show_north: true,
