@@ -246,7 +246,7 @@ impl Project {
             .clone();
         if let Some(locked) = dim.locked {
             return Err(format!(
-                "A cota está travada em {} m; destrave-a para mudar o valor.",
+                "A cota está travada em {}; destrave-a para mudar o valor.",
                 format_meters(locked)
             ));
         }
@@ -297,7 +297,7 @@ impl Project {
         let reached = tx.dimension_value(id).unwrap_or(current);
         if (reached - value_m).abs() > VALUE_TOLERANCE * 3.0 {
             return Err(format!(
-                "A cota só chegaria a {} m; o que ela mede está preso por outra parede ou abertura.",
+                "A cota só chegaria a {}; o que ela mede está preso por outra parede ou abertura.",
                 format_meters(reached)
             ));
         }
@@ -559,7 +559,7 @@ impl Project {
                 && (value - locked).abs() > VALUE_TOLERANCE * 3.0
             {
                 return Some(format!(
-                    "A alteração mudaria a cota travada de {} m; destrave-a para fazer essa mudança.",
+                    "A alteração mudaria a cota travada de {}; destrave-a para fazer essa mudança.",
                     format_meters(locked)
                 ));
             }
@@ -640,7 +640,7 @@ impl Project {
                 };
                 result.map_err(|error| {
                     format!(
-                        "Não dá para manter a cota travada de {} m: {}",
+                        "Não dá para manter a cota travada de {}: {}",
                         format_meters(locked),
                         error.trim_end_matches('.')
                     ) + "."

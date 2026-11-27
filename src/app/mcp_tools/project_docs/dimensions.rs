@@ -221,7 +221,7 @@ impl FloorPlanApp {
                     let before = project.dimension_value(id);
                     project.set_dimension_value(id, value, end)?;
                     Ok(Change::new(format!(
-                        "Cota {id} ajustada para {} m; o lado oposto ficou parado.",
+                        "Cota {id} ajustada para {}; o lado oposto ficou parado.",
                         crate::domain::geometry::format_meters(value)
                     ))
                     .data(json!({ "id": id, "antes_m": before.map(round), "valor_m": round(value) })))

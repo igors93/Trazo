@@ -92,7 +92,7 @@ impl FloorPlanApp {
         };
         if let Some(locked) = dim.locked {
             self.message = format!(
-                "Cota travada em {} m: destrave-a (Lock) nas cotas associativas para digitar outro valor.",
+                "Cota travada em {}: destrave-a (Lock) nas cotas associativas para digitar outro valor.",
                 format_meters(locked)
             );
             return;
@@ -175,7 +175,7 @@ impl FloorPlanApp {
         {
             Ok(()) if self.project != previous => {
                 if self.record_change(previous) {
-                    self.message = format!("Cota ajustada para {} m.", format_meters(value));
+                    self.message = format!("Cota ajustada para {}.", format_meters(value));
                     self.sync_inspector_fields();
                 }
             }
