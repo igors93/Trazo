@@ -4,6 +4,10 @@ All notable changes to Trazo are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Listening dimensions, Lock/EQ and drafting guides (T-12).** `src/domain/dimensions/listening.rs`: selecting a wall, opening or room lights up the associative dimensions that measure it; clicking a lit value opens an inline field and the typed value moves the referenced wall or opening while the other side stays (a partition measured across is carried whole, a wall measured along its length grows at that end carrying the walls that meet it, a door or window slides along its wall). Dimensions can be locked (`Lock`, the other side follows later edits) or chained in equal parts (`EQ`, the inner references are redistributed after the outer wall moves); both are kept by `settle_constraints` after every edit, from the window or MCP, and an edit that cannot keep them is refused. While drawing, magnetic guides (`F9`, *Guias*) lock to 90°/45°/30°/15°/5° and to lines parallel or perpendicular to nearby walls (`snap::angle_guide`), with a ruler graduated every 10 cm and the angle arc at the vertex. MCP `cotas` gains `ligadas`, `definir_valor`, `travar`, `igualar` and `desigualar`.
+
 ## [0.2.0] - 2026-11-27
 
 Trazo now protects the family as well as the house. Every calculation hypothesis carries its origin, and Trazo contests the ones nothing backs up: safe defaults, site-risk questions, independent cross-checks and plain-language reviews. It also delivers the drawings a builder works from: first course, setting-out, roof plan and the one-click construction set. Plumbing becomes a full discipline: points, cold water with the pressure at every fixture, hot water, sewage, septic system, rainwater and the isometric. The electrical design gains its shopping list, lighting, photovoltaics, short circuit and earthing. The construction is planned with materials, costs, schedule, safety and a progress log. Portable archives for Windows, Linux and macOS remain unsigned community builds with SHA-256 checksums; no installer or code-signing certificate is required.

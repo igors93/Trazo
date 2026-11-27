@@ -8,9 +8,27 @@ use super::super::{
 use super::round2;
 use crate::{
     app::FloorPlanApp,
-    domain::dimensions::{DimensionAnchor, DimensionKind, ResolvedDimension},
+    domain::{
+        dimensions::{DimensionAnchor, DimensionKind, ResolvedDimension, listening::DimensionEnd},
+        element::Element,
+    },
     mcp::ToolOutput,
 };
+
+/// The ids in `args[key]`: an array of integers.
+fn id_list(args: &Value, key: &str) -> Result<Vec<u64>, String> {
+    let list = args
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or(format!("Informe '{key}': lista de ids de cotas."))?;
+    list.iter()
+        .map(|value| {
+            value
+                .as_u64()
+                .ok_or(format!("'{key}' deve conter apenas ids inteiros."))
+        })
+        .collect()
+}
 
 impl FloorPlanApp {
     /// Persistent associative dimensions (`cotas`).
@@ -45,6 +63,8 @@ impl FloorPlanApp {
                             "rotulo": rotulo,
                             "texto_personalizado": d.override_text,
                             "visivel": d.visible,
+                            "travada_m": d.locked.map(round),
+                            "cadeia_eq": d.eq_group,
                         })
                     })
                     .collect();
@@ -150,6 +170,93 @@ impl FloorPlanApp {
                     Ok(Change::new(format!("Cota {id} atualizada.")))
                 })
             }
+            "ligadas" => {
+                let mut elements = Vec::new();
+                if let Some(id) = optional_count(args, "parede_id")? {
+                    elements.push(Element::Wall(id));
+                }
+                if let Some(id) = optional_count(args, "abertura_id")? {
+                    elements.push(Element::Opening(id));
+                }
+                if let Some(id) = optional_count(args, "comodo_id")? {
+                    elements.push(Element::Room(id));
+                }
+                if elements.is_empty() {
+                    elements = self.selected();
+                }
+                if elements.is_empty() {
+                    return Err(
+                        "Informe 'parede_id', 'abertura_id' ou 'comodo_id' (ou selecione algo)."
+                            .to_owned(),
+                    );
+                }
+                let ids = self.project.dimensions_of(&elements);
+                let cotas: Vec<Value> = ids
+                    .iter()
+                    .map(|id| {
+                        json!({
+                            "id": id,
+                            "valor_m": self.project.dimension_value(*id).map(round),
+                        })
+                    })
+                    .collect();
+                Ok(ToolOutput::ok(format!(
+                    "{} cota(s) medem esse elemento; mude o valor com acao definir_valor.",
+                    ids.len()
+                ))
+                .with_structured(json!({ "cotas": cotas })))
+            }
+            "definir_valor" => {
+                let id = element_id(args, "id")?;
+                let value = required_number(args, "valor")?;
+                let end = match text(args, "lado").as_deref() {
+                    Some("primeiro") | Some("inicio") => DimensionEnd::First,
+                    Some("segundo") | Some("fim") => DimensionEnd::Second,
+                    None | Some("auto") => DimensionEnd::Auto,
+                    Some(_) => {
+                        return Err("'lado' deve ser auto, primeiro ou segundo.".to_owned());
+                    }
+                };
+                self.apply_change(Some("A cota já tinha esse valor."), |project| {
+                    let before = project.dimension_value(id);
+                    project.set_dimension_value(id, value, end)?;
+                    Ok(Change::new(format!(
+                        "Cota {id} ajustada para {} m; o lado oposto ficou parado.",
+                        crate::domain::geometry::format_meters(value)
+                    ))
+                    .data(json!({ "id": id, "antes_m": before.map(round), "valor_m": round(value) })))
+                })
+            }
+            "travar" => {
+                let id = element_id(args, "id")?;
+                let lock = args.get("travada").and_then(Value::as_bool).unwrap_or(true);
+                self.apply_change(Some("A cota já estava assim."), |project| {
+                    project.set_dimension_locked(id, lock)?;
+                    Ok(Change::new(if lock {
+                        format!("Cota {id} travada: o valor se mantém nas próximas edições.")
+                    } else {
+                        format!("Cota {id} destravada.")
+                    }))
+                })
+            }
+            "igualar" => {
+                let ids = id_list(args, "ids")?;
+                self.apply_change(None, |project| {
+                    let group = project.set_dimensions_equal(&ids)?;
+                    Ok(Change::new(format!(
+                        "{} cota(s) em partes iguais (cadeia EQ {group}); as referências internas se moveram.",
+                        ids.len()
+                    ))
+                    .data(json!({ "cadeia_eq": group })))
+                })
+            }
+            "desigualar" => {
+                let id = element_id(args, "id")?;
+                self.apply_change(None, |project| {
+                    let count = project.clear_dimension_equality(id)?;
+                    Ok(Change::new(format!("Cadeia EQ desfeita ({count} cota(s)).")))
+                })
+            }
             "remover" => {
                 let id = element_id(args, "id")?;
                 self.apply_change(None, |project| {
@@ -160,7 +267,7 @@ impl FloorPlanApp {
                 })
             }
             _ => Err(
-                "Informe 'acao': listar, gerar_internas, gerar_aberturas, gerar_completas, adicionar_parede, adicionar_alinhada, editar ou remover."
+                "Informe 'acao': listar, gerar_internas, gerar_aberturas, gerar_completas, adicionar_parede, adicionar_alinhada, editar, ligadas, definir_valor, travar, igualar, desigualar ou remover."
                     .to_owned(),
             ),
         }

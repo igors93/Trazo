@@ -72,6 +72,9 @@ pub enum SnapKind {
     Face,
     /// A grid intersection.
     Grid,
+    /// A magnetic direction from the draft start: a round angle (5°, 15°,
+    /// 30°, 45°, 90°...) or parallel/perpendicular to a nearby line (T-12).
+    Angle,
 }
 
 impl SnapKind {
@@ -86,6 +89,7 @@ impl SnapKind {
             SnapKind::Extension => "Prolongamento",
             SnapKind::Face => "Face",
             SnapKind::Grid => "Grade",
+            SnapKind::Angle => "Guia",
         }
     }
 
@@ -98,6 +102,7 @@ impl SnapKind {
             SnapKind::Extension => 0.35 * threshold,
             SnapKind::Face => 0.20 * threshold,
             SnapKind::Grid => threshold,
+            SnapKind::Angle => 0.30 * threshold,
         }
     }
 }
@@ -563,6 +568,177 @@ fn segment_extension_point(cursor: Point, a: Point, b: Point) -> Option<(Point, 
     Some((anchor, a.lerp(b, t)))
 }
 
+/// Angle steps the drafting guides lock to, coarsest first (T-12).
+pub const GUIDE_STEPS_DEG: [f64; 5] = [90.0, 45.0, 30.0, 15.0, 5.0];
+/// How close (degrees) a direction must come to a guide to lock to it.
+pub const GUIDE_TOLERANCE_DEG: f64 = 2.0;
+/// Below this length (metres) the direction is too unsteady to guide.
+const GUIDE_MIN_LENGTH: f64 = 0.20;
+/// Lines farther than this from the start and the pointer are not neighbours.
+const GUIDE_NEIGHBOUR_M: f64 = 1.5;
+
+/// What a drafting guide locked the direction to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GuideKind {
+    /// A whole multiple of this step, in degrees.
+    Step(f64),
+    /// Parallel to a nearby line.
+    Parallel,
+    /// Perpendicular to a nearby line.
+    Perpendicular,
+}
+
+/// A direction from the draft start locked by the magnetic guides.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AngleGuide {
+    /// The pointer moved onto the guide.
+    pub point: Point,
+    /// The guide's direction in [0, 360): degrees counter-clockwise from +X
+    /// as seen on the plan (its Y grows downwards), like typed polar input.
+    pub angle_deg: f64,
+    pub kind: GuideKind,
+    /// The neighbouring line a parallel or perpendicular guide follows.
+    pub reference: Option<(Point, Point)>,
+}
+
+/// An angle as the ruler shows it: −180° to 180°, whole degrees when round.
+pub fn format_guide_angle(degrees: f64) -> String {
+    let folded = if degrees > 180.0 {
+        degrees - 360.0
+    } else {
+        degrees
+    };
+    if (folded - folded.round()).abs() < 0.05 {
+        format!("{:.0}°", folded.round())
+    } else {
+        format!("{folded:.1}°").replace('.', ",")
+    }
+}
+
+/// The smaller difference between two directions, in degrees (opposite
+/// directions are 180° apart).
+fn angle_gap(a: f64, b: f64) -> f64 {
+    let d = (a - b).rem_euclid(360.0);
+    d.min(360.0 - d)
+}
+
+/// A guide direction: how far off it is, its angle, kind and line.
+type Candidate = (f64, f64, GuideKind, Option<(Point, Point)>);
+
+fn consider(
+    best: &mut Option<Candidate>,
+    current: f64,
+    angle: f64,
+    kind: GuideKind,
+    reference: Option<(Point, Point)>,
+    slack: f64,
+) {
+    let gap = angle_gap(current, angle);
+    if gap <= slack && best.is_none_or(|(best_gap, ..)| gap < best_gap - 1e-9) {
+        *best = Some((gap, angle.rem_euclid(360.0), kind, reference));
+    }
+}
+
+/// Locks the direction from `start` to `cursor` to the nearest magnetic
+/// guide within `tolerance_deg`: parallel or perpendicular to a line that
+/// passes near the start or the pointer (the draft's previous side
+/// included), else a whole multiple of 90°, 45°, 30°, 15° or 5°. `None`
+/// when the pointer is too close to the start or no guide is near.
+pub fn angle_guide(
+    project: &Project,
+    draft_points: &[Point],
+    start: Point,
+    cursor: Point,
+    tolerance_deg: f64,
+) -> Option<AngleGuide> {
+    let offset = cursor.minus(start);
+    let length = offset.length();
+    if !length.is_finite() || length < GUIDE_MIN_LENGTH {
+        return None;
+    }
+    let current = (-offset.y).atan2(offset.x).to_degrees().rem_euclid(360.0);
+    let tolerance = tolerance_deg.clamp(0.1, 10.0);
+
+    let mut neighbours: Vec<(Point, Point)> = Vec::new();
+    if let [.., before, last] = draft_points
+        && last.near(start, POINT_TOLERANCE * 4.0)
+    {
+        neighbours.push((*before, *last));
+    }
+    let near = |a: Point, b: Point| {
+        super::geometry::distance_to_segment(start, a, b) <= GUIDE_NEIGHBOUR_M
+            || super::geometry::distance_to_segment(cursor, a, b) <= GUIDE_NEIGHBOUR_M
+    };
+    for wall in &project.walls {
+        if near(wall.start, wall.end) {
+            neighbours.push((wall.start, wall.end));
+        }
+    }
+    for drawing in &project.drawings {
+        if let Shape::Line { start: a, end: b } = drawing.shape
+            && near(a, b)
+        {
+            neighbours.push((a, b));
+        }
+    }
+
+    let mut best: Option<Candidate> = None;
+    for (a, b) in &neighbours {
+        let along = b.minus(*a);
+        if along.length() <= EPSILON {
+            continue;
+        }
+        let base = (-along.y).atan2(along.x).to_degrees();
+        for (turn, kind) in [
+            (0.0, GuideKind::Parallel),
+            (180.0, GuideKind::Parallel),
+            (90.0, GuideKind::Perpendicular),
+            (270.0, GuideKind::Perpendicular),
+        ] {
+            consider(
+                &mut best,
+                current,
+                base + turn,
+                kind,
+                Some((*a, *b)),
+                tolerance,
+            );
+        }
+    }
+    // A line guide wins over a round angle; coarse steps win over fine ones.
+    if best.is_none() {
+        for step in GUIDE_STEPS_DEG {
+            let slack = if step >= 15.0 {
+                tolerance
+            } else {
+                tolerance * 0.5
+            };
+            let nearest = (current / step).round() * step;
+            consider(
+                &mut best,
+                current,
+                nearest,
+                GuideKind::Step(step),
+                None,
+                slack,
+            );
+            if best.is_some() {
+                break;
+            }
+        }
+    }
+    let (gap, angle, kind, reference) = best?;
+    let radians = angle.to_radians();
+    let direction = Point::new(radians.cos(), -radians.sin());
+    let reach = length * gap.to_radians().cos();
+    Some(AngleGuide {
+        point: start.translated(direction.scaled(reach)),
+        angle_deg: angle,
+        kind,
+        reference,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -730,5 +906,61 @@ mod tests {
         );
         assert_eq!(draft_mid.kind, SnapKind::Midpoint);
         assert!(draft_mid.point.near(Point::new(3.0, 3.0), 1e-4));
+    }
+
+    fn polar(degrees: f64, length: f64) -> Point {
+        let radians = degrees.to_radians();
+        Point::new(radians.cos() * length, -radians.sin() * length)
+    }
+
+    #[test]
+    fn drafting_guides_lock_to_round_angles_and_neighbouring_lines() {
+        let empty = Project::default();
+        let start = Point::new(0.0, 0.0);
+        // 31° is near 30°: the pointer moves onto the 30° ray.
+        let guide = angle_guide(&empty, &[], start, polar(31.0, 3.0), GUIDE_TOLERANCE_DEG).unwrap();
+        assert!((guide.angle_deg - 30.0).abs() < 1e-9);
+        assert_eq!(guide.kind, GuideKind::Step(30.0));
+        assert_eq!(format_guide_angle(guide.angle_deg), "30°");
+        assert_eq!(format_guide_angle(270.0), "-90°");
+        // About 1° off the horizontal: back on 0°.
+        let flat = angle_guide(
+            &empty,
+            &[],
+            start,
+            Point::new(4.0, 0.07),
+            GUIDE_TOLERANCE_DEG,
+        )
+        .unwrap();
+        assert!(flat.point.y.abs() < 1e-9 && (flat.point.x - 4.0).abs() < 0.01);
+        // 22,6° is near no 15°/30° step and more than half the slack from 20° or 25°.
+        assert!(angle_guide(&empty, &[], start, polar(22.6, 2.0), GUIDE_TOLERANCE_DEG).is_none());
+        // Too close to the start: no guide.
+        assert!(
+            angle_guide(
+                &empty,
+                &[],
+                start,
+                Point::new(0.1, 0.01),
+                GUIDE_TOLERANCE_DEG
+            )
+            .is_none()
+        );
+
+        // A slanted wall nearby: drawing alongside locks parallel to it even
+        // though 37° is no round angle, and across it locks perpendicular.
+        let mut project = Project::default();
+        let far = polar(37.0, 5.0);
+        project
+            .add_wall(Point::new(0.0, 1.0), Point::new(far.x, far.y + 1.0))
+            .unwrap();
+        let parallel =
+            angle_guide(&project, &[], start, polar(36.0, 3.0), GUIDE_TOLERANCE_DEG).unwrap();
+        assert_eq!(parallel.kind, GuideKind::Parallel);
+        assert!((parallel.angle_deg - 37.0).abs() < 1e-6);
+        let square =
+            angle_guide(&project, &[], start, polar(126.0, 2.0), GUIDE_TOLERANCE_DEG).unwrap();
+        assert_eq!(square.kind, GuideKind::Perpendicular);
+        assert!((square.angle_deg - 127.0).abs() < 1e-6);
     }
 }

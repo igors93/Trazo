@@ -117,6 +117,16 @@ Clique para ver como conectar uma IA."
                 if toggle_pill(ui, "Orto", self.ortho_enabled, "Modo orto (F8)").clicked() {
                     self.toggle_ortho();
                 }
+                if toggle_pill(
+                    ui,
+                    "Guias",
+                    self.angle_guides_enabled,
+                    "Guias angulares 5°/15°/30°/45°/90°, paralelas e perpendiculares, com régua (F9)",
+                )
+                .clicked()
+                {
+                    self.toggle_angle_guides();
+                }
                 if toggle_pill(ui, "Grade", self.show_grid, "Mostrar a grade (F7)").clicked() {
                     self.toggle_grid();
                 }

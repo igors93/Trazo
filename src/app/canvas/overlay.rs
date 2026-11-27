@@ -267,6 +267,13 @@ pub fn paint_snap_marker(painter: &Painter, position: Pos2, kind: SnapKind) {
                 Stroke::new(1.5, Color32::WHITE),
             );
         }
+        SnapKind::Angle => {
+            painter.circle_stroke(position, 5.5, stroke);
+            painter.line_segment(
+                [position + vec2(-8.0, 0.0), position + vec2(8.0, 0.0)],
+                stroke,
+            );
+        }
         SnapKind::Face => {
             let diamond = vec![
                 position + vec2(0.0, -6.5),

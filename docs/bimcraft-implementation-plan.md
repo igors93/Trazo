@@ -135,7 +135,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
 
 ### FASE 3 — Produtividade 2D, Documentação Profissional e UX Desktop
 
-- [ ] **T-12 · Cotas Interativas Editáveis (*Listening Dimensions*), Travas `Lock`/`EQ` e Régua/Guias Angulares** *(Tamanho: M)*
+- [x] **T-12 · Cotas Interativas Editáveis (*Listening Dimensions*), Travas `Lock`/`EQ` e Régua/Guias Angulares** *(Tamanho: M)*
   - **Ref. BIMCraft:** `crates/core/src/constraints.rs`, `snap.rs`, `alignment.rs`, `README.md` (Snaps & Annotation).
   - **O que implementar:**
     - Ao selecionar uma parede/abertura/objeto, destacar as cotas ligadas a ele; clicar no valor da cota abre um campo numérico inline e digitar o novo valor move a referência (mantendo a outra fixa).

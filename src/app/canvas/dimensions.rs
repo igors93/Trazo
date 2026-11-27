@@ -237,16 +237,27 @@ pub(super) fn paint_associative_dimensions(
     painter: &Painter,
     view: ViewTransform,
     project: &Project,
+    linked: &[u64],
 ) {
     use crate::domain::dimensions::ResolvedDimension;
-    let line_stroke = Stroke::new(1.0, theme::TEXT_2);
-    let tick_stroke = Stroke::new(1.5, theme::WALL);
     for dim in &project.dimensions {
         if !dim.visible {
             continue;
         }
         let Some(resolved) = project.resolve_dimension(dim) else {
             continue;
+        };
+        // The dimensions of the selection listen: lit up, value clickable.
+        let lit = linked.contains(&dim.id);
+        let line_stroke = if lit {
+            Stroke::new(1.6, theme::ACCENT)
+        } else {
+            Stroke::new(1.0, theme::TEXT_2)
+        };
+        let tick_stroke = if lit {
+            Stroke::new(1.8, theme::ACCENT)
+        } else {
+            Stroke::new(1.5, theme::WALL)
         };
         match &resolved {
             ResolvedDimension::Linear {
@@ -275,8 +286,9 @@ pub(super) fn paint_associative_dimensions(
                     );
                 }
                 let mid = d1.lerp(d2, 0.5);
+                let text_color = if lit { theme::ACCENT_TEXT } else { theme::TEXT };
                 let galley =
-                    painter.layout_no_wrap(label.clone(), theme::regular(11.0), theme::TEXT);
+                    painter.layout_no_wrap(label.clone(), theme::regular(11.0), text_color);
                 let pill = Rect::from_center_size(
                     mid + egui::vec2(0.0, -9.0),
                     galley.size() + egui::vec2(6.0, 2.0),
@@ -286,7 +298,30 @@ pub(super) fn paint_associative_dimensions(
                     3.0,
                     Color32::from_rgba_unmultiplied(255, 255, 255, 220),
                 );
-                painter.galley(pill.min + egui::vec2(3.0, 1.0), galley, theme::TEXT);
+                if lit {
+                    painter.rect_stroke(
+                        pill,
+                        3.0,
+                        Stroke::new(1.0, theme::ACCENT_RING),
+                        egui::StrokeKind::Outside,
+                    );
+                }
+                painter.galley(pill.min + egui::vec2(3.0, 1.0), galley, text_color);
+                // Lock and EQ marks beside the value.
+                let mut badge_x = pill.max.x + 3.0;
+                if dim.locked.is_some() {
+                    paint_padlock(painter, egui::pos2(badge_x + 5.0, pill.center().y));
+                    badge_x += 12.0;
+                }
+                if dim.eq_group.is_some() {
+                    painter.text(
+                        egui::pos2(badge_x, pill.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        "EQ",
+                        theme::strong(10.0),
+                        theme::ACCENT_TEXT,
+                    );
+                }
             }
             ResolvedDimension::Angular {
                 vertex,
@@ -318,4 +353,20 @@ pub(super) fn paint_associative_dimensions(
             }
         }
     }
+}
+
+/// A small padlock: a locked dimension keeps its value.
+fn paint_padlock(painter: &Painter, centre: Pos2) {
+    let body = Rect::from_center_size(centre + egui::vec2(0.0, 2.0), egui::vec2(8.0, 6.0));
+    painter.rect_filled(body, 1.0, theme::ACCENT_TEXT);
+    painter.add(egui::Shape::line(
+        vec![
+            egui::pos2(body.min.x + 1.5, body.min.y),
+            egui::pos2(body.min.x + 1.5, body.min.y - 2.5),
+            egui::pos2(centre.x, body.min.y - 4.5),
+            egui::pos2(body.max.x - 1.5, body.min.y - 2.5),
+            egui::pos2(body.max.x - 1.5, body.min.y),
+        ],
+        Stroke::new(1.2, theme::ACCENT_TEXT),
+    ));
 }

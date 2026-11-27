@@ -454,6 +454,18 @@ impl Project {
     /// touch until every constraint holds; refuses the edit, leaving the
     /// project as it is, when that cannot be done.
     pub fn settle_constraints(&mut self, before: &Project) -> Result<(), String> {
+        self.settle_geometric_constraints(before)?;
+        // Locked dimensions and EQ chains (T-12) are kept too; what they
+        // move must still satisfy the geometric constraints.
+        if self.dimension_rules_active() {
+            self.settle_dimension_rules(before)?;
+            self.settle_geometric_constraints(before)?;
+            self.check_dimension_rules()?;
+        }
+        Ok(())
+    }
+
+    fn settle_geometric_constraints(&mut self, before: &Project) -> Result<(), String> {
         self.prune_constraints();
         if self.constraints.is_empty() {
             return Ok(());

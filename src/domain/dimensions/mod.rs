@@ -1,9 +1,12 @@
 //! Persistent associative dimensions: internal room dimensions, external
 //! dimensions, aligned dimensions (any angle), angular dimensions and
 //! automatic opening dimension chains (#53), each editable with custom
-//! override text and live-linked to walls/rooms/openings.
+//! override text and live-linked to walls/rooms/openings. Listening
+//! dimensions (T-12) take a typed value and move what they measure, and
+//! can be locked or chained in equal parts (`EQ`).
 
 pub mod chains;
+pub mod listening;
 
 #[cfg(test)]
 mod tests;
@@ -120,6 +123,12 @@ pub struct DimensionEntity {
     pub override_text: Option<String>,
     #[serde(default = "default_true")]
     pub visible: bool,
+    /// The value (metres) a locked dimension keeps through every edit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked: Option<f64>,
+    /// The `EQ` chain this dimension belongs to: its parts stay equal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eq_group: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -189,6 +198,8 @@ impl Project {
             kind,
             override_text: None,
             visible: true,
+            locked: None,
+            eq_group: None,
         };
         if self.resolve_dimension(&probe).is_none() {
             return Err(
@@ -201,6 +212,8 @@ impl Project {
             kind,
             override_text: None,
             visible: true,
+            locked: None,
+            eq_group: None,
         });
         Ok(id)
     }

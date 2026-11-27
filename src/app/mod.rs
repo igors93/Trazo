@@ -7,6 +7,7 @@ mod edit_commands;
 mod exports;
 mod interaction;
 mod lifecycle;
+mod listening_dimensions;
 mod markups;
 mod mcp_tools;
 pub(crate) mod pacing;
@@ -212,6 +213,10 @@ pub struct FloorPlanApp {
     ribbon_collapsed: bool,
     show_grid: bool,
     ortho_enabled: bool,
+    /// Magnetic drafting guides and the graduated ruler (T-12).
+    angle_guides_enabled: bool,
+    /// A dimension's value being typed in place (T-12).
+    dimension_edit: Option<listening_dimensions::DimensionEdit>,
     show_browser: bool,
     show_properties: bool,
     show_help: bool,

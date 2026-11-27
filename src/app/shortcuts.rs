@@ -250,6 +250,7 @@ impl FloorPlanApp {
                 snap: pressed(Key::F3) && free,
                 grid: pressed(Key::F7) && free,
                 ortho: pressed(Key::F8) && free,
+                guides: pressed(Key::F9) && free,
                 help: pressed(Key::F1) && !blocking_dialog,
             }
         });
@@ -408,6 +409,9 @@ impl FloorPlanApp {
         if actions.ortho {
             self.toggle_ortho();
         }
+        if actions.guides {
+            self.toggle_angle_guides();
+        }
         if actions.help {
             self.show_help = !self.show_help;
         }
@@ -451,5 +455,6 @@ struct ShortcutActions {
     snap: bool,
     grid: bool,
     ortho: bool,
+    guides: bool,
     help: bool,
 }

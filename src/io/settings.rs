@@ -18,6 +18,9 @@ pub struct Settings {
     pub osnap: OsnapSettings,
     pub wall_reference: WallReference,
     pub ortho_enabled: bool,
+    /// Magnetic drafting guides (5°/15°/30°/45°/90°, parallel and
+    /// perpendicular to nearby lines) and the ruler while drawing (T-12).
+    pub angle_guides: bool,
     pub show_browser: bool,
     pub show_properties: bool,
     pub ribbon_collapsed: bool,
@@ -44,6 +47,7 @@ impl Default for Settings {
             osnap: OsnapSettings::default(),
             wall_reference: WallReference::default(),
             ortho_enabled: false,
+            angle_guides: true,
             show_browser: true,
             show_properties: true,
             ribbon_collapsed: false,

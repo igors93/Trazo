@@ -120,6 +120,15 @@ impl FloorPlanApp {
                         }
                     }
                 });
+                if !self.linked_dimensions().is_empty()
+                    && secondary_button(ui, "EQ nas cotas da seleção")
+                        .on_hover_text(
+                            "Divide em partes iguais as cotas em sequência ligadas ao que está selecionado; as divisórias se movem e continuam iguais depois.",
+                        )
+                        .clicked()
+                {
+                    self.equalize_linked_dimensions();
+                }
                 ui.add_space(10.0);
 
                 if self.project.dimensions.is_empty() {
@@ -189,6 +198,39 @@ impl FloorPlanApp {
                                                     d.visible = !d.visible;
                                                 }
                                                 self.record_change(prev);
+                                            }
+                                            if toggle_pill(
+                                                ui,
+                                                "Lock",
+                                                dim.locked.is_some(),
+                                                "Travar: a cota mantém o valor em todas as edições; o outro lado acompanha",
+                                            )
+                                            .clicked()
+                                            {
+                                                let prev = self.project.clone();
+                                                match self
+                                                    .project
+                                                    .set_dimension_locked(id, dim.locked.is_none())
+                                                {
+                                                    Ok(()) => {
+                                                        self.record_change(prev);
+                                                    }
+                                                    Err(error) => self.message = error,
+                                                }
+                                            }
+                                            if dim.eq_group.is_some()
+                                                && toggle_pill(
+                                                    ui,
+                                                    "EQ",
+                                                    true,
+                                                    "Partes iguais: clique para desfazer a igualdade desta cadeia",
+                                                )
+                                                .clicked()
+                                            {
+                                                let prev = self.project.clone();
+                                                if self.project.clear_dimension_equality(id).is_ok() {
+                                                    self.record_change(prev);
+                                                }
                                             }
                                             let mut text =
                                                 dim.override_text.clone().unwrap_or_default();

@@ -31,7 +31,9 @@ mod sim_overlay;
 mod views;
 mod walls;
 
-pub use drafts::{paint_fragment_ghost, paint_modify_guide, paint_polygon_draft};
+pub use drafts::{
+    paint_draft_ruler, paint_fragment_ghost, paint_modify_guide, paint_polygon_draft,
+};
 pub use drawings::paint_draw_draft;
 
 use labels::{paint_room_labels, paint_terrain_label, paint_wall_labels};
@@ -109,6 +111,9 @@ pub struct PaintOptions<'a> {
     pub wall_reference: WallReference,
     /// Loaded GPU textures for visible external image/PDF underlays.
     pub underlay_textures: &'a [(u64, egui::TextureId)],
+    /// Dimensions measuring the selection, lit up so their values can be
+    /// clicked and typed (T-12).
+    pub linked_dimensions: &'a [u64],
 }
 
 /// Which elements are drawn as selected and which as hovered.
@@ -142,6 +147,7 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
         dimensions,
         wall_reference,
         underlay_textures,
+        linked_dimensions,
     } = options;
     let marks = Marks {
         selection,
@@ -450,7 +456,7 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
         dimensions && project.category_visible(crate::domain::layers::LayerCategory::Dimensions);
     if show_dims {
         occupied.extend(paint_dimensions(painter, view, project));
-        paint_associative_dimensions(painter, view, project);
+        paint_associative_dimensions(painter, view, project, linked_dimensions);
     }
 
     if project.category_visible(crate::domain::layers::LayerCategory::Rooms) {

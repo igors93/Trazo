@@ -700,6 +700,7 @@ impl FloorPlanApp {
                     dimensions: self.show_dimensions,
                     wall_reference: self.wall_reference,
                     underlay_textures: &[],
+                    linked_dimensions: &[],
                 },
             );
             if side.discipline.focus().is_some() {

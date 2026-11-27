@@ -86,6 +86,34 @@ impl FloorPlanApp {
                     | SnapKind::Tangent
             )
         });
+        // Magnetic guides (T-12): round angles and lines parallel or
+        // perpendicular to the neighbours, while orto is off.
+        if self.angle_guides_enabled
+            && !self.ortho_enabled
+            && !exact_object_snap
+            && matches!(self.tool, Tool::Wall | Tool::RoomPolygon | Tool::Draw(_))
+            && let Some(start) = start
+        {
+            let draft_points: &[Point] = match self.tool {
+                Tool::RoomPolygon => &self.polygon_draft,
+                Tool::Draw(_) => &self.draw_points,
+                _ => &[],
+            };
+            if let Some(guide) = crate::domain::snap::angle_guide(
+                &self.project,
+                draft_points,
+                start,
+                result,
+                crate::domain::snap::GUIDE_TOLERANCE_DEG,
+            ) {
+                result = guide.point;
+                hit = Some(SnapResult {
+                    point: result,
+                    kind: SnapKind::Angle,
+                    guide: Some((start, result)),
+                });
+            }
+        }
         if self.modulation_enabled
             && let Some(start) = start
             && !exact_object_snap
@@ -399,7 +427,13 @@ impl FloorPlanApp {
                 })
             });
             if let Some((position, shift, alone)) = pressed {
-                self.begin_item_drag_with(view.to_world(position), shift, alone);
+                // A lit dimension's value opens the field to type it (T-12).
+                let linked = self.linked_dimensions();
+                if !shift && let Some((id, at)) = self.dimension_value_at(view, position, &linked) {
+                    self.begin_dimension_edit(id, at);
+                } else {
+                    self.begin_item_drag_with(view.to_world(position), shift, alone);
+                }
             }
             let primary_down = ui.input(|input| input.pointer.primary_down());
             if primary_down && let Some(point) = world {
@@ -577,6 +611,7 @@ impl FloorPlanApp {
         // Structure/Foundations: walls, openings, rooms and terrain only — no
         // furniture like stoves, beds or tables) behind the contrast veil.
         let focused = self.discipline.focus().is_some();
+        let linked_dimensions = self.linked_dimensions();
         let shown = if focused {
             self.project
                 .for_underlay(self.discipline, &self.active_hidden_layers)
@@ -599,6 +634,7 @@ impl FloorPlanApp {
                 dimensions: self.show_dimensions,
                 wall_reference: self.wall_reference,
                 underlay_textures: &underlay_textures,
+                linked_dimensions: if focused { &[] } else { &linked_dimensions },
             },
         );
         drop(shown);
@@ -694,6 +730,25 @@ impl FloorPlanApp {
         {
             canvas::paint_measurement(&painter, view, start, end);
         }
+        // The graduated ruler and the angle at the start (T-12).
+        if self.angle_guides_enabled
+            && matches!(self.tool, Tool::Wall | Tool::RoomPolygon | Tool::Draw(_))
+            && let (Some(start), Some(end)) = (self.draft_start(), preview_cursor)
+        {
+            let previous = match self.tool {
+                Tool::RoomPolygon => self.polygon_draft.iter().rev().nth(1).copied(),
+                Tool::Draw(_) => self.draw_points.iter().rev().nth(1).copied(),
+                _ => self
+                    .project
+                    .walls
+                    .iter()
+                    .rev()
+                    .find(|wall| wall.end.near(start, POINT_TOLERANCE))
+                    .map(|wall| wall.start),
+            };
+            canvas::paint_draft_ruler(&painter, view, start, end, previous);
+        }
+        self.dimension_edit_field(ui.ctx(), view);
         let typed_angle = match self.tool {
             Tool::Modify(ModifyKind::Rotate) if !self.draft_input.is_empty() => {
                 super::tools::parse_degrees(&self.draft_input)

@@ -132,3 +132,101 @@ pub fn paint_modify_guide(
         egui::StrokeKind::Middle,
     );
 }
+
+/// The graduated ruler beside the side being drawn (T-12): a tick every
+/// 10 cm while they stay apart on screen (else every 50 cm or metre),
+/// longer ticks every half metre, the metres numbered; and at the start,
+/// the angle arc from the previous side (or the horizontal) with its value.
+pub fn paint_draft_ruler(
+    painter: &Painter,
+    view: ViewTransform,
+    start: Point,
+    end: Point,
+    previous: Option<Point>,
+) {
+    let length = start.distance(end);
+    if length < 0.05 || !length.is_finite() {
+        return;
+    }
+    let (s, e) = (view.to_screen(start), view.to_screen(end));
+    let along = (e - s).normalized();
+    // The ruler sits on the left of the drawing direction, 16 px away.
+    let normal = egui::vec2(along.y, -along.x);
+    let offset = normal * 16.0;
+    let color = theme::ACCENT.gamma_multiply(0.75);
+    let stroke = Stroke::new(1.0, color);
+    painter.line_segment([s + offset, e + offset], stroke);
+    let per_metre = view.scale;
+    let step = [0.1_f64, 0.5, 1.0]
+        .into_iter()
+        .find(|step| *step as f32 * per_metre >= 6.0)
+        .unwrap_or(1.0);
+    let count = (length / step + 1e-6).floor() as usize;
+    for index in 0..=count.min(2000) {
+        let at_m = index as f64 * step;
+        let whole = (at_m - at_m.round()).abs() < 1e-6;
+        let half = (at_m * 2.0 - (at_m * 2.0).round()).abs() < 1e-6;
+        let tick = if whole {
+            9.0
+        } else if half {
+            6.0
+        } else {
+            3.5
+        };
+        let base = s + along * (at_m as f32 * per_metre) + offset;
+        painter.line_segment([base, base + normal * tick], stroke);
+        if whole && at_m > 0.0 && per_metre >= 30.0 {
+            painter.text(
+                base + normal * (tick + 7.0),
+                egui::Align2::CENTER_CENTER,
+                format!("{:.0}", at_m),
+                theme::regular(10.0),
+                color,
+            );
+        }
+    }
+
+    // The angle at the start, against the previous side or the horizontal.
+    let heading = |from: Point, to: Point| (-(to.y - from.y)).atan2(to.x - from.x);
+    let new_angle = heading(start, end);
+    let reference = previous
+        .filter(|before| before.distance(start) > 0.05)
+        .map(|before| heading(start, before))
+        .unwrap_or(0.0);
+    let mut sweep = (new_angle - reference).rem_euclid(std::f64::consts::TAU);
+    if sweep > std::f64::consts::PI {
+        sweep -= std::f64::consts::TAU;
+    }
+    let degrees = sweep.abs().to_degrees();
+    if degrees < 0.5 {
+        return;
+    }
+    let radius = view.metres(30.0);
+    let steps = 24;
+    let arc: Vec<Pos2> = (0..=steps)
+        .map(|i| {
+            let angle = reference + sweep * i as f64 / steps as f64;
+            view.to_screen(Point::new(
+                start.x + radius * angle.cos(),
+                start.y - radius * angle.sin(),
+            ))
+        })
+        .collect();
+    painter.add(Shape::line(arc, stroke));
+    if previous.is_none() {
+        let flat = view.to_screen(Point::new(start.x + radius * 1.3, start.y));
+        painter.extend(Shape::dashed_line(&[s, flat], stroke, 3.0, 3.0));
+    }
+    let middle = reference + sweep * 0.5;
+    let label_at = view.to_screen(Point::new(
+        start.x + radius * 1.55 * middle.cos(),
+        start.y - radius * 1.55 * middle.sin(),
+    ));
+    painter.text(
+        label_at,
+        egui::Align2::CENTER_CENTER,
+        crate::domain::snap::format_guide_angle(degrees),
+        theme::strong(10.5),
+        theme::ACCENT_TEXT,
+    );
+}

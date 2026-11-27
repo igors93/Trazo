@@ -40,7 +40,7 @@ Conventions: lengths are in metres, Portuguese decimal commas are accepted in ev
 | **Project browser** (left) | Views, lot, rooms, walls, doors, windows, open spans, fixtures, drawings, groups and constraints, with areas and lengths. A text filter, foldable groups, click to select, double-click to zoom to an element. Empty categories stay as quiet one-line rows. |
 | **Properties** (right) | Foldable sections for the selected element (dimensions, masonry, frame type, finishes, location, relations). With nothing selected: the area schedule, the door and window schedule, the masonry estimate, the occupancy rate and the view settings. |
 | **Plan view** | Hover highlight, a CAD crosshair while drawing, snap markers, live dimensions, dimension chains, door and window tags, graphic scale, north arrow and a floating zoom bar. Right-click opens a context menu. |
-| **Status bar** | Messages, cursor coordinates, the *COTAS* (dimensions), *GRADE* (grid), *ORTO* (ortho) and *ENCAIXE* (snap) switches, the *IA* (AI) server status, zoom and element count. |
+| **Status bar** | Messages, cursor coordinates, the *COTAS* (dimensions), *GRADE* (grid), *ORTO* (ortho), *GUIAS* (angle guides and ruler) and *ENCAIXE* (snap) switches, the *IA* (AI) server status, zoom and element count. |
 
 Grid, snapping, ortho mode, modulation, dimension chains, open panels and the folded ribbon are remembered between sessions.
 
@@ -118,6 +118,14 @@ All of these live on the *Editar* tab, the *Editar* menu and the context menu. E
 **Paralelas** (parallel), **Perpendiculares** (perpendicular), **Coincidentes** (coincident points) and **Distância fixa** (fixed distance, between two points, two parallel lines, or the length of a line clicked twice). The first pick is the reference; the second element moves to satisfy the constraint, turning about the corner it shares with the reference so joined walls stay joined.
 
 From then on every edit (dragging, typed lengths, transforms and the AI tools) keeps the constraints, and an edit that would break them is refused with the reason. Constraints are saved in the file, copied with the elements they tie, listed in the browser and shown on the plan (∥, ⊥, ●, ↔).
+
+### Listening dimensions, Lock and EQ
+
+Select a wall, a door or a room and the associative dimensions that measure it light up in blue. Click a lit value, type the new one (`3,50`, `3.5 m` or `350cm`) and press `Enter`: the side that follows the wall or opening moves and the other stays where it is. A partition measured across moves whole (the walls joined to it stretch), a wall measured along its length grows at that end (the walls meeting it there are carried, so the room stays closed), and a door or window slides along its wall. `Esc` cancels.
+
+In *Cotas associativas*, **Lock** keeps a dimension at its value through every later edit: move one side and the other follows, or the edit is refused with the reason. **EQ nas cotas da seleção** turns dimensions that run end to end along one line into equal parts; moving the outer wall later shares the new width equally again (the small *EQ* mark shows on the plan). A dimension that is locked or in an EQ chain does not take a typed value until it is freed.
+
+While drawing walls, rooms or lines, the **Guias** switch (`F9`, on by default) locks the direction to 90°, 45°, 30°, 15° or 5° and to lines parallel or perpendicular to the walls nearby, and shows a ruler graduated every 10 cm beside the side being drawn, with the angle from the previous side. *Orto* takes precedence when it is on.
 
 ## Architecture tools
 
