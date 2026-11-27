@@ -406,3 +406,25 @@ impl FloorPlanApp {
         self.active_doc_dialog = super::DocDialog::Views;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::geometry::Point;
+
+    #[test]
+    fn isolating_a_room_keeps_its_walls_doors_and_windows() {
+        let mut project = Project::default();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Quarto")
+            .unwrap();
+        let wall = project.rooms[0].wall_ids[0];
+        let door = project
+            .add_opening(wall, crate::domain::model::OpeningKind::Door, 0.5)
+            .unwrap();
+        let kept = with_dependents(&project, &[Element::Room(project.rooms[0].id)]);
+        assert!(kept.contains(&Element::Wall(wall)));
+        assert!(kept.contains(&Element::Opening(door)));
+        assert_eq!(kept.len(), 1 + 4 + 1);
+    }
+}
