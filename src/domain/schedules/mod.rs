@@ -2,6 +2,7 @@
 //! rooms schedule and masonry/materials schedule, rendered both in the UI
 //! and on exported technical sheets.
 
+pub mod custom;
 mod materials;
 
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,9 @@ pub struct ScheduleConfig {
     pub waste_percent: f64,
     #[serde(default = "default_true")]
     pub include_on_sheet: bool,
+    /// Configurable schedules with formulas, filters and groups (T-18).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom: Vec<custom::CustomSchedule>,
 }
 
 impl Default for ScheduleConfig {
@@ -61,6 +65,7 @@ impl Default for ScheduleConfig {
             show_occupancy: true,
             waste_percent: default_waste_percent(),
             include_on_sheet: true,
+            custom: Vec::new(),
         }
     }
 }
@@ -236,6 +241,10 @@ pub fn active_schedules(project: &Project, config: &ScheduleConfig) -> Vec<Sched
         && project.structural_columns().next().is_some()
     {
         tables.push(super::structure::build_columns_schedule(project));
+    }
+    // The configurable schedules placed on the sheet (T-18).
+    for schedule in config.custom.iter().filter(|schedule| schedule.on_sheet) {
+        tables.push(project.compute_schedule(schedule).as_table());
     }
     tables
 }

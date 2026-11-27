@@ -103,6 +103,8 @@ impl FloorPlanApp {
                 });
 
                 ui.separator();
+                self.custom_schedules_section(ui);
+                ui.separator();
 
                 let tables = active_schedules(&self.project, &self.project.schedules);
                 egui::ScrollArea::vertical()
@@ -165,4 +167,221 @@ impl FloorPlanApp {
             Err(error) => self.message = format!("Erro ao exportar quadros: {error}"),
         }
     }
+
+    /// The configurable schedules (T-18): create from a short line, put on
+    /// the sheet, export to .xlsx, .ods or .odt, fill an .odt template.
+    fn custom_schedules_section(&mut self, ui: &mut egui::Ui) {
+        ui.label(
+            RichText::new("Tabelas configuráveis")
+                .font(strong(13.0))
+                .color(TEXT),
+        );
+        let schedules = self.project.schedules.custom.clone();
+        for schedule in &schedules {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(&schedule.name).font(strong(12.0)));
+                let headings: Vec<&str> = schedule.fields.iter().map(|f| f.heading()).collect();
+                ui.label(
+                    RichText::new(headings.join(" · "))
+                        .font(regular(11.5))
+                        .color(TEXT_2),
+                );
+                let mut on_sheet = schedule.on_sheet;
+                if ui.checkbox(&mut on_sheet, "Na prancha").changed()
+                    && let Some(entry) = self
+                        .project
+                        .schedules
+                        .custom
+                        .iter_mut()
+                        .find(|s| s.id == schedule.id)
+                {
+                    entry.on_sheet = on_sheet;
+                    self.mark_edited_outside_history();
+                }
+                for format in ["xlsx", "ods", "odt"] {
+                    if ui.small_button(format.to_uppercase()).clicked() {
+                        self.export_custom_schedule(schedule.id, format);
+                    }
+                }
+                if ui.small_button("Remover").clicked() {
+                    let previous = self.project.clone();
+                    self.project.remove_schedule(schedule.id);
+                    self.record_change(previous);
+                }
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.schedules_draft.name)
+                    .desired_width(110.0)
+                    .hint_text("Nome"),
+            );
+            let label = self
+                .schedules_draft
+                .category
+                .map(|c| c.label())
+                .unwrap_or("Todas");
+            egui::ComboBox::from_id_salt("custom_schedule_category")
+                .width(110.0)
+                .selected_text(label)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(self.schedules_draft.category.is_none(), "Todas")
+                        .clicked()
+                    {
+                        self.schedules_draft.category = None;
+                    }
+                    for category in crate::domain::graphics::StyleCategory::ALL {
+                        if ui
+                            .selectable_label(
+                                self.schedules_draft.category == Some(category),
+                                category.label(),
+                            )
+                            .clicked()
+                        {
+                            self.schedules_draft.category = Some(category);
+                        }
+                    }
+                });
+            ui.add(
+                egui::TextEdit::singleline(&mut self.schedules_draft.fields)
+                    .desired_width(300.0)
+                    .hint_text("Nome; Área; Pintura = Perímetro * PéDireito"),
+            );
+            if ui.button("Criar tabela").clicked() {
+                self.create_custom_schedule();
+            }
+            if ui.button("Preencher modelo .odt").clicked() {
+                self.fill_odt_template_dialog();
+            }
+        });
+    }
+
+    fn create_custom_schedule(&mut self) {
+        use crate::domain::schedules::custom::{CustomSchedule, ScheduleField};
+        let fields: Vec<ScheduleField> = self
+            .schedules_draft
+            .fields
+            .split(';')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .map(|part| match part.split_once('=') {
+                Some((heading, expression)) => ScheduleField::Formula {
+                    heading: heading.trim().to_owned(),
+                    expression: expression.trim().to_owned(),
+                },
+                None => ScheduleField::Parameter {
+                    name: part.to_owned(),
+                    heading: None,
+                },
+            })
+            .collect();
+        let schedule = CustomSchedule {
+            id: 0,
+            name: self.schedules_draft.name.clone(),
+            categories: self.schedules_draft.category.into_iter().collect(),
+            fields,
+            filters: Vec::new(),
+            sort: Vec::new(),
+            group_by: None,
+            totals: true,
+            on_sheet: false,
+        };
+        let previous = self.project.clone();
+        match self.project.add_schedule(schedule) {
+            Ok(_) => {
+                self.record_change(previous);
+                self.schedules_draft = SchedulesDraft::default();
+            }
+            Err(error) => self.message = error,
+        }
+    }
+
+    fn export_custom_schedule(&mut self, id: u64, format: &str) {
+        let Some(schedule) = self
+            .project
+            .schedules
+            .custom
+            .iter()
+            .find(|s| s.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        let result = self.project.compute_schedule(&schedule);
+        let bytes = match format {
+            "xlsx" => crate::io::office::schedule_xlsx(&result),
+            "ods" => crate::io::office::schedule_ods(&result),
+            _ => crate::io::office::odt_document(&self.project.name, &[], &[result]),
+        };
+        let bytes = match bytes {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.message = error;
+                return;
+            }
+        };
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter(format, &[format])
+            .set_file_name(format!("{}.{format}", schedule.name))
+            .save_file()
+        {
+            self.message = match std::fs::write(&path, bytes) {
+                Ok(()) => format!("Tabela exportada em {}", path.display()),
+                Err(error) => format!("Erro ao exportar: {error}"),
+            };
+        }
+    }
+
+    fn fill_odt_template_dialog(&mut self) {
+        let Some(template) = rfd::FileDialog::new()
+            .add_filter("Modelo LibreOffice", &["odt"])
+            .pick_file()
+        else {
+            return;
+        };
+        let bytes = match std::fs::metadata(&template) {
+            Ok(meta) if meta.len() <= 32 * 1024 * 1024 => {
+                std::fs::read(&template).map_err(|e| e.to_string())
+            }
+            Ok(_) => Err("Modelo grande demais (mais de 32 MB).".to_owned()),
+            Err(error) => Err(error.to_string()),
+        };
+        let filled = bytes.and_then(|bytes| {
+            crate::io::office::fill_odt_template(
+                &bytes,
+                &crate::app::mcp_tools::template_values(&self.project),
+            )
+        });
+        match filled {
+            Ok((document, missing)) => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Documento", &["odt"])
+                    .set_file_name("documento.odt")
+                    .save_file()
+                {
+                    self.message = match std::fs::write(&path, document) {
+                        Ok(()) if missing.is_empty() => {
+                            format!("Documento gerado em {}", path.display())
+                        }
+                        Ok(()) => format!(
+                            "Documento gerado em {}; sem valor: {}",
+                            path.display(),
+                            missing.join(", ")
+                        ),
+                        Err(error) => format!("Erro ao gravar: {error}"),
+                    };
+                }
+            }
+            Err(error) => self.message = error,
+        }
+    }
+}
+
+/// What the configurable schedules section is typing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(in crate::app) struct SchedulesDraft {
+    pub name: String,
+    pub category: Option<crate::domain::graphics::StyleCategory>,
+    pub fields: String,
 }

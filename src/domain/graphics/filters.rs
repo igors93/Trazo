@@ -220,7 +220,8 @@ pub struct ViewFilter {
 }
 
 /// The parameters every element answers, by name.
-pub const BUILTIN_PARAMETERS: [&str; 16] = [
+pub const BUILTIN_PARAMETERS: [&str; 17] = [
+    "Fase",
     "Categoria",
     "Camada",
     "Id",
@@ -314,6 +315,12 @@ impl Project {
         }
         if is("Camada") {
             return self.element_layer_name(element).map(ParamValue::Text);
+        }
+        if is("Fase") {
+            let entry = self.element_phase(element);
+            return Some(ParamValue::Text(
+                self.phasing.phase_name(entry.created).to_owned(),
+            ));
         }
         match element {
             Element::Wall(id) => {

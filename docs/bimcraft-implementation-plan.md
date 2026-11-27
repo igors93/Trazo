@@ -187,7 +187,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Singleton `ProjectInformation` (obra, cliente, endereço, nº processo prefeitura, autor, CREA/CAU, data, revisão) ligado automaticamente aos carimbos das pranchas e ao memorial PDF.
   - **Critério de pronto:** criar um parâmetro customizado (ex.: `Código SINAPI` ou `Resistência ao Fogo`) permite editá-lo no inspetor, filtrá-lo em vistas, tabelá-lo e exibi-lo em tags.
 
-- [ ] **T-18 · Schedules Configuráveis com Fórmulas, Filtros e Exportação Nativa `.xlsx` / `.ods` / `.odt`** *(Tamanho: M)*
+- [x] **T-18 · Schedules Configuráveis com Fórmulas, Filtros e Exportação Nativa `.xlsx` / `.ods` / `.odt`** *(Tamanho: M)*
   - **Ref. BIMCraft:** `crates/core/src/schedule.rs`, `xlsx.rs`, `ods.rs`, `odt.rs`.
   - **O que implementar:**
     - Evoluir os quadros atuais do Trazo para um motor genérico de tabelas com: escolha e ordenação de colunas (incluindo parâmetros customizados), **campos calculados com fórmulas** (`Perimetro * PeDireito`, `Area * PrecoM2`), **14 operadores de filtro**, ordenação múltipla (respeitando ordem cronológica de fases), agrupamento com subtotais e **Multi-Category Schedules**.

@@ -7,6 +7,7 @@ pub mod dxf;
 pub mod export;
 pub mod instance;
 pub mod memory;
+pub mod office;
 pub mod personal_library;
 pub mod print;
 pub mod project_file;

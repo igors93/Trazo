@@ -45,6 +45,7 @@ mod report_problem;
 mod roof;
 mod safety;
 mod schedules;
+pub(in crate::app) use schedules::SchedulesDraft;
 mod selection;
 mod sheet;
 mod sheet_set;

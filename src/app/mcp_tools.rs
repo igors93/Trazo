@@ -33,6 +33,8 @@ mod project_docs;
 mod protection;
 mod resources;
 mod rooms_walls;
+mod schedules;
+pub(in crate::app) use schedules::template_values;
 mod shapes;
 mod structure;
 mod summary;
@@ -277,6 +279,7 @@ impl FloorPlanApp {
             "graficos_vista" => self.tool_view_graphics(args),
             "fases" => self.tool_phasing(args),
             "parametros" => self.tool_parameters(args),
+            "tabelas" => self.tool_schedules(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

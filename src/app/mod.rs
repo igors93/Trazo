@@ -238,6 +238,8 @@ pub struct FloorPlanApp {
     phasing_draft: ui::PhasingDraft,
     /// What the parameters panel and dialog are typing (T-17).
     parameters_draft: ui::ParametersDraft,
+    /// What the configurable schedules section is typing (T-18).
+    schedules_draft: ui::SchedulesDraft,
     show_browser: bool,
     show_properties: bool,
     show_help: bool,

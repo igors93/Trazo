@@ -1372,6 +1372,29 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "tabelas",
+            title: "Tabelas configuráveis com fórmulas e exportação de planilhas",
+            description: "Tabelas do modelo (T-18): linhas de uma ou mais categorias (tabela multicategoria), colunas de parâmetros (do Trazo ou customizados) e campos calculados com fórmulas (+ - * / ^, parênteses, arred, min, max, abs, raiz, teto, piso; nomes com espaço entre colchetes), ex.: Pintura = Perímetro * PéDireito, Custo = Área * PrecoM2. filtros com os 14 operadores, ordenar por várias chaves (a Fase segue a ordem das fases), agrupar com subtotais e totais. na_prancha coloca a tabela na prancha. exportar gera .xlsx (Excel/LibreOffice, números reais e SUM nos totais), .ods, .odt ou .csv. preencher_modelo troca as {{chaves}} de um modelo .odt do LibreOffice (obra, cliente, endereco, processo, autor, registro, data, revisao, area_comodos, comodos, paredes, aberturas e os totais de cada tabela como {{Tabela.Coluna}}) para gerar contratos, memoriais e propostas.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["listar", "criar", "remover", "calcular", "exportar", "preencher_modelo"], "description": "O que fazer; padrão listar." },
+                "id": integer("Id da tabela."),
+                "nome": string("Para criar: nome da tabela."),
+                "categorias": { "type": "array", "items": { "type": "string" }, "description": "Para criar: categorias das linhas (comodos, paredes, esquadrias...); vazio = todas." },
+                "campos": { "type": "array", "items": { "type": "object" }, "description": "Para criar: [{parametro, titulo?}] ou [{formula, titulo}]." },
+                "filtros": { "type": "array", "items": { "type": "object" }, "description": "Para criar: [{campo, operador, valor}]." },
+                "ordenar": { "type": "array", "items": { "type": "object" }, "description": "Para criar: [{campo, decrescente?}]." },
+                "agrupar": string("Para criar: campo que agrupa as linhas, com subtotais."),
+                "totais": boolean("Para criar: linha de totais (padrão true)."),
+                "na_prancha": boolean("Para criar: coloca a tabela na prancha."),
+                "formato": { "type": "string", "enum": ["xlsx", "ods", "odt", "csv"], "description": "Para exportar." },
+                "caminho": string("Arquivo de saída (opcional)."),
+                "modelo": string("Para preencher_modelo: caminho do modelo .odt."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "circulacao",
             title: "Circulação vertical e desníveis",
             description: "Lista, adiciona, edita ou remove escadas, rampas, patamares, guarda-corpos e desníveis. Editar mantém o id e permite mudar origem, rotação e medidas, com verificações de Blondel e inclinação.",
@@ -1634,7 +1657,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 73);
+        assert_eq!(tools.len(), 74);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -1715,7 +1738,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 73);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 74);
     }
 }
 

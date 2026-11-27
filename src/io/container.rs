@@ -359,6 +359,33 @@ impl ZipEntry {
     }
 }
 
+/// Every file of a ZIP, stored or deflated, checked against its CRC: the
+/// office documents of T-18 (`.odt` templates, `.xlsx`, `.ods`).
+pub(crate) fn unzip(bytes: &[u8], max_inflated: u64) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let entries = parse_entries(bytes)?;
+    let mut total = 0u64;
+    let mut out = Vec::with_capacity(entries.len());
+    for entry in entries {
+        total = total.saturating_add(entry.size);
+        if total > max_inflated {
+            return Err("O arquivo descomprimido ficaria grande demais.".to_owned());
+        }
+        let data = entry.data(bytes)?;
+        let content = match entry.method {
+            0 => data.to_vec(),
+            8 => inflate_whole(data, entry.size)?,
+            _ => return Err("Compressão ZIP não suportada.".to_owned()),
+        };
+        let mut crc = Crc::new();
+        crc.update(&content);
+        if content.len() as u64 != entry.size || crc.sum() != entry.crc {
+            return Err(DAMAGED.to_owned());
+        }
+        out.push((entry.name, content));
+    }
+    Ok(out)
+}
+
 fn read_u16(b: &[u8], at: usize) -> Option<usize> {
     let raw: [u8; 2] = b.get(at..at.checked_add(2)?)?.try_into().ok()?;
     Some(u16::from_le_bytes(raw) as usize)
