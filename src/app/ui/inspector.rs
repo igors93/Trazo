@@ -1783,17 +1783,6 @@ impl FloorPlanApp {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn points_read_with_y_up_and_decimal_commas() {
-        assert_eq!(format_point(Point::new(1.5, 0.0)), "X 1,50  Y 0,00");
-        assert_eq!(format_point(Point::new(0.0, 2.25)), "X 0,00  Y -2,25");
-    }
-}
-
 impl FloorPlanApp {
     /// The two-layer hatch (T-19): a solid background and a `.pat` pattern.
     fn room_double_hatch_section(&mut self, ui: &mut Ui, id: u64) {
@@ -1917,5 +1906,16 @@ impl FloorPlanApp {
             }
             Err(error) => self.message = error,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn points_read_with_y_up_and_decimal_commas() {
+        assert_eq!(format_point(Point::new(1.5, 0.0)), "X 1,50  Y 0,00");
+        assert_eq!(format_point(Point::new(0.0, 2.25)), "X 0,00  Y -2,25");
     }
 }

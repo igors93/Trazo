@@ -160,7 +160,7 @@ pub(super) fn paint_custom_grid(
         view.rect.right_bottom(),
         view.rect.left_bottom(),
     ]
-    .map(|corner| grid.to_grid(view.to_world(corner)));
+    .map(|corner| grid.plan_to_grid(view.to_world(corner)));
     let (mut low, mut high) = (corners[0], corners[0]);
     for corner in corners {
         low = Point::new(low.x.min(corner.x), low.y.min(corner.y));
@@ -184,8 +184,8 @@ pub(super) fn paint_custom_grid(
         };
         painter.line_segment(
             [
-                view.to_screen(grid.from_grid(a)),
-                view.to_screen(grid.from_grid(b)),
+                view.to_screen(grid.grid_to_plan(a)),
+                view.to_screen(grid.grid_to_plan(b)),
             ],
             Stroke::new(1.0, color),
         );

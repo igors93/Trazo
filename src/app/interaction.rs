@@ -1739,6 +1739,8 @@ mod tests {
         app.ortho_enabled = true;
         app.snap_enabled = false;
         app.modulation_enabled = false;
+        // 16,7° would lock to the 15° guide (T-12); this checks ortho alone.
+        app.angle_guides_enabled = false;
         let start = Point::new(0.0, 0.0);
         let mostly_across = app.snap(Point::new(3.0, 0.9), Some(start));
         assert_eq!(mostly_across, Point::new(3.0, 0.0));

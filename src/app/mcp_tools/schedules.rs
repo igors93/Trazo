@@ -268,7 +268,11 @@ impl FloorPlanApp {
                 let bytes = match format.as_str() {
                     "xlsx" => office::schedule_xlsx(&result)?,
                     "ods" => office::schedule_ods(&result)?,
-                    "odt" => office::odt_document(&self.project.name, &[], &[result.clone()])?,
+                    "odt" => office::odt_document(
+                        &self.project.name,
+                        &[],
+                        std::slice::from_ref(&result),
+                    )?,
                     "csv" => result.csv().into_bytes(),
                     other => {
                         return Err(format!(

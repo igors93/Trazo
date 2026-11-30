@@ -68,14 +68,14 @@ impl BackgroundGrid {
     }
 
     /// The plan point in the grid's own axes.
-    pub fn to_grid(&self, point: Point) -> Point {
+    pub fn plan_to_grid(self, point: Point) -> Point {
         let (sin, cos) = self.angle_deg.to_radians().sin_cos();
         let d = point.minus(self.origin);
         // The plan's Y grows downwards: a counter-clockwise turn on screen.
         Point::new(d.x * cos - d.y * sin, d.x * sin + d.y * cos)
     }
 
-    pub fn from_grid(&self, local: Point) -> Point {
+    pub fn grid_to_plan(self, local: Point) -> Point {
         let (sin, cos) = self.angle_deg.to_radians().sin_cos();
         Point::new(
             self.origin.x + local.x * cos + local.y * sin,
@@ -89,8 +89,8 @@ impl BackgroundGrid {
             return point.snapped_to(GRID_METERS);
         }
         let step = self.step_m();
-        let local = self.to_grid(point);
-        self.from_grid(Point::new(
+        let local = self.plan_to_grid(point);
+        self.grid_to_plan(Point::new(
             (local.x / step).round() * step,
             (local.y / step).round() * step,
         ))
@@ -239,11 +239,16 @@ mod tests {
         };
         turned.validate().unwrap();
         let local = Point::new(1.5, -0.5);
-        let on_grid = turned.from_grid(local);
+        let on_grid = turned.grid_to_plan(local);
         let near = on_grid.translated(Point::new(0.08, -0.06));
         let snapped = turned.snap(near);
         assert!(snapped.distance(on_grid) < 1e-9);
-        assert!(turned.to_grid(turned.from_grid(local)).distance(local) < 1e-12);
+        assert!(
+            turned
+                .plan_to_grid(turned.grid_to_plan(local))
+                .distance(local)
+                < 1e-12
+        );
         assert!(
             BackgroundGrid {
                 divisions: 0,

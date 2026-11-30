@@ -244,20 +244,6 @@ impl FloorPlanApp {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::parse_metres;
-
-    #[test]
-    fn typed_dimension_values_accept_comma_metres_and_centimetres() {
-        assert_eq!(parse_metres("3,50"), Some(3.5));
-        assert_eq!(parse_metres(" 3.5 m "), Some(3.5));
-        assert!((parse_metres("350cm").unwrap() - 3.5).abs() < 1e-12);
-        assert_eq!(parse_metres("abc"), None);
-        assert_eq!(parse_metres("-2"), None);
-    }
-}
-
 /// Where the next shape of `layer` will go, to thin what follows.
 pub(super) fn next_shape_index(ctx: &egui::Context, layer: egui::LayerId) -> usize {
     ctx.graphics_mut(|graphics| graphics.entry(layer).next_idx().0)
@@ -287,4 +273,18 @@ pub(super) fn thin_shapes_since(ctx: &egui::Context, layer: egui::LayerId, first
             });
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_metres;
+
+    #[test]
+    fn typed_dimension_values_accept_comma_metres_and_centimetres() {
+        assert_eq!(parse_metres("3,50"), Some(3.5));
+        assert_eq!(parse_metres(" 3.5 m "), Some(3.5));
+        assert!((parse_metres("350cm").unwrap() - 3.5).abs() < 1e-12);
+        assert_eq!(parse_metres("abc"), None);
+        assert_eq!(parse_metres("-2"), None);
+    }
 }

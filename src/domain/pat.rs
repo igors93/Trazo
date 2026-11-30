@@ -159,7 +159,7 @@ pub fn write_pat(patterns: &[PatPattern]) -> String {
             out,
             "*{}, {}",
             pattern.name.replace(',', " "),
-            pattern.description.replace(',', " ")
+            pattern.description
         );
         let _ = writeln!(
             out,

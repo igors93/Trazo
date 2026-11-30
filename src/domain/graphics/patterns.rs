@@ -229,7 +229,7 @@ impl LinePattern {
                 PatternSegment::Text { .. } => (segment.length(), false),
             };
             // SVG alternates dash and gap: merge runs of the same kind.
-            let expects_dash = values.len() % 2 == 0;
+            let expects_dash = values.len().is_multiple_of(2);
             if drawn == expects_dash {
                 values.push(length);
             } else if let Some(last) = values.last_mut() {
@@ -239,7 +239,7 @@ impl LinePattern {
                 values.extend([0.0, length]);
             }
         }
-        if values.len() % 2 == 1 {
+        if !values.len().is_multiple_of(2) {
             values.push(0.0);
         }
         Some(
