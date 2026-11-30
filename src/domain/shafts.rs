@@ -85,6 +85,19 @@ impl Project {
                 return Err("Pavimento do shaft não encontrado.".to_owned());
             }
         }
+        if let (Some(from), Some(to)) = (shaft.from_floor, shaft.to_floor) {
+            let elevation = |id| {
+                self.floors
+                    .levels
+                    .iter()
+                    .find(|l| l.id == id)
+                    .unwrap()
+                    .elevation_m
+            };
+            if elevation(from) > elevation(to) {
+                return Err("O pavimento inicial do shaft está acima do final.".to_owned());
+            }
+        }
         if self.shafts.iter().any(|existing| {
             let same_storey = self.floors.levels.is_empty()
                 || self.floors.levels.iter().any(|level| {
@@ -307,6 +320,22 @@ mod tests {
         assert!(second.unwrap_err().contains("sobrepõe"));
         assert_eq!(project.shafts.len(), 1);
         assert!((project.shaft_area_inside(&square(0.0, 0.0, 4.0)) - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn shaft_rejects_reversed_floor_elevations() {
+        let mut project = Project::default();
+        let ground = project.ensure_default_floor();
+        let upper = project.add_floor("Superior", true, false);
+        let result = project.add_shaft(Shaft {
+            id: 0,
+            name: "Invertido".to_owned(),
+            outline: square(0.0, 0.0, 2.0),
+            from_floor: Some(upper),
+            to_floor: Some(ground),
+        });
+        assert!(result.unwrap_err().contains("acima do final"));
+        assert!(project.shafts.is_empty());
     }
 
     #[test]
