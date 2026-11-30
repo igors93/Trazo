@@ -93,6 +93,8 @@ enum DocDialog {
     Shortcuts,
     /// Parametric families (T-27).
     Families,
+    /// Offline map of the site's location (T-30).
+    LocationMap,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -26,6 +26,7 @@ mod exporting;
 mod families;
 #[cfg(test)]
 mod gate_tests;
+mod georef;
 mod graphics;
 mod markups;
 mod openings_fixtures;
@@ -309,6 +310,7 @@ impl FloorPlanApp {
             "massa" => self.tool_mass(args),
             "terreno_3d" => self.tool_terrain_3d(args),
             "limite_propriedade" => self.tool_property_line(args),
+            "georreferenciamento" => self.tool_georef(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

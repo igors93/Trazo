@@ -335,6 +335,14 @@ impl FloorPlanApp {
                 action: PaletteAction::Dialog(DocDialog::Parameters),
             },
             PaletteItem {
+                category: "Terreno",
+                label: "Local da obra (mapa offline)".to_owned(),
+                shortcut: "",
+                keywords: "local obra mapa cidade latitude longitude sirgas utm georreferenciamento norte verdadeiro",
+                icon: Icon::Terrain,
+                action: PaletteAction::Dialog(DocDialog::LocationMap),
+            },
+            PaletteItem {
                 category: "Modelagem",
                 label: "Famílias paramétricas".to_owned(),
                 shortcut: "",

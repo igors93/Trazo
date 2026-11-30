@@ -609,6 +609,11 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
         if project.category_visible(crate::domain::layers::LayerCategory::Drawings) {
             marks_to_draw.extend(project.mass_marks());
         }
+        // Spot coordinates (T-30).
+        if project.category_visible(crate::domain::layers::LayerCategory::Annotations) {
+            marks_to_draw.extend(project.spot_marks());
+            slope_labels.extend(project.spot_labels());
+        }
         // Plan symbols of parametric families (T-27).
         if project.category_visible(crate::domain::layers::LayerCategory::Fixtures) {
             marks_to_draw.extend(project.family_marks(crate::domain::families::Detail::Medium));

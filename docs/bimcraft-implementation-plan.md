@@ -286,7 +286,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - **Limites de Propriedade (`PropertyLine`)**: tabela de rumos/azimutes reais (integrada ao georreferenciamento), área/perímetro de matrícula e linha traço-ponto ABNT.
   - **Critério de pronto:** importar levantamento topográfico simples gera terreno 3D com curvas de nível e corte real do lote na seção.
 
-- [ ] **T-30 · Georreferenciamento Real (EPSG/SIRGAS 2000), Norte Verdadeiro, `Spot Coordinates` e Mapa Offline** *(Tamanho: M · Desbloqueia Carta Solar `#130` e IFC georreferenciado)*
+- [x] **T-30 · Georreferenciamento Real (EPSG/SIRGAS 2000), Norte Verdadeiro, `Spot Coordinates` e Mapa Offline** *(Tamanho: M · Desbloqueia Carta Solar `#130` e IFC georreferenciado)*
   - **Ref. BIMCraft:** `crates/core/src/coordinates.rs`, `crs.rs`, `spots.rs`, `assets/map/`.
   - **O que implementar:**
     - Adotar `proj4rs` + `crs-definitions` (puro Rust) suportando sistemas projetados brasileiros (**SIRGAS 2000 / UTM zonas 18S–25S**, ex.: `EPSG:31983`).

@@ -477,10 +477,11 @@ impl PropertyLine {
 }
 
 impl Project {
-    /// Angle from the plan's top to true north, degrees clockwise (0 until
-    /// the project is georeferenced).
+    /// Degrees added to a plan bearing (clockwise from the plan's top) to
+    /// get the true azimuth: 0 until the project is georeferenced (T-30).
     pub fn true_north_deg(&self) -> f64 {
-        0.0
+        self.geo_site()
+            .map_or(0.0, super::georef::GeoSite::true_north_correction)
     }
 
     /// Contours (major ones as ridges), property lines (dash-dot, as eaves

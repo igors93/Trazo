@@ -117,6 +117,10 @@ All of these live on the *Editar* tab, the *Editar* menu and the context menu. E
 
 Through MCP (`forma_parede`) a wall can bend into an arc (its *flecha*, how far the arc's middle sits from the line between its ends, up to half a circle), lean up to 60° (the face area grows and the top shows dashed on the plan), take an edited elevation outline with cut-outs (quantities and sections follow it) and refuse to join at one end (it is then neither patched into a corner nor dragged along with it). Arc walls show as curved bands with their doors and windows as gaps, on screen and on sheets, and are measured along the arc. For two layered walls meeting at a corner, the structural core meets butt-jointed while plaster and finishes close on the mitre.
 
+### Georeferencing
+
+A project can be placed in SIRGAS 2000 / UTM (zones 17 to 25, EPSG:31971–31985): through MCP (`georreferenciamento`) the project base point — a point of the plan, the origin by default — gets its E, N and level and the angle from the top of the plan to grid north. Trazo works out true north from the meridian convergence at the site, and property-line azimuths and bearings and the sheets' north arrow follow it. Several named sites can be kept; a survey point checks the setup; any point converts between the plan, UTM and latitude/longitude (SIRGAS 2000, practically WGS84) to the millimetre, and spot coordinates write E and N on the plan. **Local da obra (mapa offline)** in the command palette picks the site on a map of the bundled Brazilian cities, with no internet: the site climate and the georeference follow.
+
 ### Massing, 3D terrain and property lines
 
 `massa` studies a building as a mass — an extrusion or a loft between a base and a top outline — cut into floors by storey height, giving at once the gross floor area, the footprint, the volume and, against the drawn lot, the floor area ratio (*coeficiente de aproveitamento*) and the site coverage (*taxa de ocupação*). Walls and a floor (a room) and a roof can be made from its faces and follow it when the mass changes.

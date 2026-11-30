@@ -38,6 +38,7 @@ pub(in crate::app) use parameters::ParametersDraft;
 mod phasing;
 pub(in crate::app) use phasing::PhasingDraft;
 mod families;
+mod location_map;
 mod print;
 mod publishing;
 mod shortcuts_dialog;
@@ -177,6 +178,7 @@ impl FloorPlanApp {
         self.publish_dialog(&context);
         self.shortcuts_dialog(&context);
         self.families_dialog(&context);
+        self.location_map_dialog(&context);
         // The interface scale (T-21).
         if (context.zoom_factor() - self.ui_scale).abs() > 1e-3 {
             context.set_zoom_factor(self.ui_scale);

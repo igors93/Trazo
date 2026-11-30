@@ -290,6 +290,10 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub masses: Vec<super::massing::Mass>,
 
+    /// SIRGAS 2000 / UTM sites, true north and spot coordinates (T-30).
+    #[serde(default, skip_serializing_if = "super::georef::Georeference::is_empty")]
+    pub georeference: super::georef::Georeference,
+
     /// Print sets for the publisher (T-20).
     #[serde(
         default,
@@ -410,6 +414,7 @@ impl Default for Project {
             toposolid: None,
             property_lines: Vec::new(),
             masses: Vec::new(),
+            georeference: super::georef::Georeference::default(),
             info: super::parameters::ProjectInformation::default(),
             next_id: 1,
         }
@@ -483,6 +488,7 @@ impl Project {
             toposolid: self.toposolid.clone(),
             property_lines: self.property_lines.clone(),
             masses: self.masses.clone(),
+            georeference: self.georeference.clone(),
             publishing: self.publishing.clone(),
             info: self.info.clone(),
             next_id: self.next_id,
@@ -552,6 +558,7 @@ impl Project {
             toposolid,
             property_lines,
             masses,
+            georeference,
             publishing,
             info,
             next_id,
@@ -606,6 +613,7 @@ impl Project {
             && *toposolid == other.toposolid
             && *property_lines == other.property_lines
             && *masses == other.masses
+            && *georeference == other.georeference
             && *publishing == other.publishing
             && *info == other.info
             && *next_id == other.next_id

@@ -1157,6 +1157,20 @@ fn scaled_sheet_svg_with_overlay(
         if project.category_visible(LayerCategory::Drawings) {
             roof_marks.extend(project.mass_marks());
         }
+        // Spot coordinates (T-30).
+        if project.category_visible(LayerCategory::Annotations) {
+            roof_marks.extend(project.spot_marks());
+            for (at, text) in project.spot_labels() {
+                let (x, y) = pt(at);
+                let _ = writeln!(
+                    svg,
+                    "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"{font_family}\" font-size=\"1.8\" fill=\"{wall_color}\">{}</text>",
+                    x + 1.0,
+                    y - 1.0,
+                    escaped(&text)
+                );
+            }
+        }
         // Plan symbols of parametric families (T-27).
         if project.category_visible(LayerCategory::Fixtures) {
             roof_marks.extend(project.family_marks(crate::domain::families::Detail::Medium));
@@ -1575,7 +1589,16 @@ fn scaled_sheet_svg_with_overlay(
         }
     }
     if tb.show_north {
-        write_north_symbol(&mut svg, frame_x + frame_w - 14.0, frame_y + 15.0);
+        // True north once georeferenced (T-30).
+        let turn = -project.true_north_deg();
+        let (cx, cy) = (frame_x + frame_w - 14.0, frame_y + 15.0);
+        if turn.abs() > 1e-6 {
+            let _ = writeln!(svg, "<g transform=\"rotate({turn:.3} {cx:.2} {cy:.2})\">");
+            write_north_symbol(&mut svg, cx, cy);
+            let _ = writeln!(svg, "</g>");
+        } else {
+            write_north_symbol(&mut svg, cx, cy);
+        }
     }
     if tb.show_scale_bar {
         write_scale_bar(&mut svg, frame_x + 4.0, frame_y + frame_h - 8.0, mm_per_m);

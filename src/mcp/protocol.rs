@@ -1504,6 +1504,28 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "georreferenciamento",
+            title: "Georreferenciamento SIRGAS 2000",
+            description: "Georreferenciamento real (T-30): definir põe o ponto base do projeto (um ponto da planta, por padrão o 0,0) em SIRGAS 2000 / UTM (EPSG 31971–31985, por 'epsg' ou escolhido pela latitude/longitude) com E, N e cota, e a 'rotacao' entre o topo da planta e o norte da quadrícula; o norte verdadeiro sai da convergência meridiana no local e corrige rumos, azimutes e a seta norte das pranchas. Vários sítios nomeados (sitio ativa um); levantamento registra um marco e diz se ele confere; converter vai e volta entre planta, UTM e latitude/longitude (SIRGAS 2000 ≈ WGS84) com precisão milimétrica; coordenada anota E/N num ponto da planta. A latitude e a longitude alimentam o clima do local.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["definir", "levantamento", "sitio", "converter", "coordenada", "info"], "description": "O que fazer; padrão info." },
+                "nome": string("definir/sitio: nome do sítio."),
+                "epsg": integer("definir: código EPSG (ex.: 31983 = SIRGAS 2000 / UTM 23S)."),
+                "latitude": number("Latitude em graus (negativa ao sul)."),
+                "longitude": number("Longitude em graus (negativa a oeste)."),
+                "e": number("Coordenada E (leste) UTM, m."),
+                "n": number("Coordenada N (norte) UTM, m."),
+                "cota": number("Cota do ponto base ou do marco, m."),
+                "rotacao": number("definir: ângulo do topo da planta até o norte da quadrícula, graus horários."),
+                "x": number("Ponto da planta: x."),
+                "y": number("Ponto da planta: y."),
+                "remover": boolean("coordenada: remove a anotação nesse ponto."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "massa",
             title: "Estudo de massa",
             description: "Massas conceituais (T-29): extrusão de um contorno ('pontos', 'altura', 'base') ou loft até um contorno de 'topo', fatiada em pavimentos pelo 'pe_direito': dá na hora a área computável, a projeção, o volume e — contra o terreno desenhado — o coeficiente de aproveitamento e a taxa de ocupação. paredes_pela_face cria as paredes e o piso (um cômodo) pelas faces; telhado_pela_face põe um telhado livre no topo; atualizar leva a massa alterada para as paredes e o telhado ligados (Update to Face).",
@@ -2037,7 +2059,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 92);
+        assert_eq!(tools.len(), 93);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2118,7 +2140,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 92);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 93);
     }
 }
 
