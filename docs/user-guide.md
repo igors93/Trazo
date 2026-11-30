@@ -443,6 +443,12 @@ Each tab of the window keeps its own view. Every sheet in a sheet set has a disc
 - **Modelos** (templates and sample projects): ready-made floor plan, site plan and wet-area detail setups, plus four full sample projects (`examples/casa-terrea.json`, `examples/sobrado.json`, `examples/apartamento.json` and the structural reference `examples/area-gourmet.json`).
 - Documentation styles follow ABNT NBR 6492:2021 and NBR 16752, with visual and monochrome site presets. Checking the requirements that apply to a given project remains the designer's responsibility.
 
+### Publishing
+
+**Publicar** (*Documentação* tab) keeps print sets: the sheets of the set (all of them by default), the formats (PDF, PDF/A-2b for archiving at the city hall or the notary, SVG, DXF of each sheet's plan, the quantities as XLSX and the technical memorial), the colours on paper (colour, grey or black and white) and the file name pattern, by tokens: `{NumeroPrancha}_{NomePrancha}_R{Revisao}_{Data}` by default, also `{CodigoPrancha}` and `{Projeto}`. **Publicar** asks for a folder and writes the whole package on a worker thread over a copy of the model, so drawing goes on; each file is written under a temporary name and renamed when complete, and the publication can be cancelled. Through MCP (`publicar`) the sets also go in and out as XML presets, and `exportar_regiao` exports only a rectangle of the plan as SVG, DXF or PDF.
+
+The PDF/A-2b files carry the XMP metadata, an sRGB output intent with its ICC profile, a file identifier, embedded fonts and one bookmark per sheet; they follow the standard but are not checked by a validator here.
+
 ### Export
 
 | Format | Use |

@@ -32,6 +32,7 @@ mod phasing;
 mod plumbing;
 mod project_docs;
 mod protection;
+mod publishing;
 mod resources;
 mod rooms_walls;
 mod schedules;
@@ -283,6 +284,7 @@ impl FloorPlanApp {
             "tabelas" => self.tool_schedules(args),
             "hachuras" => self.tool_patterns(args),
             "colar_elementos" => self.tool_paste(args),
+            "publicar" => self.tool_publishing(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

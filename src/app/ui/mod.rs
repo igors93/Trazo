@@ -38,6 +38,8 @@ pub(in crate::app) use parameters::ParametersDraft;
 mod phasing;
 pub(in crate::app) use phasing::PhasingDraft;
 mod print;
+mod publishing;
+pub(in crate::app) use publishing::{PublishDraft, PublishTask};
 mod quantities;
 pub(in crate::app) use print::PrintDialogState;
 mod repeat;
@@ -160,6 +162,7 @@ impl FloorPlanApp {
         self.graphics_dialog(&context);
         self.phasing_dialog(&context);
         self.parameters_dialog(&context);
+        self.publish_dialog(&context);
         self.notes_dialog(&context);
         self.markups_dialog(&context);
         self.sheet_dialog(&context);

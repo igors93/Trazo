@@ -121,6 +121,8 @@ impl FloorPlanApp {
             phasing_draft: Default::default(),
             parameters_draft: Default::default(),
             schedules_draft: Default::default(),
+            publish_task: None,
+            publish_draft: Default::default(),
             show_browser: preferences.show_browser,
             show_properties: preferences.show_properties,
             show_help: false,

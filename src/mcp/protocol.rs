@@ -1437,6 +1437,30 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "publicar",
+            title: "Publicador: conjuntos de impressão e pacote da obra",
+            description: "Publicação em lote (T-20): conjuntos de impressão com as pranchas (vazio = todas), os formatos (pdf, pdfa = PDF/A-2b para arquivamento na prefeitura ou cartório, svg, dxf, quantitativos_xlsx, memorial), o modo de cor (cor, cinza, preto_branco) e o padrão de nome por tokens {NumeroPrancha}_{NomePrancha}_R{Revisao}_{Data} (também {CodigoPrancha}, {Projeto}). publicar gera o pacote completo da obra numa pasta, de uma vez, com escrita atômica. Presets em XML (exportar_presets/importar_presets). exportar_regiao exporta só um retângulo da planta em svg, dxf ou pdf.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["listar", "criar_conjunto", "remover_conjunto", "publicar", "exportar_presets", "importar_presets", "exportar_regiao"], "description": "O que fazer; padrão listar." },
+                "id": integer("Id do conjunto (remover_conjunto, publicar)."),
+                "nome": string("Para criar_conjunto: nome."),
+                "pranchas": { "type": "array", "items": { "type": "integer" }, "description": "Para criar_conjunto: ids das pranchas do conjunto (vazio = todas)." },
+                "formatos": { "type": "array", "items": { "type": "string", "enum": ["pdf", "pdfa", "svg", "dxf", "quantitativos_xlsx", "memorial"] }, "description": "Para criar_conjunto: formatos (padrão pdf)." },
+                "nome_arquivo": string("Para criar_conjunto: padrão de nome dos arquivos."),
+                "cor": { "type": "string", "enum": ["cor", "cinza", "preto_branco"], "description": "Para criar_conjunto: cores no papel." },
+                "pasta": string("Para publicar: pasta de saída (padrão Documentos\\Trazo)."),
+                "caminho": string("Arquivo dos presets ou da região exportada."),
+                "formato": { "type": "string", "enum": ["svg", "dxf", "pdf"], "description": "Para exportar_regiao." },
+                "x1": number("Para exportar_regiao: canto."),
+                "y1": number("Para exportar_regiao: canto."),
+                "x2": number("Para exportar_regiao: canto oposto."),
+                "y2": number("Para exportar_regiao: canto oposto."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "circulacao",
             title: "Circulação vertical e desníveis",
             description: "Lista, adiciona, edita ou remove escadas, rampas, patamares, guarda-corpos e desníveis. Editar mantém o id e permite mudar origem, rotação e medidas, com verificações de Blondel e inclinação.",
@@ -1699,7 +1723,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 76);
+        assert_eq!(tools.len(), 77);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -1780,7 +1804,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 76);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 77);
     }
 }
 

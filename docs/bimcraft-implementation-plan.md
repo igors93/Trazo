@@ -202,7 +202,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Evoluir `src/app/clipboard.rs` para serializar mini-projeto JSON no clipboard do SO (funciona entre janelas/projetos distintos!) com os **6 modos de colagem**: *Manual*, *Na vista atual*, *No mesmo lugar*, *Alinhado aos pavimentos selecionados*, *Alinhado às vistas selecionadas* e *No pavimento clicado em corte*, re-hospedando aberturas automaticamente.
   - **Critério de pronto:** importar um `.pat` real renderiza na tela/SVG/PDF; copiar um banheiro inteiro de um pavimento ou outra janela e colar *Alinhado ao 2º Pavimento* mantém portas, louças e paredes íntegras.
 
-- [ ] **T-20 · Engine de Exportação Unificada, PDF/A (`krilla`), Print Sets e Publisher em Lote** *(Tamanho: M)*
+- [x] **T-20 · Engine de Exportação Unificada, PDF/A (`krilla`), Print Sets e Publisher em Lote** *(Tamanho: M)*
   - **Ref. BIMCraft:** `crates/core/src/export/`, `pdf.rs`, `printset.rs`, `publish.rs`, `ui-egui/src/export/`.
   - **O que implementar:**
     - Unificar exports em um pipeline (`Job` → `Prepared` → `Format`) rodando em worker thread sobre snapshot do modelo (usuário continua desenhando durante exportação), com escrita atômica e cancelamento.

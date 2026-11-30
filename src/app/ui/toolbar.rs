@@ -891,6 +891,19 @@ impl FloorPlanApp {
                 {
                     self.active_doc_dialog = super::super::DocDialog::SheetSet;
                 }
+                if tip(
+                    ribbon_small(
+                        ui,
+                        Icon::ExportPdf,
+                        "Publicar",
+                        self.active_doc_dialog == super::super::DocDialog::Publish,
+                    ),
+                    "Conjuntos de impressão e o pacote da obra (PDF/A, DXF, XLSX, memorial) num clique",
+                )
+                .clicked()
+                {
+                    self.active_doc_dialog = super::super::DocDialog::Publish;
+                }
             });
             ribbon_stack(ui, |ui| {
                 if tip(

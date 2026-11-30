@@ -51,6 +51,7 @@ pub mod plan_results;
 pub mod plumbing;
 pub mod pool;
 pub mod protection;
+pub mod publishing;
 pub mod quantities;
 pub mod reinforcement;
 pub mod roof;

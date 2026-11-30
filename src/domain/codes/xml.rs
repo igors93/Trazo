@@ -310,11 +310,11 @@ fn unescape_xml(s: &str) -> String {
 
 /// Minimal zero-dep XML DOM node for Format-2 code pack parsing.
 #[derive(Debug)]
-struct XmlNode {
-    tag: String,
-    attrs: BTreeMap<String, String>,
-    text: String,
-    children: Vec<XmlNode>,
+pub(crate) struct XmlNode {
+    pub(crate) tag: String,
+    pub(crate) attrs: BTreeMap<String, String>,
+    pub(crate) text: String,
+    pub(crate) children: Vec<XmlNode>,
 }
 
 /// Import one or more [`BuildingCode`] packs from Format-2 XML.
@@ -524,7 +524,7 @@ fn parse_value_attrs(attrs: &BTreeMap<String, String>) -> Result<Value, String> 
 }
 
 /// Simple iterative XML parser (no recursion overflow, no panics, supports comments and XML decl).
-fn parse_xml_root(input: &str) -> Result<XmlNode, String> {
+pub(crate) fn parse_xml_root(input: &str) -> Result<XmlNode, String> {
     let bytes = input.as_bytes();
     let mut pos = 0usize;
     let mut stack: Vec<XmlNode> = Vec::new();

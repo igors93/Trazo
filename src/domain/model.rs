@@ -234,6 +234,13 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub custom_colors: Vec<super::colors::NamedColor>,
 
+    /// Print sets for the publisher (T-20).
+    #[serde(
+        default,
+        skip_serializing_if = "super::publishing::Publishing::is_empty"
+    )]
+    pub publishing: super::publishing::Publishing,
+
     /// The work's information, written into every title block (T-17).
     #[serde(
         default,
@@ -332,6 +339,7 @@ impl Default for Project {
             parameters: super::parameters::ProjectParameters::default(),
             pat_patterns: Vec::new(),
             custom_colors: Vec::new(),
+            publishing: super::publishing::Publishing::default(),
             info: super::parameters::ProjectInformation::default(),
             next_id: 1,
         }

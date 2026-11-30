@@ -86,6 +86,8 @@ enum DocDialog {
     Phasing,
     /// Custom parameters and project information (T-17).
     Parameters,
+    /// Print sets and the publisher (T-20).
+    Publish,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -240,6 +242,9 @@ pub struct FloorPlanApp {
     parameters_draft: ui::ParametersDraft,
     /// What the configurable schedules section is typing (T-18).
     schedules_draft: ui::SchedulesDraft,
+    /// The publication running in the background, if any (T-20).
+    publish_task: Option<ui::PublishTask>,
+    publish_draft: ui::PublishDraft,
     show_browser: bool,
     show_properties: bool,
     show_help: bool,

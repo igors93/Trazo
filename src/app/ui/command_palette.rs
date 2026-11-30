@@ -336,6 +336,14 @@ impl FloorPlanApp {
             },
             PaletteItem {
                 category: "Documentação",
+                label: "Publicar (conjuntos de impressão)".to_owned(),
+                shortcut: "",
+                keywords: "publicar publisher print sets pdf/a pdfa dxf pacote obra lote",
+                icon: Icon::ExportPdf,
+                action: PaletteAction::Dialog(DocDialog::Publish),
+            },
+            PaletteItem {
+                category: "Documentação",
                 label: "Cotas associativas".to_owned(),
                 shortcut: "",
                 keywords: "dimensions cotas medidas",
