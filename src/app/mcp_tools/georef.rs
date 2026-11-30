@@ -9,6 +9,27 @@ use crate::{
     mcp::ToolOutput,
 };
 
+const UTM_LIMIT: f64 = 100_000_000.0;
+
+fn utm_number(args: &Value, key: &str) -> Result<Option<f64>, String> {
+    let Some(raw) = args.get(key) else {
+        return Ok(None);
+    };
+    if raw.is_null() {
+        return Ok(None);
+    }
+    let parsed = raw.as_f64().or_else(|| {
+        raw.as_str()
+            .and_then(|s| s.trim().replace(',', ".").parse::<f64>().ok())
+    });
+    match parsed {
+        Some(value) if value.is_finite() && value.abs() <= UTM_LIMIT => Ok(Some(value)),
+        _ => Err(format!(
+            "'{key}' deve ser uma coordenada UTM numérica válida."
+        )),
+    }
+}
+
 impl FloorPlanApp {
     pub(in crate::app::mcp_tools) fn tool_georef(
         &mut self,
@@ -47,7 +68,8 @@ impl FloorPlanApp {
                 let lat = number(args, "latitude")?;
                 let lon = number(args, "longitude")?;
                 let crs = crs_arg(args, lat, lon)?;
-                let (east, north) = match (number(args, "e")?, number(args, "n")?, lat, lon) {
+                let (east, north) = match (utm_number(args, "e")?, utm_number(args, "n")?, lat, lon)
+                {
                     (Some(e), Some(n), _, _) => (e, n),
                     (_, _, Some(lat), Some(lon)) => to_grid(crs, lat, lon),
                     _ => {
@@ -92,8 +114,8 @@ impl FloorPlanApp {
                     number(args, "x")?.ok_or("Informe x.")?,
                     number(args, "y")?.ok_or("Informe y.")?,
                 );
-                let e = number(args, "e")?.ok_or("Informe 'e' do marco.")?;
-                let n = number(args, "n")?.ok_or("Informe 'n' do marco.")?;
+                let e = utm_number(args, "e")?.ok_or("Informe 'e' do marco.")?;
+                let n = utm_number(args, "n")?.ok_or("Informe 'n' do marco.")?;
                 let z = number(args, "cota")?.unwrap_or(0.0);
                 self.apply_change(None, |project| {
                     let active = project.georeference.active.min(project.georeference.sites.len().saturating_sub(1));
@@ -131,7 +153,8 @@ impl FloorPlanApp {
                 {
                     let (e, n) = to_grid(site.crs, lat, lon);
                     (e, n, "geográficas")
-                } else if let (Some(e), Some(n)) = (number(args, "e")?, number(args, "n")?) {
+                } else if let (Some(e), Some(n)) = (utm_number(args, "e")?, utm_number(args, "n")?)
+                {
                     (e, n, "UTM")
                 } else {
                     let p = to_model(
@@ -200,5 +223,35 @@ impl FloorPlanApp {
                     .to_owned(),
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui;
+
+    #[test]
+    fn georef_accepts_real_sirgas_utm_coordinates() {
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        let out = app.run_mcp_tool(
+            "georreferenciamento",
+            &json!({
+                "acao": "definir",
+                "epsg": 31983,
+                "e": 333000.0,
+                "n": 7395000.0,
+            }),
+        );
+        assert!(!out.is_error, "unexpected error: {}", out.text);
+        let conv = app.run_mcp_tool(
+            "georreferenciamento",
+            &json!({
+                "acao": "converter",
+                "e": 333010.0,
+                "n": 7395020.0,
+            }),
+        );
+        assert!(!conv.is_error, "unexpected error: {}", conv.text);
     }
 }

@@ -199,7 +199,9 @@ impl FloorPlanApp {
                 let before = self.project.clone();
                 if let Some(mut m) = self.project.markups.iter().find(|m| m.id == id).cloned() {
                     if let Some(index) = handle {
-                        m.points[index] = p;
+                        if let Some(pt) = m.points.get_mut(index) {
+                            *pt = p;
+                        }
                     } else {
                         m.points
                             .iter_mut()
@@ -254,13 +256,13 @@ impl FloorPlanApp {
                     self.insert_markup(kind, points);
                 }
             } else {
-                if response.drag_started()
+                if response.drag_started_by(egui::PointerButton::Primary)
                     && self.markup_state.points.is_empty()
                     && let Some(pos) = ui.input(|i| i.pointer.press_origin())
                 {
                     self.markup_state.points.push(view.to_world(pos));
                 }
-                if response.drag_stopped()
+                if response.drag_stopped_by(egui::PointerButton::Primary)
                     && let Some(start) = self.markup_state.points.pop()
                     && let Some(end) = world
                 {
@@ -348,7 +350,9 @@ impl FloorPlanApp {
             && let Some(mut m) = self.project.markups.iter().find(|m| m.id == id).cloned()
         {
             if let Some(index) = handle {
-                m.points[index] = end;
+                if let Some(pt) = m.points.get_mut(index) {
+                    *pt = end;
+                }
             } else {
                 m.points
                     .iter_mut()

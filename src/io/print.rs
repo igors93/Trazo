@@ -344,7 +344,9 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
     {
         let script = windows_print_script(&png_path, sheet_mm, options, &doc_name);
         let script_path = png_path.with_extension("ps1");
-        fs::write(&script_path, script)
+        // Prefix UTF-8 BOM so Windows PowerShell 5.1 decodes accented paths,
+        // printer names and document titles as UTF-8 instead of ANSI.
+        fs::write(&script_path, format!("\u{feff}{script}"))
             .map_err(|error| format!("Não foi possível criar script de impressão: {error}"))?;
         let output = Command::new("powershell")
             .args([

@@ -371,6 +371,7 @@ impl FloorPlanApp {
         self.ai_activity.forget_highlight();
         self.cancel_creation();
         self.box_select = None;
+        self.dimension_edit = None;
         self.item_drag = None;
         self.vertex_drag = None;
         self.drag_initial_project = None;

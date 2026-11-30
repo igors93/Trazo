@@ -32,6 +32,9 @@ impl FloorPlanApp {
                 let parked = self.take_shared_project();
                 self.projects.insert(old_pid, parked);
                 self.put_shared_project(target_project);
+                self.temporary_view = Default::default();
+                self.editing_group = None;
+                self.reveal_hidden = false;
                 // Notify MCP subscribers that the active project changed without
                 // mutating the target project's own revision history.
                 self.mcp_events.publish(&crate::mcp::events::plan_updated());

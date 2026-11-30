@@ -122,7 +122,12 @@ impl FloorPlanApp {
             "exportar_regiao" => {
                 let a = to_model(number(args, "x1")?.ok_or("Informe x1.")?, number(args, "y1")?.ok_or("Informe y1.")?);
                 let b = to_model(number(args, "x2")?.ok_or("Informe x2.")?, number(args, "y2")?.ok_or("Informe y2.")?);
-                let format = text(args, "formato").unwrap_or_else(|| "svg".to_owned());
+                let format = text(args, "formato")
+                    .unwrap_or_else(|| "svg".to_owned())
+                    .to_lowercase();
+                if !matches!(format.as_str(), "svg" | "dxf" | "pdf") {
+                    return Err(format!("'formato' deve ser svg, dxf ou pdf, não {format}."));
+                }
                 let cropped = self.project.cropped_to(a, b);
                 let view = crate::io::export::ExportView::for_discipline(
                     &cropped,

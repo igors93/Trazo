@@ -104,6 +104,9 @@ impl FloorPlanApp {
             }
             if let Some(target_project) = self.projects.remove(&next_pid) {
                 self.put_shared_project(target_project);
+                self.temporary_view = Default::default();
+                self.editing_group = None;
+                self.reveal_hidden = false;
                 self.mcp_events.publish(&crate::mcp::events::plan_updated());
             }
         }

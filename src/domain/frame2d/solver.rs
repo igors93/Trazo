@@ -509,6 +509,21 @@ pub fn solve_frame(frame: &Frame2D) -> Result<FrameSolution, String> {
         return Err("Pórtico contém identificação ou coordenadas de nó inválidas.".to_owned());
     }
     if frame
+        .members
+        .iter()
+        .enumerate()
+        .any(|(index, member)| member.id != index)
+    {
+        return Err("Pórtico contém identificação de barra inválida.".to_owned());
+    }
+    if frame.member_loads.iter().any(|load| match *load {
+        MemberLoad::Uniform { member, .. } | MemberLoad::Point { member, .. } => {
+            member >= frame.members.len()
+        }
+    }) {
+        return Err("Carga em barra referencia barra inexistente.".to_owned());
+    }
+    if frame
         .nodal_loads
         .iter()
         .any(|load| !load.fx_kn.is_finite() || !load.fy_kn.is_finite() || !load.mz_knm.is_finite())
@@ -764,4 +779,61 @@ pub fn solve_frame(frame: &Frame2D) -> Result<FrameSolution, String> {
             sum_mz_knm: sum_mz,
         },
     })
+}
+
+#[cfg(test)]
+mod validation_tests {
+    use super::*;
+    use crate::domain::frame2d::model::{EndRelease, FrameNode, MemberKind, SupportKind};
+
+    #[test]
+    fn rejects_out_of_bounds_member_load_and_mismatched_member_id() {
+        let base_nodes = vec![
+            FrameNode {
+                id: 0,
+                label: "N0".to_owned(),
+                x: 0.0,
+                y: 0.0,
+                support: SupportKind::Fixed,
+            },
+            FrameNode {
+                id: 1,
+                label: "N1".to_owned(),
+                x: 4.0,
+                y: 0.0,
+                support: SupportKind::Pinned,
+            },
+        ];
+        let base_member = FrameMember {
+            id: 0,
+            label: "V1".to_owned(),
+            kind: MemberKind::Beam,
+            start: 0,
+            end: 1,
+            area_m2: 0.06,
+            inertia_m4: 0.0005,
+            modulus_kn_m2: 28_000_000.0,
+            release: EndRelease::Rigid,
+        };
+        let bad_load_frame = Frame2D {
+            nodes: base_nodes.clone(),
+            members: vec![base_member.clone()],
+            nodal_loads: Vec::new(),
+            member_loads: vec![MemberLoad::Uniform {
+                member: 5,
+                q_perp: -10.0,
+            }],
+        };
+        assert!(solve_frame(&bad_load_frame).is_err());
+
+        let mut bad_id_member = base_member;
+        bad_id_member.id = 2;
+        let bad_id_frame = Frame2D {
+            nodes: base_nodes,
+            members: vec![bad_id_member],
+            nodal_loads: Vec::new(),
+            member_loads: Vec::new(),
+        };
+        assert!(solve_frame(&bad_id_frame).is_err());
+    }
 }

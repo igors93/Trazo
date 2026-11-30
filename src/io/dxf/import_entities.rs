@@ -296,33 +296,60 @@ pub(super) fn import_spline(
         .and_then(|p| p.value.trim().parse::<i32>().ok())
         .is_some_and(|f| (f & 1) != 0);
 
-    let mut pts = Vec::new();
-    let mut pending_x: Option<f64> = None;
+    let mut control_pts = Vec::new();
+    let mut fit_pts = Vec::new();
+    let mut pending_ctrl_x: Option<f64> = None;
+    let mut pending_fit_x: Option<f64> = None;
     for pair in slice {
         match pair.code {
-            10 | 11 => {
-                pending_x = pair
+            10 => {
+                pending_ctrl_x = pair
                     .value
                     .trim()
                     .parse::<f64>()
                     .ok()
                     .filter(|v| v.is_finite());
             }
-            20 | 21 => {
+            20 => {
                 if let (Some(x), Some(y)) = (
-                    pending_x.take(),
+                    pending_ctrl_x.take(),
                     pair.value
                         .trim()
                         .parse::<f64>()
                         .ok()
                         .filter(|v| v.is_finite()),
                 ) {
-                    pts.push(from_dxf(x, y, scale));
+                    control_pts.push(from_dxf(x, y, scale));
+                }
+            }
+            11 => {
+                pending_fit_x = pair
+                    .value
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite());
+            }
+            21 => {
+                if let (Some(x), Some(y)) = (
+                    pending_fit_x.take(),
+                    pair.value
+                        .trim()
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite()),
+                ) {
+                    fit_pts.push(from_dxf(x, y, scale));
                 }
             }
             _ => {}
         }
     }
+    let pts = if fit_pts.len() >= 3 {
+        fit_pts
+    } else {
+        control_pts
+    };
     if pts.len() < 3 {
         return;
     }
@@ -488,7 +515,25 @@ pub(super) fn import_hatch(
     let mut in_boundary = false;
     for pair in slice {
         if pair.code == 92 {
+            if pts.len() >= 3 {
+                import_polyline_points(
+                    project,
+                    layer_name,
+                    std::mem::take(&mut pts),
+                    true,
+                    layer_ids,
+                    report,
+                );
+            } else {
+                pts.clear();
+            }
+            pending_x = None;
             in_boundary = true;
+            continue;
+        }
+        if matches!(pair.code, 75 | 98) {
+            in_boundary = false;
+            pending_x = None;
             continue;
         }
         if !in_boundary {

@@ -92,6 +92,8 @@ aviso a cada mudança.";
 pub type ToolRunner<'a> = dyn FnMut(&str, &Value) -> Value + 'a;
 
 /// Answers one transport message: a single JSON-RPC message or a batch.
+const MAX_BATCH_MESSAGES: usize = 64;
+
 /// Returns `None` when there is nothing to send back (only notifications).
 pub fn handle_text(text: &str, run: &mut ToolRunner) -> Option<String> {
     let parsed: Value = match serde_json::from_str(text) {
@@ -106,6 +108,14 @@ pub fn handle_text(text: &str, run: &mut ToolRunner) -> Option<String> {
         Value::Array(messages) if messages.is_empty() => {
             Some(error_response(Value::Null, -32600, "Lote vazio").to_string())
         }
+        Value::Array(messages) if messages.len() > MAX_BATCH_MESSAGES => Some(
+            error_response(
+                Value::Null,
+                -32600,
+                &format!("Lote excede o limite de {MAX_BATCH_MESSAGES} mensagens."),
+            )
+            .to_string(),
+        ),
         Value::Array(messages) => {
             let responses: Vec<Value> = messages
                 .iter()
@@ -2324,5 +2334,16 @@ mod resource_tests {
                 kind.key()
             );
         }
+    }
+
+    #[test]
+    fn oversized_json_rpc_batch_is_rejected() {
+        let batch: Vec<Value> = (0..=MAX_BATCH_MESSAGES)
+            .map(|i| json!({ "jsonrpc": "2.0", "id": i, "method": "ping" }))
+            .collect();
+        let raw = Value::Array(batch).to_string();
+        let reply = handle_text(&raw, &mut |_, _| panic!("must not execute")).unwrap();
+        let parsed: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(parsed["error"]["code"], -32600);
     }
 }

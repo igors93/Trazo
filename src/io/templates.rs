@@ -66,10 +66,11 @@ impl UserTemplates {
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         let part = path.with_extension("json.part");
         fs::write(&part, text).map_err(|e| e.to_string())?;
-        if path.exists() {
-            let _ = fs::remove_file(path);
+        if let Err(error) = fs::rename(&part, path) {
+            let _ = fs::remove_file(&part);
+            return Err(error.to_string());
         }
-        fs::rename(&part, path).map_err(|e| e.to_string())
+        Ok(())
     }
 
     /// Promotes or inserts `path` at the top of the user template list.
@@ -141,10 +142,11 @@ impl RecentFiles {
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         let part = path.with_extension("json.part");
         fs::write(&part, text).map_err(|e| e.to_string())?;
-        if path.exists() {
-            let _ = fs::remove_file(path);
+        if let Err(error) = fs::rename(&part, path) {
+            let _ = fs::remove_file(&part);
+            return Err(error.to_string());
         }
-        fs::rename(&part, path).map_err(|e| e.to_string())
+        Ok(())
     }
 
     /// Inserts or promotes a recently opened/saved project file (ignoring `.trazot` templates).

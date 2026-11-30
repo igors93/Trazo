@@ -1066,6 +1066,13 @@ impl FloorPlanApp {
         self.vertex_drag = None;
         self.drag_initial_project = None;
         if !shift && let Some((_, target)) = self.grip_at(point) {
+            if self
+                .selection
+                .is_some_and(|sel| self.selection_is_locked(sel))
+            {
+                self.message = "A camada deste elemento está bloqueada.".to_owned();
+                return;
+            }
             self.vertex_drag = Some(VertexDrag {
                 target,
                 moved: false,

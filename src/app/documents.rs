@@ -139,6 +139,10 @@ impl FloorPlanApp {
         self.cancel_creation();
         self.clear_selection();
         self.box_select = None;
+        self.dimension_edit = None;
+        self.temporary_view = Default::default();
+        self.editing_group = None;
+        self.reveal_hidden = false;
         self.item_drag = None;
         self.vertex_drag = None;
         self.drag_initial_project = None;

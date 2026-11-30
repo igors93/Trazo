@@ -35,6 +35,7 @@ fn writes_file(name: &str, args: &Value) -> bool {
         .get("acao")
         .and_then(Value::as_str)
         .unwrap_or("")
+        .trim()
         .to_lowercase();
     let action = action.as_str();
     match name {
@@ -49,6 +50,9 @@ fn writes_file(name: &str, args: &Value) -> bool {
         "vistas_tecnicas" => action == "exportar",
         "prancha" => action == "exportar_conjunto",
         "codigos_normativos" => matches!(action, "exportar_xml" | "exportar_json"),
+        "componente_adaptativo" => action == "obj",
+        "fachada_cortina" => action == "elevacao_svg",
+        "familias" => matches!(action, "obj" | "salvar_trazof" | "favorito"),
         _ => false,
     }
 }
@@ -233,5 +237,21 @@ mod tests {
         );
         assert!(outcome.is_error);
         assert!(!path.exists(), "a failed batch left {}", path.display());
+        assert!(super::writes_file(
+            "publicar",
+            &json!({ "acao": " exportar_presets " })
+        ));
+        assert!(super::writes_file(
+            "componente_adaptativo",
+            &json!({ "acao": "obj" })
+        ));
+        assert!(super::writes_file(
+            "fachada_cortina",
+            &json!({ "acao": "elevacao_svg" })
+        ));
+        assert!(super::writes_file(
+            "familias",
+            &json!({ "acao": "salvar_trazof" })
+        ));
     }
 }

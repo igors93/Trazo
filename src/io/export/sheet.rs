@@ -647,6 +647,12 @@ fn scaled_sheet_svg_with_overlay(
             "<g transform=\"translate({x:.2} {y:.2}) rotate({angle:.3})\">"
         );
         for op in openings {
+            let linework = project
+                .graphics
+                .linework_for(crate::domain::element::Element::Opening(op.id));
+            if linework.is_some_and(|line| line.invisible) {
+                continue;
+            }
             let opening_start = svg.len();
             let half = op.width() * mm_per_m * 0.5;
             let center = op.t * len_mm;
@@ -658,12 +664,6 @@ fn scaled_sheet_svg_with_overlay(
                     "<line x1=\"{jamb_x:.2}\" y1=\"{:.2}\" x2=\"{jamb_x:.2}\" y2=\"{half_w:.2}\" stroke=\"{wall_color}\" stroke-width=\"{border_mm:.2}\"/>",
                     -half_w
                 );
-            }
-            let linework = project
-                .graphics
-                .linework_for(crate::domain::element::Element::Opening(op.id));
-            if linework.is_some_and(|line| line.invisible) {
-                continue;
             }
             // A window above the cut plane is seen from below: dashed (T-13).
             let above = matches!(
@@ -1052,7 +1052,6 @@ fn scaled_sheet_svg_with_overlay(
         );
     }
 
-    let stairs_start = svg.len();
     // Arc walls (T-22): bands with the door and window gaps.
     if project.category_visible(LayerCategory::Walls) {
         for wall in project
@@ -1278,6 +1277,7 @@ fn scaled_sheet_svg_with_overlay(
         }
     }
 
+    let stairs_start = svg.len();
     // Stairs, ramps, landings, railings and level transitions.
     for elem in &project.circulations {
         let geom = elem.plan_geometry();

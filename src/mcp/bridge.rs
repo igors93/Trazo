@@ -224,10 +224,12 @@ fn post(port: u16, body: &str) -> Result<String, String> {
 }
 
 fn parse_http_response(raw: &[u8]) -> Result<String, String> {
-    let text = String::from_utf8_lossy(raw);
-    let (head, body) = text
-        .split_once("\r\n\r\n")
+    let sep = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
         .ok_or("resposta HTTP incompleta")?;
+    let head = String::from_utf8_lossy(&raw[..sep]);
+    let body = &raw[sep + 4..];
     let status: u16 = head
         .split_whitespace()
         .nth(1)
@@ -240,24 +242,28 @@ fn parse_http_response(raw: &[u8]) -> Result<String, String> {
         .to_ascii_lowercase()
         .lines()
         .any(|line| line.starts_with("transfer-encoding:") && line.contains("chunked"));
-    Ok(if chunked {
-        dechunk(body)
+    let payload = if chunked {
+        dechunk_bytes(body)
     } else {
-        body.to_owned()
-    })
+        body.to_vec()
+    };
+    Ok(String::from_utf8_lossy(&payload).into_owned())
 }
 
-fn dechunk(mut body: &str) -> String {
-    let mut out = String::new();
-    while let Some((size, rest)) = body.split_once("\r\n") {
-        let Ok(size) = usize::from_str_radix(size.trim(), 16) else {
+fn dechunk_bytes(mut body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Some(pos) = body.windows(2).position(|w| w == b"\r\n") {
+        let size_line = String::from_utf8_lossy(&body[..pos]);
+        let size_hex = size_line.split(';').next().unwrap_or("").trim();
+        let Ok(size) = usize::from_str_radix(size_hex, 16) else {
             break;
         };
+        let rest = &body[pos + 2..];
         if size == 0 || rest.len() < size {
             break;
         }
-        out.push_str(&rest[..size]);
-        body = rest[size..].trim_start_matches("\r\n");
+        out.extend_from_slice(&rest[..size]);
+        body = rest[size..].strip_prefix(b"\r\n").unwrap_or(&rest[size..]);
     }
     out
 }
@@ -333,6 +339,9 @@ mod tests {
         assert_eq!(parse_http_response(plain).unwrap(), "{}");
         let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n{\"a\"\r\n3\r\n:1}\r\n0\r\n\r\n";
         assert_eq!(parse_http_response(chunked).unwrap(), "{\"a\":1}");
+        // Multi-byte UTF-8 character ("é" = C3 A9) split across two 1-byte chunks must not panic.
+        let split_utf8 = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1;ext=1\r\n\xc3\r\n1\r\n\xa9\r\n0\r\n\r\n";
+        assert_eq!(parse_http_response(split_utf8).unwrap(), "é");
         assert!(parse_http_response(b"HTTP/1.1 405 Method Not Allowed\r\n\r\n").is_err());
         assert!(parse_http_response(b"garbage").is_err());
     }

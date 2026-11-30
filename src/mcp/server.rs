@@ -223,20 +223,29 @@ fn is_local_request(request: &Request) -> bool {
         "X-Forwarded-Host",
         "Forwarded",
     ];
-    if PROXY_HEADERS
-        .iter()
-        .any(|name| !request_header(request, name).trim().is_empty())
-    {
-        return false;
+    let mut host_count = 0usize;
+    let mut host_is_local = true;
+    for header in request.headers() {
+        if PROXY_HEADERS.iter().any(|name| header.field.equiv(name))
+            && !header.value.as_str().trim().is_empty()
+        {
+            return false;
+        }
+        // Browsers add Origin to cross-origin requests. Treat those as remote so
+        // an arbitrary web page cannot use the unauthenticated loopback endpoint
+        // to read or edit the open project. Browser-based MCP clients use the
+        // tunnel URL and its token instead.
+        if header.field.equiv("Origin") && !header.value.as_str().trim().is_empty() {
+            return false;
+        }
+        if header.field.equiv("Host") {
+            host_count += 1;
+            if host_count > 1 || !is_local_host(header.value.as_str()) {
+                host_is_local = false;
+            }
+        }
     }
-    // Browsers add Origin to cross-origin requests. Treat those as remote so
-    // an arbitrary web page cannot use the unauthenticated loopback endpoint
-    // to read or edit the open project. Browser-based MCP clients use the
-    // tunnel URL and its token instead.
-    if !request_header(request, "Origin").trim().is_empty() {
-        return false;
-    }
-    is_local_host(&request_header(request, "Host"))
+    host_is_local
 }
 
 /// Extracts `<token>` from `/mcp/<token>` (ignoring query string and trailing `/`).

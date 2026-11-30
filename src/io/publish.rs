@@ -138,7 +138,14 @@ pub fn publish(
             if cancel.is_cancelled() {
                 return Err("Publicação cancelada.".to_owned());
             }
-            let path = out_dir.join(format!("{}.{}", stem_of(sheet), format.extension()));
+            let suffix = if matches!(format, PublishFormat::PdfA)
+                && per_sheet.contains(&PublishFormat::Pdf)
+            {
+                "_PDFA"
+            } else {
+                ""
+            };
+            let path = out_dir.join(format!("{}{suffix}.{}", stem_of(sheet), format.extension()));
             let bytes = match format {
                 PublishFormat::Pdf => super::report::pages_to_pdf(std::slice::from_ref(&svg))?,
                 PublishFormat::PdfA => {
@@ -286,5 +293,49 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(file_date().len(), 10);
+    }
+
+    #[test]
+    fn publishing_pdf_and_pdfa_together_writes_distinct_files() {
+        let mut project = Project::default();
+        project.name = "Casa PDF".to_owned();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Sala")
+            .unwrap();
+        let set = PrintSet {
+            id: 2,
+            name: "Duplo PDF".to_owned(),
+            sheets: Vec::new(),
+            formats: vec![PublishFormat::Pdf, PublishFormat::PdfA],
+            naming: DEFAULT_NAMING.to_owned(),
+            color: Default::default(),
+        };
+        let dir = std::env::temp_dir().join(format!(
+            "trazo-publish-pdfa-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let cancel = CancelToken::new();
+        let files = publish(
+            &project,
+            &set,
+            &dir,
+            "2026-11-30",
+            &cancel,
+            &mut |_, _, _| {},
+        )
+        .unwrap();
+        assert_eq!(files.len(), 2);
+        assert_ne!(files[0], files[1]);
+        assert!(files.iter().all(|f| f.exists()));
+        assert!(
+            files
+                .iter()
+                .any(|f| f.to_string_lossy().ends_with("_PDFA.pdf"))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

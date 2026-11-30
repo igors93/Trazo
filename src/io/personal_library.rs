@@ -96,11 +96,10 @@ pub fn save_to(library: &PersonalLibrary, path: &Path) -> Result<(), String> {
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, json)
         .map_err(|error| format!("Falha ao gravar biblioteca pessoal: {error}"))?;
-    if path.exists() {
-        let _ = fs::remove_file(path);
+    if let Err(error) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Falha ao salvar biblioteca pessoal: {error}"));
     }
-    fs::rename(&tmp, path)
-        .map_err(|error| format!("Falha ao salvar biblioteca pessoal: {error}"))?;
     Ok(())
 }
 

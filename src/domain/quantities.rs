@@ -307,9 +307,18 @@ impl Project {
             for opening in &openings {
                 let top = wall.height_over(storey, opening);
                 let opening_top = opening.sill() + opening_height(opening);
-                // A full-height free opening has no masonry over it. Every
-                // opening with wall above it (including gates) needs a lintel.
-                if opening_top >= top - course_height(&masonry) * 0.5 {
+                let half_course = course_height(&masonry) * 0.5;
+                // A full-height opening has no masonry over it so it needs no
+                // lintel ("Verga"), but a window with masonry below still needs
+                // a sill beam ("Contraverga").
+                let mut kinds = Vec::new();
+                if opening_top < top - half_course {
+                    kinds.push("Verga");
+                }
+                if opening.kind == OpeningKind::Window && opening.sill() >= half_course {
+                    kinds.push("Contraverga");
+                }
+                if kinds.is_empty() {
                     continue;
                 }
                 let opening_width_m = opening.width();
@@ -319,10 +328,6 @@ impl Project {
                     .get(&opening.id)
                     .cloned()
                     .unwrap_or_else(|| format!("AB{}", opening.id));
-                let mut kinds = vec!["Verga"];
-                if opening.kind == OpeningKind::Window {
-                    kinds.push("Contraverga");
-                }
                 for kind in kinds {
                     lintels_out.push(LintelTakeoff {
                         opening_id: opening.id,
@@ -1111,5 +1116,29 @@ mod tests {
         project.schedules.show_quantities_schedule = true;
         let sheet_svg = crate::io::export::sheet::scaled_sheet_svg(&project);
         assert!(sheet_svg.contains("Quadro de Quantitativos de Obra"));
+    }
+
+    #[test]
+    fn full_height_window_keeps_contraverga_and_omits_verga() {
+        let mut project = Project::default();
+        project.wall_height = 2.70;
+        let wall_id = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+            .unwrap();
+        let op_id = project
+            .add_opening(wall_id, OpeningKind::Window, 0.5)
+            .unwrap();
+        let op = project.openings.iter_mut().find(|o| o.id == op_id).unwrap();
+        op.sill = Some(1.10);
+        op.height = Some(1.60); // 1.10 + 1.60 = 2.70 == wall_height
+
+        let takeoff = project.construction_takeoff();
+        let kinds: Vec<&str> = takeoff
+            .lintels
+            .iter()
+            .filter(|l| l.opening_id == op_id)
+            .map(|l| l.kind)
+            .collect();
+        assert_eq!(kinds, vec!["Contraverga"]);
     }
 }

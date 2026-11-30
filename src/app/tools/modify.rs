@@ -469,13 +469,18 @@ impl FloorPlanApp {
 
     /// The wall or drawing under `point` that offset, trim and extend act on.
     pub(in crate::app) fn pick_editable(&self, point: Point) -> Option<Selection> {
+        if !self.discipline.allows_architecture_edit() {
+            return None;
+        }
         self.project
             .drawing_at(point, self.screen_metres(8.0))
             .map(Selection::Drawing)
+            .filter(|sel| !self.selection_is_locked(*sel))
             .or_else(|| {
                 self.project
                     .nearest_wall(point, self.screen_metres(12.0))
                     .map(|(id, _)| Selection::Wall(id))
+                    .filter(|sel| !self.selection_is_locked(*sel))
             })
     }
 
@@ -502,8 +507,18 @@ impl FloorPlanApp {
                 };
                 self.apply_modify(kind, transform);
             }
-            ModifyKind::Offset => self.offset_click(point),
+            ModifyKind::Offset => {
+                if !self.discipline.allows_architecture_edit() {
+                    self.message = self.architecture_edit_blocked_message();
+                    return;
+                }
+                self.offset_click(point);
+            }
             ModifyKind::Trim | ModifyKind::Extend => {
+                if !self.discipline.allows_architecture_edit() {
+                    self.message = self.architecture_edit_blocked_message();
+                    return;
+                }
                 let Some(target) = self.pick_editable(point) else {
                     self.message = "Clique sobre uma parede ou um desenho 2D.".to_owned();
                     return;
@@ -531,6 +546,10 @@ impl FloorPlanApp {
                 }
             }
             ModifyKind::Split => {
+                if !self.discipline.allows_architecture_edit() {
+                    self.message = self.architecture_edit_blocked_message();
+                    return;
+                }
                 let Some(target) = self.pick_editable(point) else {
                     self.message = "Clique sobre uma parede ou um desenho 2D.".to_owned();
                     return;

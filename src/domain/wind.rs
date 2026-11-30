@@ -1169,8 +1169,7 @@ impl Project {
                 let ratio_e = ecc / (b_wind / 3.0);
                 (Some(ecc), Some(max_kpa), Some(ratio_p.max(ratio_e)))
             };
-            let base_m = if braced { 0.0 } else { moment };
-            let (ft_ecc, ft_kpa, ft_ratio) = footing_check(base_m);
+            let (ft_ecc, ft_kpa, ft_ratio) = footing_check(moment);
             out.columns.push(ColumnWindResult {
                 id: column.id,
                 label: result.label.clone(),

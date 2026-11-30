@@ -58,7 +58,9 @@ pub fn polygon_is_simple(vertices: &[Point]) -> bool {
             let (c, d) = (vertices[j], vertices[(j + 1) % n]);
             if segments_cross(a, b, c, d)
                 || distance_to_segment(c, a, b) < POINT_TOLERANCE
+                || distance_to_segment(d, a, b) < POINT_TOLERANCE
                 || distance_to_segment(a, c, d) < POINT_TOLERANCE
+                || distance_to_segment(b, c, d) < POINT_TOLERANCE
             {
                 return false;
             }
@@ -175,5 +177,21 @@ mod tests {
         let (center, width, height) = interior_box(&u_shape).unwrap();
         assert!(polygon_contains_point(&u_shape, center));
         assert!(width > 1.9 && height > 1.9);
+
+        // Fold-back / self-overlapping vertices on non-adjacent edges must not be simple.
+        let fold_back_d = [
+            Point::new(0.0, 0.0),
+            Point::new(4.0, 0.0),
+            Point::new(4.0, 2.0),
+            Point::new(2.0, 0.0),
+        ];
+        assert!(!polygon_is_simple(&fold_back_d));
+        let fold_back_b = [
+            Point::new(0.0, 2.0),
+            Point::new(2.0, 0.0),
+            Point::new(0.0, 0.0),
+            Point::new(4.0, 0.0),
+        ];
+        assert!(!polygon_is_simple(&fold_back_b));
     }
 }

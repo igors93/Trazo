@@ -71,31 +71,46 @@ impl ConstraintTool {
 impl FloorPlanApp {
     /// The straight line under `point`: a drawn line or a wall.
     pub(in crate::app) fn pick_line(&self, point: Point) -> Option<Entity> {
+        if !self.discipline.allows_architecture_edit() {
+            return None;
+        }
         let drawn = self
             .project
             .drawing_at(point, self.screen_metres(8.0))
             .filter(|id| {
-                matches!(
-                    self.project.drawing(*id).map(|d| &d.shape),
-                    Some(Shape::Line { .. })
-                )
+                !self.selection_is_locked(crate::app::Selection::Drawing(*id))
+                    && matches!(
+                        self.project.drawing(*id).map(|d| &d.shape),
+                        Some(Shape::Line { .. })
+                    )
             })
             .map(Entity::Drawing);
         drawn.or_else(|| {
             self.project
                 .nearest_wall(point, self.screen_metres(12.0))
+                .filter(|(id, _)| !self.selection_is_locked(crate::app::Selection::Wall(*id)))
                 .map(|(id, _)| Entity::Wall(id))
         })
     }
 
     /// The constrainable point nearest `point`, within reach.
     pub(in crate::app) fn pick_vertex(&self, point: Point) -> Option<(Vertex, Point)> {
+        if !self.discipline.allows_architecture_edit() {
+            return None;
+        }
         let reach = self.screen_metres(10.0).clamp(0.05, 0.4);
         self.project
             .walls
             .iter()
+            .filter(|wall| !self.selection_is_locked(crate::app::Selection::Wall(wall.id)))
             .map(|wall| Entity::Wall(wall.id))
-            .chain(self.project.drawings.iter().map(|d| Entity::Drawing(d.id)))
+            .chain(
+                self.project
+                    .drawings
+                    .iter()
+                    .filter(|d| !self.selection_is_locked(crate::app::Selection::Drawing(d.id)))
+                    .map(|d| Entity::Drawing(d.id)),
+            )
             .flat_map(|entity| self.project.entity_vertices(entity))
             .filter(|(_, at)| at.distance(point) <= reach)
             .min_by(|a, b| a.1.distance(point).total_cmp(&b.1.distance(point)))
@@ -190,6 +205,10 @@ impl FloorPlanApp {
     /// A click with a constraint tool: the first picks the reference, the
     /// second makes the constraint.
     pub(in crate::app) fn constrain_click(&mut self, tool: ConstraintTool, point: Point) {
+        if !self.discipline.allows_architecture_edit() {
+            self.message = self.architecture_edit_blocked_message();
+            return;
+        }
         let Some(pick) = self.constraint_pick_at(tool, point) else {
             self.message = match tool {
                 ConstraintTool::Coincident => "Clique perto da ponta de uma parede ou desenho.",

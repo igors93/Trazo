@@ -76,11 +76,27 @@ impl Project {
         for index in 0..shifted.len() {
             let previous = shifted[(index + shifted.len() - 1) % shifted.len()];
             let current = shifted[index];
-            let (corner, _, _) = line_intersection(previous.0, previous.1, current.0, current.1)?;
-            if !corner.is_finite() {
-                return None;
+            match line_intersection(previous.0, previous.1, current.0, current.1) {
+                Some((corner, _, _)) => {
+                    if !corner.is_finite() {
+                        return None;
+                    }
+                    inner.push(corner);
+                }
+                None => {
+                    // Parallel consecutive edges (e.g. a wall split at a T-junction).
+                    let prev_dir = previous.1.minus(previous.0);
+                    let curr_dir = current.1.minus(current.0);
+                    if prev_dir.x * curr_dir.x + prev_dir.y * curr_dir.y <= 0.0 {
+                        return None;
+                    }
+                    if !previous.1.near(current.0, 1e-4) {
+                        // Different thicknesses along collinear walls: step perpendicular to the face.
+                        inner.push(previous.1);
+                        inner.push(current.0);
+                    }
+                }
             }
-            inner.push(corner);
         }
         (polygon_is_simple(&inner) && polygon_area(&inner) > 0.01).then_some(inner)
     }
@@ -160,5 +176,34 @@ mod tests {
         ] {
             assert!(value == 0.0 && value.is_sign_positive(), "{value}");
         }
+    }
+
+    #[test]
+    fn room_with_split_collinear_wall_computes_usable_polygon_and_area() {
+        let mut project = Project::default();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(6.0, 4.0), "Sala")
+            .unwrap();
+        project
+            .add_room(Point::new(0.0, 4.0), Point::new(3.0, 7.0), "Cozinha")
+            .unwrap();
+        let sala = project
+            .rooms
+            .iter()
+            .find(|r| r.display_name() == "Sala")
+            .unwrap()
+            .clone();
+        let poly = project.room_usable_polygon(&sala);
+        assert!(
+            poly.is_some(),
+            "room with collinear split wall must produce a usable polygon"
+        );
+        let t = project.masonry.thickness();
+        let expected = (6.0 - t) * (4.0 - t);
+        let actual = project.room_usable_area(&sala).unwrap();
+        assert!(
+            (actual - expected).abs() < 1e-4,
+            "expected usable area ~{expected}, got {actual}"
+        );
     }
 }

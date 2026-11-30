@@ -663,18 +663,17 @@ fn thermal_delay_hours(r_layers: f64, layers: &[ThermalLayerBreakdown]) -> f64 {
     if r_layers <= 1e-6 || layers.is_empty() {
         return 0.0;
     }
-    let b0: f64 = layers.iter().map(|l| l.capacity_kj_m2k).sum::<f64>()
-        - layers.first().map_or(0.0, |l| l.capacity_kj_m2k);
+    let ext = &layers[0];
+    let b0: f64 = layers.iter().map(|l| l.capacity_kj_m2k).sum::<f64>() - ext.capacity_kj_m2k;
     let b1 = 0.226 * (b0 / r_layers.max(1e-4));
-    let mut b2_sum = 0.0;
-    for l in layers {
-        if l.resistance_m2k_w > 1e-6 && l.capacity_kj_m2k > 1e-6 {
-            let lambda_eff = l.thickness_m / l.resistance_m2k_w;
-            b2_sum += (lambda_eff * l.density_kg_m3 * l.specific_heat_kj_kgk).sqrt()
-                * (l.resistance_m2k_w / r_layers);
-        }
-    }
-    let b2 = 0.205 * b2_sum.powi(2) * (1.0 / 1000.0);
+    let b2 = if ext.resistance_m2k_w > 1e-6 && ext.capacity_kj_m2k > 1e-6 {
+        let lambda_ext = ext.thickness_m / ext.resistance_m2k_w;
+        0.205
+            * (lambda_ext * ext.density_kg_m3 * ext.specific_heat_kj_kgk / r_layers)
+            * (ext.resistance_m2k_w - (r_layers - ext.resistance_m2k_w) / 10.0)
+    } else {
+        0.0
+    };
     let rad = (b1 + b2).max(0.0).sqrt();
     (1.382 * r_layers * rad).clamp(0.2, 24.0)
 }
@@ -1440,5 +1439,25 @@ mod tests {
         let dark_rep = thermal_report(&project);
         assert!((dark_rep.walls[0].u_limit_w_m2k - 2.5).abs() < 1e-6);
         assert!(!dark_rep.walls[0].u_passes);
+    }
+
+    #[test]
+    fn single_layer_concrete_wall_thermal_delay_matches_nbr_15220() {
+        let layer = ThermalLayerBreakdown {
+            name: "Concreto maciço".to_owned(),
+            thickness_m: 0.15,
+            conductivity_w_mk: Some(1.75),
+            density_kg_m3: 2400.0,
+            specific_heat_kj_kgk: 1.0,
+            resistance_m2k_w: 0.15 / 1.75,
+            capacity_kj_m2k: 0.15 * 2400.0 * 1.0,
+            surface_mass_kg_m2: 0.15 * 2400.0,
+            note: String::new(),
+        };
+        let phi = thermal_delay_hours(layer.resistance_m2k_w, &[layer]);
+        assert!(
+            (phi - 3.48).abs() < 0.1,
+            "expected NBR 15220-2 thermal delay ~3.48 h for 15 cm concrete, got {phi}"
+        );
     }
 }

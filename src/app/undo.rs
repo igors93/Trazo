@@ -1,6 +1,6 @@
 //! Undo, redo and recording project changes in the history.
 
-use super::{CreationState, FloorPlanApp};
+use super::FloorPlanApp;
 use crate::domain::model::Project;
 use crate::domain::protection::hypotheses::{
     HypothesisSource, hold_favourable_changes, track_changes,
@@ -17,8 +17,11 @@ impl FloorPlanApp {
             self.revalidate_selection();
             self.revalidate_linked_tab_selections();
             self.item_drag = None;
+            self.vertex_drag = None;
+            self.box_select = None;
+            self.dimension_edit = None;
             self.drag_initial_project = None;
-            self.creation_state = CreationState::Idle;
+            self.cancel_creation();
             self.pending_room = None;
             self.sync_inspector_fields();
             self.message = "Ação desfeita.".to_owned();
@@ -35,8 +38,11 @@ impl FloorPlanApp {
             self.revalidate_selection();
             self.revalidate_linked_tab_selections();
             self.item_drag = None;
+            self.vertex_drag = None;
+            self.box_select = None;
+            self.dimension_edit = None;
             self.drag_initial_project = None;
-            self.creation_state = CreationState::Idle;
+            self.cancel_creation();
             self.pending_room = None;
             self.sync_inspector_fields();
             self.message = "Ação refeita.".to_owned();

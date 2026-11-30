@@ -382,7 +382,7 @@ impl Project {
             let v_jamb = 1.4 * w_jamb * jamb_h * 0.5;
             let jamb_w = thickness.max(0.14);
             let fck = self.structure.settings.fck_mpa;
-            let (across_opt, steel_cm2, flex_ratio, shear_ratio) =
+            let (across_opt, flex_ratio, shear_ratio, steel_cm2) =
                 size_rectangular_beam(jamb_w, m_jamb, v_jamb, fck, jamb_w.max(0.19), 0.35);
             let depth_m = across_opt.unwrap_or(0.35);
             let ratio = flex_ratio.max(shear_ratio);
