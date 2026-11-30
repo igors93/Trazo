@@ -140,10 +140,10 @@ pub fn to_grid(crs: Crs, lat: f64, lon: f64) -> (f64, f64) {
     let eta = (dl.sin() / (1.0 + t * t).sqrt()).atanh();
     let mut e = eta;
     let mut n = xi;
-    for j in 0..3 {
+    for (j, a) in s.alpha.iter().enumerate() {
         let k = 2.0 * (j + 1) as f64;
-        e += s.alpha[j] * (k * xi).cos() * (k * eta).sinh();
-        n += s.alpha[j] * (k * xi).sin() * (k * eta).cosh();
+        e += a * (k * xi).cos() * (k * eta).sinh();
+        n += a * (k * xi).sin() * (k * eta).cosh();
     }
     (
         FALSE_EASTING + K0 * s.big_a * e,
@@ -158,15 +158,15 @@ pub fn to_geographic(crs: Crs, east: f64, north: f64) -> (f64, f64) {
     let eta = (east - FALSE_EASTING) / (K0 * s.big_a);
     let mut xi1 = xi;
     let mut eta1 = eta;
-    for j in 0..3 {
+    for (j, b) in s.beta.iter().enumerate() {
         let k = 2.0 * (j + 1) as f64;
-        xi1 -= s.beta[j] * (k * xi).sin() * (k * eta).cosh();
-        eta1 -= s.beta[j] * (k * xi).cos() * (k * eta).sinh();
+        xi1 -= b * (k * xi).sin() * (k * eta).cosh();
+        eta1 -= b * (k * xi).cos() * (k * eta).sinh();
     }
     let chi = (xi1.sin() / eta1.cosh()).asin();
     let mut phi = chi;
-    for j in 0..3 {
-        phi += s.delta[j] * (2.0 * (j + 1) as f64 * chi).sin();
+    for (j, d) in s.delta.iter().enumerate() {
+        phi += d * (2.0 * (j + 1) as f64 * chi).sin();
     }
     let lon = crs.central_meridian() + (eta1.sinh() / xi1.cos()).atan().to_degrees();
     (phi.to_degrees(), lon)
