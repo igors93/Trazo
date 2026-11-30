@@ -1504,6 +1504,35 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "familias",
+            title: "Famílias paramétricas (.trazof)",
+            description: "Famílias paramétricas (T-27): peças com parâmetros (de tipo ou de instância), fórmulas ('Largura / 2', 'if(Profundidade > 600; 4; 2)', nomes com espaço entre colchetes), planos de referência com restrições EQ e cota travada, sólidos (extrusão, revolução, blend, sweep, swept blend) com vazios booleanos, símbolo em planta por nível de detalhe, famílias aninhadas e conectores hidráulicos, elétricos e estruturais. catalogo lista o catálogo CC0 embutido (janela de correr, porta de giro, mesa, vaso, lavatório, luminária, quadro, registro, captor SPDA, tomada RJ45) e as famílias do projeto; inserir coloca livre (x, y, rotacao), numa 'parede' (janelas e portas abrem o vão pela própria família) ou numa face (face: parede, teto, piso); alterar muda tipo e 'valores' {parâmetro: mm} e tudo acompanha — folhas, caixilhos, vidros, vão na parede, símbolo, tabela e 3D; tabela lista as instâncias com os valores; obj exporta o 3D; salvar_trazof/abrir_trazof trocam arquivos; definir recebe uma família inteira em JSON; parametro cria ou muda um parâmetro (fórmula, valor, instância); favorito guarda favoritas entre projetos.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["catalogo", "info", "inserir", "alterar", "remover", "tabela", "conectores", "obj", "salvar_trazof", "abrir_trazof", "definir", "parametro", "favorito"], "description": "O que fazer; padrão catalogo." },
+                "familia": string("Nome da família."),
+                "tipo": string("Tipo da família."),
+                "valores": { "type": "object", "description": "{parâmetro: valor em mm} de instância." },
+                "x": number("inserir: x do ponto."),
+                "y": number("inserir: y do ponto."),
+                "rotacao": number("inserir: rotação em graus."),
+                "parede": integer("inserir: id da parede que recebe a janela/porta (ou a face)."),
+                "t": number("inserir: posição ao longo da parede, 0 a 1."),
+                "face": { "type": "string", "enum": ["parede", "teto", "piso"], "description": "inserir: hospeda numa face." },
+                "lado_externo": boolean("inserir na face da parede: lado de fora."),
+                "id": integer("alterar/remover/conectores: id da instância."),
+                "caminho": string("obj/salvar_trazof/abrir_trazof: arquivo."),
+                "definicao": { "type": "object", "description": "definir: a família em JSON (formato .trazof)." },
+                "nome": string("parametro: nome do parâmetro."),
+                "formula": string("parametro: fórmula."),
+                "sem_formula": boolean("parametro: tira a fórmula."),
+                "valor": number("parametro: valor padrão (mm); favorito: true/false."),
+                "instancia": boolean("parametro: de instância (true) ou de tipo."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "escada_avancada",
             title: "Escadas e rampas avançadas",
             description: "Escadas e rampas avançadas sobre uma escada ou rampa já criada ('id'), T-26: leque faz a volta em L (ou em U com meia_volta) com degraus em leque em volta de um pequeno olho, simples ou balanceada (os degraus vizinhos também se estreitam); espiral em volta de um pilar (raio_interno, giro_graus, horario); sketch distribui os degraus ao longo de uma linha de caminhamento desenhada; multipavimento recebe a altura de piso a piso de cada pavimento e ajusta o número de espelhos de cada lance; construcao escolhe monolítica, longarinas, viga central ou degraus engastados e pré-dimensiona a peça; abrir_laje cria a abertura na laje de cima onde a altura livre não bastaria; rampa_arco faz a rampa em curva (raio na linha de centro) e camadas monta a rampa como laje inclinada por camadas. Os guarda-corpos acompanham a forma. verificar confere degrau a degrau — piso na linha de caminhamento, ponta estreita, Blondel, espelhos de cada lance, leque permitido, espiral com altura livre, raio de rampa curva — pelas regras de escada da norma ativa (NBR 9050/9077) e dá o pré-dimensionamento.",
@@ -1938,7 +1967,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 87);
+        assert_eq!(tools.len(), 88);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2019,7 +2048,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 87);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 88);
     }
 }
 

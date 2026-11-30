@@ -91,6 +91,8 @@ enum DocDialog {
     Publish,
     /// Two-letter shortcuts and interface (T-21).
     Shortcuts,
+    /// Parametric families (T-27).
+    Families,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

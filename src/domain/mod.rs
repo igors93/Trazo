@@ -23,6 +23,7 @@ pub mod electrical;
 pub mod element;
 pub mod ergonomics;
 pub mod falls;
+pub mod families;
 pub mod finishes;
 pub mod fixtures;
 pub mod floors;

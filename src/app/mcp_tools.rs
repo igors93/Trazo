@@ -22,6 +22,7 @@ mod editing;
 mod editing_aids;
 mod electrical;
 mod exporting;
+mod families;
 #[cfg(test)]
 mod gate_tests;
 mod graphics;
@@ -301,6 +302,7 @@ impl FloorPlanApp {
             "forma_piso" => self.tool_shape_edit(args),
             "acabamentos_automaticos" => self.tool_auto_finishes(args),
             "escada_avancada" => self.tool_advanced_stair(args),
+            "familias" => self.tool_families(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

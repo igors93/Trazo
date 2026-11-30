@@ -593,6 +593,10 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
             marks_to_draw.extend(shape_marks);
             slope_labels = labels;
         }
+        // Plan symbols of parametric families (T-27).
+        if project.category_visible(crate::domain::layers::LayerCategory::Fixtures) {
+            marks_to_draw.extend(project.family_marks(crate::domain::families::Detail::Medium));
+        }
         if project.category_visible(crate::domain::layers::LayerCategory::Rooms) {
             for separator in &project.room_separators {
                 painter.extend(Shape::dashed_line(

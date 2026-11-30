@@ -262,6 +262,14 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shape_edits: Vec<super::shape_editing::ShapeEdit>,
 
+    /// The project's own parametric families (T-27).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub families: Vec<super::families::Family>,
+
+    /// Placed families of the storey being edited (T-27).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub family_instances: Vec<super::families::project::FamilyInstance>,
+
     /// Print sets for the publisher (T-20).
     #[serde(
         default,
@@ -375,6 +383,8 @@ impl Default for Project {
             room_separators: Vec::new(),
             shafts: Vec::new(),
             shape_edits: Vec::new(),
+            families: Vec::new(),
+            family_instances: Vec::new(),
             info: super::parameters::ProjectInformation::default(),
             next_id: 1,
         }
@@ -441,6 +451,8 @@ impl Project {
             room_separators: self.room_separators.clone(),
             shafts: self.shafts.clone(),
             shape_edits: self.shape_edits.clone(),
+            families: self.families.clone(),
+            family_instances: self.family_instances.clone(),
             publishing: self.publishing.clone(),
             info: self.info.clone(),
             next_id: self.next_id,
@@ -503,6 +515,8 @@ impl Project {
             room_separators,
             shafts,
             shape_edits,
+            families,
+            family_instances,
             publishing,
             info,
             next_id,
@@ -550,6 +564,8 @@ impl Project {
             && *room_separators == other.room_separators
             && *shafts == other.shafts
             && *shape_edits == other.shape_edits
+            && *families == other.families
+            && *family_instances == other.family_instances
             && *publishing == other.publishing
             && *info == other.info
             && *next_id == other.next_id

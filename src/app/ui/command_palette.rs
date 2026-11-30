@@ -335,6 +335,14 @@ impl FloorPlanApp {
                 action: PaletteAction::Dialog(DocDialog::Parameters),
             },
             PaletteItem {
+                category: "Modelagem",
+                label: "Famílias paramétricas".to_owned(),
+                shortcut: "",
+                keywords: "familias familia parametrica janela porta movel mobiliario trazof catalogo favoritos 3d",
+                icon: Icon::Layers,
+                action: PaletteAction::Dialog(DocDialog::Families),
+            },
+            PaletteItem {
                 category: "Documentação",
                 label: "Publicar (conjuntos de impressão)".to_owned(),
                 shortcut: "",

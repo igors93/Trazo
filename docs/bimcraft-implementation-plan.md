@@ -264,7 +264,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Integrar os novos tipos ao pré-dimensionamento estrutural de escadas (`src/domain/cantilevers.rs`).
   - **Critério de pronto:** escadas em L/U com leque, espirais e multistorey validam na NBR 9050/9077 e alimentam o pré-dimensionamento estrutural.
 
-- [ ] **T-27 · Motor de Famílias Paramétricas 3D/2D (`.trazof`) com CSG/Voids e Solver de Restrições** *(Tamanho: XL)*
+- [x] **T-27 · Motor de Famílias Paramétricas 3D/2D (`.trazof`) com CSG/Voids e Solver de Restrições** *(Tamanho: XL)*
   - **Ref. BIMCraft:** `crates/core/src/family.rs`, `family/*`, `csg.rs`, `ui-egui/src/editor.rs`.
   - **O que implementar:**
     - Substituir/estender fixtures estáticos por **famílias paramétricas** compostas de formas 3D (`Extrusion`, `Revolve`, `Blend`, `Sweep`, `SweptBlend`) + **Voids booleanos via árvore BSP iterativa** (`csg.rs`, com orçamento de triângulos contra geometria hostil) + símbolos 2D em planta com visibilidade por nível de detalhe.

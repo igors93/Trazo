@@ -1,0 +1,892 @@
+//! Parametric families (`.trazof`, T-27): a family is parameters (with
+//! formulas), types, reference planes held by EQ and Lock constraints,
+//! solids (extrusion, revolve, blend, sweep, swept blend) with boolean
+//! voids, a plan symbol by level of detail, nested families and MEP /
+//! structural connectors. A wall-hosted family (window, door) also says
+//! how big a hole it cuts. Lengths are millimetres inside the family.
+
+pub mod catalog;
+pub mod csg;
+pub mod formula;
+pub mod mesh;
+pub mod project;
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use csg::P3;
+
+/// What a family is, for schedules, hosting and the catalogue.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FamilyCategory {
+    Window,
+    Door,
+    #[default]
+    Furniture,
+    Plumbing,
+    Electrical,
+    Lighting,
+    Lightning,
+    Data,
+    Structural,
+    Generic,
+}
+
+impl FamilyCategory {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Window => "Janela",
+            Self::Door => "Porta",
+            Self::Furniture => "Mobiliário",
+            Self::Plumbing => "Louças e peças hidráulicas",
+            Self::Electrical => "Quadros elétricos",
+            Self::Lighting => "Luminárias",
+            Self::Lightning => "SPDA",
+            Self::Data => "Dados e telecom",
+            Self::Structural => "Estrutura",
+            Self::Generic => "Genérico",
+        }
+    }
+
+    /// Hosted in a wall, cutting it.
+    pub fn hosted(self) -> bool {
+        matches!(self, Self::Window | Self::Door)
+    }
+}
+
+/// A family parameter. With a formula it is driven; without, its value
+/// comes from the instance (instance parameters) or from the type.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FamilyParameter {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub instance: bool,
+    /// Value when no type gives one.
+    #[serde(default)]
+    pub default: f64,
+}
+
+/// A named set of type parameter values.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FamilyType {
+    pub name: String,
+    #[serde(default)]
+    pub values: Vec<(String, f64)>,
+}
+
+/// Axis a reference plane is perpendicular to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+/// A reference plane; `at` fixes it with a formula.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RefPlane {
+    pub name: String,
+    pub axis: Axis,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+}
+
+/// Constraints between reference planes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum PlaneConstraint {
+    /// Equal spacing between consecutive planes (EQ).
+    Eq { planes: Vec<String> },
+    /// `to` sits `distance` (formula) from `from` (a locked dimension).
+    Lock {
+        from: String,
+        to: String,
+        distance: String,
+    },
+}
+
+/// The plane a profile is drawn on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SketchPlane {
+    #[default]
+    Plan,
+    Front,
+    Side,
+}
+
+type Profile = Vec<[String; 2]>;
+
+/// The shape of a solid; every number is a formula.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "forma", rename_all = "snake_case")]
+pub enum SolidShape {
+    Extrusion {
+        #[serde(default)]
+        plane: SketchPlane,
+        profile: Profile,
+        start: String,
+        end: String,
+    },
+    Revolve {
+        /// (radius, z).
+        profile: Profile,
+        #[serde(default = "zero_pair")]
+        centre: [String; 2],
+        angle: String,
+    },
+    Blend {
+        bottom: Profile,
+        top: Profile,
+        start: String,
+        end: String,
+    },
+    Sweep {
+        path: Vec<[String; 3]>,
+        profile: Profile,
+    },
+    SweptBlend {
+        path: Vec<[String; 3]>,
+        start_profile: Profile,
+        end_profile: Profile,
+    },
+}
+
+fn zero_pair() -> [String; 2] {
+    ["0".to_owned(), "0".to_owned()]
+}
+
+/// A solid or a void.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Solid {
+    pub name: String,
+    pub shape: SolidShape,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub void: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub material: String,
+    /// Shown when the formula is not 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible: Option<String>,
+}
+
+/// Level of detail of a plan symbol line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Detail {
+    #[default]
+    Coarse,
+    Medium,
+    Fine,
+}
+
+/// A plan symbol line, shown from `detail` up.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SymbolLine {
+    pub a: [String; 2],
+    pub b: [String; 2],
+    #[serde(default)]
+    pub detail: Detail,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible: Option<String>,
+}
+
+/// A family placed inside another.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NestedFamily {
+    pub family: String,
+    #[serde(default)]
+    pub type_name: String,
+    pub at: [String; 3],
+    #[serde(default = "zero")]
+    pub rotation: String,
+    /// Child parameter ← parent formula.
+    #[serde(default)]
+    pub values: Vec<(String, String)>,
+}
+
+fn zero() -> String {
+    "0".to_owned()
+}
+
+/// What a connector joins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorKind {
+    Pipe,
+    Duct,
+    Electrical,
+    Structural,
+}
+
+impl ConnectorKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Pipe => "tubulação",
+            Self::Duct => "duto",
+            Self::Electrical => "elétrico",
+            Self::Structural => "estrutural",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Connector {
+    pub name: String,
+    pub kind: ConnectorKind,
+    pub at: [String; 3],
+    pub direction: [f64; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
+}
+
+/// The hole a hosted family cuts in its wall (mm formulas).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HostCut {
+    pub width: String,
+    pub height: String,
+    #[serde(default = "zero")]
+    pub sill: String,
+}
+
+/// A parametric family.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Family {
+    #[serde(default = "format_version")]
+    pub format: u32,
+    pub name: String,
+    #[serde(default)]
+    pub category: FamilyCategory,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default)]
+    pub parameters: Vec<FamilyParameter>,
+    #[serde(default)]
+    pub types: Vec<FamilyType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub planes: Vec<RefPlane>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub constraints: Vec<PlaneConstraint>,
+    #[serde(default)]
+    pub solids: Vec<Solid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub symbol: Vec<SymbolLine>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nested: Vec<NestedFamily>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connectors: Vec<Connector>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_cut: Option<HostCut>,
+}
+
+fn format_version() -> u32 {
+    1
+}
+
+/// A family worked out for one type and instance.
+#[derive(Clone, Debug, Default)]
+pub struct Evaluated {
+    /// Parameters and reference planes, mm.
+    pub values: BTreeMap<String, f64>,
+    /// Triangles per solid (name, material, triangles), mm.
+    pub solids: Vec<(String, String, Vec<[P3; 3]>)>,
+    /// Plan symbol lines, mm.
+    pub symbol: Vec<([f64; 2], [f64; 2])>,
+    pub connectors: Vec<(String, ConnectorKind, P3, [f64; 3], Option<f64>)>,
+    /// Width, height and sill of the wall hole, mm.
+    pub cut: Option<(f64, f64, f64)>,
+}
+
+impl Evaluated {
+    pub fn triangles(&self) -> impl Iterator<Item = &[P3; 3]> {
+        self.solids.iter().flat_map(|s| s.2.iter())
+    }
+}
+
+/// Most nesting levels.
+const MAX_DEPTH: usize = 4;
+
+fn rotate_z(p: P3, deg: f64) -> P3 {
+    let (s, c) = deg.to_radians().sin_cos();
+    [p[0] * c - p[1] * s, p[0] * s + p[1] * c, p[2]]
+}
+
+impl Family {
+    pub fn check(&self) -> Result<(), String> {
+        if self.name.trim().is_empty() {
+            return Err("A família precisa de nome.".to_owned());
+        }
+        let mut names: Vec<&str> = self.parameters.iter().map(|p| p.name.as_str()).collect();
+        names.extend(self.planes.iter().map(|p| p.name.as_str()));
+        names.sort_unstable();
+        if names.windows(2).any(|w| w[0].eq_ignore_ascii_case(w[1])) {
+            return Err(
+                "Parâmetros e planos de referência precisam de nomes diferentes.".to_owned(),
+            );
+        }
+        Ok(())
+    }
+
+    /// The parameter values for `type_name` with instance `overrides`,
+    /// formulas in dependency order, and the reference planes solved.
+    pub fn values(
+        &self,
+        type_name: &str,
+        overrides: &[(String, f64)],
+    ) -> Result<BTreeMap<String, f64>, String> {
+        self.check()?;
+        let family_type = self
+            .types
+            .iter()
+            .find(|t| t.name.eq_ignore_ascii_case(type_name))
+            .or(self.types.first());
+        let mut values: BTreeMap<String, f64> = BTreeMap::new();
+        let mut pending: Vec<(&FamilyParameter, formula::Expr)> = Vec::new();
+        for p in &self.parameters {
+            if let Some(text) = &p.formula {
+                let expr =
+                    formula::parse(text).map_err(|e| format!("Fórmula de {}: {e}", p.name))?;
+                pending.push((p, expr));
+                continue;
+            }
+            let from_instance = p
+                .instance
+                .then(|| {
+                    overrides
+                        .iter()
+                        .find(|(n, _)| n.eq_ignore_ascii_case(&p.name))
+                })
+                .flatten()
+                .map(|(_, v)| *v);
+            let from_type = family_type
+                .and_then(|t| {
+                    t.values
+                        .iter()
+                        .find(|(n, _)| n.eq_ignore_ascii_case(&p.name))
+                })
+                .map(|(_, v)| *v);
+            values.insert(
+                p.name.clone(),
+                from_instance.or(from_type).unwrap_or(p.default),
+            );
+        }
+        for (name, _) in overrides {
+            if let Some(p) = self
+                .parameters
+                .iter()
+                .find(|p| p.name.eq_ignore_ascii_case(name))
+                && (!p.instance || p.formula.is_some())
+            {
+                return Err(format!(
+                    "{} é parâmetro de tipo ou calculado: mude o tipo ou a fórmula, não a instância.",
+                    p.name
+                ));
+            }
+        }
+        // Planes may be read by formulas: solve them once the parameters
+        // they need are known; formulas may need planes in turn.
+        let plane_names: Vec<String> = self.planes.iter().map(|p| p.name.clone()).collect();
+        let mut planes_done = self.planes.is_empty();
+        for _ in 0..(pending.len() + 2) {
+            let mut progressed = false;
+            let mut still = Vec::new();
+            for (p, expr) in pending {
+                let mut needs = Vec::new();
+                expr.names(&mut needs);
+                let ready = needs.iter().all(|n| {
+                    find(&values, n).is_some()
+                        || (!plane_names.iter().any(|pn| pn.eq_ignore_ascii_case(n))
+                            && !self
+                                .parameters
+                                .iter()
+                                .any(|q| q.name.eq_ignore_ascii_case(n)))
+                });
+                if ready {
+                    let v = expr
+                        .eval(&|n| find(&values, n).ok_or(format!("'{n}' não existe na família.")))
+                        .map_err(|e| format!("Fórmula de {}: {e}", p.name))?;
+                    values.insert(p.name.clone(), v);
+                    progressed = true;
+                } else {
+                    still.push((p, expr));
+                }
+            }
+            pending = still;
+            if !planes_done && let Ok(solved) = self.solve_planes(&values) {
+                values.extend(solved);
+                planes_done = true;
+                progressed = true;
+            }
+            if pending.is_empty() && planes_done {
+                break;
+            }
+            if !progressed {
+                break;
+            }
+        }
+        if !pending.is_empty() {
+            let names: Vec<&str> = pending.iter().map(|(p, _)| p.name.as_str()).collect();
+            return Err(format!(
+                "Referência circular ou nome desconhecido em: {}.",
+                names.join(", ")
+            ));
+        }
+        if !planes_done {
+            values.extend(self.solve_planes(&values)?);
+        }
+        Ok(values)
+    }
+
+    /// Positions of the reference planes (mm), axis by axis, from their
+    /// fixed formulas, EQ and Lock constraints (least squares; conflicts and
+    /// free planes are reported).
+    pub fn solve_planes(
+        &self,
+        values: &BTreeMap<String, f64>,
+    ) -> Result<BTreeMap<String, f64>, String> {
+        let mut out = BTreeMap::new();
+        for axis in [Axis::X, Axis::Y, Axis::Z] {
+            let planes: Vec<&RefPlane> = self.planes.iter().filter(|p| p.axis == axis).collect();
+            if planes.is_empty() {
+                continue;
+            }
+            let n = planes.len();
+            let index = |name: &str| {
+                planes
+                    .iter()
+                    .position(|p| p.name.eq_ignore_ascii_case(name))
+            };
+            let eval = |text: &str| {
+                formula::evaluate(text, &|k| {
+                    find(values, k).ok_or(format!("'{k}' não existe."))
+                })
+            };
+            let mut rows: Vec<(Vec<f64>, f64)> = Vec::new();
+            for (i, plane) in planes.iter().enumerate() {
+                if let Some(at) = &plane.at {
+                    let mut row = vec![0.0; n];
+                    row[i] = 1.0;
+                    rows.push((
+                        row,
+                        eval(at).map_err(|e| format!("Plano {}: {e}", plane.name))?,
+                    ));
+                }
+            }
+            for c in &self.constraints {
+                match c {
+                    PlaneConstraint::Lock { from, to, distance } => {
+                        let (Some(a), Some(b)) = (index(from), index(to)) else {
+                            continue;
+                        };
+                        let mut row = vec![0.0; n];
+                        row[b] += 1.0;
+                        row[a] -= 1.0;
+                        rows.push((
+                            row,
+                            eval(distance).map_err(|e| format!("Cota {from}–{to}: {e}"))?,
+                        ));
+                    }
+                    PlaneConstraint::Eq { planes: names } => {
+                        let ids: Vec<usize> = names.iter().filter_map(|nm| index(nm)).collect();
+                        if ids.len() != names.len() {
+                            continue;
+                        }
+                        for w in ids.windows(3) {
+                            let mut row = vec![0.0; n];
+                            row[w[1]] += 2.0;
+                            row[w[0]] -= 1.0;
+                            row[w[2]] -= 1.0;
+                            rows.push((row, 0.0));
+                        }
+                    }
+                }
+            }
+            let solution = least_squares(&rows, n).ok_or_else(|| {
+                format!(
+                    "Planos de referência sem posição definida no eixo {axis:?}: fixe um deles ou trave uma cota."
+                )
+            })?;
+            for (row, rhs) in &rows {
+                let lhs: f64 = row.iter().zip(&solution).map(|(a, x)| a * x).sum();
+                if (lhs - rhs).abs() > 1e-6 {
+                    return Err(format!(
+                        "Restrições conflitantes entre planos de referência no eixo {axis:?}."
+                    ));
+                }
+            }
+            for (plane, x) in planes.iter().zip(solution) {
+                out.insert(plane.name.clone(), x);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Works the family out: values, solids less voids, symbol at `detail`,
+    /// connectors, wall hole, nested families from `library`.
+    pub fn evaluate(
+        &self,
+        type_name: &str,
+        overrides: &[(String, f64)],
+        detail: Detail,
+        library: &dyn Fn(&str) -> Option<Family>,
+    ) -> Result<Evaluated, String> {
+        self.evaluate_at(type_name, overrides, detail, library, 0)
+    }
+
+    fn evaluate_at(
+        &self,
+        type_name: &str,
+        overrides: &[(String, f64)],
+        detail: Detail,
+        library: &dyn Fn(&str) -> Option<Family>,
+        depth: usize,
+    ) -> Result<Evaluated, String> {
+        if depth > MAX_DEPTH {
+            return Err(
+                "Famílias aninhadas demais (ou uma família dentro de si mesma).".to_owned(),
+            );
+        }
+        let values = self.values(type_name, overrides)?;
+        let eval = |text: &str| {
+            formula::evaluate(text, &|k| {
+                find(&values, k).ok_or(format!("'{k}' não existe na família."))
+            })
+        };
+        let shown = |cond: &Option<String>| -> Result<bool, String> {
+            Ok(match cond {
+                Some(c) => eval(c)? != 0.0,
+                None => true,
+            })
+        };
+        let profile = |p: &Profile| -> Result<Vec<[f64; 2]>, String> {
+            p.iter().map(|[u, v]| Ok([eval(u)?, eval(v)?])).collect()
+        };
+        let path = |p: &[[String; 3]]| -> Result<Vec<P3>, String> {
+            p.iter()
+                .map(|[x, y, z]| Ok([eval(x)?, eval(y)?, eval(z)?]))
+                .collect()
+        };
+        let mut positives = Vec::new();
+        let mut voids = Vec::new();
+        for solid in &self.solids {
+            if !shown(&solid.visible).map_err(|e| format!("{}: {e}", solid.name))? {
+                continue;
+            }
+            let tris = match &solid.shape {
+                SolidShape::Extrusion {
+                    plane,
+                    profile: p,
+                    start,
+                    end,
+                } => {
+                    let frame = match plane {
+                        SketchPlane::Plan => mesh::Frame::Plan,
+                        SketchPlane::Front => mesh::Frame::Front,
+                        SketchPlane::Side => mesh::Frame::Side,
+                    };
+                    mesh::extrusion(frame, &profile(p)?, eval(start)?, eval(end)?)
+                }
+                SolidShape::Revolve {
+                    profile: p,
+                    centre,
+                    angle,
+                } => mesh::revolve(
+                    &profile(p)?,
+                    [eval(&centre[0])?, eval(&centre[1])?],
+                    eval(angle)?,
+                ),
+                SolidShape::Blend {
+                    bottom,
+                    top,
+                    start,
+                    end,
+                } => mesh::blend(&profile(bottom)?, &profile(top)?, eval(start)?, eval(end)?),
+                SolidShape::Sweep {
+                    path: p,
+                    profile: q,
+                } => {
+                    let q = profile(q)?;
+                    mesh::sweep(&path(p)?, &q, &q)
+                }
+                SolidShape::SweptBlend {
+                    path: p,
+                    start_profile,
+                    end_profile,
+                } => mesh::sweep(&path(p)?, &profile(start_profile)?, &profile(end_profile)?),
+            };
+            if tris.is_empty() {
+                continue;
+            }
+            if solid.void {
+                voids.push(tris);
+            } else {
+                positives.push((solid.name.clone(), solid.material.clone(), tris));
+            }
+        }
+        let bbox = |tris: &[[P3; 3]]| {
+            let mut lo = [f64::MAX; 3];
+            let mut hi = [f64::MIN; 3];
+            for t in tris {
+                for p in t {
+                    for k in 0..3 {
+                        lo[k] = lo[k].min(p[k]);
+                        hi[k] = hi[k].max(p[k]);
+                    }
+                }
+            }
+            (lo, hi)
+        };
+        let overlap = |a: &([f64; 3], [f64; 3]), b: &([f64; 3], [f64; 3])| {
+            (0..3).all(|k| a.0[k] < b.1[k] && b.0[k] < a.1[k])
+        };
+        let mut solids = Vec::new();
+        for (name, material, mut tris) in positives {
+            for void in &voids {
+                if overlap(&bbox(&tris), &bbox(void)) {
+                    let cut = csg::subtract(csg::from_triangles(&tris), csg::from_triangles(void))
+                        .map_err(|e| format!("{name}: {e}"))?;
+                    tris = csg::triangles(&cut);
+                }
+            }
+            solids.push((name, material, tris));
+        }
+        let mut symbol = Vec::new();
+        for line in &self.symbol {
+            if line.detail <= detail && shown(&line.visible)? {
+                symbol.push((
+                    [eval(&line.a[0])?, eval(&line.a[1])?],
+                    [eval(&line.b[0])?, eval(&line.b[1])?],
+                ));
+            }
+        }
+        let mut connectors = Vec::new();
+        for c in &self.connectors {
+            let size = match &c.size {
+                Some(s) => Some(eval(s)?),
+                None => None,
+            };
+            connectors.push((
+                c.name.clone(),
+                c.kind,
+                [eval(&c.at[0])?, eval(&c.at[1])?, eval(&c.at[2])?],
+                c.direction,
+                size,
+            ));
+        }
+        let cut = match &self.host_cut {
+            Some(h) => Some((eval(&h.width)?, eval(&h.height)?, eval(&h.sill)?)),
+            None => None,
+        };
+        let mut out = Evaluated {
+            values: values.clone(),
+            solids,
+            symbol,
+            connectors,
+            cut,
+        };
+        for child in &self.nested {
+            let family = library(&child.family)
+                .ok_or_else(|| format!("Família aninhada '{}' não encontrada.", child.family))?;
+            if family.name.eq_ignore_ascii_case(&self.name) {
+                return Err("Uma família não pode conter a si mesma.".to_owned());
+            }
+            let child_values = child
+                .values
+                .iter()
+                .map(|(k, f)| Ok((k.clone(), eval(f)?)))
+                .collect::<Result<Vec<_>, String>>()?;
+            let nested =
+                family.evaluate_at(&child.type_name, &child_values, detail, library, depth + 1)?;
+            let at = [
+                eval(&child.at[0])?,
+                eval(&child.at[1])?,
+                eval(&child.at[2])?,
+            ];
+            let rot = eval(&child.rotation)?;
+            let place = |p: P3| {
+                let r = rotate_z(p, rot);
+                [r[0] + at[0], r[1] + at[1], r[2] + at[2]]
+            };
+            for (name, material, tris) in nested.solids {
+                out.solids.push((
+                    format!("{}/{name}", family.name),
+                    material,
+                    tris.iter()
+                        .map(|t| [place(t[0]), place(t[1]), place(t[2])])
+                        .collect(),
+                ));
+            }
+            for (a, b) in nested.symbol {
+                let (pa, pb) = (place([a[0], a[1], 0.0]), place([b[0], b[1], 0.0]));
+                out.symbol.push(([pa[0], pa[1]], [pb[0], pb[1]]));
+            }
+            for (name, kind, p, d, size) in nested.connectors {
+                out.connectors
+                    .push((name, kind, place(p), rotate_z(d, rot), size));
+            }
+        }
+        if out.symbol.is_empty() {
+            // No drawn symbol: the plan outline of the solids.
+            let all: Vec<[P3; 3]> = out.triangles().copied().collect();
+            if !all.is_empty() {
+                let (lo, hi) = bbox(&all);
+                let c = [
+                    [lo[0], lo[1]],
+                    [hi[0], lo[1]],
+                    [hi[0], hi[1]],
+                    [lo[0], hi[1]],
+                ];
+                for i in 0..4 {
+                    out.symbol.push((c[i], c[(i + 1) % 4]));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Writes the family as `.trazof` (JSON).
+    pub fn to_trazof(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(self).map_err(|e| e.to_string())
+    }
+
+    /// Reads a `.trazof`.
+    pub fn from_trazof(text: &str) -> Result<Family, String> {
+        let family: Family =
+            serde_json::from_str(text).map_err(|e| format!("Arquivo .trazof inválido: {e}"))?;
+        if family.format > format_version() {
+            return Err("O .trazof é de uma versão mais nova do Trazo.".to_owned());
+        }
+        family.check()?;
+        Ok(family)
+    }
+}
+
+fn find(values: &BTreeMap<String, f64>, name: &str) -> Option<f64> {
+    values
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| *v)
+}
+
+/// Least-squares solution of `rows` (normal equations, Gauss with partial
+/// pivoting); `None` when some unknown is left free.
+fn least_squares(rows: &[(Vec<f64>, f64)], n: usize) -> Option<Vec<f64>> {
+    let mut m = vec![vec![0.0; n + 1]; n];
+    for (row, rhs) in rows {
+        for i in 0..n {
+            for j in 0..n {
+                m[i][j] += row[i] * row[j];
+            }
+            m[i][n] += row[i] * rhs;
+        }
+    }
+    for col in 0..n {
+        let pivot = (col..n).max_by(|a, b| m[*a][col].abs().total_cmp(&m[*b][col].abs()))?;
+        if m[pivot][col].abs() < 1e-9 {
+            return None;
+        }
+        m.swap(col, pivot);
+        for r in 0..n {
+            if r != col {
+                let f = m[r][col] / m[col][col];
+                for c in col..=n {
+                    m[r][c] -= f * m[col][c];
+                }
+            }
+        }
+    }
+    Some((0..n).map(|i| m[i][n] / m[i][i]).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eq_and_lock_constraints_place_the_planes() {
+        let family = Family {
+            format: 1,
+            name: "Teste".to_owned(),
+            category: FamilyCategory::Generic,
+            description: String::new(),
+            parameters: vec![FamilyParameter {
+                name: "Largura".to_owned(),
+                formula: None,
+                instance: true,
+                default: 1200.0,
+            }],
+            types: Vec::new(),
+            planes: vec![
+                RefPlane {
+                    name: "Esquerda".to_owned(),
+                    axis: Axis::X,
+                    at: Some("0".to_owned()),
+                },
+                RefPlane {
+                    name: "Centro".to_owned(),
+                    axis: Axis::X,
+                    at: None,
+                },
+                RefPlane {
+                    name: "Direita".to_owned(),
+                    axis: Axis::X,
+                    at: None,
+                },
+            ],
+            constraints: vec![
+                PlaneConstraint::Lock {
+                    from: "Esquerda".to_owned(),
+                    to: "Direita".to_owned(),
+                    distance: "Largura".to_owned(),
+                },
+                PlaneConstraint::Eq {
+                    planes: vec![
+                        "Esquerda".to_owned(),
+                        "Centro".to_owned(),
+                        "Direita".to_owned(),
+                    ],
+                },
+            ],
+            solids: vec![Solid {
+                name: "Caixa".to_owned(),
+                shape: SolidShape::Extrusion {
+                    plane: SketchPlane::Plan,
+                    profile: vec![
+                        ["Esquerda".to_owned(), "0".to_owned()],
+                        ["Direita".to_owned(), "0".to_owned()],
+                        ["Direita".to_owned(), "100".to_owned()],
+                        ["Esquerda".to_owned(), "100".to_owned()],
+                    ],
+                    start: "0".to_owned(),
+                    end: "Centro".to_owned(),
+                },
+                void: false,
+                material: String::new(),
+                visible: None,
+            }],
+            symbol: Vec::new(),
+            nested: Vec::new(),
+            connectors: Vec::new(),
+            host_cut: None,
+        };
+        let values = family.values("", &[("Largura".to_owned(), 800.0)]).unwrap();
+        assert_eq!(find(&values, "Centro"), Some(400.0));
+        assert_eq!(find(&values, "Direita"), Some(800.0));
+        let evaluated = family
+            .evaluate("", &[("Largura".to_owned(), 800.0)], Detail::Fine, &|_| {
+                None
+            })
+            .unwrap();
+        let v: f64 = csg::volume(&evaluated.triangles().copied().collect::<Vec<_>>());
+        assert!((v - 800.0 * 100.0 * 400.0).abs() < 1e-3, "{v}");
+        assert_eq!(evaluated.symbol.len(), 4);
+        // A round trip through .trazof keeps the family.
+        let again = Family::from_trazof(&family.to_trazof().unwrap()).unwrap();
+        assert_eq!(again, family);
+    }
+}
