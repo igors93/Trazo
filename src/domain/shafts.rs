@@ -91,10 +91,12 @@ impl Project {
                     .levels
                     .iter()
                     .find(|l| l.id == id)
-                    .unwrap()
-                    .elevation_m
+                    .map(|l| l.elevation_m)
             };
-            if elevation(from) > elevation(to) {
+            if elevation(from)
+                .zip(elevation(to))
+                .is_some_and(|(low, high)| low > high)
+            {
                 return Err("O pavimento inicial do shaft está acima do final.".to_owned());
             }
         }
