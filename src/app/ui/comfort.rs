@@ -2,6 +2,7 @@
 //! - Tab 0: Sun path and shadows on the lot (#130)
 //! - Tab 1: Thermal performance — NBR 15575 simplified method & NBR 15220 (#131)
 //! - Tab 2: Natural lighting and ventilation ratios per room (#132)
+//! - Tab 3: Acoustic estimate of walls and floors — NBR 15575-3 / 15575-4 (#133)
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, RichText, Sense, Stroke, Ui, Vec2};
 
@@ -9,6 +10,10 @@ use super::super::{DocDialog, FloorPlanApp, theme::*};
 use super::widgets::{secondary_button, toggle_pill};
 use crate::domain::{
     comfort::{
+        acoustic::{
+            AcousticSettings, FloorAcousticTreatment, FloorCeilingAcoustic, GlazingAcousticClass,
+            NoiseClass, acoustic_report,
+        },
         daylight::{RoomDaylightVentilation, daylight_ventilation_report},
         solar::{
             SolarSettings, SolarStudyReport, SunPathCurve, cardinal_direction, days_in_month,
@@ -21,10 +26,11 @@ use crate::domain::{
     verdict::Light,
 };
 
-const TAB_NAMES: [&str; 3] = [
+const TAB_NAMES: [&str; 4] = [
     "Sol e sombras",
     "Térmico (NBR 15575)",
     "Iluminação e ventilação",
+    "Acústico (NBR 15575)",
 ];
 
 const MONTH_NAMES: [&str; 12] = [
@@ -83,7 +89,8 @@ impl FloorPlanApp {
                 match active_tab {
                     0 => self.comfort_solar_tab(ui),
                     1 => self.comfort_thermal_tab(ui),
-                    _ => self.comfort_daylight_tab(ui, &mut open_dialog),
+                    2 => self.comfort_daylight_tab(ui, &mut open_dialog),
+                    _ => self.comfort_acoustic_tab(ui),
                 }
             });
 
@@ -807,6 +814,212 @@ impl FloorPlanApp {
                         RichText::new(format!("• {}: {}", r.room_name, r.suggestion))
                             .size(11.5)
                             .color(DANGER),
+                    );
+                }
+            }
+        });
+    }
+
+    fn comfort_acoustic_tab(&mut self, ui: &mut Ui) {
+        let before = self.project.comfort.acoustic;
+        let mut settings: AcousticSettings = before;
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Classe de ruído externo:").font(strong(12.0)));
+            egui::ComboBox::from_id_salt("acoustic_noise_class")
+                .selected_text(settings.noise_class.label())
+                .show_ui(ui, |ui| {
+                    for nc in NoiseClass::ALL {
+                        ui.selectable_value(&mut settings.noise_class, nc, nc.label());
+                    }
+                });
+            ui.label(RichText::new("Vidro da fachada:").font(strong(12.0)));
+            egui::ComboBox::from_id_salt("acoustic_glazing")
+                .selected_text(settings.glazing.label())
+                .show_ui(ui, |ui| {
+                    for gl in GlazingAcousticClass::ALL {
+                        ui.selectable_value(&mut settings.glazing, gl, gl.label());
+                    }
+                });
+        });
+
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Tratamento de piso:").font(strong(12.0)));
+            egui::ComboBox::from_id_salt("acoustic_floor_treatment")
+                .selected_text(settings.floor_treatment.label())
+                .show_ui(ui, |ui| {
+                    for tr in FloorAcousticTreatment::ALL {
+                        ui.selectable_value(&mut settings.floor_treatment, tr, tr.label());
+                    }
+                });
+            ui.label("Contrapiso:");
+            ui.add(
+                egui::DragValue::new(&mut settings.screed_cm)
+                    .speed(0.5)
+                    .range(0.0..=15.0)
+                    .suffix(" cm"),
+            );
+        });
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Forro sob laje:").font(strong(12.0)));
+            egui::ComboBox::from_id_salt("acoustic_floor_ceiling")
+                .selected_text(settings.floor_ceiling.label())
+                .show_ui(ui, |ui| {
+                    for fc in FloorCeilingAcoustic::ALL {
+                        ui.selectable_value(&mut settings.floor_ceiling, fc, fc.label());
+                    }
+                });
+            ui.checkbox(
+                &mut settings.evaluate_party_wall,
+                "Avaliar paredes cegas externas como geminação (≥ 45 dB)",
+            );
+        });
+
+        let sanitized = settings.sanitized();
+        if sanitized != before {
+            let previous = self.project.clone();
+            self.project.comfort.acoustic = sanitized;
+            self.record_change(previous);
+        }
+
+        let report = acoustic_report(&self.project);
+        ui.add_space(6.0);
+        ui.separator();
+
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let status = if report.overall_pass {
+                    "ESTIMATIVA APROVADA (NBR 15575)"
+                } else {
+                    "ATENÇÃO / REPROVADO NA ESTIMATIVA (NBR 15575)"
+                };
+                ui.label(
+                    RichText::new(status)
+                        .font(strong(12.5))
+                        .color(light_color(report.overall_light)),
+                );
+                ui.separator();
+                ui.label(
+                    RichText::new("Estimativa preliminar por lei da massa e composição de aberturas (não substitui ensaio ISO 16283).")
+                        .size(11.0)
+                        .color(TEXT_2),
+                );
+            });
+
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new("Paredes e Fachadas — ABNT NBR 15575-4 (D_2m,nT,w / D_nT,w)")
+                    .font(strong(12.5)),
+            );
+            ui.add_space(4.0);
+            egui::Grid::new("comfort_acoustic_walls_grid")
+                .striped(true)
+                .min_col_width(64.0)
+                .show(ui, |ui| {
+                    for h in [
+                        "Parede",
+                        "Papel",
+                        "Massa",
+                        "Aberturas",
+                        "R_w pare.",
+                        "R_w conj.",
+                        "D_nT,w est.",
+                        "Mín.",
+                        "Nível",
+                    ] {
+                        ui.label(RichText::new(h).font(strong(11.0)));
+                    }
+                    ui.end_row();
+                    for w in &report.walls {
+                        let id_lbl = if w.wall_id == 0 {
+                            w.assembly_name.clone()
+                        } else {
+                            format!("#{} {}", w.wall_id, w.assembly_name)
+                        };
+                        ui.label(id_lbl).on_hover_text(&w.recommendation);
+                        ui.label(w.role.label());
+                        ui.label(format!("{:.0} kg/m²", w.surface_mass_kg_m2));
+                        ui.label(format!("{:.0}%", w.opening_ratio_pct));
+                        ui.label(format!("{:.0} dB", w.rw_wall_db));
+                        ui.label(format!("{:.0} dB", w.rw_composite_db));
+                        ui.label(
+                            RichText::new(format!("{:.1} dB", w.dntw_estimated_db))
+                                .color(light_color(w.light)),
+                        );
+                        ui.label(format!("≥ {:.0} dB", w.limit_min_db));
+                        ui.label(
+                            RichText::new(w.level.code())
+                                .font(strong(11.0))
+                                .color(light_color(w.light)),
+                        );
+                        ui.end_row();
+                    }
+                });
+
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new("Pisos e Lajes — ABNT NBR 15575-3 (Aéreo D_nT,w e Impacto L'_nT,w)")
+                    .font(strong(12.5)),
+            );
+            if !report.multi_storey {
+                ui.label(
+                    RichText::new(
+                        "Projeto térreo: isolamento entre pavimentos não é obrigatório sobre solo, mas exibido como referência para eventual pavimento superior.",
+                    )
+                    .size(11.0)
+                    .color(TEXT_2),
+                );
+            }
+            ui.add_space(4.0);
+            egui::Grid::new("comfort_acoustic_floors_grid")
+                .striped(true)
+                .min_col_width(70.0)
+                .show(ui, |ui| {
+                    for h in [
+                        "Laje / Piso",
+                        "Tipo",
+                        "Massa",
+                        "Aéreo D_nT,w (≥45)",
+                        "Impacto L'_nT,w (≤80)",
+                        "Nível",
+                    ] {
+                        ui.label(RichText::new(h).font(strong(11.0)));
+                    }
+                    ui.end_row();
+                    for f in &report.floors {
+                        ui.label(&f.label).on_hover_text(&f.recommendation);
+                        ui.label(format!("{} {:.0} cm", f.slab_kind_label, f.slab_thickness_cm));
+                        ui.label(format!("{:.0} kg/m²", f.surface_mass_kg_m2));
+                        ui.label(format!("{:.1} dB ({})", f.dntw_db, f.airborne_level.code()));
+                        ui.label(format!("{:.1} dB ({})", f.lntw_db, f.impact_level.code()));
+                        ui.label(
+                            RichText::new(f.level.label())
+                                .font(strong(11.0))
+                                .color(light_color(f.light)),
+                        );
+                        ui.end_row();
+                    }
+                });
+
+            let rec_walls: Vec<_> = report.walls.iter().filter(|w| !w.passes).take(4).collect();
+            let rec_floors: Vec<_> = report.floors.iter().filter(|f| !f.passes).take(3).collect();
+            if !rec_walls.is_empty() || !rec_floors.is_empty() {
+                ui.add_space(8.0);
+                ui.label(RichText::new("Recomendações acústicas").font(strong(12.0)));
+                for w in rec_walls {
+                    ui.label(
+                        RichText::new(format!("• Parede #{}: {}", w.wall_id, w.recommendation))
+                            .size(11.5)
+                            .color(DANGER),
+                    );
+                }
+                for f in rec_floors {
+                    ui.label(
+                        RichText::new(format!("• {}: {}", f.label, f.recommendation))
+                            .size(11.5)
+                            .color(if report.multi_storey { DANGER } else { WARNING }),
                     );
                 }
             }

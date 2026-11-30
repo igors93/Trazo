@@ -1504,6 +1504,23 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "desempenho_acustico",
+            title: "Estimativa acústica (NBR 15575)",
+            description: "Estimativa preliminar de desempenho acústico de paredes, fachadas e pisos/lajes segundo a ABNT NBR 15575-3 e 15575-4 (#133). Calcula massa superficial, isolamento aéreo R_w da parede e composto com aberturas (ISO 12354-3), D_2m,nT,w por Classe de Ruído (I/II/III), e nos pisos o isolamento aéreo D_nT,w (≥ 45/50/55 dB) e ruído de impacto L'_nT,w (≤ 80/65/55 dB) conforme tipo de laje, contrapiso flutuante e forro acústico.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["consultar", "configurar", "csv"], "description": "consultar avalia o modelo; configurar ajusta parâmetros acústicos; csv gera tabela CSV." },
+                "classe_ruido": { "type": "string", "enum": ["classe_1", "classe_2", "classe_3"], "description": "Classe de ruído externo NBR 15575-4 (I=20 dB, II=25 dB, III=30 dB)." },
+                "vidro_fachada": { "type": "string", "enum": ["comum_4mm", "laminado_8mm", "duplo_acustico"], "description": "Desempenho acústico do envidraçamento das janelas externas." },
+                "tratamento_piso": { "type": "string", "enum": ["aderido", "vinilico", "laminado", "flutuante_5mm", "flutuante_10mm"], "description": "Acabamento ou contrapiso flutuante sobre manta acústica (ΔLw)." },
+                "forro_piso": { "type": "string", "enum": ["nenhum", "gesso", "gesso_la"], "description": "Forro suspenso sob a laje." },
+                "contrapiso_cm": number("Espessura do contrapiso sobre a laje, em cm (0 a 15)."),
+                "avaliar_geminacao": boolean("Avalia paredes externas sem aberturas pelo critério de geminação (≥ 45 dB)."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "iluminacao_ventilacao",
             title: "Iluminação e ventilação natural",
             description: "Taxas de iluminação natural (ΣA_janelas / A_piso) e ventilação efetiva (ΣA_útil / A_piso por tipo de caixilho) de todos os cômodos da planta (#132), alimentando diretamente os códigos de obra (#73). Detecta ventilação cruzada, atribui corretamente janelas em paredes externas contínuas compartilhadas entre ambientes, informa déficit em m² e sugestões, exporta CSV e liga/desliga as etiquetas de taxas na planta e na prancha.",
@@ -2109,7 +2126,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 96);
+        assert_eq!(tools.len(), 97);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2190,7 +2207,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 96);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 97);
     }
 }
 

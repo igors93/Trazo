@@ -2,6 +2,7 @@
 //! - `estudo_solar` (#130): sun path and lot shadows for any date and hour.
 //! - `desempenho_termico` (#131): NBR 15575 simplified thermal performance by bioclimatic zone.
 //! - `iluminacao_ventilacao` (#132): per-room natural lighting and ventilation ratios.
+//! - `desempenho_acustico` (#133): NBR 15575-3 / 15575-4 acoustic estimate of walls and floors.
 
 use serde_json::{Value, json};
 
@@ -9,6 +10,10 @@ use super::{Change, flag, number, round, text, xy};
 use crate::{
     app::FloorPlanApp,
     domain::comfort::{
+        acoustic::{
+            AcousticReport, AcousticSettings, FloorAcousticTreatment, FloorCeilingAcoustic,
+            GlazingAcousticClass, NoiseClass, acoustic_csv, acoustic_report,
+        },
         daylight::{
             DaylightVentilationReport, RoomDaylightVentilation, daylight_csv,
             daylight_ventilation_report,
@@ -332,6 +337,145 @@ impl FloorPlanApp {
             )),
         }
     }
+
+    pub(in crate::app::mcp_tools) fn tool_acoustic_estimate(
+        &mut self,
+        args: &Value,
+    ) -> Result<ToolOutput, String> {
+        let action = text(args, "acao")
+            .unwrap_or_else(|| "consultar".to_owned())
+            .to_lowercase();
+
+        match action.as_str() {
+            "consultar" | "info" => {
+                let report = acoustic_report(&self.project);
+                let data = acoustic_report_json(&report);
+                let status = if report.overall_pass {
+                    "aprovado"
+                } else {
+                    "reprovado"
+                };
+                let summary = format!(
+                    "Estimativa acústica NBR 15575 ({}): {status} — {} parede(s), {} piso(s)/laje(s).",
+                    report.noise_class.label(),
+                    report.walls.len(),
+                    report.floors.len(),
+                );
+                Ok(ToolOutput::ok(summary).with_structured(data))
+            }
+            "csv" => {
+                let report = acoustic_report(&self.project);
+                Ok(ToolOutput::ok("CSV de estimativa acústica NBR 15575 gerado.")
+                    .with_structured(json!({ "csv": acoustic_csv(&report) })))
+            }
+            "configurar" | "definir" => {
+                let next = apply_acoustic_args(self.project.comfort.acoustic, args)?;
+                self.apply_change(None, |project| {
+                    project.comfort.acoustic = next;
+                    let report = acoustic_report(project);
+                    let data = acoustic_report_json(&report);
+                    let status = if report.overall_pass {
+                        "aprovado"
+                    } else {
+                        "reprovado"
+                    };
+                    Ok(Change::new(format!(
+                        "Parâmetros acústicos atualizados ({}): estimativa {status}.",
+                        report.noise_class.label()
+                    ))
+                    .data(data))
+                })
+            }
+            other => Err(format!(
+                "Ação acústica desconhecida '{other}'. Use 'consultar', 'configurar' ou 'csv'."
+            )),
+        }
+    }
+}
+
+fn apply_acoustic_args(base: AcousticSettings, args: &Value) -> Result<AcousticSettings, String> {
+    let mut next = base;
+    if let Some(raw) = text(args, "classe_ruido") {
+        next.noise_class = NoiseClass::parse(&raw).ok_or_else(|| {
+            format!("Classe de ruído desconhecida '{raw}'. Use classe_1, classe_2 ou classe_3.")
+        })?;
+    }
+    if let Some(raw) = text(args, "vidro_fachada") {
+        next.glazing = GlazingAcousticClass::parse(&raw).ok_or_else(|| {
+            format!("Vidro desconhecido '{raw}'. Use comum_4mm, laminado_8mm ou duplo_acustico.")
+        })?;
+    }
+    if let Some(raw) = text(args, "tratamento_piso") {
+        next.floor_treatment = FloorAcousticTreatment::parse(&raw).ok_or_else(|| {
+            format!("Tratamento de piso desconhecido '{raw}'. Use aderido, vinilico, laminado, flutuante_5mm ou flutuante_10mm.")
+        })?;
+    }
+    if let Some(raw) = text(args, "forro_piso") {
+        next.floor_ceiling = FloorCeilingAcoustic::parse(&raw).ok_or_else(|| {
+            format!("Forro acústico desconhecido '{raw}'. Use nenhum, gesso ou gesso_la.")
+        })?;
+    }
+    if let Some(cm) = number(args, "contrapiso_cm")? {
+        next.screed_cm = cm;
+    }
+    if let Some(party) = args.get("avaliar_geminacao").and_then(Value::as_bool) {
+        next.evaluate_party_wall = party;
+    }
+    Ok(next.sanitized())
+}
+
+fn acoustic_report_json(report: &AcousticReport) -> Value {
+    json!({
+        "classe_ruido": report.noise_class.key(),
+        "vidro_fachada": report.glazing.key(),
+        "tratamento_piso": report.floor_treatment.key(),
+        "forro_piso": report.floor_ceiling.key(),
+        "contrapiso_cm": round(report.screed_cm),
+        "multipavimentos": report.multi_storey,
+        "paredes_aprovadas": report.walls_pass,
+        "pisos_aprovados": report.floors_pass,
+        "aprovado_geral": report.overall_pass,
+        "semaforo": report.overall_light.key(),
+        "paredes": report.walls.iter().map(|w| json!({
+            "parede_id": w.wall_id,
+            "composicao": w.assembly_name,
+            "papel": w.role.label(),
+            "comodos_adjacentes": w.adjacent_rooms,
+            "massa_kg_m2": round(w.surface_mass_kg_m2),
+            "area_parede_m2": round(w.wall_area_m2),
+            "area_aberturas_m2": round(w.openings_area_m2),
+            "aberturas_pct": round(w.opening_ratio_pct),
+            "rw_parede_db": round(w.rw_wall_db),
+            "rw_composto_db": round(w.rw_composite_db),
+            "dntw_estimado_db": round(w.dntw_estimated_db),
+            "limite_min_db": round(w.limit_min_db),
+            "limite_inter_db": round(w.limit_inter_db),
+            "limite_sup_db": round(w.limit_sup_db),
+            "nivel": w.level.code(),
+            "aprovado": w.passes,
+            "semaforo": w.light.key(),
+            "recomendacao": w.recommendation,
+        })).collect::<Vec<_>>(),
+        "pisos": report.floors.iter().map(|f| json!({
+            "rotulo": f.label,
+            "laje_id": f.slab_id,
+            "laje_referencia": f.assumed_slab,
+            "tipo": f.slab_kind_label,
+            "espessura_cm": round(f.slab_thickness_cm),
+            "contrapiso_cm": round(f.screed_cm),
+            "massa_kg_m2": round(f.surface_mass_kg_m2),
+            "dntw_db": round(f.dntw_db),
+            "aereo_min_db": round(f.airborne_min_db),
+            "aereo_nivel": f.airborne_level.code(),
+            "lntw_db": round(f.lntw_db),
+            "impacto_max_db": round(f.impact_min_db),
+            "impacto_nivel": f.impact_level.code(),
+            "nivel": f.level.code(),
+            "aprovado": f.passes,
+            "semaforo": f.light.key(),
+            "recomendacao": f.recommendation,
+        })).collect::<Vec<_>>(),
+    })
 }
 
 fn daylight_report_json(report: &DaylightVentilationReport, show_on_plan: bool) -> Value {
@@ -569,5 +713,30 @@ mod tests {
         assert_eq!(data["total_comodos"], 1);
         assert!(data["comodos"][0]["taxa_iluminacao_pct"].as_f64().unwrap() > 14.0);
         assert!(data["comodos"][0]["taxa_ventilacao_pct"].as_f64().unwrap() > 7.0);
+    }
+
+    #[test]
+    fn mcp_desempenho_acustico_evaluates_walls_and_floors() {
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        app.run_mcp_tool(
+            "criar_comodo",
+            &json!({ "nome": "Quarto", "x": 0.0, "y": 0.0, "largura": 4.0, "comprimento": 3.5 }),
+        );
+        let res = app.run_mcp_tool(
+            "desempenho_acustico",
+            &json!({
+                "acao": "configurar",
+                "classe_ruido": "classe_2",
+                "vidro_fachada": "laminado_8mm",
+                "tratamento_piso": "flutuante_5mm",
+                "forro_piso": "gesso_la"
+            }),
+        );
+        assert!(!res.is_error, "{}", res.text);
+        let data = res.structured.unwrap();
+        assert_eq!(data["classe_ruido"], "classe_2");
+        assert_eq!(data["aprovado_geral"], true);
+        assert!(!data["paredes"].as_array().unwrap().is_empty());
+        assert!(data["pisos"][0]["lntw_db"].as_f64().unwrap() <= 60.0);
     }
 }

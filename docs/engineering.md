@@ -565,6 +565,10 @@ Checked for #131 by `ceramic_hollow_block_passes_nbr_15575_in_zb3_while_drywall_
 
 Checked for #132 by `every_room_computes_lighting_ventilation_ratios_and_cross_ventilation`, `continuous_exterior_wall_shared_by_two_rooms_attributes_each_window_correctly`, `ramps_doors_and_rooms_light_ventilation_surface_in_safety_summary` and `mcp_iluminacao_ventilacao_reports_every_room_and_toggles_plan_badges`.
 
+| Acoustic estimate (#133) | Preliminary airborne & impact insulation estimate: wall surface mass `m'' = Σ(e·ρ)` → empirical mass law `R_w = 20·log10(m'') − 3` (calibrated to NBR 15575-4 Table G.1) + double-leaf/mineral-wool cavity bonus, composite facade `R_w,comp = −10·log10((A_wall·10^(−Rw/10) + ΣA_o·10^(−Rw,o/10))/A_total)` (ISO 12354-3) minus field flanking deduction (`K = 3–4 dB`) checked against NBR 15575-4 Noise Classes I/II/III (`20/25/30 dB` M, `25/30/35` I, `30/35/40` S) and party walls (`45/50/55 dB`); floor slabs (`Solid` 2400 kg/m³ or `Ribbed` 62% mass + screed) checked for airborne `D_nT,w` (`≥ 45/50/55 dB`, Table 2) and Cremer impact `L'_nT,w = 164 − 35·log10(m'') − ΔL_w + 2` (`≤ 80/65/55 dB`, Table 3) with resilient floating screed and acoustic ceiling reductions | ABNT NBR 15575-3 · NBR 15575-4 · ISO 12354-3 |
+
+Checked for #133 by `facade_window_reduces_composite_insulation_and_acoustic_glazing_recovers_class_iii`, `floating_screed_and_acoustic_ceiling_improve_floor_to_superior_nbr_15575`, `thermoacoustic_double_wall_beats_standard_hollow_masonry` and `mcp_desempenho_acustico_evaluates_walls_and_floors`.
+
 ## Construction quantities
 
 `construction_takeoff` (active floor), `construction_takeoff_all_floors` and `construction_takeoff_with_options` (`src/domain/quantities.rs`) consolidate the construction takeoff for the active floor or across every floor in the project:

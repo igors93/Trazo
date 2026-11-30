@@ -1,7 +1,10 @@
 //! Translates comfort & performance checks (Section G / NBR 15575) into
 //! Safety traffic-light verdicts (`Discipline::Architecture`).
 
-use crate::domain::{comfort::thermal::thermal_report, model::Project};
+use crate::domain::{
+    comfort::{acoustic::acoustic_report, thermal::thermal_report},
+    model::Project,
+};
 
 use super::{Check, Discipline, Light, Verdict, decimal};
 
@@ -89,6 +92,80 @@ pub fn comfort_verdicts(project: &Project) -> Vec<Verdict> {
                     roof.level.label(),
                 ),
             }],
+        });
+    }
+
+    // Acoustic estimate verdicts (#133): surface failing facades/walls and inter-storey slabs.
+    let acoustic = acoustic_report(project);
+    if let Some(worst_wall) = acoustic
+        .walls
+        .iter()
+        .min_by(|a, b| a.dntw_estimated_db.total_cmp(&b.dntw_estimated_db))
+    {
+        let util = worst_wall.limit_min_db / worst_wall.dntw_estimated_db.max(1.0);
+        verdicts.push(Verdict {
+            discipline: Discipline::Architecture,
+            element: format!(
+                "Acústico · Paredes ({}, pior: #{})",
+                acoustic.noise_class.label(),
+                worst_wall.wall_id
+            ),
+            checks: vec![Check {
+                name: "Isolamento aéreo D_nT,w".to_owned(),
+                utilisation: util,
+                light: worst_wall.light,
+                simple: worst_wall.recommendation.clone(),
+                detail: format!(
+                    "Estimativa D_nT,w = {} dB · Mín. {} dB (ABNT NBR 15575-4 · Nível {}).",
+                    decimal(worst_wall.dntw_estimated_db, 1),
+                    decimal(worst_wall.limit_min_db, 0),
+                    worst_wall.level.label(),
+                ),
+            }],
+        });
+    }
+    if acoustic.multi_storey
+        && let Some(worst_floor) = acoustic
+            .floors
+            .iter()
+            .filter(|f| !f.assumed_slab)
+            .max_by(|a, b| a.light.cmp(&b.light))
+    {
+        let air_util = worst_floor.airborne_min_db / worst_floor.dntw_db.max(1.0);
+        let imp_util = worst_floor.lntw_db / worst_floor.impact_min_db.max(1.0);
+        verdicts.push(Verdict {
+            discipline: Discipline::Architecture,
+            element: format!("Acústico · {}", worst_floor.label),
+            checks: vec![
+                Check {
+                    name: "Isolamento aéreo de piso D_nT,w".to_owned(),
+                    utilisation: air_util,
+                    light: if worst_floor.dntw_db + 1e-6 < worst_floor.airborne_min_db {
+                        Light::Red
+                    } else {
+                        Light::Green
+                    },
+                    simple: worst_floor.recommendation.clone(),
+                    detail: format!(
+                        "D_nT,w ≈ {} dB ≥ 45 dB (ABNT NBR 15575-3 Tabela 2).",
+                        decimal(worst_floor.dntw_db, 1),
+                    ),
+                },
+                Check {
+                    name: "Ruído de impacto L'_nT,w".to_owned(),
+                    utilisation: imp_util,
+                    light: if worst_floor.lntw_db > worst_floor.impact_min_db + 1e-6 {
+                        Light::Red
+                    } else {
+                        Light::Green
+                    },
+                    simple: worst_floor.recommendation.clone(),
+                    detail: format!(
+                        "L'_nT,w ≈ {} dB ≤ 80 dB (ABNT NBR 15575-3 Tabela 3).",
+                        decimal(worst_floor.lntw_db, 1),
+                    ),
+                },
+            ],
         });
     }
 
