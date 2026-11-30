@@ -1,14 +1,21 @@
 //! Comfort and building performance MCP tools (Section G / Milestone M8):
 //! - `estudo_solar` (#130): sun path and lot shadows for any date and hour.
+//! - `desempenho_termico` (#131): NBR 15575 simplified thermal performance by bioclimatic zone.
 
 use serde_json::{Value, json};
 
 use super::{Change, flag, number, round, text, xy};
 use crate::{
     app::FloorPlanApp,
-    domain::comfort::solar::{
-        SolarSettings, SolarStudyReport, cardinal_direction, format_date_short, format_hour,
-        solar_study_at, solar_study_report,
+    domain::comfort::{
+        solar::{
+            SolarSettings, SolarStudyReport, cardinal_direction, format_date_short, format_hour,
+            solar_study_at, solar_study_report,
+        },
+        thermal::{
+            RoofCeilingKind, RoofInsulationKind, ThermalReport, ThermalSettings, thermal_csv,
+            thermal_report,
+        },
     },
     mcp::ToolOutput,
 };
@@ -211,6 +218,171 @@ impl FloorPlanApp {
             )),
         }
     }
+
+    pub(in crate::app::mcp_tools) fn tool_thermal_performance(
+        &mut self,
+        args: &Value,
+    ) -> Result<ToolOutput, String> {
+        let action = text(args, "acao")
+            .unwrap_or_else(|| "consultar".to_owned())
+            .to_lowercase();
+
+        match action.as_str() {
+            "consultar" | "info" => {
+                let report = thermal_report(&self.project);
+                let data = thermal_report_json(&report, self.project.comfort.thermal);
+                let status = if report.overall_pass {
+                    "aprovado"
+                } else {
+                    "reprovado"
+                };
+                let summary = format!(
+                    "Desempenho térmico NBR 15575 (ZB {}, {}): {status} — {} composição(ões) de parede, {} cobertura(s).",
+                    report.bioclimatic_zone,
+                    report.location_label,
+                    report.walls.len(),
+                    report.roofs.len(),
+                );
+                Ok(ToolOutput::ok(summary).with_structured(data))
+            }
+            "csv" => {
+                let report = thermal_report(&self.project);
+                let csv = thermal_csv(&report);
+                Ok(ToolOutput::ok("CSV de desempenho térmico NBR 15575 gerado.").with_structured(
+                    json!({
+                        "zona_bioclimatica": report.bioclimatic_zone,
+                        "csv": csv,
+                    }),
+                ))
+            }
+            "configurar" | "definir" => {
+                let next = apply_thermal_args(self.project.comfort.thermal, args)?;
+                self.apply_change(None, |project| {
+                    project.comfort.thermal = next;
+                    let report = thermal_report(project);
+                    let data = thermal_report_json(&report, next);
+                    let status = if report.overall_pass {
+                        "aprovado"
+                    } else {
+                        "reprovado"
+                    };
+                    Ok(Change::new(format!(
+                        "Parâmetros térmicos atualizados (ZB {}): resultado {status} pela NBR 15575.",
+                        report.bioclimatic_zone
+                    ))
+                    .data(data))
+                })
+            }
+            other => Err(format!(
+                "Ação térmica desconhecida '{other}'. Use 'consultar', 'configurar' ou 'csv'."
+            )),
+        }
+    }
+}
+
+fn apply_thermal_args(base: ThermalSettings, args: &Value) -> Result<ThermalSettings, String> {
+    let mut next = base;
+    if let Some(a) = number(args, "absortancia_parede")? {
+        next.wall_absorptance = a;
+    }
+    if let Some(a) = number(args, "absortancia_cobertura")? {
+        next.roof_absorptance_override = Some(a);
+    } else if flag(args, "limpar_absortancia_cobertura") {
+        next.roof_absorptance_override = None;
+    }
+    if let Some(raw) = text(args, "forro_cobertura") {
+        next.roof_ceiling = RoofCeilingKind::parse(&raw).ok_or_else(|| {
+            format!("Tipo de forro desconhecido '{raw}'. Use auto, nenhum, laje_10, laje_12, gesso, pvc ou madeira.")
+        })?;
+    }
+    if let Some(foil) = args.get("manta_refletiva").and_then(Value::as_bool) {
+        next.roof_reflective_foil = foil;
+    }
+    if let Some(vent) = args.get("atico_ventilado").and_then(Value::as_bool) {
+        next.roof_ventilated_attic = vent;
+    }
+    if let Some(raw) = text(args, "isolante_cobertura") {
+        next.roof_insulation = RoofInsulationKind::parse(&raw).ok_or_else(|| {
+            format!("Isolante desconhecido '{raw}'. Use nenhum, la_rocha, la_vidro, eps ou pu_pir.")
+        })?;
+    }
+    if let Some(cm) = number(args, "espessura_isolante_cm")? {
+        next.roof_insulation_cm = cm;
+    }
+    Ok(next.sanitized())
+}
+
+fn thermal_report_json(report: &ThermalReport, settings: ThermalSettings) -> Value {
+    json!({
+        "zona_bioclimatica": report.bioclimatic_zone,
+        "zona_padrao": report.zone_is_fallback,
+        "local": report.location_label,
+        "resumo_zona": report.zone_summary,
+        "estrategias_nbr15220": report.zone_strategies,
+        "aprovado_geral": report.overall_pass,
+        "paredes_aprovadas": report.walls_pass,
+        "coberturas_aprovadas": report.roofs_pass,
+        "semaforo": report.overall_light.key(),
+        "configuracao": {
+            "absortancia_parede": round(settings.wall_absorptance),
+            "absortancia_cobertura": settings.roof_absorptance_override.map(round),
+            "forro_cobertura": settings.roof_ceiling.key(),
+            "manta_refletiva": settings.roof_reflective_foil,
+            "atico_ventilado": settings.roof_ventilated_attic,
+            "isolante_cobertura": settings.roof_insulation.key(),
+            "espessura_isolante_cm": round(settings.roof_insulation_cm),
+        },
+        "paredes": report.walls.iter().map(|w| json!({
+            "composicao": w.assembly_name,
+            "paredes_ids": w.wall_ids,
+            "espessura_cm": round(w.total_thickness_m * 100.0),
+            "absortancia": round(w.absorptance),
+            "r_total_m2k_w": round(w.r_total_m2k_w),
+            "u_w_m2k": round(w.u_value_w_m2k),
+            "u_limite_w_m2k": round(w.u_limit_w_m2k),
+            "u_aprovado": w.u_passes,
+            "ct_kj_m2k": round(w.thermal_capacity_kj_m2k),
+            "ct_limite_kj_m2k": w.ct_limit_kj_m2k.map(round),
+            "ct_aprovado": w.ct_passes,
+            "atraso_termico_h": round(w.thermal_delay_h),
+            "fator_solar_pct": round(w.solar_factor_pct),
+            "nivel": w.level.code(),
+            "aprovado": w.passes,
+            "semaforo": w.light.key(),
+            "recomendacao": w.recommendation,
+            "camadas": w.layers.iter().map(|l| json!({
+                "nome": l.name,
+                "espessura_cm": round(l.thickness_m * 100.0),
+                "condutividade_w_mk": l.conductivity_w_mk.map(round),
+                "densidade_kg_m3": round(l.density_kg_m3),
+                "r_m2k_w": round(l.resistance_m2k_w),
+                "ct_kj_m2k": round(l.capacity_kj_m2k),
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "coberturas": report.roofs.iter().map(|r| json!({
+            "rotulo": r.label,
+            "telhado_id": r.roof_id,
+            "cobertura_referencia": r.assumed_roof,
+            "telha": r.tile_label,
+            "forro": r.ceiling_label,
+            "absortancia": round(r.absorptance),
+            "manta_refletiva": r.reflective_foil,
+            "atico_ventilado": r.ventilated_attic,
+            "r_total_m2k_w": round(r.r_total_m2k_w),
+            "u_w_m2k": round(r.u_value_w_m2k),
+            "u_inverno_w_m2k": round(r.u_ascending_w_m2k),
+            "u_limite_min": round(r.u_limit_min),
+            "u_limite_inter": round(r.u_limit_inter),
+            "u_limite_sup": round(r.u_limit_sup),
+            "ct_kj_m2k": round(r.thermal_capacity_kj_m2k),
+            "atraso_termico_h": round(r.thermal_delay_h),
+            "fator_solar_pct": round(r.solar_factor_pct),
+            "nivel": r.level.code(),
+            "aprovado": r.passes,
+            "semaforo": r.light.key(),
+            "recomendacao": r.recommendation,
+        })).collect::<Vec<_>>(),
+    })
 }
 
 #[cfg(test)]
@@ -243,5 +415,33 @@ mod tests {
         assert_eq!(data["momentos_referencia"].as_array().unwrap().len(), 4);
         assert!(data["sombras"]["area_sombreada_total_m2"].as_f64().unwrap() > 20.0);
         assert!(data["sombras"]["lote_sombreado_pct"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn mcp_desempenho_termico_evaluates_and_configures_walls_and_roof_by_zone() {
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        app.run_mcp_tool(
+            "local_clima",
+            &json!({ "acao": "aplicar_cidade", "cidade": "curitiba_pr" }),
+        );
+        app.run_mcp_tool(
+            "criar_comodo",
+            &json!({ "nome": "Sala", "x": 0.0, "y": 0.0, "largura": 5.0, "comprimento": 4.0 }),
+        );
+        let res = app.run_mcp_tool(
+            "desempenho_termico",
+            &json!({
+                "acao": "configurar",
+                "absortancia_parede": 0.40,
+                "forro_cobertura": "gesso",
+                "manta_refletiva": true
+            }),
+        );
+        assert!(!res.is_error, "{}", res.text);
+        let data = res.structured.unwrap();
+        assert_eq!(data["zona_bioclimatica"], 1);
+        assert_eq!(data["aprovado_geral"], true);
+        assert!(!data["paredes"].as_array().unwrap().is_empty());
+        assert!(!data["coberturas"].as_array().unwrap().is_empty());
     }
 }

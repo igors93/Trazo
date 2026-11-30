@@ -1504,6 +1504,25 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "desempenho_termico",
+            title: "Desempenho térmico (NBR 15575)",
+            description: "Avaliação térmica pelo método simplificado da ABNT NBR 15575-4/5 e NBR 15220 (#131): calcula resistência térmica R_T, transmitância U [W/(m²·K)], capacidade térmica C_T [kJ/(m²·K)], atraso térmico φ e fator solar FS_o camada por camada das paredes externas e coberturas, verificando aprovação/reprovação e nível (M/I/S) conforme a zona bioclimática (ZB 1–8) do projeto. Permite configurar absortância, forro/laje, manta refletiva, ático ventilado e isolante da cobertura, ou exportar CSV.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["consultar", "configurar", "csv"], "description": "consultar avalia o estado atual; configurar ajusta parâmetros térmicos; csv gera tabela CSV." },
+                "absortancia_parede": number("Absortância solar α da fachada externa (0,10 a 0,98; ex.: 0,25 branca, 0,40 clara, 0,75 escura)."),
+                "absortancia_cobertura": number("Sobrescreve a absortância solar α da cobertura (0,10 a 0,98)."),
+                "limpar_absortancia_cobertura": boolean("Remove a sobrescrita de absortância da cobertura, voltando ao valor típico da telha."),
+                "forro_cobertura": { "type": "string", "enum": ["auto", "nenhum", "laje_10", "laje_12", "gesso", "pvc", "madeira"], "description": "Forro ou laje sob o telhado." },
+                "manta_refletiva": boolean("Subcobertura aluminizada de baixa emissividade sob as telhas."),
+                "atico_ventilado": boolean("Ático ventilado (habilita fator FV=1,17 na ZB 8)."),
+                "isolante_cobertura": { "type": "string", "enum": ["nenhum", "la_rocha", "la_vidro", "eps", "pu_pir"], "description": "Isolante térmico adicional na cobertura." },
+                "espessura_isolante_cm": number("Espessura do isolante térmico na cobertura, em cm (0 a 20)."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "estudo_solar",
             title: "Estudo solar e sombras no lote",
             description: "Carta solar e sombras projetadas no lote (#130) para qualquer data e hora, a partir da latitude/longitude do local e da seta norte (ou norte verdadeiro do georreferenciamento). Retorna altura e azimute solares, nascer e pôr do sol, polígonos de sombra no lote, percentual do lote sombreado, insolação direta por fachada e o quadro-resumo dos 4 momentos de referência (21 Jun e 21 Dez às 09h e 15h). Use acao='configurar' com mostrar_sombras=true para exibir as sombras na planta e prancha.",
@@ -2078,7 +2097,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 94);
+        assert_eq!(tools.len(), 95);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2159,7 +2178,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 94);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 95);
     }
 }
 

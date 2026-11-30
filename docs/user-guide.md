@@ -126,6 +126,7 @@ A project can be placed in SIRGAS 2000 / UTM (zones 17 to 25, EPSG:31971–31985
 Open **Engenharia → Conforto e desempenho (NBR 15575)...** (or search *Conforto* in `Ctrl+K`) to simulate how the house behaves in real use:
 
 - **Sun path and shadows (#130):** uses the site's latitude/longitude (from *Local e clima* or georeferencing) and True North (from georeferencing, a rotated *Símbolo de Norte* note or an explicit override) to plot the stereographic Sun Path Chart (*Carta Solar*) and cast shadows from walls, multi-storey volumes, roofs and masses onto the lot for any date and hour. One-click presets jump straight to **21 June** and **21 December** at **09:00** and **15:00**, turn shadows on in the plan and exported sheets, and report shadowed lot area, percentage and direct-sun hours on each exterior facade. Also available through MCP (`estudo_solar`).
+- **Thermal performance — NBR 15575 (#131):** computes layer-by-layer thermal transmittance (`U`), thermal capacity (`C_T`), thermal delay (`φ`) and solar factor (`FS_o`) for every exterior wall composition (`WallAssembly` or project `Masonry`) and roof (`Roof` / `SkeletonRoof`, ceiling/slab, reflective foil and insulation) against ABNT NBR 15575-4/5 criteria for the project's NBR 15220 bioclimatic zone (ZB 1–8), showing pass/fail, M/I/S tier, bioclimatic strategies and fix suggestions in both the dialog and *Segurança*. Also available through MCP (`desempenho_termico`).
 
 ### Massing, 3D terrain and property lines
 

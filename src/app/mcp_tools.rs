@@ -313,6 +313,7 @@ impl FloorPlanApp {
             "limite_propriedade" => self.tool_property_line(args),
             "georreferenciamento" => self.tool_georef(args),
             "estudo_solar" => self.tool_solar_study(args),
+            "desempenho_termico" => self.tool_thermal_performance(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

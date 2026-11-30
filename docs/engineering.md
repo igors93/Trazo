@@ -557,6 +557,10 @@ The regional utility profiles (`src/domain/utility_profiles.rs`: Generic NBR 541
 
 Checked for #130 by `solar_position_hits_known_equinox_and_solstice_altitudes`, `north_arrow_and_georeference_rotate_shadow_direction`, `shadows_on_lot_cover_june21_and_december21_at_9h_and_15h` and `mcp_estudo_solar_configures_shadows_and_returns_solstice_moments`.
 
+| Thermal performance (#131) | ABNT NBR 15220-2 layer-by-layer `R_T = R_si + ΣR_i + R_se` (`R_si = 0.13` walls, `0.17` roofs descending, `0.10` ascending; `R_se = 0.04`), `U = 1 / R_T`, `C_T = Σ(e·ρ·c)`, thermal delay `φ` (Eq. B.2) and solar factor `FS_o = 100·U·α·R_se`, using NBR 15220-2 Tables B.1/B.3/D.3 properties for hollow ceramic & concrete blocks, mortars, gypsum, mineral wools, EPS/PIR, air cavities (`0.16` vertical, `0.21`/`0.61` horizontal high/low emissivity) and roof tiles/ceilings. Checked against NBR 15575-4 Tables 11–12 (`U ≤ 2.5` in ZB 1–2; `U ≤ 3.7` for `α ≤ 0.6` or `2.5` for `α > 0.6` in ZB 3–8; `C_T ≥ 130 kJ/(m²·K)` in ZB 1–7, exempt in ZB 8) and NBR 15575-5 Table 14 (`M / I / S` tiers for roofs by ZB 1–8 and `α`, with `FV = 1.17` for ventilated attics in ZB 8) | ABNT NBR 15220-2 · NBR 15220-3 · NBR 15575-4 · NBR 15575-5 |
+
+Checked for #131 by `ceramic_hollow_block_passes_nbr_15575_in_zb3_while_drywall_fails_thermal_capacity`, `exposed_fibercement_roof_fails_and_ceiling_with_reflective_foil_passes_intermediate`, `dark_facade_tightens_u_limit_in_zb3_to_zb8` and `mcp_desempenho_termico_evaluates_and_configures_walls_and_roof_by_zone`.
+
 ## Construction quantities
 
 `construction_takeoff` (active floor), `construction_takeoff_all_floors` and `construction_takeoff_with_options` (`src/domain/quantities.rs`) consolidate the construction takeoff for the active floor or across every floor in the project:

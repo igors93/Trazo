@@ -3,6 +3,7 @@
 //! with margins and declared assumptions.
 
 mod codes;
+mod comfort;
 mod cross_checks;
 mod electrical;
 mod hypotheses;
@@ -18,6 +19,7 @@ mod tests;
 use crate::domain::model::Project;
 
 pub use codes::code_verdicts;
+pub use comfort::comfort_verdicts;
 pub use electrical::{electrical_project_verdicts, electrical_verdicts};
 pub use plumbing::plumbing_verdicts;
 pub use site_works::site_works_verdicts;
@@ -269,6 +271,7 @@ pub fn safety_summary(project: &Project) -> SafetySummary {
         &project.load_schedule(),
     ));
     verdicts.extend(code_verdicts(project));
+    verdicts.extend(comfort_verdicts(project));
     verdicts.extend(plumbing_verdicts(project));
     verdicts.sort_by(|a, b| {
         b.light()

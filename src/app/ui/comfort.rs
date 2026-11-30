@@ -1,16 +1,25 @@
 //! "Conforto e Desempenho (NBR 15575)" dialog (Section G / Milestone M8):
 //! - Tab 0: Sun path and shadows on the lot (#130)
+//! - Tab 1: Thermal performance — NBR 15575 simplified method & NBR 15220 (#131)
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, RichText, Sense, Stroke, Ui, Vec2};
 
 use super::super::{DocDialog, FloorPlanApp, theme::*};
 use super::widgets::{secondary_button, toggle_pill};
-use crate::domain::comfort::solar::{
-    SolarSettings, SolarStudyReport, SunPathCurve, cardinal_direction, days_in_month,
-    format_date_short, format_hour, solar_study_report,
+use crate::domain::{
+    comfort::{
+        solar::{
+            SolarSettings, SolarStudyReport, SunPathCurve, cardinal_direction, days_in_month,
+            format_date_short, format_hour, solar_study_report,
+        },
+        thermal::{
+            RoofCeilingKind, RoofInsulationKind, ThermalSettings, thermal_report,
+        },
+    },
+    verdict::Light,
 };
 
-const TAB_NAMES: [&str; 1] = ["Sol e sombras"];
+const TAB_NAMES: [&str; 2] = ["Sol e sombras", "Térmico (NBR 15575)"];
 
 const MONTH_NAMES: [&str; 12] = [
     "Janeiro",
@@ -66,7 +75,8 @@ impl FloorPlanApp {
                 ui.separator();
 
                 match active_tab {
-                    _ => self.comfort_solar_tab(ui),
+                    0 => self.comfort_solar_tab(ui),
+                    _ => self.comfort_thermal_tab(ui),
                 }
             });
 
@@ -374,6 +384,291 @@ impl FloorPlanApp {
                     });
             }
         });
+    }
+
+    fn comfort_thermal_tab(&mut self, ui: &mut Ui) {
+        let before = self.project.comfort.thermal;
+        let mut settings: ThermalSettings = before;
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Absortância fachada (α):").font(strong(12.0)));
+            for (lbl, alpha) in [
+                ("Branca (0,25)", 0.25),
+                ("Clara (0,40)", 0.40),
+                ("Média (0,55)", 0.55),
+                ("Escura (0,75)", 0.75),
+                ("Preta (0,90)", 0.90),
+            ] {
+                let active = (settings.wall_absorptance - alpha).abs() < 0.03;
+                if toggle_pill(ui, lbl, active, lbl).clicked() {
+                    settings.wall_absorptance = alpha;
+                }
+            }
+            ui.add(
+                egui::DragValue::new(&mut settings.wall_absorptance)
+                    .speed(0.01)
+                    .range(0.10..=0.98)
+                    .prefix("α="),
+            );
+        });
+
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Forro/laje cobertura:").font(strong(12.0)));
+            egui::ComboBox::from_id_salt("thermal_roof_ceiling")
+                .selected_text(settings.roof_ceiling.label())
+                .show_ui(ui, |ui| {
+                    for kind in RoofCeilingKind::ALL {
+                        ui.selectable_value(&mut settings.roof_ceiling, kind, kind.label());
+                    }
+                });
+            ui.checkbox(&mut settings.roof_reflective_foil, "Manta refletiva");
+            ui.checkbox(&mut settings.roof_ventilated_attic, "Ático ventilado (ZB 8)");
+        });
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Isolante cobertura:").font(strong(12.0)));
+            egui::ComboBox::from_id_salt("thermal_roof_insul")
+                .selected_text(settings.roof_insulation.label())
+                .show_ui(ui, |ui| {
+                    for kind in RoofInsulationKind::ALL {
+                        if ui
+                            .selectable_value(&mut settings.roof_insulation, kind, kind.label())
+                            .clicked()
+                            && kind != RoofInsulationKind::None
+                            && settings.roof_insulation_cm < 1.0
+                        {
+                            settings.roof_insulation_cm = 5.0;
+                        }
+                    }
+                });
+            if settings.roof_insulation != RoofInsulationKind::None {
+                ui.add(
+                    egui::DragValue::new(&mut settings.roof_insulation_cm)
+                        .speed(0.5)
+                        .range(0.5..=20.0)
+                        .suffix(" cm"),
+                );
+            }
+            ui.separator();
+            let mut override_roof_alpha = settings.roof_absorptance_override.is_some();
+            if ui
+                .checkbox(&mut override_roof_alpha, "Sobrescrever α cobertura:")
+                .changed()
+            {
+                settings.roof_absorptance_override =
+                    if override_roof_alpha { Some(0.40) } else { None };
+            }
+            if let Some(ref mut a) = settings.roof_absorptance_override {
+                ui.add(egui::DragValue::new(a).speed(0.01).range(0.10..=0.98));
+            }
+        });
+
+        let sanitized = settings.sanitized();
+        if sanitized != before {
+            let previous = self.project.clone();
+            self.project.comfort.thermal = sanitized;
+            self.record_change(previous);
+        }
+
+        let report = thermal_report(&self.project);
+        ui.add_space(6.0);
+        ui.separator();
+
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            // Bioclimatic zone banner.
+            ui.horizontal_wrapped(|ui| {
+                let status_txt = if report.overall_pass {
+                    "APROVADO (NBR 15575)"
+                } else {
+                    "REPROVADO (NBR 15575)"
+                };
+                ui.label(
+                    RichText::new(status_txt)
+                        .font(strong(13.0))
+                        .color(light_color(report.overall_light)),
+                );
+                ui.separator();
+                ui.label(
+                    RichText::new(format!(
+                        "{} · {}",
+                        report.location_label, report.zone_summary
+                    ))
+                    .font(strong(12.0)),
+                );
+            });
+            if report.zone_is_fallback {
+                ui.label(
+                    RichText::new(
+                        "Aviso: cidade/zona bioclimática não definida em Local e clima — usando ZB 3 como referência.",
+                    )
+                    .size(11.5)
+                    .color(WARNING),
+                );
+            }
+            for tip in &report.zone_strategies {
+                ui.label(RichText::new(format!("• {tip}")).size(11.5).color(TEXT_2));
+            }
+
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new("Paredes externas — NBR 15575-4 (Tabelas 11 e 12)")
+                    .font(strong(12.5)),
+            );
+            ui.add_space(4.0);
+            for (idx, w) in report.walls.iter().enumerate() {
+                egui::Frame::new()
+                    .fill(PANEL_ALT)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(4.0)
+                    .inner_margin(8.0)
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} ({:.1} cm)",
+                                    w.assembly_name,
+                                    w.total_thickness_m * 100.0
+                                ))
+                                .font(strong(12.0)),
+                            );
+                            ui.label(
+                                RichText::new(w.level.label())
+                                    .font(strong(11.5))
+                                    .color(light_color(w.light)),
+                            );
+                        });
+                        ui.label(
+                            RichText::new(format!(
+                                "U = {:.2} W/(m²·K) [máx. {:.1}] · C_T = {:.0} kJ/(m²·K) [{}] · Atraso φ = {:.1} h · FS_o = {:.1}% · R_T = {:.2} m²·K/W",
+                                w.u_value_w_m2k,
+                                w.u_limit_w_m2k,
+                                w.thermal_capacity_kj_m2k,
+                                w.ct_limit_kj_m2k
+                                    .map(|m| format!("mín. {:.0}", m))
+                                    .unwrap_or_else(|| "sem mín. ZB 8".to_owned()),
+                                w.thermal_delay_h,
+                                w.solar_factor_pct,
+                                w.r_total_m2k_w,
+                            ))
+                            .size(11.5),
+                        );
+                        ui.label(RichText::new(&w.recommendation).size(11.5).color(TEXT_2));
+                        egui::CollapsingHeader::new(format!(
+                            "Camadas da parede ({}) — R_si = 0,13 · R_se = 0,04",
+                            w.layers.len()
+                        ))
+                        .id_salt(("thermal_wall_layers", idx))
+                        .show(ui, |ui| {
+                            egui::Grid::new(("thermal_wall_grid", idx))
+                                .striped(true)
+                                .min_col_width(64.0)
+                                .show(ui, |ui| {
+                                    for h in ["Camada", "e (cm)", "λ", "ρ", "R", "C_T"] {
+                                        ui.label(RichText::new(h).font(strong(11.0)));
+                                    }
+                                    ui.end_row();
+                                    for l in &w.layers {
+                                        ui.label(&l.name);
+                                        ui.label(format!("{:.1}", l.thickness_m * 100.0));
+                                        ui.label(
+                                            l.conductivity_w_mk
+                                                .map(|v| format!("{v:.3}"))
+                                                .unwrap_or_else(|| "eq.".to_owned()),
+                                        );
+                                        ui.label(format!("{:.0}", l.density_kg_m3));
+                                        ui.label(format!("{:.3}", l.resistance_m2k_w));
+                                        ui.label(format!("{:.1}", l.capacity_kj_m2k));
+                                        ui.end_row();
+                                    }
+                                });
+                        });
+                    });
+                ui.add_space(4.0);
+            }
+
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new("Coberturas — NBR 15575-5 (Tabela 14 · fluxo descendente)")
+                    .font(strong(12.5)),
+            );
+            ui.add_space(4.0);
+            for (idx, r) in report.roofs.iter().enumerate() {
+                egui::Frame::new()
+                    .fill(PANEL_ALT)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(4.0)
+                    .inner_margin(8.0)
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} · {} + {}",
+                                    r.label, r.tile_label, r.ceiling_label
+                                ))
+                                .font(strong(12.0)),
+                            );
+                            ui.label(
+                                RichText::new(r.level.label())
+                                    .font(strong(11.5))
+                                    .color(light_color(r.light)),
+                            );
+                        });
+                        ui.label(
+                            RichText::new(format!(
+                                "U = {:.2} W/(m²·K) [M ≤ {:.2} · I ≤ {:.2} · S ≤ {:.2}] · U_inv = {:.2} · α = {:.2} · φ = {:.1} h · FS_o = {:.1}%",
+                                r.u_value_w_m2k,
+                                r.u_limit_min,
+                                r.u_limit_inter,
+                                r.u_limit_sup,
+                                r.u_ascending_w_m2k,
+                                r.absorptance,
+                                r.thermal_delay_h,
+                                r.solar_factor_pct,
+                            ))
+                            .size(11.5),
+                        );
+                        ui.label(RichText::new(&r.recommendation).size(11.5).color(TEXT_2));
+                        egui::CollapsingHeader::new(format!(
+                            "Camadas da cobertura ({}) — R_si = 0,17 · R_se = 0,04",
+                            r.layers.len()
+                        ))
+                        .id_salt(("thermal_roof_layers", idx))
+                        .show(ui, |ui| {
+                            egui::Grid::new(("thermal_roof_grid", idx))
+                                .striped(true)
+                                .min_col_width(64.0)
+                                .show(ui, |ui| {
+                                    for h in ["Camada", "e (cm)", "λ", "R", "C_T"] {
+                                        ui.label(RichText::new(h).font(strong(11.0)));
+                                    }
+                                    ui.end_row();
+                                    for l in &r.layers {
+                                        ui.label(&l.name);
+                                        ui.label(format!("{:.1}", l.thickness_m * 100.0));
+                                        ui.label(
+                                            l.conductivity_w_mk
+                                                .map(|v| format!("{v:.3}"))
+                                                .unwrap_or_else(|| "eq.".to_owned()),
+                                        );
+                                        ui.label(format!("{:.3}", l.resistance_m2k_w));
+                                        ui.label(format!("{:.1}", l.capacity_kj_m2k));
+                                        ui.end_row();
+                                    }
+                                });
+                        });
+                    });
+                ui.add_space(4.0);
+            }
+        });
+    }
+}
+
+fn light_color(light: Light) -> Color32 {
+    match light {
+        Light::Green => Color32::from_rgb(27, 94, 32),
+        Light::Yellow => Color32::from_rgb(191, 90, 0),
+        Light::Red => DANGER,
     }
 }
 
