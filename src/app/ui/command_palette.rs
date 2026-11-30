@@ -343,6 +343,14 @@ impl FloorPlanApp {
                 action: PaletteAction::Dialog(DocDialog::Publish),
             },
             PaletteItem {
+                category: "Interface",
+                label: "Atalhos de 2 letras e interface".to_owned(),
+                shortcut: "",
+                keywords: "atalhos shortcuts keymap teclado escala minimapa paineis interface",
+                icon: Icon::Layers,
+                action: PaletteAction::Dialog(DocDialog::Shortcuts),
+            },
+            PaletteItem {
                 category: "Documentação",
                 label: "Cotas associativas".to_owned(),
                 shortcut: "",
@@ -711,6 +719,13 @@ impl FloorPlanApp {
         items
     }
 
+    /// Keeps the latest commands for the empty palette (T-21).
+    fn remember_palette_command(&mut self, label: &str) {
+        self.palette_recent.retain(|l| l != label);
+        self.palette_recent.insert(0, label.to_owned());
+        self.palette_recent.truncate(8);
+    }
+
     fn execute_palette_action(&mut self, action: PaletteAction) {
         self.show_command_palette = false;
         match action {
@@ -778,7 +793,18 @@ impl FloorPlanApp {
             .enumerate()
             .filter_map(|(i, item)| match_score(item, &full_query, &terms).map(|s| (i, s)))
             .collect();
-        scored.sort_by_key(|&(_, score)| score);
+        // With nothing typed, the latest commands come first (T-21).
+        let recent_rank = |index: usize| {
+            if full_query.is_empty() {
+                self.palette_recent
+                    .iter()
+                    .position(|label| *label == items[index].label)
+                    .unwrap_or(usize::MAX)
+            } else {
+                usize::MAX
+            }
+        };
+        scored.sort_by_key(|&(index, score)| (recent_rank(index), score));
         let matched: Vec<usize> = scored.into_iter().take(12).map(|(i, _)| i).collect();
 
         if matched.is_empty() {
@@ -812,8 +838,10 @@ impl FloorPlanApp {
             }
         }
 
+        let mut recent: Option<String> = None;
         let mut chosen: Option<PaletteAction> = None;
         if confirm && let Some(&idx) = matched.get(self.command_palette_selected) {
+            self.remember_palette_command(&items[idx].label);
             chosen = Some(items[idx].action.clone());
         }
 
@@ -993,6 +1021,7 @@ impl FloorPlanApp {
                                     );
                                 }
                                 if row_resp.clicked() {
+                                    recent = Some(item.label.clone());
                                     chosen = Some(item.action.clone());
                                 }
                             }
@@ -1009,6 +1038,9 @@ impl FloorPlanApp {
                 });
             });
 
+        if let Some(label) = recent {
+            self.remember_palette_command(&label);
+        }
         if let Some(action) = chosen {
             self.execute_palette_action(action);
         } else if response.should_close() {

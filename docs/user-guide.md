@@ -501,3 +501,7 @@ The PDF/A-2b files carry the XMP metadata, an sRGB output intent with its ICC pr
 | Mouse wheel / middle button / right button | Zoom at the cursor / pan / context menu |
 
 Any drawing action can be cancelled with `Esc`, a right click, or by switching tools.
+
+### Two-letter shortcuts
+
+Type two letters on the plan, Revit style: `WA` wall, `DR` door, `WN` window, `DI` dimensions, `VV` visibility/graphics, `MV` move, `TR` trim, `SL` split, `MA` match properties (the first selected element gives its block, size, hatch or finishes to the others selected with `Shift`), `PN`/`UP` pin and unpin (a pinned axis, limit or column refuses to move or be deleted), `HH`/`HI`/`HR`/`RH` temporary hide, isolate, reset and reveal, `DW` demolish, `TL` thin lines, `GE` edit group (the group alone on screen; *Excluir do grupo* on the view bar takes the selected member out; `HR` ends), `DP` duplicate the active view, `RP` turn a selected line into a repeating detail of bricks, and `CM` the command palette (also `Ctrl+K`, which lists the latest commands first). Single letters keep working alone; `H`, `G` and `U`, which act at once, wait a moment when they may start a code. **Atalhos** (*Documentação* tab) changes the codes and saves them, and sets the interface scale (80–160 %), the minimap (the whole plan in a corner, the visible part framed; click or drag it to move the view) and the properties panel as a floating window. Trazo keeps its light white and blue look: there is no dark theme.

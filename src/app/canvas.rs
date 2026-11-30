@@ -470,6 +470,13 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
     }
     plumbing::paint_plumbing(painter, view, project);
     drawings::paint_drawings(painter, view, project, marks);
+    // Repeating details (T-21).
+    let detail_stroke = Stroke::new(1.0, theme::TEXT_2);
+    for detail in &project.repeating_details {
+        for (a, b) in detail.segments() {
+            painter.line_segment([view.to_screen(a), view.to_screen(b)], detail_stroke);
+        }
+    }
     paint_markups(painter, view, project);
 
     let mut occupied = Vec::new();

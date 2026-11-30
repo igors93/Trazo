@@ -6,6 +6,7 @@ mod documents;
 mod edit_commands;
 mod exports;
 mod interaction;
+mod key_sequences;
 mod lifecycle;
 mod listening_dimensions;
 mod markups;
@@ -88,6 +89,8 @@ enum DocDialog {
     Parameters,
     /// Print sets and the publisher (T-20).
     Publish,
+    /// Two-letter shortcuts and interface (T-21).
+    Shortcuts,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -245,6 +248,19 @@ pub struct FloorPlanApp {
     /// The publication running in the background, if any (T-20).
     publish_task: Option<ui::PublishTask>,
     publish_draft: ui::PublishDraft,
+    /// Two-letter codes and their commands (T-21).
+    keymap: Vec<(String, String)>,
+    /// The first letter of a code being typed, and when.
+    key_sequence: Option<(char, f64)>,
+    /// A single-letter action waiting to see if a code follows.
+    deferred_key: Option<key_sequences::DeferredKey>,
+    /// The group being edited in isolation (`GE`).
+    editing_group: Option<u64>,
+    show_minimap: bool,
+    ui_scale: f32,
+    properties_floating: bool,
+    /// The palette's latest commands, newest first.
+    palette_recent: Vec<String>,
     show_browser: bool,
     show_properties: bool,
     show_help: bool,

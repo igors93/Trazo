@@ -56,7 +56,7 @@ impl Project {
     }
 
     /// Re-clamps and checks openings on every wall in `wall_ids`.
-    pub(super) fn revalidate_openings_on_walls(&mut self, wall_ids: &[u64]) -> Result<(), String> {
+    pub(crate) fn revalidate_openings_on_walls(&mut self, wall_ids: &[u64]) -> Result<(), String> {
         for &wall_id in wall_ids {
             let Some(wall) = self.walls.iter().find(|w| w.id == wall_id) else {
                 continue;

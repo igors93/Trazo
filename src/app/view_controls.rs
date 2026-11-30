@@ -154,9 +154,10 @@ impl FloorPlanApp {
         self.message = "Só a seleção na tela; HR mostra tudo de novo.".to_owned();
     }
 
-    /// `HR`: undoes the temporary hide and isolate.
+    /// `HR`: undoes the temporary hide and isolate (and ends `GE`).
     pub(super) fn temporary_reset(&mut self) {
         self.temporary_view = TemporaryView::default();
+        self.editing_group = None;
         self.message = "Ocultar/isolar temporário desfeito.".to_owned();
     }
 
@@ -344,6 +345,18 @@ impl FloorPlanApp {
                                         }
                                     }
                                 });
+                            if self.editing_group.is_some()
+                                && ui
+                                    .small_button(
+                                        egui::RichText::new("Excluir do grupo").size(11.0),
+                                    )
+                                    .on_hover_text(
+                                        "Tira o membro selecionado do grupo em edição (GE)",
+                                    )
+                                    .clicked()
+                            {
+                                command = Some("EX");
+                            }
                             for (code, tip) in [
                                 ("HH", "Ocultar a seleção só na tela"),
                                 ("HI", "Isolar a seleção só na tela"),
@@ -375,6 +388,7 @@ impl FloorPlanApp {
             }
         }
         match command {
+            Some("EX") => self.exclude_selection_from_group(),
             Some("HH") => self.temporary_hide(),
             Some("HI") => self.temporary_isolate(),
             Some("HR") => self.temporary_reset(),
@@ -478,6 +492,111 @@ impl FloorPlanApp {
                     3.0,
                 ));
             }
+        }
+    }
+
+    /// Pinned elements carry a small pin on the plan (T-21).
+    pub(super) fn paint_pins(&self, painter: &egui::Painter, view: ViewTransform) {
+        for element in &self.project.pinned {
+            let Some(outline) = self.project.element_outline(*element) else {
+                continue;
+            };
+            let n = outline.len().max(1) as f64;
+            let centre = outline
+                .iter()
+                .fold(crate::domain::geometry::Point::new(0.0, 0.0), |acc, p| {
+                    acc.translated(*p)
+                });
+            let at = view.to_screen(crate::domain::geometry::Point::new(
+                centre.x / n,
+                centre.y / n,
+            ));
+            painter.circle(
+                at + egui::vec2(0.0, -6.0),
+                4.0,
+                theme::ACCENT,
+                Stroke::new(1.0, egui::Color32::WHITE),
+            );
+            painter.line_segment(
+                [at + egui::vec2(0.0, -2.0), at + egui::vec2(0.0, 4.0)],
+                Stroke::new(1.6, theme::ACCENT),
+            );
+        }
+    }
+
+    /// The minimap (T-21): the whole plan small in a corner, the visible
+    /// part framed; a click or drag there moves the view.
+    pub(super) fn minimap(&mut self, ui: &egui::Ui, rect: Rect) {
+        if !self.show_minimap {
+            return;
+        }
+        let Some((low, high)) = self.project.content_bounds() else {
+            return;
+        };
+        let size = egui::vec2(168.0, 112.0);
+        let corner = rect.right_bottom() - egui::vec2(size.x + 12.0, size.y + 58.0);
+        let span_x = (high.x - low.x).max(1.0);
+        let span_y = (high.y - low.y).max(1.0);
+        let fit = ((size.x as f64 - 12.0) / span_x).min((size.y as f64 - 12.0) / span_y);
+        let mut target = None;
+        egui::Area::new(egui::Id::unique("trazo_minimap"))
+            .fixed_pos(corner)
+            .order(egui::Order::Middle)
+            .show(ui.ctx(), |ui| {
+                let (area, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+                let painter = ui.painter_at(area);
+                painter.rect(
+                    area,
+                    4.0,
+                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 235),
+                    Stroke::new(1.0, theme::BORDER),
+                    egui::StrokeKind::Inside,
+                );
+                let origin = area.center();
+                let middle = low.midpoint(high);
+                let to_mini = |p: crate::domain::geometry::Point| {
+                    origin
+                        + egui::vec2(
+                            ((p.x - middle.x) * fit) as f32,
+                            ((p.y - middle.y) * fit) as f32,
+                        )
+                };
+                for wall in &self.project.walls {
+                    painter.line_segment(
+                        [to_mini(wall.start), to_mini(wall.end)],
+                        Stroke::new(1.2, theme::TEXT_2),
+                    );
+                }
+                let view = ViewTransform {
+                    rect,
+                    scale: self.scale,
+                    pan: self.pan,
+                };
+                let seen = egui::Rect::from_two_pos(
+                    to_mini(view.to_world(rect.left_top())),
+                    to_mini(view.to_world(rect.right_bottom())),
+                );
+                painter.rect_stroke(
+                    seen.intersect(area),
+                    0.0,
+                    Stroke::new(1.4, theme::ACCENT),
+                    egui::StrokeKind::Middle,
+                );
+                if (response.clicked() || response.dragged())
+                    && let Some(pointer) = response.interact_pointer_pos()
+                {
+                    let offset = pointer - origin;
+                    target = Some(crate::domain::geometry::Point::new(
+                        middle.x + f64::from(offset.x) / fit,
+                        middle.y + f64::from(offset.y) / fit,
+                    ));
+                }
+            });
+        if let Some(point) = target {
+            self.pan = egui::vec2(
+                -(point.x * f64::from(self.scale)) as f32,
+                -(point.y * f64::from(self.scale)) as f32,
+            );
         }
     }
 }

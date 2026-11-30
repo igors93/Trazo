@@ -6,6 +6,7 @@ pub mod dwg;
 pub mod dxf;
 pub mod export;
 pub mod instance;
+pub mod keymap;
 pub mod memory;
 pub mod office;
 pub mod pdfa;

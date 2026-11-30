@@ -1461,6 +1461,28 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "edicao_avancada",
+            title: "Fixar, igualar propriedades, grupos, detalhes repetidos e atalhos",
+            description: "Edição avançada (T-21): fixar/soltar elementos (eixos, limites e pilares fixados não se movem nem se apagam; a edição é recusada), igualar_propriedades da origem para os ids (bloco e camadas das paredes, medidas e tipo das esquadrias, hachuras e acabamentos dos cômodos), excluir_do_grupo, detalhe_repetido (tijolo, telha, barra ou sarrafo repetido ao longo de uma linha, como em cortes) e os atalhos de 2 letras (atalhos lista; executar_atalho roda um, ex.: HH, HI, HR, DW, TL).",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["fixar", "soltar", "fixados", "igualar_propriedades", "excluir_do_grupo", "detalhe_repetido", "remover_detalhe_repetido", "atalhos", "executar_atalho"], "description": "O que fazer; padrão atalhos." },
+                "ids": ids(),
+                "origem": integer("Para igualar_propriedades: id do elemento de origem."),
+                "id": integer("Para excluir_do_grupo ou remover_detalhe_repetido."),
+                "x1": number("Para detalhe_repetido: início da linha."),
+                "y1": number("Para detalhe_repetido: início da linha."),
+                "x2": number("Para detalhe_repetido: fim da linha."),
+                "y2": number("Para detalhe_repetido: fim da linha."),
+                "simbolo": { "type": "string", "enum": ["tijolo", "telha", "barra", "sarrafo"], "description": "Para detalhe_repetido." },
+                "espacamento": number("Para detalhe_repetido: distância entre símbolos em m (padrão 0,20)."),
+                "tamanho": number("Para detalhe_repetido: altura do símbolo em m (padrão 0,10)."),
+                "codigo": string("Para executar_atalho: código de 2 letras."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "circulacao",
             title: "Circulação vertical e desníveis",
             description: "Lista, adiciona, edita ou remove escadas, rampas, patamares, guarda-corpos e desníveis. Editar mantém o id e permite mudar origem, rotação e medidas, com verificações de Blondel e inclinação.",
@@ -1723,7 +1745,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 77);
+        assert_eq!(tools.len(), 78);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -1804,7 +1826,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 77);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 78);
     }
 }
 

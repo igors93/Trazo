@@ -18,6 +18,7 @@ mod codes;
 mod construction_plan;
 mod drawings;
 mod editing;
+mod editing_aids;
 mod electrical;
 mod exporting;
 #[cfg(test)]
@@ -285,6 +286,7 @@ impl FloorPlanApp {
             "hachuras" => self.tool_patterns(args),
             "colar_elementos" => self.tool_paste(args),
             "publicar" => self.tool_publishing(args),
+            "edicao_avancada" => self.tool_editing_aids(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

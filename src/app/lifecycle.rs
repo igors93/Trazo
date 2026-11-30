@@ -9,8 +9,8 @@ use std::time::Instant;
 use eframe::egui;
 
 use super::{
-    CreationState, DocDialog, FloorPlanApp, McpStatus, RibbonTab, Tool, ai_activity, markups,
-    pacing, plan_sync, tabs, theme, ui,
+    CreationState, DocDialog, FloorPlanApp, McpStatus, RibbonTab, Tool, ai_activity, key_sequences,
+    markups, pacing, plan_sync, tabs, theme, ui,
 };
 use crate::{
     domain::{fixtures::FixtureKind, history::History, model::Project},
@@ -123,6 +123,14 @@ impl FloorPlanApp {
             schedules_draft: Default::default(),
             publish_task: None,
             publish_draft: Default::default(),
+            keymap: crate::io::keymap::load(&key_sequences::DEFAULT_KEYMAP),
+            key_sequence: None,
+            deferred_key: None,
+            editing_group: None,
+            show_minimap: preferences.show_minimap,
+            ui_scale: (f32::from(preferences.ui_scale_percent) / 100.0).clamp(0.8, 1.6),
+            properties_floating: preferences.properties_floating,
+            palette_recent: Vec::new(),
             show_browser: preferences.show_browser,
             show_properties: preferences.show_properties,
             show_help: false,
@@ -358,6 +366,9 @@ impl FloorPlanApp {
             wall_reference: self.wall_reference,
             ortho_enabled: self.ortho_enabled,
             angle_guides: self.angle_guides_enabled,
+            ui_scale_percent: (self.ui_scale * 100.0).round().clamp(80.0, 160.0) as u16,
+            show_minimap: self.show_minimap,
+            properties_floating: self.properties_floating,
             show_browser: self.show_browser,
             show_properties: self.show_properties,
             ribbon_collapsed: self.ribbon_collapsed,

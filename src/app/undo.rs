@@ -57,6 +57,14 @@ impl FloorPlanApp {
         self.project.prune_linework();
         self.project.prune_phasing();
         self.project.prune_parameters();
+        // Pinned elements refuse to move or go (T-21).
+        if let Some(error) = self.project.pinned_violation(&previous) {
+            self.project = previous;
+            self.message = error;
+            self.edit_notice = Some(self.message.clone());
+            return false;
+        }
+        self.project.prune_pinned();
         // What is drawn while the current phase is not the last one (the
         // survey of the existing house) is created in that phase (T-16).
         if self.project.phasing.current != self.project.phasing.last() {

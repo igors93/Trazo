@@ -211,7 +211,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Permitir recorte por região customizada (`ExportRegion`) inclusive em SVG/DXF.
   - **Critério de pronto:** um clique no Publisher gera o pacote completo da obra (PDF/A + DXF + XLSX de quantitativos + Memorial) com nomes padronizados sem congelar a UI.
 
-- [ ] **T-21 · UX Desktop Avançada: Atalhos de 2 Letras, Paleta de Comandos, Tema Escuro, Docking, Minimap, Pin & Edit Group** *(Tamanho: M · Atende `#69` e `#82`)*
+- [x] **T-21 · UX Desktop Avançada: Atalhos de 2 Letras, Paleta de Comandos, Tema Escuro, Docking, Minimap, Pin & Edit Group** *(Tamanho: M · Atende `#69` e `#82`)*
   - **Ref. BIMCraft:** `crates/ui-egui/src/{shortcuts.rs, dock.rs, minimap.rs, groups.rs}`, `core/src/groups.rs`.
   - **O que implementar:**
     - Atalhos editáveis de 2 letras estilo Revit (`WA` parede, `DR` porta, `WN` janela, `DI` cota, `VV` gráficos, `MV` mover, `TR` trim, `SL` dividir, `MA` igualar propriedades, `PN`/`UP` fixar/soltar) + **Paleta de Comandos (`Ctrl+K`)** com busca fuzzy e comandos recentes.
@@ -219,6 +219,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Painéis laterais encaixáveis/flutuantes com layout persistido + **Minimap** interativo para plantas grandes.
     - **`Pin`/`Unpin`** (protege eixos, limites e pilares contra movimentação acidental), **`Match Properties` (`MA`)**, **`Edit Group` (`GE`)** em isolamento acinzentado (com grupos flexíveis entre pavimentos e *Exclude Member*) e **Repeating Details** (detalhes 2D repetidos ao longo de uma linha, ex.: telhas/blocos em corte).
   - **Critério de pronto:** todos os atalhos funcionam e são reconfiguráveis; tema escuro cobre todas as janelas sem perder contraste; elementos fixados recusam movimentação/exclusão.
+  - **Feito (27–30/11/2026):** atalhos de 2 letras editáveis, paleta `Ctrl+K` com recentes, escala da interface, minimapa, propriedades em janela flutuante, `PN`/`UP`, `MA`, `GE` com *Excluir do grupo* e detalhes repetidos. **Fora:** tema escuro (decisão do produto: interface clara branca e azul), AccessKit (exigiria o recurso `accesskit` do eframe) e docking livre de todos os painéis.
 
 ---
 

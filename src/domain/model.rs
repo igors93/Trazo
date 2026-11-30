@@ -234,6 +234,14 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub custom_colors: Vec<super::colors::NamedColor>,
 
+    /// Elements pinned against moves and deletion (`PN`, T-21).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<super::element::Element>,
+
+    /// Symbols repeated along lines, as in sections (T-21).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repeating_details: Vec<super::editing_aids::RepeatingDetail>,
+
     /// Print sets for the publisher (T-20).
     #[serde(
         default,
@@ -340,6 +348,8 @@ impl Default for Project {
             pat_patterns: Vec::new(),
             custom_colors: Vec::new(),
             publishing: super::publishing::Publishing::default(),
+            pinned: Vec::new(),
+            repeating_details: Vec::new(),
             info: super::parameters::ProjectInformation::default(),
             next_id: 1,
         }
@@ -1890,6 +1900,7 @@ impl Project {
         self.prune_linework();
         self.prune_phasing();
         self.prune_parameters();
+        self.prune_pinned();
         let dropped = self.prune_constraints();
         if dropped > 0 {
             warnings.push(format!(

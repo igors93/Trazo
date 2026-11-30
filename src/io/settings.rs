@@ -37,6 +37,12 @@ pub struct Settings {
     /// Light mode for modest computers (#164); `None` lets Trazo decide by
     /// the computer's memory.
     pub light_mode: Option<bool>,
+    /// The interface scale in percent, 80 to 160 (T-21).
+    pub ui_scale_percent: u16,
+    /// The overview of the whole plan in a corner (T-21).
+    pub show_minimap: bool,
+    /// The properties panel floating in its own window (T-21).
+    pub properties_floating: bool,
 }
 
 impl Default for Settings {
@@ -57,6 +63,9 @@ impl Default for Settings {
             follow_ai: true,
             check_updates: true,
             light_mode: None,
+            ui_scale_percent: 100,
+            show_minimap: true,
+            properties_floating: false,
         }
     }
 }

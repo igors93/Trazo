@@ -17,6 +17,7 @@ pub mod discipline;
 pub mod distribution;
 pub mod doc_style;
 pub mod drawing;
+pub mod editing_aids;
 pub mod electrical;
 pub mod element;
 pub mod ergonomics;

@@ -99,6 +99,10 @@ impl FloorPlanApp {
             }
         }
         let typing_numeric = !self.draft_input.is_empty();
+        // Two-letter codes (T-21): a letter that belongs to one does not
+        // also run its single-letter shortcut.
+        let consumed =
+            self.step_key_sequence(context, !editing_text && !modal_open && !typing_numeric);
 
         let actions = context.input(|input| {
             let pressed = |key: Key| {
@@ -107,7 +111,8 @@ impl FloorPlanApp {
                 })
             };
             let plain = |key: Key| {
-                !editing_text
+                !consumed
+                    && !editing_text
                     && !modal_open
                     && !typing_numeric
                     && input.events.iter().any(|event| {

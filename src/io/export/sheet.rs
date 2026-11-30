@@ -1029,6 +1029,19 @@ fn scaled_sheet_svg_with_overlay(
     }
 
     let stairs_start = svg.len();
+    // Repeating details (T-21).
+    for detail in &project.repeating_details {
+        for (a, b) in detail.segments() {
+            let (x1, y1) = pt(a);
+            let (x2, y2) = pt(b);
+            let _ = writeln!(
+                svg,
+                "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\" data-detalhe-repetido=\"{}\"/>",
+                doc_style.dimension_pen_mm, detail.id
+            );
+        }
+    }
+
     // Stairs, ramps, landings, railings and level transitions.
     for elem in &project.circulations {
         let geom = elem.plan_geometry();

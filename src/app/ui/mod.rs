@@ -39,6 +39,7 @@ mod phasing;
 pub(in crate::app) use phasing::PhasingDraft;
 mod print;
 mod publishing;
+mod shortcuts_dialog;
 pub(in crate::app) use publishing::{PublishDraft, PublishTask};
 mod quantities;
 pub(in crate::app) use print::PrintDialogState;
@@ -125,13 +126,23 @@ impl FloorPlanApp {
                     .show(ui, |ui| self.project_browser(ui));
             }
 
-            if self.show_properties {
+            if self.show_properties && !self.properties_floating {
                 egui::Panel::right("properties")
                     .resizable(true)
                     .default_size(292.0)
                     .size_range(250.0..=480.0)
                     .frame(egui::Frame::new().fill(theme::PANEL))
                     .show(ui, |ui| self.show_inspector(ui));
+            }
+            // The properties panel floating in its own window (T-21).
+            if self.show_properties && self.properties_floating {
+                let context = ui.ctx().clone();
+                egui::Window::new("Propriedades")
+                    .default_width(292.0)
+                    .default_height(420.0)
+                    .resizable(true)
+                    .collapsible(true)
+                    .show(&context, |ui| self.show_inspector(ui));
             }
         }
 
@@ -163,6 +174,11 @@ impl FloorPlanApp {
         self.phasing_dialog(&context);
         self.parameters_dialog(&context);
         self.publish_dialog(&context);
+        self.shortcuts_dialog(&context);
+        // The interface scale (T-21).
+        if (context.zoom_factor() - self.ui_scale).abs() > 1e-3 {
+            context.set_zoom_factor(self.ui_scale);
+        }
         self.notes_dialog(&context);
         self.markups_dialog(&context);
         self.sheet_dialog(&context);

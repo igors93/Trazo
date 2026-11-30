@@ -904,6 +904,19 @@ impl FloorPlanApp {
                 {
                     self.active_doc_dialog = super::super::DocDialog::Publish;
                 }
+                if tip(
+                    ribbon_small(
+                        ui,
+                        Icon::Layers,
+                        "Atalhos",
+                        self.active_doc_dialog == super::super::DocDialog::Shortcuts,
+                    ),
+                    "Atalhos de 2 letras (WA, DR, VV, MA, PN...), escala da interface, minimapa e painéis",
+                )
+                .clicked()
+                {
+                    self.active_doc_dialog = super::super::DocDialog::Shortcuts;
+                }
             });
             ribbon_stack(ui, |ui| {
                 if tip(
