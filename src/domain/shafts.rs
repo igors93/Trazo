@@ -85,6 +85,16 @@ impl Project {
                 return Err("Pavimento do shaft não encontrado.".to_owned());
             }
         }
+        if self.shafts.iter().any(|existing| {
+            let same_storey = self.floors.levels.is_empty()
+                || self.floors.levels.iter().any(|level| {
+                    self.shaft_on_floor(&shaft, Some(level.id))
+                        && self.shaft_on_floor(existing, Some(level.id))
+                });
+            same_storey && overlap_area(&shaft.outline, &existing.outline) > 1e-9
+        }) {
+            return Err("O shaft se sobrepõe a outro no mesmo pavimento.".to_owned());
+        }
         shaft.id = self.id();
         let id = shaft.id;
         self.shafts.push(shaft);
@@ -273,6 +283,30 @@ mod tests {
     fn overlap_of_squares() {
         assert!((overlap_area(&square(0.0, 0.0, 4.0), &square(3.0, 3.0, 2.0)) - 1.0).abs() < 1e-9);
         assert!(overlap_area(&square(0.0, 0.0, 1.0), &square(3.0, 3.0, 1.0)) < 1e-12);
+    }
+
+    #[test]
+    fn overlapping_shafts_on_the_same_storey_are_rejected() {
+        let mut project = Project::default();
+        project
+            .add_shaft(Shaft {
+                id: 0,
+                name: "Primeiro".to_owned(),
+                outline: square(0.0, 0.0, 2.0),
+                from_floor: None,
+                to_floor: None,
+            })
+            .unwrap();
+        let second = project.add_shaft(Shaft {
+            id: 0,
+            name: "Segundo".to_owned(),
+            outline: square(1.0, 1.0, 2.0),
+            from_floor: None,
+            to_floor: None,
+        });
+        assert!(second.unwrap_err().contains("sobrepõe"));
+        assert_eq!(project.shafts.len(), 1);
+        assert!((project.shaft_area_inside(&square(0.0, 0.0, 4.0)) - 4.0).abs() < 1e-9);
     }
 
     #[test]
