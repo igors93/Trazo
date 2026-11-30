@@ -343,11 +343,21 @@ impl Family {
         overrides: &[(String, f64)],
     ) -> Result<BTreeMap<String, f64>, String> {
         self.check()?;
-        let family_type = self
-            .types
-            .iter()
-            .find(|t| t.name.eq_ignore_ascii_case(type_name))
-            .or(self.types.first());
+        let family_type = if type_name.trim().is_empty() {
+            self.types.first()
+        } else {
+            Some(
+                self.types
+                    .iter()
+                    .find(|t| t.name.eq_ignore_ascii_case(type_name))
+                    .ok_or_else(|| {
+                        format!(
+                            "Tipo '{type_name}' não encontrado na família '{}'.",
+                            self.name
+                        )
+                    })?,
+            )
+        };
         let mut values: BTreeMap<String, f64> = BTreeMap::new();
         let mut pending: Vec<(&FamilyParameter, formula::Expr)> = Vec::new();
         for p in &self.parameters {
@@ -810,6 +820,41 @@ fn least_squares(rows: &[(Vec<f64>, f64)], n: usize) -> Option<Vec<f64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_unknown_family_type_does_not_fall_back_to_first_type() {
+        let family = Family::from_trazof(
+            r#"{
+            "name": "Mesa",
+            "parameters": [{"name": "Largura", "default": 900}],
+            "types": [
+                {"name": "Pequena", "values": [["Largura", 1000]]},
+                {"name": "Grande", "values": [["Largura", 2000]]}
+            ]
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(family.values("", &[]).unwrap()["Largura"], 1000.0);
+        assert_eq!(family.values("Grande", &[]).unwrap()["Largura"], 2000.0);
+        assert!(
+            family
+                .values("Inexistente", &[])
+                .unwrap_err()
+                .contains("não encontrado")
+        );
+
+        let mut project = Project::default();
+        project.families.push(family);
+        let result = project.place_family(
+            "Mesa",
+            "Inexistente",
+            super::super::geometry::Point::ORIGIN,
+            0.0,
+            Vec::new(),
+        );
+        assert!(result.unwrap_err().contains("Inexistente"));
+        assert!(project.family_instances.is_empty());
+    }
 
     #[test]
     fn eq_and_lock_constraints_place_the_planes() {
