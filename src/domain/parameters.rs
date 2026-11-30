@@ -581,11 +581,11 @@ impl Project {
             if fields.len() < 3 || line.trim().is_empty() {
                 continue;
             }
-            let element_id = fields[0].parse::<u64>().ok().or_else(|| {
-                fields
-                    .get(1)
-                    .and_then(|guid| self.guids.resolve_element_ref(guid))
-            });
+            let element_id = if fields.len() >= 5 && !fields[1].is_empty() {
+                Guid::parse(fields[1]).and_then(|guid| self.guids.find_element_id(guid))
+            } else {
+                self.guids.resolve_element_ref(fields[0])
+            };
             let Some(element) = element_id.and_then(|id| {
                 self.elements()
                     .into_iter()
@@ -868,5 +868,44 @@ mod tests {
         assert_eq!(project.name, "Casa da família");
         assert_eq!(project.sheet.title_block.permit_number, "2026/1234");
         assert_eq!(project.sheet.title_block.client, "Maria");
+    }
+
+    #[test]
+    fn csv_import_uses_element_guid_before_conflicting_numeric_id() {
+        let mut project = house_with_parameters();
+        let first = Element::Wall(project.walls[0].id);
+        let second = Element::Wall(project.walls[1].id);
+        let second_guid = project.guid_of(second.id()).unwrap().to_uuid_string();
+        let parameter_guid = project
+            .parameters
+            .by_name("Resistência ao fogo")
+            .unwrap()
+            .guid
+            .clone();
+        let header = "elemento_id;elemento_guid;parametro;guid_parametro;valor\n";
+        let csv = format!(
+            "{header}{};{second_guid};Resistência ao fogo;{parameter_guid};75\n",
+            first.id()
+        );
+        assert_eq!(project.import_parameter_values_csv(&csv).unwrap(), 1);
+        assert_eq!(
+            project.element_parameter(first, "Resistência ao fogo"),
+            None
+        );
+        assert_eq!(
+            project.element_parameter(second, "Resistência ao fogo"),
+            Some(ParamValue::Number(75.0))
+        );
+
+        let missing_guid = Guid::NIL.to_uuid_string();
+        let bad_csv = format!(
+            "{header}{};{missing_guid};Resistência ao fogo;{parameter_guid};90\n",
+            first.id()
+        );
+        assert!(project.import_parameter_values_csv(&bad_csv).is_err());
+        assert_eq!(
+            project.element_parameter(first, "Resistência ao fogo"),
+            None
+        );
     }
 }
