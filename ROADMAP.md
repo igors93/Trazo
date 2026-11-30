@@ -676,7 +676,7 @@ Worth prototyping when the core is solid: #85, #86, #109, #139.
 
 | # | Item | Priority | Size | Milestone | Status |
 | --- | --- | --- | --- | --- | --- |
-| 130 | Sun path and shadows on the lot for any date and hour, from the site's latitude and the north arrow | P1 | M | M8 | ⬜ |
+| 130 | Sun path and shadows on the lot for any date and hour, from the site's latitude and the north arrow | P1 | M | M8 | ✅ |
 | 131 | Thermal performance (NBR 15575, simplified method): transmittance and thermal capacity of walls and roofs from their layers, by bioclimatic zone (NBR 15220) | P1 | L | M8 | ⬜ |
 | 132 | Natural lighting and ventilation ratios per room (openings against floor area), feeding the code checks (#73) | P1 | S | M8 | ⬜ |
 | 133 | Acoustic estimate of walls and floors (NBR 15575) | P2 | M | M8 | ⬜ |

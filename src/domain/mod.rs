@@ -8,6 +8,7 @@ pub mod cantilevers;
 pub mod circulation;
 pub mod codes;
 pub mod colors;
+pub mod comfort;
 pub mod compare;
 pub mod conduits;
 pub mod construction;

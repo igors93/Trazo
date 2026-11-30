@@ -399,6 +399,17 @@ impl FloorPlanApp {
             self.active_doc_dialog = DocDialog::Safety;
             ui.close();
         }
+        if menu_item(
+            ui,
+            Some(Icon::Terrain),
+            "Conforto e desempenho (NBR 15575)...",
+            "",
+        )
+        .clicked()
+        {
+            self.active_doc_dialog = DocDialog::Comfort;
+            ui.close();
+        }
         if menu_item(ui, Some(Icon::Table), "Quantitativos da obra...", "").clicked() {
             self.active_doc_dialog = DocDialog::Quantities;
             ui.close();

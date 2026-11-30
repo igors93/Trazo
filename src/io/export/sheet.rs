@@ -404,6 +404,30 @@ fn scaled_sheet_svg_with_overlay(
         crate::domain::graphics::StyleCategory::Terrain,
     );
 
+    // Projected solar shadows on the lot when enabled (#130).
+    if project.comfort.solar.show_shadows_on_plan {
+        let solar = crate::domain::comfort::solar::solar_study_report(project);
+        if solar.position.above_horizon && !solar.shadows.is_empty() {
+            let _ = writeln!(svg, "<g opacity=\"0.26\" fill=\"#2c3e50\">");
+            for shadow in &solar.shadows {
+                if shadow.polygon.len() < 3 {
+                    continue;
+                }
+                let pts: String = shadow
+                    .polygon
+                    .iter()
+                    .map(|p| {
+                        let (x, y) = pt(*p);
+                        format!("{x:.2},{y:.2}")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let _ = writeln!(svg, "<polygon points=\"{pts}\"/>");
+            }
+            let _ = writeln!(svg, "</g>");
+        }
+    }
+
     // Rooms and material hatches.
     if project.category_visible(LayerCategory::Rooms) {
         for room in &project.rooms {

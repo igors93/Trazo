@@ -549,6 +549,14 @@ Checked for #129 by `worked_example_dwight_earthing_matches_hand_calculation_and
 
 The regional utility profiles (`src/domain/utility_profiles.rs`: Generic NBR 5410, Enel SP LIG-BT 12ª ed., CPFL GED-13, CEMIG ND 5.1, COPEL NTC 901100) use explicit per-utility residential demand tables and service-entrance thresholds (no hidden scale multipliers) and carry a `UtilityStandardCitation` (standard, edition, tables and local-bulletin verification note) surfaced in the UI, single-line diagram and MCP `quadro_de_cargas` (B21). Because utilities publish periodic technical bulletins (*comunicados técnicos*), designers should still confirm the active local revision before submitting a connection request.
 
+## Comfort and performance (NBR 15575)
+
+| Simulation | Method and normative limits | Source |
+| --- | --- | --- |
+| Sun path and shadows (#130) | Spencer (1971) Fourier series for solar declination `δ` and Equation of Time `EoT` combined with local East-North-Up (ENU) solar unit vectors (`E = −cos δ·sin ω`, `N = cos φ·sin δ − sin φ·cos δ·cos ω`, `U = sin φ·sin δ + cos φ·cos δ·cos ω`), resolving site latitude/longitude (`SiteClimate` or `Georeference`) and True North (manual override → `Project::true_north_deg()` → `NorthArrow` note `rotation_deg` → default top-north). Projects 3D wall, multi-storey room, pitched/skeleton roof and mass heights onto the ground plane (`throw = z / tan α`, capped at 15 m/m for grazing angles < 0.5°), computes union shadowed area and lot shading percentage on an adaptive grid, evaluates exterior facade direct-sun incidence and solstice hours, and summarises the four reference moments (21 June and 21 December at 09:00 and 15:00) | Spencer (1971) · Duffie & Beckman · ABNT NBR 15575 |
+
+Checked for #130 by `solar_position_hits_known_equinox_and_solstice_altitudes`, `north_arrow_and_georeference_rotate_shadow_direction`, `shadows_on_lot_cover_june21_and_december21_at_9h_and_15h` and `mcp_estudo_solar_configures_shadows_and_returns_solstice_moments`.
+
 ## Construction quantities
 
 `construction_takeoff` (active floor), `construction_takeoff_all_floors` and `construction_takeoff_with_options` (`src/domain/quantities.rs`) consolidate the construction takeoff for the active floor or across every floor in the project:

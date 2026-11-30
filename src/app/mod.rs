@@ -95,6 +95,8 @@ enum DocDialog {
     Families,
     /// Offline map of the site's location (T-30).
     LocationMap,
+    /// Comfort and building performance simulations (#130–#134).
+    Comfort,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

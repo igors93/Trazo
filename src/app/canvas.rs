@@ -16,6 +16,7 @@ use super::Selection;
 
 mod background;
 mod circulation;
+mod comfort;
 mod dimensions;
 mod discipline;
 mod drafts;
@@ -233,6 +234,7 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
     super::ui::paint_image_underlays(painter, view, project, underlay_textures);
     paint_floor_underlay(painter, view, project);
     paint_trace(painter, view, project);
+    comfort::paint_solar_shadows(painter, view, project);
 
     if project.category_visible(crate::domain::layers::LayerCategory::Rooms) {
         for room in &project.rooms {
@@ -707,6 +709,7 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
     }
     paint_circulations(painter, view, project);
     paint_terrain_label(painter, view, project, &mut occupied);
+    comfort::paint_solar_badge(painter, view, project);
 
     if project.walls.is_empty()
         && project.rooms.is_empty()

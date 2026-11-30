@@ -1504,6 +1504,25 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "estudo_solar",
+            title: "Estudo solar e sombras no lote",
+            description: "Carta solar e sombras projetadas no lote (#130) para qualquer data e hora, a partir da latitude/longitude do local e da seta norte (ou norte verdadeiro do georreferenciamento). Retorna altura e azimute solares, nascer e pôr do sol, polígonos de sombra no lote, percentual do lote sombreado, insolação direta por fachada e o quadro-resumo dos 4 momentos de referência (21 Jun e 21 Dez às 09h e 15h). Use acao='configurar' com mostrar_sombras=true para exibir as sombras na planta e prancha.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["consultar", "configurar"], "description": "consultar apenas simula sem alterar a planta; configurar salva data/hora e liga/desliga sombras na planta." },
+                "preset": { "type": "string", "enum": ["junho_9h", "junho_15h", "dezembro_9h", "dezembro_15h", "equinocio_12h"], "description": "Atalho para os momentos de solstício/equinócio." },
+                "mes": integer("Mês (1–12)."),
+                "dia": integer("Dia do mês (1–31)."),
+                "hora": number("Hora local decimal (ex.: 9.0 = 09:00, 15.5 = 15:30)."),
+                "mostrar_sombras": boolean("Liga ou desliga a visualização das sombras na planta e na prancha."),
+                "hora_solar": boolean("Se true, interpreta 'hora' como hora solar aparente (meio-dia solar = 12:00)."),
+                "norte_graus": number("Sobrescreve o ângulo do Norte na planta (graus horários a partir do topo)."),
+                "limpar_norte": boolean("Remove a sobrescrita manual do Norte, voltando ao georreferenciamento ou seta norte."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "georreferenciamento",
             title: "Georreferenciamento SIRGAS 2000",
             description: "Georreferenciamento real (T-30): definir põe o ponto base do projeto (um ponto da planta, por padrão o 0,0) em SIRGAS 2000 / UTM (EPSG 31971–31985, por 'epsg' ou escolhido pela latitude/longitude) com E, N e cota, e a 'rotacao' entre o topo da planta e o norte da quadrícula; o norte verdadeiro sai da convergência meridiana no local e corrige rumos, azimutes e a seta norte das pranchas. Vários sítios nomeados (sitio ativa um); levantamento registra um marco e diz se ele confere; converter vai e volta entre planta, UTM e latitude/longitude (SIRGAS 2000 ≈ WGS84) com precisão milimétrica; coordenada anota E/N num ponto da planta. A latitude e a longitude alimentam o clima do local.",
@@ -1545,7 +1564,7 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
-            name: "terreno_3d",
+            name: "relevo_terreno",
             title: "Terreno 3D (toposólido)",
             description: "Terreno 3D (T-29) moldado por pontos cotados — digitados ('pontos' [{x, y, z}]), de um levantamento em CSV (x;y;z, vírgula decimal aceita) ou de um DXF 3D (pontos, linhas, faces 3D e curvas de nível com elevação) — sobre a triangulação de Delaunay restrita exata. Gera curvas de nível na planta (equidistância à escolha, mestras mais fortes), a cota de qualquer ponto, o perfil entre dois pontos e o corte real do terreno nas seções. 'cota_do_zero' diz que cota do terreno corresponde ao ±0,00 do projeto.",
             properties: json!({
@@ -2059,7 +2078,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 93);
+        assert_eq!(tools.len(), 94);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2140,7 +2159,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 93);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 94);
     }
 }
 

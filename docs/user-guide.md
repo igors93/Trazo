@@ -121,11 +121,17 @@ Through MCP (`forma_parede`) a wall can bend into an arc (its *flecha*, how far 
 
 A project can be placed in SIRGAS 2000 / UTM (zones 17 to 25, EPSG:31971–31985): through MCP (`georreferenciamento`) the project base point — a point of the plan, the origin by default — gets its E, N and level and the angle from the top of the plan to grid north. Trazo works out true north from the meridian convergence at the site, and property-line azimuths and bearings and the sheets' north arrow follow it. Several named sites can be kept; a survey point checks the setup; any point converts between the plan, UTM and latitude/longitude (SIRGAS 2000, practically WGS84) to the millimetre, and spot coordinates write E and N on the plan. **Local da obra (mapa offline)** in the command palette picks the site on a map of the bundled Brazilian cities, with no internet: the site climate and the georeference follow.
 
+### Comfort and performance (NBR 15575)
+
+Open **Engenharia → Conforto e desempenho (NBR 15575)...** (or search *Conforto* in `Ctrl+K`) to simulate how the house behaves in real use:
+
+- **Sun path and shadows (#130):** uses the site's latitude/longitude (from *Local e clima* or georeferencing) and True North (from georeferencing, a rotated *Símbolo de Norte* note or an explicit override) to plot the stereographic Sun Path Chart (*Carta Solar*) and cast shadows from walls, multi-storey volumes, roofs and masses onto the lot for any date and hour. One-click presets jump straight to **21 June** and **21 December** at **09:00** and **15:00**, turn shadows on in the plan and exported sheets, and report shadowed lot area, percentage and direct-sun hours on each exterior facade. Also available through MCP (`estudo_solar`).
+
 ### Massing, 3D terrain and property lines
 
 `massa` studies a building as a mass — an extrusion or a loft between a base and a top outline — cut into floors by storey height, giving at once the gross floor area, the footprint, the volume and, against the drawn lot, the floor area ratio (*coeficiente de aproveitamento*) and the site coverage (*taxa de ocupação*). Walls and a floor (a room) and a roof can be made from its faces and follow it when the mass changes.
 
-`terreno_3d` shapes the ground from surveyed points — typed, from a CSV survey or from a 3D DXF (points, lines, 3D faces, contour lines with elevation). The plan shows contour lines with heavier major ones, any point's level and a profile between two points are a question away, and the sections cut the real ground of the lot.
+`relevo_terreno` shapes the ground from surveyed points — typed, from a CSV survey or from a 3D DXF (points, lines, 3D faces, contour lines with elevation). The plan shows contour lines with heavier major ones, any point's level and a profile between two points are a question away, and the sections cut the real ground of the lot.
 
 `limite_propriedade` keeps the lot as recorded in the deed: drawn by its corners or typed side by side from the description (bearing or azimuth and distance). Trazo closes it, reports the closure error when the description does not close, and lists each side with its length, azimuth and bearing, the area and the perimeter; the plan draws it with the ABNT dash-dot line.
 

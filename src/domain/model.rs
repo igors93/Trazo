@@ -294,6 +294,10 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "super::georef::Georeference::is_empty")]
     pub georeference: super::georef::Georeference,
 
+    /// Comfort and building performance settings (#130–#134).
+    #[serde(default, skip_serializing_if = "super::comfort::ComfortSettings::is_default")]
+    pub comfort: super::comfort::ComfortSettings,
+
     /// Print sets for the publisher (T-20).
     #[serde(
         default,
@@ -415,6 +419,7 @@ impl Default for Project {
             property_lines: Vec::new(),
             masses: Vec::new(),
             georeference: super::georef::Georeference::default(),
+            comfort: super::comfort::ComfortSettings::default(),
             info: super::parameters::ProjectInformation::default(),
             next_id: 1,
         }
@@ -489,6 +494,7 @@ impl Project {
             property_lines: self.property_lines.clone(),
             masses: self.masses.clone(),
             georeference: self.georeference.clone(),
+            comfort: self.comfort.clone(),
             publishing: self.publishing.clone(),
             info: self.info.clone(),
             next_id: self.next_id,
@@ -559,6 +565,7 @@ impl Project {
             property_lines,
             masses,
             georeference,
+            comfort,
             publishing,
             info,
             next_id,
@@ -614,6 +621,7 @@ impl Project {
             && *property_lines == other.property_lines
             && *masses == other.masses
             && *georeference == other.georeference
+            && *comfort == other.comfort
             && *publishing == other.publishing
             && *info == other.info
             && *next_id == other.next_id

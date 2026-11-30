@@ -3,6 +3,7 @@ use eframe::egui::{self, Margin, Ui};
 mod browser;
 mod circulation;
 mod codes;
+mod comfort;
 mod command_palette;
 mod compare;
 pub(in crate::app) use compare::CompareUiState;
@@ -204,6 +205,7 @@ impl FloorPlanApp {
         self.xref_dialog(&context);
         self.compare_dialog(&context);
         self.codes_dialog(&context);
+        self.comfort_dialog(&context);
     }
 
     fn show_ribbon_panel(&mut self, ui: &mut Ui) -> egui::InnerResponse<()> {

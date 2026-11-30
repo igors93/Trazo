@@ -343,6 +343,14 @@ impl FloorPlanApp {
                 action: PaletteAction::Dialog(DocDialog::LocationMap),
             },
             PaletteItem {
+                category: "Engenharia",
+                label: "Conforto e desempenho (sol, sombras e NBR 15575)".to_owned(),
+                shortcut: "",
+                keywords: "conforto desempenho sol sombra carta solar solsticio insolacao norte nbr 15575",
+                icon: Icon::Terrain,
+                action: PaletteAction::Dialog(DocDialog::Comfort),
+            },
+            PaletteItem {
                 category: "Modelagem",
                 label: "Famílias paramétricas".to_owned(),
                 shortcut: "",

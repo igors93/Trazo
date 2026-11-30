@@ -16,6 +16,7 @@ mod adaptive;
 mod args;
 mod batch;
 mod codes;
+mod comfort;
 mod construction_plan;
 mod curtain;
 mod drawings;
@@ -308,9 +309,10 @@ impl FloorPlanApp {
             "familias" => self.tool_families(args),
             "componente_adaptativo" => self.tool_adaptive(args),
             "massa" => self.tool_mass(args),
-            "terreno_3d" => self.tool_terrain_3d(args),
+            "relevo_terreno" => self.tool_terrain_3d(args),
             "limite_propriedade" => self.tool_property_line(args),
             "georreferenciamento" => self.tool_georef(args),
+            "estudo_solar" => self.tool_solar_study(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),
