@@ -1,0 +1,71 @@
+# RAL Classic (selection), approximate sRGB values for the screen: code;name;#rrggbb
+RAL 1000;Bege esverdeado;#BEBD7F
+RAL 1001;Bege;#C2B078
+RAL 1002;Amarelo areia;#C6A664
+RAL 1003;Amarelo sinal;#E5BE01
+RAL 1004;Amarelo ouro;#CDA434
+RAL 1013;Branco pérola;#EAE6CA
+RAL 1014;Marfim;#E1CC4F
+RAL 1015;Marfim claro;#E6D690
+RAL 1018;Amarelo zinco;#F8F32B
+RAL 1021;Amarelo colza;#F3DA0B
+RAL 1023;Amarelo trânsito;#FAD201
+RAL 2000;Laranja amarelado;#ED760E
+RAL 2004;Laranja puro;#F44611
+RAL 2008;Laranja avermelhado claro;#F75E25
+RAL 2009;Laranja trânsito;#F54021
+RAL 3000;Vermelho fogo;#AF2B1E
+RAL 3003;Vermelho rubi;#9B111E
+RAL 3005;Vermelho vinho;#5E2129
+RAL 3009;Vermelho óxido;#642424
+RAL 3011;Vermelho acastanhado;#781F19
+RAL 3016;Vermelho coral;#B32821
+RAL 3020;Vermelho trânsito;#CC0605
+RAL 5002;Azul ultramar;#20214F
+RAL 5005;Azul sinal;#1E2460
+RAL 5010;Azul genciana;#0E294B
+RAL 5012;Azul claro;#3B83BD
+RAL 5015;Azul céu;#2271B3
+RAL 5017;Azul trânsito;#063971
+RAL 5024;Azul pastel;#5D9B9B
+RAL 6001;Verde esmeralda;#287233
+RAL 6002;Verde folha;#2D572C
+RAL 6005;Verde musgo;#2F4538
+RAL 6011;Verde reseda;#587246
+RAL 6018;Verde amarelado;#57A639
+RAL 6019;Verde pastel;#BDECB6
+RAL 6024;Verde trânsito;#308446
+RAL 6029;Verde menta;#20603D
+RAL 7001;Cinza prata;#8A9597
+RAL 7004;Cinza sinal;#969992
+RAL 7011;Cinza ferro;#434B4D
+RAL 7015;Cinza ardósia;#434750
+RAL 7016;Cinza antracite;#293133
+RAL 7021;Cinza negro;#23282B
+RAL 7024;Cinza grafite;#474A51
+RAL 7030;Cinza pedra;#8B8C7A
+RAL 7032;Cinza seixo;#B8B799
+RAL 7035;Cinza claro;#D7D7D7
+RAL 7037;Cinza poeira;#7D7F7D
+RAL 7038;Cinza ágata;#B5B8B1
+RAL 7040;Cinza janela;#9DA1AA
+RAL 7042;Cinza trânsito A;#8D948D
+RAL 7044;Cinza seda;#CAC4B0
+RAL 7047;Telecinza 4;#D0D0D0
+RAL 8001;Castanho ocre;#955F20
+RAL 8003;Castanho argila;#734222
+RAL 8004;Castanho cobre;#8E402A
+RAL 8011;Castanho noz;#5B3A29
+RAL 8014;Castanho sépia;#382C1E
+RAL 8017;Castanho chocolate;#45322E
+RAL 8019;Castanho acinzentado;#403A3A
+RAL 8024;Castanho bege;#79553D
+RAL 9001;Creme;#FDF4E3
+RAL 9002;Branco acinzentado;#E7EBDA
+RAL 9003;Branco sinal;#F4F4F4
+RAL 9005;Preto profundo;#0A0A0A
+RAL 9006;Alumínio branco;#A5A5A5
+RAL 9007;Alumínio cinza;#8F8F8F
+RAL 9010;Branco puro;#FFFFFF
+RAL 9016;Branco trânsito;#F6F6F6
+RAL 9018;Branco papiro;#CFD3CD

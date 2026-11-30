@@ -419,13 +419,39 @@ fn scaled_sheet_svg_with_overlay(
                 })
                 .collect::<Vec<_>>()
                 .join(" ");
-            let fill = match room.hatch {
-                Some(style) if style.pattern == HatchPattern::Solid && !doc_style.monochrome => {
+            let fill = match (&room.fill, room.hatch) {
+                // The two-layer hatch's background (T-19).
+                (
+                    Some(crate::domain::hatch::RoomFill {
+                        background: Some(color),
+                        ..
+                    }),
+                    _,
+                ) if !doc_style.monochrome => crate::domain::hatch::RoomFill::hex(*color),
+                (_, Some(style))
+                    if style.pattern == HatchPattern::Solid && !doc_style.monochrome =>
+                {
                     style.hex_color()
                 }
                 _ => room_fill.to_owned(),
             };
             let _ = writeln!(svg, "<polygon points=\"{pts}\" fill=\"{fill}\"/>");
+            if let Some(fill) = &room.fill {
+                let stroke = if doc_style.monochrome {
+                    "#444444".to_owned()
+                } else {
+                    crate::domain::hatch::RoomFill::hex(fill.color)
+                };
+                for (a, b) in project.room_fill_segments(room, &poly) {
+                    let (x1, y1) = pt(a);
+                    let (x2, y2) = pt(b);
+                    let _ = writeln!(
+                        svg,
+                        "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"{stroke}\" stroke-width=\"{:.2}\" data-pat=\"sim\"/>",
+                        doc_style.hatch_pen_mm
+                    );
+                }
+            }
             if let Some(style) = room.hatch {
                 let stroke = if doc_style.monochrome {
                     "#444444".to_owned()

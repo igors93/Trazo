@@ -192,7 +192,14 @@ impl FloorPlanApp {
                             if *event_key == key && modifiers.shift && !modifiers.ctrl && !modifiers.command && !modifiers.alt)
                     })
             };
+            // The text pasted, which may be elements copied in another
+            // window or project (T-19).
+            let paste_text = input.events.iter().find_map(|event| match event {
+                egui::Event::Paste(text) => Some(text.clone()),
+                _ => None,
+            });
             ShortcutActions {
+                paste_text,
                 copy: clipboard_event(|event| matches!(event, egui::Event::Copy))
                     || (shortcut(Key::C, false) && !editing_text && free),
                 cut: clipboard_event(|event| matches!(event, egui::Event::Cut))
@@ -291,6 +298,9 @@ impl FloorPlanApp {
             self.cut_selection();
         }
         if actions.paste {
+            if let Some(text) = &actions.paste_text {
+                self.adopt_clipboard_text(text);
+            }
             self.paste();
         }
         if actions.group {
@@ -432,6 +442,7 @@ struct ShortcutActions {
     copy: bool,
     cut: bool,
     paste: bool,
+    paste_text: Option<String>,
     duplicate: bool,
     group: bool,
     ungroup: bool,

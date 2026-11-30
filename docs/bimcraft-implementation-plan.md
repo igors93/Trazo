@@ -194,7 +194,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Adicionar escritor nativo **`.xlsx`** (sobre `flate2`/`zip`, com números reais em vez de texto — sem dependências pesadas) e **`.ods`**, além de preenchimento de templates **LibreOffice `.odt`** (para gerar contratos, memoriais descritivos editáveis e propostas direto do modelo).
   - **Critério de pronto:** criar tabela de ambientes com campo calculado de pintura/custo, exportar `.xlsx` abrível no Excel/LibreOffice com fórmulas/números válidos e colocar na prancha.
 
-- [ ] **T-19 · Padrões `.PAT` (Import/Export + Pattern Maker), Cores RAL/CSS, Hachura Dupla e `Copy/Paste` em 6 Modos** *(Tamanho: M)*
+- [x] **T-19 · Padrões `.PAT` (Import/Export + Pattern Maker), Cores RAL/CSS, Hachura Dupla e `Copy/Paste` em 6 Modos** *(Tamanho: M)*
   - **Ref. BIMCraft:** `crates/core/src/pat.rs`, `fills.rs`, `standard_colors.rs`, `ral.rs`, `clipboard.rs`.
   - **O que implementar:**
     - Leitor/escritor de arquivos `.pat` padrão AutoCAD/Revit (drafting e model patterns) + **Pattern Maker** (desenhar linhas na planta e converter em padrão de hachura reutilizável).

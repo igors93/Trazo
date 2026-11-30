@@ -1395,6 +1395,48 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "hachuras",
+            title: "Padrões de hachura .PAT, hachura dupla e cores RAL/CSS",
+            description: "Hachuras e cores (T-19): importar_pat lê um arquivo .pat do AutoCAD/Revit (padrões de desenho e de modelo), exportar_pat grava os do projeto, criar_de_desenhos faz um padrão (Pattern Maker) com linhas desenhadas dentro de um quadro x1,y1-x2,y2 (horizontais, verticais e a 45° repetem exatas). hachura_comodo dá ao cômodo uma hachura em duas camadas: fundo sólido + padrão .pat com cor, escala e ângulo. cores busca na paleta RAL Classic (seleção, sRGB aproximado), nas 148 cores CSS e na tabela do projeto (importar_cores lê CSV nome;#rrggbb); as cores aceitam #rrggbb, 'RAL 7035' ou o nome.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["listar", "importar_pat", "exportar_pat", "criar_de_desenhos", "hachura_comodo", "cores", "importar_cores"], "description": "O que fazer; padrão listar." },
+                "caminho": string("Arquivo .pat ou .csv."),
+                "nome": string("Para criar_de_desenhos: nome do padrão."),
+                "ids": ids(),
+                "x1": number("Para criar_de_desenhos: canto do quadro do padrão."),
+                "y1": number("Para criar_de_desenhos: canto do quadro."),
+                "x2": number("Para criar_de_desenhos: canto oposto."),
+                "y2": number("Para criar_de_desenhos: canto oposto."),
+                "id": integer("Para hachura_comodo: id do cômodo."),
+                "fundo": string("Para hachura_comodo: cor do fundo sólido."),
+                "padrao": string("Para hachura_comodo: nome do padrão .pat do projeto."),
+                "cor": string("Para hachura_comodo: cor das linhas do padrão."),
+                "escala": number("Para hachura_comodo: escala do padrão (padrão 1)."),
+                "angulo": number("Para hachura_comodo: rotação do padrão em graus."),
+                "remover": boolean("Para hachura_comodo: tira a hachura dupla."),
+                "busca": string("Para cores: parte do código ou do nome."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
+            name: "colar_elementos",
+            title: "Copiar e colar elementos em vários modos",
+            description: "Copia os elementos 'ids' (cômodos levam paredes e aberturas; portas e janelas sozinhas se re-hospedam na parede onde caem) e cola (T-19): mesmo_lugar, deslocar (dx, dy), pavimentos (no mesmo lugar em cada pavimento listado, ex.: o banheiro no 2º pavimento), vistas (nos pavimentos das vistas de planta) ou pavimento_clicado (o pavimento escolhido num corte). Na janela, Ctrl+C põe os elementos na área de transferência do sistema: Ctrl+V cola em outra janela ou projeto do Trazo.",
+            properties: json!({
+                "ids": ids(),
+                "modo": { "type": "string", "enum": ["mesmo_lugar", "deslocar", "pavimentos", "vistas", "pavimento_clicado"], "description": "Como colar; padrão mesmo_lugar." },
+                "dx": number("Para deslocar: deslocamento X em metros (padrão 1)."),
+                "dy": number("Para deslocar: deslocamento Y (padrão -1)."),
+                "pavimentos": { "type": "array", "items": { "type": "integer" }, "description": "Para pavimentos ou pavimento_clicado: ids dos pavimentos." },
+                "vistas": { "type": "array", "items": { "type": "integer" }, "description": "Para vistas: ids das vistas de planta." },
+            }),
+            required: &["ids"],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "circulacao",
             title: "Circulação vertical e desníveis",
             description: "Lista, adiciona, edita ou remove escadas, rampas, patamares, guarda-corpos e desníveis. Editar mantém o id e permite mudar origem, rotação e medidas, com verificações de Blondel e inclinação.",
@@ -1657,7 +1699,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 74);
+        assert_eq!(tools.len(), 76);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -1738,7 +1780,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 74);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 76);
     }
 }
 

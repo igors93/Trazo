@@ -161,10 +161,14 @@ impl FloorPlanApp {
         match self.selection_fragment() {
             Ok(fragment) => {
                 let count = fragment.len();
+                // The elements themselves go on the system clipboard, so
+                // another window or project can paste them (T-19).
+                self.system_clipboard_note =
+                    Some(fragment.to_clipboard_text().unwrap_or_else(|_| {
+                        format!("Trazo: {count} elemento(s) da planta copiado(s)")
+                    }));
                 self.clipboard = Some(fragment);
                 self.paste_count = 0;
-                self.system_clipboard_note =
-                    Some(format!("Trazo: {count} elemento(s) da planta copiado(s)"));
                 self.message = format!(
                     "{count} elemento(s) copiado(s). Ctrl+V cola no cursor, Ctrl+D duplica."
                 );
@@ -173,6 +177,83 @@ impl FloorPlanApp {
             Err(error) => {
                 self.message = error;
                 false
+            }
+        }
+    }
+
+    /// Elements copied in another window arrive as clipboard text: they
+    /// become what Ctrl+V pastes (T-19).
+    pub(in crate::app) fn adopt_clipboard_text(&mut self, text: &str) {
+        if let Some(fragment) = Fragment::from_clipboard_text(text)
+            && !fragment.is_empty()
+            && self.clipboard.as_ref() != Some(&fragment)
+        {
+            self.clipboard = Some(fragment);
+            self.paste_count = 0;
+        }
+    }
+
+    /// The plan point in the middle of the view (the origin before the
+    /// first frame).
+    fn view_centre_world(&self) -> Point {
+        match self.last_canvas_rect {
+            Some(rect) => crate::app::canvas::ViewTransform {
+                rect,
+                scale: self.scale,
+                pan: self.pan,
+            }
+            .to_world(rect.center()),
+            None => Point::new(0.0, 0.0),
+        }
+    }
+
+    /// The six ways to paste (T-19).
+    pub(in crate::app) fn paste_special(&mut self, mode: PasteMode) {
+        let Some(fragment) = self.clipboard.clone() else {
+            self.message = "Nada copiado ainda: selecione e use Ctrl+C.".to_owned();
+            return;
+        };
+        match mode {
+            PasteMode::Manual => self.paste(),
+            PasteMode::CurrentView => {
+                let centre = self.view_centre_world();
+                self.paste_at(Some(centre));
+            }
+            PasteMode::SamePlace => self.place_copy(
+                &fragment,
+                &Transform::Translate(Point::new(0.0, 0.0)),
+                "colado(s) no mesmo lugar",
+            ),
+            PasteMode::Floors(floors) | PasteMode::ClickedLevel(floors) => {
+                let previous = self.project.clone();
+                match self.project.paste_on_floors(&fragment, &floors) {
+                    Ok(count) => {
+                        if self.record_change(previous) {
+                            self.message = format!(
+                                "{count} elemento(s) colados no mesmo lugar em {} pavimento(s).",
+                                floors.len()
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        self.project = previous;
+                        self.message = error;
+                    }
+                }
+            }
+            PasteMode::Views(views) => {
+                let mut floors: Vec<u64> = views
+                    .iter()
+                    .filter_map(|id| self.project.graphics.view(*id))
+                    .filter_map(|view| view.floor_id)
+                    .collect();
+                floors.sort_unstable();
+                floors.dedup();
+                if floors.is_empty() {
+                    self.message = "As vistas escolhidas não têm pavimento.".to_owned();
+                    return;
+                }
+                self.paste_special(PasteMode::Floors(floors));
             }
         }
     }
@@ -800,4 +881,21 @@ mod tests {
         assert!(app.message.contains("parede ou um desenho"));
         assert!(app.history.can_undo());
     }
+}
+
+/// How a paste places what was copied (T-19).
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::app) enum PasteMode {
+    /// At the pointer (Ctrl+V).
+    Manual,
+    /// In the middle of the view.
+    CurrentView,
+    /// Where it was.
+    SamePlace,
+    /// Where it was, on each of these floors.
+    Floors(Vec<u64>),
+    /// Where it was, on the floors of these plan views.
+    Views(Vec<u64>),
+    /// On the floor clicked in a section.
+    ClickedLevel(Vec<u64>),
 }

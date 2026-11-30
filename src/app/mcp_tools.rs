@@ -27,6 +27,7 @@ mod markups;
 mod openings_fixtures;
 mod parameters;
 mod paths;
+mod patterns;
 mod phasing;
 mod plumbing;
 mod project_docs;
@@ -280,6 +281,8 @@ impl FloorPlanApp {
             "fases" => self.tool_phasing(args),
             "parametros" => self.tool_parameters(args),
             "tabelas" => self.tool_schedules(args),
+            "hachuras" => self.tool_patterns(args),
+            "colar_elementos" => self.tool_paste(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

@@ -961,6 +961,7 @@ impl FloorPlanApp {
                 self.message = format!("Hachura atualizada: {}.", pattern.label());
             }
         }
+        self.room_double_hatch_section(ui, id);
         let mut chosen_finish_preset = None;
         let mut updated_finishes = room.finishes.clone().unwrap_or_default();
         let mut finishes_edited = false;
@@ -1790,5 +1791,131 @@ mod tests {
     fn points_read_with_y_up_and_decimal_commas() {
         assert_eq!(format_point(Point::new(1.5, 0.0)), "X 1,50  Y 0,00");
         assert_eq!(format_point(Point::new(0.0, 2.25)), "X 0,00  Y -2,25");
+    }
+}
+
+impl FloorPlanApp {
+    /// The two-layer hatch (T-19): a solid background and a `.pat` pattern.
+    fn room_double_hatch_section(&mut self, ui: &mut Ui, id: u64) {
+        let Some(room) = self.project.rooms.iter().find(|room| room.id == id) else {
+            return;
+        };
+        let current = room.fill.clone();
+        let patterns: Vec<String> = self
+            .project
+            .pat_patterns
+            .iter()
+            .map(|pattern| pattern.name.clone())
+            .collect();
+        let mut next = current.clone();
+        let mut import = false;
+        section(ui, "room_double_hatch", "Hachura dupla (.pat)", |ui| {
+            grid(ui, "room_double_hatch_grid", |ui| {
+                property_label(ui, "Fundo");
+                let mut has_background = current.as_ref().is_some_and(|f| f.background.is_some());
+                let mut color = current
+                    .as_ref()
+                    .and_then(|f| f.background)
+                    .unwrap_or([235, 230, 220]);
+                ui.horizontal(|ui| {
+                    let toggled = ui.checkbox(&mut has_background, "").changed();
+                    let picked = ui.color_edit_button_srgb(&mut color).changed();
+                    if toggled || picked {
+                        let mut fill = next.clone().unwrap_or(crate::domain::hatch::RoomFill {
+                            background: None,
+                            pattern: None,
+                            color: [60, 70, 82],
+                            scale: 1.0,
+                            angle_deg: 0.0,
+                        });
+                        fill.background = (has_background || picked).then_some(color);
+                        next = Some(fill);
+                    }
+                });
+                ui.end_row();
+                property_label(ui, "Padrão");
+                let shown = current
+                    .as_ref()
+                    .and_then(|f| f.pattern.clone())
+                    .unwrap_or_else(|| "—".to_owned());
+                egui::ComboBox::from_id_salt(("room_pat", id))
+                    .width(field_width(ui))
+                    .selected_text(RichText::new(shown).size(12.0))
+                    .show_ui(ui, |ui| {
+                        let mut choose = |name: Option<String>| {
+                            let mut fill = next.clone().unwrap_or(crate::domain::hatch::RoomFill {
+                                background: None,
+                                pattern: None,
+                                color: [60, 70, 82],
+                                scale: 1.0,
+                                angle_deg: 0.0,
+                            });
+                            fill.pattern = name;
+                            next = Some(fill);
+                        };
+                        if ui.selectable_label(false, "—").clicked() {
+                            choose(None);
+                        }
+                        for name in &patterns {
+                            if ui.selectable_label(false, name).clicked() {
+                                choose(Some(name.clone()));
+                            }
+                        }
+                    });
+                ui.end_row();
+            });
+            if secondary_button(ui, "Importar .pat...").clicked() {
+                import = true;
+            }
+        });
+        if import {
+            self.import_pat_file();
+        }
+        if next != current {
+            let previous = self.project.clone();
+            match self.project.set_room_fill(id, next) {
+                Ok(()) => {
+                    self.record_change(previous);
+                }
+                Err(error) => {
+                    self.project = previous;
+                    self.message = error;
+                }
+            }
+        }
+    }
+
+    /// Reads a `.pat` file into the project's patterns.
+    fn import_pat_file(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Padrões de hachura", &["pat"])
+            .pick_file()
+        else {
+            return;
+        };
+        let content = match std::fs::metadata(&path) {
+            Ok(meta) if meta.len() <= 4 * 1024 * 1024 => std::fs::read(&path)
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .map_err(|error| error.to_string()),
+            Ok(_) => Err("Arquivo .pat grande demais (mais de 4 MB).".to_owned()),
+            Err(error) => Err(error.to_string()),
+        };
+        let parsed = content.and_then(|text| crate::domain::pat::parse_pat(&text));
+        match parsed {
+            Ok(patterns) => {
+                let previous = self.project.clone();
+                match self.project.import_pat_patterns(patterns) {
+                    Ok(count) => {
+                        self.record_change(previous);
+                        self.message = format!("{count} padrão(ões) .pat importados.");
+                    }
+                    Err(error) => {
+                        self.project = previous;
+                        self.message = error;
+                    }
+                }
+            }
+            Err(error) => self.message = error,
+        }
     }
 }

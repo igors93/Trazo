@@ -100,7 +100,7 @@ All of these live on the *Editar* tab, the *Editar* menu and the context menu. E
 
 | Tool | What it does |
 | --- | --- |
-| Copy, cut, paste, duplicate | `Ctrl+C`, `Ctrl+X`, `Ctrl+V` (pastes at the pointer, keeping the grid), `Ctrl+D`. Rooms are copied with their walls, doors and windows. |
+| Copy, cut, paste, duplicate | `Ctrl+C`, `Ctrl+X`, `Ctrl+V` (pastes at the pointer, keeping the grid), `Ctrl+D`. Rooms are copied with their walls, doors and windows; a door or window copied alone is hosted again by the wall where it is pasted. The copy goes to the system clipboard, so `Ctrl+V` in another Trazo window or project pastes it too. **Colar especial** pastes at the pointer, in the middle of the view, in the same place, in the same place on a chosen floor or on every floor, or on the floor of a plan view. |
 | **Mover**, **Copiar** | Move or copy from a base point, with typed distances (`@dX;dY`, `3<45`). |
 | **Girar** | Rotate about a centre by clicking the angle or typing it. `G` / `Shift+G` turn the selection 90° clockwise / counter-clockwise. |
 | **Espelhar** | Mirror across any axis, optionally keeping the original. `H` / `Shift+H` mirror left-right / upside down in place. |
@@ -406,7 +406,7 @@ Each tab of the window keeps its own view. Every sheet in a sheet set has a disc
 - **Associative dimensions & opening chains:** internal room dimensions, external, aligned and angular dimensions, plus one-click automatic opening dimension chains (*Cadeias de aberturas* / *Cotas completas*) locating every door, window, gate and gap along its wall with outward offset and live updates as openings move or resize, with editable override text.
 - **Door and window tags:** openings of the same kind and size share a code numbered from the smallest (P1, P2… for doors, PV for saloon doors, J for windows, V for open spans), tagged as "P1 80/210" or "J1 120/100" (width/height in cm).
 - **Texts and symbols:** notes, leaders, callouts, north arrow, level marks, slope and entry arrows.
-- **Hatches** by material, with exact clipping on screen and in vector export.
+- **Hatches** by material, with exact clipping on screen and in vector export. *Hachura dupla (.pat)* in a room's properties lays a `.pat` pattern (AutoCAD/Revit drafting or model patterns, imported with *Importar .pat...*) over a solid background colour. Through MCP (`hachuras`) a pattern can also be made from lines drawn on the plan inside a tile (Pattern Maker), the project's patterns exported back to `.pat`, and colours picked by `#rrggbb`, RAL Classic code (`RAL 7035`, approximate sRGB), any of the 148 CSS names or the project's own colour table (CSV `name;#rrggbb`).
 - **Layers** (*Camadas*) with colour, line weight, line type, visibility and lock.
 - **Gráficos da vista** (*Documentação* tab): the graphic hierarchy of the sheets.
   - *Intervalo de vista* of the active floor, in metres from the floor: top (3.30), cut plane (1.20), bottom (0) and view depth (−0.30). What the cut crosses is drawn cut; windows with a sill above the cut, the water tank and wall lights are seen from below and drawn dashed; footings and pile caps below the floor are faded; anything outside is left out.

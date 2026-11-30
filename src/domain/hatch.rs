@@ -201,6 +201,38 @@ fn parallel_segments(poly: &[Point], spacing: f64, angle_deg: f64) -> Vec<(Point
     out
 }
 
+/// A room's two-layer hatch (T-19): a solid background under a `.pat`
+/// pattern drawn in its own colour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RoomFill {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<[u8; 3]>,
+    /// The name of one of the project's `.pat` patterns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+    #[serde(default = "default_fill_color")]
+    pub color: [u8; 3],
+    #[serde(default = "default_fill_scale")]
+    pub scale: f64,
+    #[serde(default)]
+    pub angle_deg: f64,
+}
+
+fn default_fill_color() -> [u8; 3] {
+    [60, 70, 82]
+}
+
+fn default_fill_scale() -> f64 {
+    1.0
+}
+
+impl RoomFill {
+    pub fn hex(color: [u8; 3]) -> String {
+        let [r, g, b] = color;
+        format!("#{r:02x}{g:02x}{b:02x}")
+    }
+}
+
 /// Generates all world-space hatch line segments clipped strictly inside `poly`.
 pub fn hatch_segments_in_polygon(poly: &[Point], style: &HatchStyle) -> Vec<(Point, Point)> {
     let spacing = style.spacing_m.clamp(0.05, 5.0);
@@ -270,6 +302,70 @@ pub fn hatch_segments_in_polygon(poly: &[Point], style: &HatchStyle) -> Vec<(Poi
 }
 
 impl Project {
+    /// The lines of a room's `.pat` pattern, if it has one.
+    pub fn room_fill_segments(
+        &self,
+        room: &crate::domain::model::Room,
+        poly: &[Point],
+    ) -> Vec<(Point, Point)> {
+        let Some(fill) = &room.fill else {
+            return Vec::new();
+        };
+        let Some(pattern) = fill.pattern.as_deref().and_then(|name| {
+            self.pat_patterns
+                .iter()
+                .find(|p| p.name.eq_ignore_ascii_case(name))
+        }) else {
+            return Vec::new();
+        };
+        let unit = super::pat::unit_metres(pattern.kind, fill.scale);
+        super::pat::pat_segments(poly, pattern, unit, fill.angle_deg)
+    }
+
+    /// Sets (or clears) a room's two-layer hatch.
+    pub fn set_room_fill(&mut self, room_id: u64, fill: Option<RoomFill>) -> Result<(), String> {
+        if let Some(fill) = &fill {
+            if let Some(name) = &fill.pattern
+                && !self
+                    .pat_patterns
+                    .iter()
+                    .any(|p| p.name.eq_ignore_ascii_case(name))
+            {
+                return Err(format!("Padrão .pat \"{name}\" não existe no projeto."));
+            }
+            if !fill.scale.is_finite()
+                || !(0.01..=1000.0).contains(&fill.scale)
+                || !fill.angle_deg.is_finite()
+            {
+                return Err("Escala ou ângulo da hachura inválidos.".to_owned());
+            }
+        }
+        let room = self
+            .rooms
+            .iter_mut()
+            .find(|r| r.id == room_id)
+            .ok_or("Cômodo não encontrado.")?;
+        room.fill = fill.filter(|f| f.background.is_some() || f.pattern.is_some());
+        Ok(())
+    }
+
+    /// Adds or replaces `.pat` patterns by name; returns how many.
+    pub fn import_pat_patterns(
+        &mut self,
+        patterns: Vec<super::pat::PatPattern>,
+    ) -> Result<usize, String> {
+        if self.pat_patterns.len() + patterns.len() > 256 {
+            return Err("O projeto ficaria com mais de 256 padrões .pat.".to_owned());
+        }
+        let count = patterns.len();
+        for pattern in patterns {
+            self.pat_patterns
+                .retain(|p| !p.name.eq_ignore_ascii_case(&pattern.name));
+            self.pat_patterns.push(pattern);
+        }
+        Ok(count)
+    }
+
     pub fn set_room_hatch(
         &mut self,
         room_id: u64,

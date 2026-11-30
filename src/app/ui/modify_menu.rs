@@ -145,6 +145,65 @@ impl FloorPlanApp {
                 ui.close();
             }
         }
+        // The six paste modes (T-19).
+        let pasting = self.clipboard.is_some();
+        ui.add_enabled_ui(pasting, |ui| {
+            ui.menu_button("Colar especial", |ui| {
+                use crate::app::tools::PasteMode;
+                if ui.button("No cursor").clicked() {
+                    self.paste_special(PasteMode::Manual);
+                    ui.close();
+                }
+                if ui.button("No centro da vista atual").clicked() {
+                    self.paste_special(PasteMode::CurrentView);
+                    ui.close();
+                }
+                if ui.button("No mesmo lugar").clicked() {
+                    self.paste_special(PasteMode::SamePlace);
+                    ui.close();
+                }
+                let floors: Vec<(u64, String)> = self
+                    .project
+                    .floors
+                    .levels
+                    .iter()
+                    .map(|level| (level.id, level.label_with_elevation()))
+                    .collect();
+                if !floors.is_empty() {
+                    ui.separator();
+                    ui.label("Alinhado ao pavimento (mesmo lugar):");
+                    for (id, name) in &floors {
+                        if ui.button(name).clicked() {
+                            self.paste_special(PasteMode::ClickedLevel(vec![*id]));
+                            ui.close();
+                        }
+                    }
+                    if ui.button("Em todos os pavimentos").clicked() {
+                        let all = floors.iter().map(|(id, _)| *id).collect();
+                        self.paste_special(PasteMode::Floors(all));
+                        ui.close();
+                    }
+                }
+                let views: Vec<(u64, String)> = self
+                    .project
+                    .graphics
+                    .views
+                    .iter()
+                    .filter(|view| view.floor_id.is_some())
+                    .map(|view| (view.id, view.name.clone()))
+                    .collect();
+                if !views.is_empty() {
+                    ui.separator();
+                    ui.label("Alinhado à vista:");
+                    for (id, name) in &views {
+                        if ui.button(name).clicked() {
+                            self.paste_special(PasteMode::Views(vec![*id]));
+                            ui.close();
+                        }
+                    }
+                }
+            });
+        });
     }
 
     /// Quick turns and flips of the selection, and the modify tools.

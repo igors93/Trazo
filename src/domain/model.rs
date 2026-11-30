@@ -226,6 +226,14 @@ pub struct Project {
     )]
     pub parameters: super::parameters::ProjectParameters,
 
+    /// `.pat` hatch patterns imported or made (T-19).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pat_patterns: Vec<super::pat::PatPattern>,
+
+    /// The person's own colour table (T-19).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_colors: Vec<super::colors::NamedColor>,
+
     /// The work's information, written into every title block (T-17).
     #[serde(
         default,
@@ -322,6 +330,8 @@ impl Default for Project {
             graphics: super::graphics::ProjectGraphics::default(),
             phasing: super::phasing::Phasing::default(),
             parameters: super::parameters::ProjectParameters::default(),
+            pat_patterns: Vec::new(),
+            custom_colors: Vec::new(),
             info: super::parameters::ProjectInformation::default(),
             next_id: 1,
         }
@@ -530,6 +540,10 @@ pub struct Room {
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finishes: Option<super::finishes::RoomFinishes>,
+
+    /// The two-layer hatch: a solid background and a `.pat` pattern (T-19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<super::hatch::RoomFill>,
 }
 
 impl Room {

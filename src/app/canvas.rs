@@ -247,8 +247,15 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
             };
 
             if let Some(poly) = project.room_polygon(room) {
-                let fill = match room.hatch {
-                    Some(style)
+                let background = room
+                    .fill
+                    .as_ref()
+                    .and_then(|fill| fill.background)
+                    .filter(|_| !selected && !hovered);
+                let fill = match (background, room.hatch) {
+                    // The two-layer hatch's background (T-19).
+                    (Some([r, g, b]), _) => Color32::from_rgba_unmultiplied(r, g, b, 190),
+                    (None, Some(style))
                         if !selected
                             && !hovered
                             && style.pattern == crate::domain::hatch::HatchPattern::Solid =>
@@ -273,6 +280,13 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
                     let [r, g, b] = style.color;
                     let stroke = Stroke::new(0.9, Color32::from_rgba_unmultiplied(r, g, b, 180));
                     for (a, b) in crate::domain::hatch::hatch_segments_in_polygon(&poly, &style) {
+                        painter.line_segment([view.to_screen(a), view.to_screen(b)], stroke);
+                    }
+                }
+                if let Some(fill) = &room.fill {
+                    let [r, g, b] = fill.color;
+                    let stroke = Stroke::new(0.8, Color32::from_rgba_unmultiplied(r, g, b, 190));
+                    for (a, b) in project.room_fill_segments(room, &poly) {
                         painter.line_segment([view.to_screen(a), view.to_screen(b)], stroke);
                     }
                 }

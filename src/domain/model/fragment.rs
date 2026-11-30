@@ -24,11 +24,46 @@ pub struct Fragment {
     pub groups: Vec<Group>,
     /// Constraints between elements that all came along.
     pub constraints: Vec<Constraint>,
+    /// Doors and windows copied without their wall: pasted, each one is
+    /// hosted again by the wall found where it lands (T-19).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosted: Vec<HostedOpening>,
+}
+
+/// A door or window carried without its wall, with the point it sat on.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct HostedOpening {
+    pub opening: Opening,
+    pub at: Point,
+}
+
+/// The first line of a fragment on the system clipboard (T-19): pasted in
+/// another window or project, the text is read back as elements.
+pub const CLIPBOARD_MARKER: &str = "TRAZO-FRAGMENTO v1";
+
+impl Fragment {
+    /// The fragment as clipboard text.
+    pub fn to_clipboard_text(&self) -> Result<String, String> {
+        let json = serde_json::to_string(self).map_err(|error| error.to_string())?;
+        Ok(format!("{CLIPBOARD_MARKER}\n{json}"))
+    }
+
+    /// A fragment read from clipboard text, when it is one.
+    pub fn from_clipboard_text(text: &str) -> Option<Fragment> {
+        let json = text.strip_prefix(CLIPBOARD_MARKER)?.trim_start();
+        if json.len() > 64 << 20 {
+            return None;
+        }
+        serde_json::from_str(json).ok()
+    }
 }
 
 impl Fragment {
     pub fn is_empty(&self) -> bool {
-        self.walls.is_empty() && self.fixtures.is_empty() && self.drawings.is_empty()
+        self.walls.is_empty()
+            && self.fixtures.is_empty()
+            && self.drawings.is_empty()
+            && self.hosted.is_empty()
     }
 
     /// How many elements it holds (walls, rooms, openings, fixtures and
@@ -39,6 +74,7 @@ impl Fragment {
             + self.openings.len()
             + self.fixtures.len()
             + self.drawings.len()
+            + self.hosted.len()
     }
 
     /// The box around everything in it.
@@ -56,6 +92,7 @@ impl Fragment {
             let (low, high) = drawing.shape.bounds();
             points.extend([low, high]);
         }
+        points.extend(self.hosted.iter().map(|hosted| hosted.at));
         let first = *points.first()?;
         Some(points.iter().fold((first, first), |(low, high), point| {
             (
@@ -95,6 +132,12 @@ impl Fragment {
         for drawing in &mut self.drawings {
             drawing.shape = transform.apply_shape(&drawing.shape);
             drawing.shape.validate()?;
+        }
+        for hosted in &mut self.hosted {
+            hosted.at = transform.apply(hosted.at);
+            if transform.reflects() {
+                hosted.opening.flip_side = !hosted.opening.flip_side;
+            }
         }
         Ok(())
     }
@@ -186,7 +229,88 @@ impl Project {
                 .filter(|drawing| drawings.contains(&drawing.id))
                 .cloned()
                 .collect(),
+            // Doors and windows picked without their wall (T-19).
+            hosted: elements
+                .iter()
+                .filter_map(|element| match element {
+                    Element::Opening(id) => self.openings.iter().find(|o| o.id == *id),
+                    _ => None,
+                })
+                .filter(|opening| !walls.contains(&opening.wall_id))
+                .filter_map(|opening| {
+                    let wall = self.walls.iter().find(|w| w.id == opening.wall_id)?;
+                    Some(HostedOpening {
+                        opening: opening.clone(),
+                        at: wall.start.lerp(wall.end, opening.t),
+                    })
+                })
+                .collect(),
         }
+    }
+
+    /// Hosts each carried door and window on the wall found where it lands
+    /// (within 30 cm); returns the new openings.
+    fn rehost_openings(&mut self, hosted: &[HostedOpening]) -> Result<Vec<Element>, String> {
+        let mut created = Vec::new();
+        for item in hosted {
+            let (wall_id, _) = self.nearest_wall(item.at, 0.30).ok_or(format!(
+                "{} sem parede onde foi colada(o).",
+                item.opening.kind.label()
+            ))?;
+            let wall = self
+                .walls
+                .iter()
+                .find(|w| w.id == wall_id)
+                .ok_or("Parede não encontrada.")?;
+            let (_, t) =
+                crate::domain::geometry::nearest_point_on_segment(item.at, wall.start, wall.end);
+            let id = self
+                .add_opening_sized(wall_id, item.opening.kind, t, item.opening.width)
+                .ok_or(format!(
+                    "{} não cabe na parede onde foi colada(o).",
+                    item.opening.kind.label()
+                ))?;
+            if let Some(opening) = self.openings.iter_mut().find(|o| o.id == id) {
+                let t = opening.t;
+                *opening = crate::domain::model::Opening {
+                    id,
+                    wall_id,
+                    t,
+                    ..item.opening.clone()
+                };
+            }
+            created.push(Element::Opening(id));
+        }
+        Ok(created)
+    }
+
+    /// Pastes `fragment` where it is on each of `floors` (the active one
+    /// stays active); returns how many elements were created.
+    pub fn paste_on_floors(
+        &mut self,
+        fragment: &Fragment,
+        floors: &[u64],
+    ) -> Result<usize, String> {
+        if floors.is_empty() {
+            return Err("Escolha pelo menos um pavimento.".to_owned());
+        }
+        let back = self.floors.active_floor_id;
+        let mut total = 0;
+        for floor in floors {
+            if !self.floors.levels.iter().any(|level| level.id == *floor) {
+                return Err(format!("Pavimento {floor} não existe."));
+            }
+            if self.floors.active_floor_id != Some(*floor) {
+                self.switch_floor(*floor)?;
+            }
+            total += self.insert_fragment(fragment)?.len();
+        }
+        if let Some(back) = back
+            && self.floors.active_floor_id != Some(back)
+        {
+            self.switch_floor(back)?;
+        }
+        Ok(total)
     }
 
     /// Whether every wall and fixture of `fragment` lies in the terrain.
@@ -329,6 +453,8 @@ impl Project {
                 });
             }
         }
+        // Doors and windows carried alone find their wall again (T-19).
+        created.extend(tx.rehost_openings(&fragment.hosted)?);
         *self = tx;
         Ok(created)
     }
@@ -564,5 +690,54 @@ mod tests {
             }
         );
         assert_eq!(project.drawings.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod paste_tests {
+    use super::*;
+
+    #[test]
+    fn a_bathroom_pastes_on_another_floor_and_lone_doors_find_their_wall() {
+        let mut project = Project::default();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(5.0, 2.0), "Banheiro")
+            .unwrap();
+        let wall = project.rooms[0].wall_ids[0];
+        let door = project
+            .add_opening(wall, crate::domain::model::OpeningKind::Door, 0.5)
+            .unwrap();
+        let ground = project.ensure_default_floor();
+        let upper = project.add_floor("Pavimento superior", true, false);
+        project.switch_floor(ground).unwrap();
+        let room = Element::Room(project.rooms[0].id);
+        let fragment = project.fragment(&[room]);
+        // Through the system clipboard as text, and back.
+        let text = fragment.to_clipboard_text().unwrap();
+        let back = Fragment::from_clipboard_text(&text).unwrap();
+        assert_eq!(back, fragment);
+        assert!(Fragment::from_clipboard_text("outro texto").is_none());
+
+        let created = project.paste_on_floors(&back, &[upper]).unwrap();
+        assert!(created >= 1);
+        assert_eq!(project.floors.active_floor_id, Some(ground));
+        project.switch_floor(upper).unwrap();
+        assert_eq!(project.rooms.len(), 1);
+        assert_eq!(project.openings.len(), 1, "a porta veio com a parede");
+        project.switch_floor(ground).unwrap();
+
+        // A door copied alone lands on the wall under it.
+        let lone = project.fragment(&[Element::Opening(door)]);
+        assert_eq!(lone.hosted.len(), 1);
+        let before = project.openings.len();
+        let moved = lone
+            .transformed(&Transform::Translate(Point::new(1.5, 0.0)))
+            .unwrap();
+        project.insert_fragment(&moved).unwrap();
+        assert_eq!(project.openings.len(), before + 1);
+        let far = lone
+            .transformed(&Transform::Translate(Point::new(0.0, 9.0)))
+            .unwrap();
+        assert!(project.insert_fragment(&far).is_err());
     }
 }
