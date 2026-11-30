@@ -1504,6 +1504,34 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "fachada_cortina",
+            title: "Fachadas cortina (pele de vidro)",
+            description: "Fachadas cortina procedurais (T-23): definir transforma uma parede numa grade de painéis e montantes, com regra vertical e horizontal (fixo: a cada N m; flexivel: partes iguais até N m; uniforme: N partes), seção dos montantes, montantes de canto onde duas fachadas cortina se encontram e junta (topo ou meia_esquadria). painel muda um painel (coluna, linha) para vidro, opaco, porta ou vazio; linha remove (ou restaura) uma linha da grade fundindo painéis. É um só elemento: quantitativos dá área de vidro, opaco, portas e metros de montantes (a alvenaria dela sai dos quantitativos de blocos); elevacao_svg desenha a fachada de frente.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["info", "definir", "remover", "painel", "linha", "quantitativos", "elevacao_svg"], "description": "O que fazer; padrão info." },
+                "id": integer("Id da parede."),
+                "vertical_regra": { "type": "string", "enum": ["fixo", "flexivel", "uniforme"], "description": "Para definir: regra das linhas verticais." },
+                "vertical_valor": number("Para definir: espaçamento (fixo), largura máxima (flexivel) ou número de partes (uniforme)."),
+                "horizontal_regra": { "type": "string", "enum": ["fixo", "flexivel", "uniforme"], "description": "Para definir: regra das linhas horizontais." },
+                "horizontal_valor": number("Para definir: valor da regra horizontal."),
+                "montante_largura": number("Para definir: largura do montante em m (padrão 0,05)."),
+                "montante_profundidade": number("Para definir: profundidade do montante em m (padrão 0,10)."),
+                "montantes_de_canto": boolean("Para definir: montantes de canto automáticos (padrão true)."),
+                "painel": { "type": "string", "enum": ["vidro", "opaco", "porta", "vazio"], "description": "Painel padrão (definir) ou de um painel (painel)." },
+                "junta": { "type": "string", "enum": ["topo", "meia_esquadria"], "description": "Para definir: junta nos cantos." },
+                "coluna": integer("Para painel: coluna (0 no início da parede)."),
+                "linha": integer("Para painel: linha (0 embaixo)."),
+                "padrao": boolean("Para painel: volta ao painel padrão."),
+                "indice": integer("Para linha: índice da linha da grade (0 a primeira)."),
+                "direcao": { "type": "string", "enum": ["vertical", "horizontal"], "description": "Para linha." },
+                "restaurar": boolean("Para linha: devolve a linha removida."),
+                "caminho": string("Para elevacao_svg: arquivo de saída."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "circulacao",
             title: "Circulação vertical e desníveis",
             description: "Lista, adiciona, edita ou remove escadas, rampas, patamares, guarda-corpos e desníveis. Editar mantém o id e permite mudar origem, rotação e medidas, com verificações de Blondel e inclinação.",
@@ -1766,7 +1794,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 79);
+        assert_eq!(tools.len(), 80);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -1847,7 +1875,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 79);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 80);
     }
 }
 

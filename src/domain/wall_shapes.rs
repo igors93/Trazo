@@ -98,6 +98,9 @@ pub struct WallShape {
     /// Ends (start, end) that do not join the walls they touch.
     #[serde(skip_serializing_if = "no_flags")]
     pub disallow_join: [bool; 2],
+    /// A curtain wall: a grid of panels and mullions instead of masonry (T-23).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub curtain: Option<super::curtain::CurtainSpec>,
 }
 
 impl WallShape {
@@ -458,8 +461,59 @@ impl Project {
     /// Whether a wall draws as a straight run with mitred joints (arc
     /// walls draw on their own).
     pub fn is_wall_drawn_straight(&self, wall: &Wall) -> bool {
-        self.is_wall_visible(wall) && !wall.is_arc()
+        self.is_wall_visible(wall) && !wall.is_arc() && wall.shape.curtain.is_none()
     }
+}
+
+/// A curtain wall seen from the front: panels, mullions and doors (SVG).
+pub fn curtain_elevation_svg(project: &Project, id: u64) -> Option<String> {
+    use std::fmt::Write as _;
+    let wall = project.walls.iter().find(|w| w.id == id)?;
+    let spec = wall.shape.curtain.as_ref()?;
+    let layout = project.curtain_layout(id)?;
+    let length = wall.true_length();
+    let height = wall.mean_height(project.wall_height);
+    let scale = 80.0;
+    let margin = 40.0;
+    let (w, h) = (length * scale + margin * 2.0, height * scale + margin * 2.0);
+    let pt = |x: f64, y: f64| (margin + x * scale, margin + (height - y) * scale);
+    let mut svg = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w:.0}\" height=\"{h:.0}\" viewBox=\"0 0 {w:.0} {h:.0}\"><rect width=\"{w:.0}\" height=\"{h:.0}\" fill=\"#ffffff\"/>\n"
+    );
+    for panel in &layout.panels {
+        let (x0, y1) = pt(panel.x0, panel.y0);
+        let (x1, y0) = pt(panel.x1, panel.y1);
+        let fill = match panel.kind {
+            super::curtain::PanelKind::Glass => "#d6ecfa",
+            super::curtain::PanelKind::Opaque => "#c9ced6",
+            super::curtain::PanelKind::Door => "#f5e6c8",
+            super::curtain::PanelKind::Empty => "#ffffff",
+        };
+        let _ = writeln!(
+            svg,
+            "<rect x=\"{x0:.1}\" y=\"{y0:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{fill}\" stroke=\"#1d2836\" stroke-width=\"{:.1}\"/>",
+            x1 - x0,
+            y1 - y0,
+            spec.mullion_width_m * scale
+        );
+        if panel.kind == super::curtain::PanelKind::Door {
+            let _ = writeln!(
+                svg,
+                "<polyline points=\"{x0:.1},{y1:.1} {:.1},{y0:.1} {x1:.1},{y1:.1}\" fill=\"none\" stroke=\"#8ea2b8\" stroke-width=\"1\" stroke-dasharray=\"5 4\"/>",
+                (x0 + x1) / 2.0
+            );
+        }
+    }
+    let _ = writeln!(
+        svg,
+        "<text x=\"{margin:.0}\" y=\"{:.0}\" font-family=\"Arial\" font-size=\"12\" fill=\"#1d2836\">Fachada cortina · vidro {:.2} m² · opaco {:.2} m² · portas {} · montantes {:.2} m</text>\n</svg>",
+        h - 12.0,
+        layout.glass_m2,
+        layout.opaque_m2,
+        layout.doors,
+        layout.mullion_m
+    );
+    Some(svg)
 }
 
 #[cfg(test)]

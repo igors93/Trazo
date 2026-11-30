@@ -233,7 +233,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - **Paredes inclinadas (`slant` ±60°)** e **`Edit Wall Profile`** (editar contorno e recortes/furos em elevação mantendo junções e aberturas), além de **`Disallow Join`** por extremidade.
   - **Critério de pronto:** paredes curvas e recortadas em elevação aparecem corretamente em planta, corte, elevação, quantitativos de alvenaria e (na Fase 5) em 3D.
 
-- [ ] **T-23 · Paredes Cortina (*Curtain Walls*) Procedurais** *(Tamanho: L)*
+- [x] **T-23 · Paredes Cortina (*Curtain Walls*) Procedurais** *(Tamanho: L)*
   - **Ref. BIMCraft:** `crates/core/src/curtain.rs`, `curtain/surface.rs`, `ui-egui/src/curtain.rs`.
   - **O que implementar:**
     - Tipo de parede cortina com grid procedural vertical/horizontal (`Fixo`, `Flexível`, `Uniforme`), montantes (*mullions*) de seção configurável, montantes de canto automáticos, painéis envidraçados ou opacos, junção por profundidade/meia-esquadria, adição/remoção de segmentos (fusão de painéis), seleção individual via `Tab` e substituição de um painel por parede real com porta.

@@ -117,6 +117,10 @@ All of these live on the *Editar* tab, the *Editar* menu and the context menu. E
 
 Through MCP (`forma_parede`) a wall can bend into an arc (its *flecha*, how far the arc's middle sits from the line between its ends, up to half a circle), lean up to 60° (the face area grows and the top shows dashed on the plan), take an edited elevation outline with cut-outs (quantities and sections follow it) and refuse to join at one end (it is then neither patched into a corner nor dragged along with it). Arc walls show as curved bands with their doors and windows as gaps, on screen and on sheets, and are measured along the arc. For two layered walls meeting at a corner, the structural core meets butt-jointed while plaster and finishes close on the mitre.
 
+### Curtain walls
+
+Through MCP (`fachada_cortina`) a wall becomes a curtain wall: a grid of panels held by mullions instead of masonry. The vertical and horizontal grid lines follow a rule (every N m, equal parts up to N m, or N equal parts); a grid line can be removed to merge panels; each panel can be glass, opaque, a door or empty; corner mullions appear where two curtain walls meet. On the plan it shows as a glass line with its mullions; it stays one element, its masonry leaves the block takeoff, and it reports its own glass area, opaque area, doors and metres of mullion (also as the `ÁreaVidro` and `MontantesM` parameters in schedules). `elevacao_svg` draws it seen from the front.
+
 ### Constraints
 
 **Paralelas** (parallel), **Perpendiculares** (perpendicular), **Coincidentes** (coincident points) and **Distância fixa** (fixed distance, between two points, two parallel lines, or the length of a line clicked twice). The first pick is the reference; the second element moves to satisfy the constraint, turning about the corner it shares with the reference so joined walls stay joined.

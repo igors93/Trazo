@@ -1066,6 +1066,47 @@ fn scaled_sheet_svg_with_overlay(
         }
     }
 
+    // Curtain walls (T-23): glass line and mullions.
+    if project.category_visible(LayerCategory::Walls) {
+        for wall in project
+            .walls
+            .iter()
+            .filter(|w| w.shape.curtain.is_some() && project.is_wall_visible(w))
+        {
+            let (Some(layout), Some(spec)) =
+                (project.curtain_layout(wall.id), wall.shape.curtain.as_ref())
+            else {
+                continue;
+            };
+            let line: Vec<String> = wall
+                .centerline()
+                .iter()
+                .map(|p| {
+                    let (x, y) = pt(*p);
+                    format!("{x:.2},{y:.2}")
+                })
+                .collect();
+            let _ = writeln!(
+                svg,
+                "<polyline points=\"{}\" fill=\"none\" stroke=\"{opening_color}\" stroke-width=\"{:.2}\" data-fachada-cortina=\"{}\"/>",
+                line.join(" "),
+                doc_style.opening_pen_mm * 1.5,
+                wall.id
+            );
+            let length = wall.true_length().max(1e-6);
+            let side = (spec.mullion_width_m.max(spec.mullion_depth_m) * mm_per_m).max(0.6);
+            for at in layout.columns.iter().chain([0.0, length].iter()) {
+                let (x, y) = pt(wall.point_at(at / length));
+                let _ = writeln!(
+                    svg,
+                    "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{side:.2}\" height=\"{side:.2}\" fill=\"{wall_color}\"/>",
+                    x - side / 2.0,
+                    y - side / 2.0
+                );
+            }
+        }
+    }
+
     // Repeating details (T-21).
     for detail in &project.repeating_details {
         for (a, b) in detail.segments() {

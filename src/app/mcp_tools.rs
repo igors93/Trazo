@@ -16,6 +16,7 @@ mod args;
 mod batch;
 mod codes;
 mod construction_plan;
+mod curtain;
 mod drawings;
 mod editing;
 mod editing_aids;
@@ -289,6 +290,7 @@ impl FloorPlanApp {
             "publicar" => self.tool_publishing(args),
             "edicao_avancada" => self.tool_editing_aids(args),
             "forma_parede" => self.tool_wall_shapes(args),
+            "fachada_cortina" => self.tool_curtain(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

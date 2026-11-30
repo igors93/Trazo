@@ -530,6 +530,50 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
         }
     }
 
+    // Curtain walls (T-23): the glass line and its mullions.
+    if project.category_visible(crate::domain::layers::LayerCategory::Walls) {
+        for wall in project
+            .walls
+            .iter()
+            .filter(|w| w.shape.curtain.is_some() && project.is_wall_visible(w))
+        {
+            let Some(layout) = project.curtain_layout(wall.id) else {
+                continue;
+            };
+            let glass: Vec<Pos2> = wall
+                .centerline()
+                .iter()
+                .map(|p| view.to_screen(*p))
+                .collect();
+            painter.add(Shape::line(
+                glass,
+                Stroke::new(2.0, Color32::from_rgb(90, 160, 210)),
+            ));
+            let length = wall.true_length().max(1e-6);
+            let size = wall
+                .shape
+                .curtain
+                .as_ref()
+                .map(|spec| view.pixels(spec.mullion_width_m.max(spec.mullion_depth_m)))
+                .unwrap_or(4.0)
+                .max(3.0);
+            let tone = if marks.selected(Selection::Wall(wall.id)) {
+                theme::ACCENT
+            } else {
+                theme::WALL
+            };
+            let ends = [0.0, length];
+            for at in layout.columns.iter().chain(ends.iter()) {
+                let centre = view.to_screen(wall.point_at(at / length));
+                painter.rect_filled(
+                    egui::Rect::from_center_size(centre, Vec2::splat(size)),
+                    0.0,
+                    tone,
+                );
+            }
+        }
+    }
+
     // Repeating details (T-21).
     let detail_stroke = Stroke::new(1.0, theme::TEXT_2);
     for detail in &project.repeating_details {

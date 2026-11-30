@@ -253,6 +253,10 @@ impl Project {
         let mut rooms_out = Vec::new();
 
         for wall in &self.walls {
+            // Curtain walls (T-23) have their own takeoff: glass and mullions.
+            if wall.shape.curtain.is_some() {
+                continue;
+            }
             let masonry = wall.masonry.clone().unwrap_or_else(|| self.masonry.clone());
             // The arc's length and the real face (profile, slant) (T-22).
             let length = wall.true_length();

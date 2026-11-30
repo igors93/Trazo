@@ -336,6 +336,14 @@ impl Project {
                     ))
                 } else if is("Material") || is("Tipo") {
                     Some(ParamValue::Text(masonry.name.clone()))
+                } else if is("ÁreaVidro") || is("MontantesM") {
+                    // Curtain walls (T-23).
+                    let layout = self.curtain_layout(id)?;
+                    Some(ParamValue::Number(if is("ÁreaVidro") {
+                        layout.glass_m2
+                    } else {
+                        layout.mullion_m
+                    }))
                 } else if is("Estrutural") {
                     Some(ParamValue::Bool(
                         masonry.name.to_lowercase().contains("estrutural"),
