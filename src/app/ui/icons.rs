@@ -4,6 +4,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use eframe::egui::emath::GuiRounding;
 use eframe::egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, vec2};
 
 use crate::domain::fixtures::{self, FixtureKind, SymbolShape, Weight};
@@ -177,6 +178,30 @@ struct Pen<'a> {
 impl Pen<'_> {
     fn p(&self, x: f32, y: f32) -> Pos2 {
         self.origin + vec2(x * self.scale, y * self.scale)
+    }
+
+    /// The same pen on a 16-unit grid, its origin on a whole pixel. At the
+    /// 16-px size of the app bar one unit is one pixel, so strokes along half
+    /// units fall on pixel centres and stay one sharp pixel wide. A size just
+    /// off a whole number of pixels per unit (the 15-px menu slot) is drawn
+    /// at that whole number, for the same sharpness.
+    fn grid16(&self) -> Pen<'_> {
+        let ppp = self.painter.pixels_per_point();
+        let unit_px = self.scale * 1.5 * ppp;
+        let unit_px = if unit_px >= 0.5 && (unit_px - unit_px.round()).abs() < 0.1 {
+            unit_px.round()
+        } else {
+            unit_px
+        };
+        let scale = unit_px / ppp;
+        let center = self.origin + vec2(12.0 * self.scale, 12.0 * self.scale);
+        Pen {
+            painter: self.painter,
+            origin: (center - vec2(8.0 * scale, 8.0 * scale)).round_to_pixels(ppp),
+            scale,
+            ink: self.ink,
+            accent: self.accent,
+        }
     }
 
     fn polyline(&self, points: &[(f32, f32)], stroke: Stroke) {
@@ -381,54 +406,53 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32, accent: Co
             pen.line(&path);
         }
         Icon::New => {
-            pen.line(&[
-                (14.0, 3.0),
-                (6.0, 3.0),
-                (6.0, 21.0),
-                (18.0, 21.0),
-                (18.0, 7.0),
-                (14.0, 3.0),
-                (14.0, 7.0),
-                (18.0, 7.0),
-            ]);
-            pen.accent_line(&[(12.0, 10.5), (12.0, 17.5)]);
-            pen.accent_line(&[(8.5, 14.0), (15.5, 14.0)]);
-        }
-        Icon::Open => {
-            pen.line(&[
-                (3.0, 19.0),
-                (3.0, 5.0),
-                (9.0, 5.0),
-                (11.0, 7.5),
-                (19.0, 7.5),
-                (19.0, 10.5),
-            ]);
-            pen.fill(
-                &[(3.0, 19.0), (6.0, 11.0), (22.0, 11.0), (19.0, 19.0)],
-                soft,
-            );
-            pen.closed(
-                &[(3.0, 19.0), (6.0, 11.0), (22.0, 11.0), (19.0, 19.0)],
-                acc_s,
-            );
-        }
-        Icon::Save => {
+            // A sheet with a folded corner and a centred plus.
+            let pen = pen.grid16();
             pen.closed(
                 &[
-                    (3.5, 3.5),
-                    (16.5, 3.5),
-                    (20.5, 7.5),
-                    (20.5, 20.5),
-                    (3.5, 20.5),
+                    (3.5, 1.5),
+                    (9.5, 1.5),
+                    (13.5, 5.5),
+                    (13.5, 14.5),
+                    (3.5, 14.5),
                 ],
                 ink_s,
             );
-            pen.fill(
-                &[(7.5, 13.5), (16.5, 13.5), (16.5, 20.5), (7.5, 20.5)],
-                soft,
+            pen.line(&[(9.5, 1.5), (9.5, 5.5), (13.5, 5.5)]);
+            pen.accent_line(&[(8.5, 7.5), (8.5, 11.5)]);
+            pen.accent_line(&[(6.5, 9.5), (10.5, 9.5)]);
+        }
+        Icon::Open => {
+            // Back panel with its tab, front flap tilted open.
+            let pen = pen.grid16();
+            pen.line(&[
+                (1.5, 13.5),
+                (1.5, 2.5),
+                (5.5, 2.5),
+                (7.5, 4.5),
+                (12.5, 4.5),
+                (12.5, 6.5),
+            ]);
+            let flap = [(1.5, 13.5), (4.5, 7.5), (15.5, 7.5), (12.5, 13.5)];
+            pen.fill(&flap, soft);
+            pen.closed(&flap, acc_s);
+        }
+        Icon::Save => {
+            // Disk with a clipped corner, shutter on top and label below.
+            let pen = pen.grid16();
+            pen.fill(&[(4.5, 8.5), (11.5, 8.5), (11.5, 13.5), (4.5, 13.5)], soft);
+            pen.accent_line(&[(4.5, 13.5), (4.5, 8.5), (11.5, 8.5), (11.5, 13.5)]);
+            pen.closed(
+                &[
+                    (2.5, 2.5),
+                    (11.5, 2.5),
+                    (13.5, 4.5),
+                    (13.5, 13.5),
+                    (2.5, 13.5),
+                ],
+                ink_s,
             );
-            pen.accent_line(&[(7.5, 20.5), (7.5, 13.5), (16.5, 13.5), (16.5, 20.5)]);
-            pen.line(&[(7.5, 3.5), (7.5, 8.0), (14.5, 8.0), (14.5, 3.5)]);
+            pen.line(&[(5.5, 2.5), (5.5, 5.5), (10.5, 5.5), (10.5, 2.5)]);
         }
         Icon::Export => {
             pen.line(&[(4.0, 13.0), (4.0, 20.0), (20.0, 20.0), (20.0, 13.0)]);
@@ -590,12 +614,14 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32, accent: Co
         Icon::ChevronUp => pen.line(&[(7.0, 14.5), (12.0, 9.5), (17.0, 14.5)]),
         Icon::ChevronRight => pen.line(&[(9.5, 7.0), (14.5, 12.0), (9.5, 17.0)]),
         Icon::Plan => {
-            pen.fill(&[(3.5, 3.5), (20.5, 3.5), (20.5, 20.5), (3.5, 20.5)], soft);
-            pen.rect(3.5, 3.5, 20.5, 20.5, ink_s);
-            pen.accent_line(&[(3.5, 12.0), (9.0, 12.0)]);
-            pen.accent_line(&[(12.5, 12.0), (12.5, 20.5)]);
-            pen.accent_line(&[(12.5, 3.5), (12.5, 7.5)]);
-            pen.accent_line(&[(16.0, 12.0), (20.5, 12.0)]);
+            // Three rooms joined by two doorways; off-centre walls so it
+            // reads as a plan and not as a crosshair.
+            let pen = pen.grid16();
+            pen.fill(&[(2.5, 2.5), (13.5, 2.5), (13.5, 13.5), (2.5, 13.5)], soft);
+            pen.accent_line(&[(7.5, 2.5), (7.5, 8.5)]);
+            pen.accent_line(&[(7.5, 11.5), (7.5, 13.5)]);
+            pen.accent_line(&[(7.5, 7.5), (10.5, 7.5)]);
+            pen.rect(2.5, 2.5, 13.5, 13.5, ink_s);
         }
         Icon::Close => {
             pen.line(&[(6.5, 6.5), (17.5, 17.5)]);
@@ -806,6 +832,39 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32, accent: Co
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pixel_grid_pen_draws_one_pixel_units_at_app_bar_and_menu_sizes() {
+        let ctx = eframe::egui::Context::default();
+        let painter = Painter::new(
+            ctx,
+            eframe::egui::LayerId::background(),
+            Rect::from_min_size(Pos2::ZERO, vec2(200.0, 200.0)),
+        );
+        let grid_pen = |side: f32, center: Pos2| {
+            let scale = side / 24.0;
+            let pen = Pen {
+                painter: &painter,
+                origin: center - vec2(12.0 * scale, 12.0 * scale),
+                scale,
+                ink: Stroke::NONE,
+                accent: Stroke::NONE,
+            };
+            let grid = pen.grid16();
+            (grid.scale, grid.origin)
+        };
+        for side in [15.0, 16.0, 17.0] {
+            for center in [Pos2::new(40.0, 30.0), Pos2::new(40.3, 29.6)] {
+                let (scale, origin) = grid_pen(side, center);
+                assert_eq!(scale, 1.0, "{side} px");
+                assert_eq!(origin, origin.round(), "{side} px at {center:?}");
+                assert!((origin + vec2(8.0, 8.0) - center).length() <= 0.71);
+            }
+        }
+        // Sizes far from a whole pixel per unit keep their exact scale.
+        assert_eq!(grid_pen(24.0, Pos2::new(40.0, 30.0)).0, 1.5);
+        assert_eq!(grid_pen(14.0, Pos2::new(40.0, 30.0)).0, 14.0 / 16.0);
+    }
 
     #[test]
     fn fixture_previews_fit_all_parts_at_icon_and_catalog_sizes() {
