@@ -311,10 +311,10 @@ impl<F: Fn(&str) -> Result<f64, String>> Parser<'_, F> {
     }
 
     fn term(&mut self) -> Result<f64, String> {
-        let mut value = self.power()?;
+        let mut value = self.unary()?;
         while let Some(Token::Op(op @ ('*' | '/'))) = self.peek().cloned() {
             self.next();
-            let rhs = self.power()?;
+            let rhs = self.unary()?;
             value = if op == '*' {
                 value * rhs
             } else {
@@ -328,10 +328,10 @@ impl<F: Fn(&str) -> Result<f64, String>> Parser<'_, F> {
     }
 
     fn power(&mut self) -> Result<f64, String> {
-        let base = self.unary()?;
+        let base = self.primary()?;
         if let Some(Token::Op('^')) = self.peek() {
             self.next();
-            let exponent = self.power()?;
+            let exponent = self.unary()?;
             return Ok(base.powf(exponent));
         }
         Ok(base)
@@ -347,7 +347,7 @@ impl<F: Fn(&str) -> Result<f64, String>> Parser<'_, F> {
                 self.next();
                 self.unary()
             }
-            _ => self.primary(),
+            _ => self.power(),
         }
     }
 
@@ -674,6 +674,11 @@ mod tests {
         assert!((evaluate("Perímetro * PéDireito", &resolve).unwrap() - 39.2).abs() < 1e-9);
         assert!((evaluate("[Preco m2] * 2 + 1", &resolve).unwrap() - 52.0).abs() < 1e-9);
         assert_eq!(evaluate("2 + 3 * 4 ^ 2", &resolve).unwrap(), 50.0);
+        assert_eq!(evaluate("-2^2", &resolve).unwrap(), -4.0);
+        assert_eq!(evaluate("(-2)^2", &resolve).unwrap(), 4.0);
+        assert_eq!(evaluate("2^-2", &resolve).unwrap(), 0.25);
+        assert_eq!(evaluate("2^3^2", &resolve).unwrap(), 512.0);
+        assert_eq!(evaluate("2^-2^2", &resolve).unwrap(), 0.0625);
         assert_eq!(evaluate("-(2 - 5)", &resolve).unwrap(), 3.0);
         assert_eq!(evaluate("arred(2,346; 2)", &resolve).unwrap(), 2.35);
         assert_eq!(evaluate("max(1; 7; 3)", &resolve).unwrap(), 7.0);
