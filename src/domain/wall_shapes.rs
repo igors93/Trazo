@@ -129,7 +129,9 @@ impl Wall {
         }
         let chord = self.start.distance(self.end);
         let dir = self.end.minus(self.start).normalized()?;
-        let left = Point::new(-dir.y, dir.x);
+        // Project coordinates have Y downward; a positive sagitta curves to
+        // the left in the user-facing Y-up coordinate system.
+        let left = Point::new(dir.y, -dir.x);
         let s = self.shape.sagitta_m;
         let radius = (chord * chord / 4.0 + s * s) / (2.0 * s.abs());
         let middle = self.start.midpoint(self.end);
@@ -482,6 +484,9 @@ mod tests {
         let middle = w.point_at(0.5);
         assert!(middle.distance(Point::new(2.0, -2.0)) < 1e-9, "{middle:?}");
         assert!(w.point_at(1.0).distance(w.end) < 1e-9);
+        w.shape.sagitta_m = -2.0;
+        assert!(w.point_at(0.5).distance(Point::new(2.0, 2.0)) < 1e-9);
+        w.shape.sagitta_m = 2.0;
         let band = w.band(0.0, 1.0);
         assert_eq!(band.len(), 2 * (ARC_SEGMENTS + 1));
         assert!(polygon_area(&band) > 0.0);
