@@ -1504,6 +1504,18 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "iluminacao_ventilacao",
+            title: "Iluminação e ventilação natural",
+            description: "Taxas de iluminação natural (ΣA_janelas / A_piso) e ventilação efetiva (ΣA_útil / A_piso por tipo de caixilho) de todos os cômodos da planta (#132), alimentando diretamente os códigos de obra (#73). Detecta ventilação cruzada, atribui corretamente janelas em paredes externas contínuas compartilhadas entre ambientes, informa déficit em m² e sugestões, exporta CSV e liga/desliga as etiquetas de taxas na planta e na prancha.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["consultar", "configurar", "csv"], "description": "consultar calcula todos os cômodos; configurar liga/desliga as taxas na planta; csv gera tabela CSV." },
+                "mostrar_na_planta": boolean("Exibe a etiqueta 'Ilum. X% · Vent. Y%' em cada cômodo na planta e na prancha."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "desempenho_termico",
             title: "Desempenho térmico (NBR 15575)",
             description: "Avaliação térmica pelo método simplificado da ABNT NBR 15575-4/5 e NBR 15220 (#131): calcula resistência térmica R_T, transmitância U [W/(m²·K)], capacidade térmica C_T [kJ/(m²·K)], atraso térmico φ e fator solar FS_o camada por camada das paredes externas e coberturas, verificando aprovação/reprovação e nível (M/I/S) conforme a zona bioclimática (ZB 1–8) do projeto. Permite configurar absortância, forro/laje, manta refletiva, ático ventilado e isolante da cobertura, ou exportar CSV.",
@@ -2097,7 +2109,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 95);
+        assert_eq!(tools.len(), 96);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2178,7 +2190,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 95);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 96);
     }
 }
 

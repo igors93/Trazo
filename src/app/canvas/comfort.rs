@@ -1,13 +1,16 @@
 //! On-screen rendering of comfort & performance overlays (Section G):
 //! - `#130` Solar shadows on the lot, sun direction ray and solar info badge.
+//! - `#132` Per-room natural lighting and ventilation ratio pills.
 
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 use crate::domain::{
-    comfort::solar::{
-        cardinal_direction, format_date_short, format_hour, solar_study_report,
+    comfort::{
+        daylight::daylight_ventilation_report,
+        solar::{cardinal_direction, format_date_short, format_hour, solar_study_report},
     },
     model::Project,
+    verdict::Light,
 };
 
 use super::ViewTransform;
@@ -131,4 +134,67 @@ pub(super) fn paint_solar_badge(painter: &Painter, view: ViewTransform, project:
         FontId::proportional(11.0),
         text_color,
     );
+}
+
+/// Paints per-room natural lighting & ventilation ratio badges when enabled (#132).
+pub(super) fn paint_daylight_ratios(
+    painter: &Painter,
+    view: ViewTransform,
+    project: &Project,
+    occupied: &mut Vec<Rect>,
+) {
+    if !project.comfort.daylight.show_ratios_on_plan || view.scale < 22.0 {
+        return;
+    }
+    let report = daylight_ventilation_report(project);
+    let font_size = (view.scale * 0.135).clamp(8.5, 11.0);
+    for r in &report.rooms {
+        let Some(room) = project.rooms.iter().find(|rm| rm.id == r.room_id) else {
+            continue;
+        };
+        let Some((anchor, _, _)) = project.room_label_anchor(room) else {
+            continue;
+        };
+        let (fg, bg, border) = match r.overall {
+            Light::Green => (
+                Color32::from_rgb(27, 94, 32),
+                Color32::from_rgba_unmultiplied(236, 253, 245, 232),
+                Color32::from_rgb(52, 168, 83),
+            ),
+            Light::Yellow => (
+                Color32::from_rgb(180, 83, 9),
+                Color32::from_rgba_unmultiplied(255, 251, 235, 232),
+                Color32::from_rgb(230, 159, 0),
+            ),
+            Light::Red => (
+                Color32::from_rgb(183, 28, 28),
+                Color32::from_rgba_unmultiplied(254, 242, 242, 232),
+                Color32::from_rgb(220, 38, 38),
+            ),
+        };
+        let text = r.plan_badge_text();
+        let galley = painter.layout_no_wrap(text, FontId::proportional(font_size), fg);
+        let pill_size = galley.size() + Vec2::new(14.0, 5.0);
+        let base_center = view.to_screen(anchor);
+        // Place just below the room label (avoiding already occupied label boxes).
+        let mut center = base_center + Vec2::new(0.0, 22.0);
+        let mut rect = Rect::from_center_size(center, pill_size);
+        if occupied.iter().any(|o| o.expand(2.0).intersects(rect)) {
+            center = base_center + Vec2::new(0.0, 34.0);
+            rect = Rect::from_center_size(center, pill_size);
+        }
+        painter.rect_filled(rect, 4.0, bg);
+        painter.rect_stroke(rect, 4.0, Stroke::new(0.9, border), egui::StrokeKind::Inside);
+        painter.circle_filled(
+            Pos2::new(rect.left() + 5.5, rect.center().y),
+            2.6,
+            border,
+        );
+        painter.galley(
+            Pos2::new(rect.left() + 10.5, rect.center().y - galley.size().y * 0.5),
+            galley,
+            fg,
+        );
+        occupied.push(rect);
+    }
 }

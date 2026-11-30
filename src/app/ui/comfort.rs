@@ -1,6 +1,7 @@
 //! "Conforto e Desempenho (NBR 15575)" dialog (Section G / Milestone M8):
 //! - Tab 0: Sun path and shadows on the lot (#130)
 //! - Tab 1: Thermal performance — NBR 15575 simplified method & NBR 15220 (#131)
+//! - Tab 2: Natural lighting and ventilation ratios per room (#132)
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, RichText, Sense, Stroke, Ui, Vec2};
 
@@ -8,6 +9,7 @@ use super::super::{DocDialog, FloorPlanApp, theme::*};
 use super::widgets::{secondary_button, toggle_pill};
 use crate::domain::{
     comfort::{
+        daylight::{RoomDaylightVentilation, daylight_ventilation_report},
         solar::{
             SolarSettings, SolarStudyReport, SunPathCurve, cardinal_direction, days_in_month,
             format_date_short, format_hour, solar_study_report,
@@ -19,7 +21,11 @@ use crate::domain::{
     verdict::Light,
 };
 
-const TAB_NAMES: [&str; 2] = ["Sol e sombras", "Térmico (NBR 15575)"];
+const TAB_NAMES: [&str; 3] = [
+    "Sol e sombras",
+    "Térmico (NBR 15575)",
+    "Iluminação e ventilação",
+];
 
 const MONTH_NAMES: [&str; 12] = [
     "Janeiro",
@@ -76,7 +82,8 @@ impl FloorPlanApp {
 
                 match active_tab {
                     0 => self.comfort_solar_tab(ui),
-                    _ => self.comfort_thermal_tab(ui),
+                    1 => self.comfort_thermal_tab(ui),
+                    _ => self.comfort_daylight_tab(ui, &mut open_dialog),
                 }
             });
 
@@ -659,6 +666,149 @@ impl FloorPlanApp {
                         });
                     });
                 ui.add_space(4.0);
+            }
+        });
+    }
+
+    fn comfort_daylight_tab(&mut self, ui: &mut Ui, open_dialog: &mut Option<DocDialog>) {
+        let mut show = self.project.comfort.daylight.show_ratios_on_plan;
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .checkbox(
+                    &mut show,
+                    "Mostrar taxas de iluminação e ventilação em cada cômodo na planta e prancha",
+                )
+                .changed()
+            {
+                let previous = self.project.clone();
+                self.project.comfort.daylight.show_ratios_on_plan = show;
+                self.record_change(previous);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if secondary_button(ui, "Códigos de obra (#73)").clicked() {
+                    *open_dialog = Some(DocDialog::Codes);
+                }
+            });
+        });
+
+        let report = daylight_ventilation_report(&self.project);
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(format!(
+                    "Cômodos: {} · Aprovados: {} · Atenção: {} · Reprovados: {} · Ventilação cruzada: {}",
+                    report.rooms.len(),
+                    report.passing_count,
+                    report.warning_count,
+                    report.failing_count,
+                    report.cross_ventilated_count,
+                ))
+                .font(strong(12.0))
+                .color(light_color(report.overall_light)),
+            );
+        });
+        if report.uses_reference_fallback {
+            ui.label(
+                RichText::new(
+                    "Código ativo sem tabela de compartimentos ('generic') — exibindo limites de referência COE-BR / NBR 15575 (1/8 iluminação, 1/16 ventilação para permanência prolongada). Ative o preset Brasil em Normas para alimentar diretamente o Semáforo.",
+                )
+                .size(11.0)
+                .color(TEXT_2),
+            );
+        }
+        ui.add_space(6.0);
+        ui.separator();
+
+        if report.rooms.is_empty() {
+            ui.label(
+                RichText::new("Desenhe cômodos e insira janelas nas paredes externas para ver as taxas.")
+                    .color(TEXT_2),
+            );
+            return;
+        }
+
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            egui::Grid::new("comfort_daylight_grid")
+                .striped(true)
+                .min_col_width(68.0)
+                .show(ui, |ui| {
+                    for h in [
+                        "Cômodo",
+                        "Área",
+                        "Janelas ext.",
+                        "Iluminação",
+                        "Ventilação útil",
+                        "Cruzada",
+                        "Status",
+                    ] {
+                        ui.label(RichText::new(h).font(strong(11.5)));
+                    }
+                    ui.end_row();
+                    for r in &report.rooms {
+                        ui.label(RichText::new(&r.room_name).font(strong(11.5)))
+                            .on_hover_text(format!("{} — {}", r.category_label, r.rule_source));
+                        ui.label(format!("{:.1} m²", r.floor_area_m2));
+                        let orient_summary: String = r
+                            .openings
+                            .iter()
+                            .map(|o| format!("{} ({:.2}m² {})", o.window_type.short_label(), o.area_m2, o.cardinal))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        ui.label(format!(
+                            "{} ({:.2} m²)",
+                            r.openings.len(),
+                            r.window_area_m2
+                        ))
+                        .on_hover_text(if orient_summary.is_empty() {
+                            "Sem janela externa".to_owned()
+                        } else {
+                            orient_summary
+                        });
+
+                        let light_txt = format!(
+                            "{:.1}% ({}) [mín. {:.1}%]",
+                            r.light_ratio * 100.0,
+                            RoomDaylightVentilation::format_fraction(r.light_ratio),
+                            r.light_min * 100.0,
+                        )
+                        .replace('.', ",");
+                        ui.label(RichText::new(light_txt).color(light_color(r.light_status)));
+
+                        let vent_txt = format!(
+                            "{:.1}% ({}) [mín. {:.1}%]",
+                            r.vent_ratio * 100.0,
+                            RoomDaylightVentilation::format_fraction(r.vent_ratio),
+                            r.vent_min * 100.0,
+                        )
+                        .replace('.', ",");
+                        ui.label(RichText::new(vent_txt).color(light_color(r.vent_status)));
+
+                        ui.label(if r.cross_ventilation { "Sim" } else { "Não" });
+                        ui.label(
+                            RichText::new(r.overall.label())
+                                .font(strong(11.5))
+                                .color(light_color(r.overall)),
+                        )
+                        .on_hover_text(&r.suggestion);
+                        ui.end_row();
+                    }
+                });
+
+            let issues: Vec<_> = report
+                .rooms
+                .iter()
+                .filter(|r| !r.light_passes || !r.vent_passes)
+                .collect();
+            if !issues.is_empty() {
+                ui.add_space(10.0);
+                ui.label(RichText::new("Recomendações").font(strong(12.0)));
+                for r in issues {
+                    ui.label(
+                        RichText::new(format!("• {}: {}", r.room_name, r.suggestion))
+                            .size(11.5)
+                            .color(DANGER),
+                    );
+                }
             }
         });
     }

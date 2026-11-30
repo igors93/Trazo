@@ -1,12 +1,15 @@
 //! Comfort and building performance simulations (Section G / Milestone M8):
 //! - `#130` Sun path and shadows on the lot (`solar`)
 //! - `#131` Thermal performance — NBR 15575 simplified method & NBR 15220 (`thermal`)
+//! - `#132` Natural lighting and ventilation ratios per room (`daylight`)
 
+pub mod daylight;
 pub mod solar;
 pub mod thermal;
 
 use serde::{Deserialize, Serialize};
 
+use daylight::DaylightSettings;
 use solar::SolarSettings;
 use thermal::ThermalSettings;
 
@@ -20,10 +23,13 @@ pub struct ComfortSettings {
     /// NBR 15575 / NBR 15220 thermal performance settings (#131).
     #[serde(default, skip_serializing_if = "ThermalSettings::is_default")]
     pub thermal: ThermalSettings,
+    /// Natural lighting & ventilation ratio overlay settings (#132).
+    #[serde(default, skip_serializing_if = "DaylightSettings::is_default")]
+    pub daylight: DaylightSettings,
 }
 
 impl ComfortSettings {
     pub fn is_default(&self) -> bool {
-        self.solar.is_default() && self.thermal.is_default()
+        self.solar.is_default() && self.thermal.is_default() && self.daylight.is_default()
     }
 }

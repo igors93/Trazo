@@ -1,6 +1,7 @@
 //! Comfort and building performance MCP tools (Section G / Milestone M8):
 //! - `estudo_solar` (#130): sun path and lot shadows for any date and hour.
 //! - `desempenho_termico` (#131): NBR 15575 simplified thermal performance by bioclimatic zone.
+//! - `iluminacao_ventilacao` (#132): per-room natural lighting and ventilation ratios.
 
 use serde_json::{Value, json};
 
@@ -8,6 +9,10 @@ use super::{Change, flag, number, round, text, xy};
 use crate::{
     app::FloorPlanApp,
     domain::comfort::{
+        daylight::{
+            DaylightVentilationReport, RoomDaylightVentilation, daylight_csv,
+            daylight_ventilation_report,
+        },
         solar::{
             SolarSettings, SolarStudyReport, cardinal_direction, format_date_short, format_hour,
             solar_study_at, solar_study_report,
@@ -278,6 +283,103 @@ impl FloorPlanApp {
             )),
         }
     }
+
+    pub(in crate::app::mcp_tools) fn tool_daylight_ventilation(
+        &mut self,
+        args: &Value,
+    ) -> Result<ToolOutput, String> {
+        let action = text(args, "acao")
+            .unwrap_or_else(|| "consultar".to_owned())
+            .to_lowercase();
+
+        match action.as_str() {
+            "consultar" | "info" => {
+                let report = daylight_ventilation_report(&self.project);
+                let data = daylight_report_json(&report, self.project.comfort.daylight.show_ratios_on_plan);
+                let summary = format!(
+                    "Iluminação e ventilação natural: {} cômodo(s) ({} aprovado(s), {} atenção, {} reprovado(s), {} com ventilação cruzada).",
+                    report.rooms.len(),
+                    report.passing_count,
+                    report.warning_count,
+                    report.failing_count,
+                    report.cross_ventilated_count,
+                );
+                Ok(ToolOutput::ok(summary).with_structured(data))
+            }
+            "csv" => {
+                let report = daylight_ventilation_report(&self.project);
+                Ok(ToolOutput::ok("CSV de iluminação e ventilação natural gerado.")
+                    .with_structured(json!({ "csv": daylight_csv(&report) })))
+            }
+            "configurar" | "definir" => {
+                let show = args
+                    .get("mostrar_na_planta")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(self.project.comfort.daylight.show_ratios_on_plan);
+                self.apply_change(None, |project| {
+                    project.comfort.daylight.show_ratios_on_plan = show;
+                    let report = daylight_ventilation_report(project);
+                    let data = daylight_report_json(&report, show);
+                    Ok(Change::new(format!(
+                        "Taxas de iluminação e ventilação na planta: {}.",
+                        if show { "ligadas" } else { "desligadas" }
+                    ))
+                    .data(data))
+                })
+            }
+            other => Err(format!(
+                "Ação desconhecida '{other}'. Use 'consultar', 'configurar' ou 'csv'."
+            )),
+        }
+    }
+}
+
+fn daylight_report_json(report: &DaylightVentilationReport, show_on_plan: bool) -> Value {
+    json!({
+        "codigo_ativo": report.active_code,
+        "usa_referencia_padrao": report.uses_reference_fallback,
+        "mostrar_na_planta": show_on_plan,
+        "total_comodos": report.rooms.len(),
+        "aprovados": report.passing_count,
+        "atencao": report.warning_count,
+        "reprovados": report.failing_count,
+        "ventilacao_cruzada": report.cross_ventilated_count,
+        "semaforo": report.overall_light.key(),
+        "comodos": report.rooms.iter().map(|r| json!({
+            "id": r.room_id,
+            "nome": r.room_name,
+            "categoria": r.category_label,
+            "fonte_regra": r.rule_source,
+            "area_piso_m2": round(r.floor_area_m2),
+            "area_janelas_m2": round(r.window_area_m2),
+            "area_ventilacao_util_m2": round(r.effective_vent_area_m2),
+            "taxa_iluminacao_pct": round(r.light_ratio * 100.0),
+            "fracao_iluminacao": RoomDaylightVentilation::format_fraction(r.light_ratio),
+            "minimo_iluminacao_pct": round(r.light_min * 100.0),
+            "iluminacao_aprovada": r.light_passes,
+            "deficit_iluminacao_m2": round(r.light_deficit_m2),
+            "taxa_ventilacao_pct": round(r.vent_ratio * 100.0),
+            "fracao_ventilacao": RoomDaylightVentilation::format_fraction(r.vent_ratio),
+            "minimo_ventilacao_pct": round(r.vent_min * 100.0),
+            "ventilacao_aprovada": r.vent_passes,
+            "deficit_ventilacao_m2": round(r.vent_deficit_m2),
+            "ventilacao_cruzada": r.cross_ventilation,
+            "semaforo": r.overall.key(),
+            "sugestao": r.suggestion,
+            "aberturas": r.openings.iter().map(|o| json!({
+                "id": o.opening_id,
+                "parede_id": o.wall_id,
+                "tipo": o.window_type.short_label(),
+                "largura_m": round(o.width_m),
+                "altura_m": round(o.height_m),
+                "area_m2": round(o.area_m2),
+                "fator_ventilacao": round(o.vent_factor),
+                "ventilacao_util_m2": round(o.effective_vent_m2),
+                "orientacao_cardeal": o.cardinal,
+                "via_varanda": o.via_balcony,
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    })
 }
 
 fn apply_thermal_args(base: ThermalSettings, args: &Value) -> Result<ThermalSettings, String> {
@@ -443,5 +545,29 @@ mod tests {
         assert_eq!(data["aprovado_geral"], true);
         assert!(!data["paredes"].as_array().unwrap().is_empty());
         assert!(!data["coberturas"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn mcp_iluminacao_ventilacao_reports_every_room_and_toggles_plan_badges() {
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        app.run_mcp_tool(
+            "criar_comodo",
+            &json!({ "nome": "Quarto", "x": 0.0, "y": 0.0, "largura": 3.5, "comprimento": 3.0 }),
+        );
+        let wall_id = app.project.walls[0].id;
+        app.run_mcp_tool(
+            "inserir_abertura",
+            &json!({ "parede_id": wall_id, "tipo": "janela", "posicao": 0.5, "largura": 1.6 }),
+        );
+        let res = app.run_mcp_tool(
+            "iluminacao_ventilacao",
+            &json!({ "acao": "configurar", "mostrar_na_planta": true }),
+        );
+        assert!(!res.is_error, "{}", res.text);
+        assert!(app.project.comfort.daylight.show_ratios_on_plan);
+        let data = res.structured.unwrap();
+        assert_eq!(data["total_comodos"], 1);
+        assert!(data["comodos"][0]["taxa_iluminacao_pct"].as_f64().unwrap() > 14.0);
+        assert!(data["comodos"][0]["taxa_ventilacao_pct"].as_f64().unwrap() > 7.0);
     }
 }

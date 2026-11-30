@@ -561,6 +561,10 @@ Checked for #130 by `solar_position_hits_known_equinox_and_solstice_altitudes`, 
 
 Checked for #131 by `ceramic_hollow_block_passes_nbr_15575_in_zb3_while_drywall_fails_thermal_capacity`, `exposed_fibercement_roof_fails_and_ceiling_with_reflective_foil_passes_intermediate`, `dark_facade_tightens_u_limit_in_zb3_to_zb8` and `mcp_desempenho_termico_evaluates_and_configures_walls_and_roof_by_zone`.
 
+| Natural lighting & ventilation (#132) | Geometric exterior-window attribution per room (probing both wall normals at `±(t/2 + 0.15 m)` against `Project::room_at`, supporting continuous exterior walls shared across adjacent rooms and open balconies), computing `ΣA_light / A_floor` and effective ventilation `Σ(A_window·f_vent) / A_floor` using `RoomRules::window_vent_factors` (NBR 15575 Anexo D defaults: sliding 0.50, basculante/maxim-ar 0.70, casement 0.90, tilt-turn 0.85, fixed 0.00), cross-ventilation detection (≥ 2 openable exterior orientations separated by ≥ 45°), feeding `codes::checks::room_findings` (#73) directly | ABNT NBR 15575-1 · COE-BR municipal codes |
+
+Checked for #132 by `every_room_computes_lighting_ventilation_ratios_and_cross_ventilation`, `continuous_exterior_wall_shared_by_two_rooms_attributes_each_window_correctly`, `ramps_doors_and_rooms_light_ventilation_surface_in_safety_summary` and `mcp_iluminacao_ventilacao_reports_every_room_and_toggles_plan_badges`.
+
 ## Construction quantities
 
 `construction_takeoff` (active floor), `construction_takeoff_all_floors` and `construction_takeoff_with_options` (`src/domain/quantities.rs`) consolidate the construction takeoff for the active floor or across every floor in the project:

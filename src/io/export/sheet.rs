@@ -1467,6 +1467,11 @@ fn scaled_sheet_svg_with_overlay(
 
     // Room labels.
     if project.category_visible(LayerCategory::Rooms) {
+        let daylight = if project.comfort.daylight.show_ratios_on_plan {
+            Some(crate::domain::comfort::daylight::daylight_ventilation_report(project))
+        } else {
+            None
+        };
         for room in &project.rooms {
             if let Some((anchor, _, _)) = project.room_label_anchor(room) {
                 let (cx, cy) = pt(anchor);
@@ -1482,6 +1487,21 @@ fn scaled_sheet_svg_with_overlay(
                     cy + 3.2,
                     escaped(&area)
                 );
+                if let Some(ref dl) = daylight
+                    && let Some(rdl) = dl.rooms.iter().find(|r| r.room_id == room.id)
+                {
+                    let color = match rdl.overall {
+                        crate::domain::verdict::Light::Green => "#1b5e20",
+                        crate::domain::verdict::Light::Yellow => "#b45309",
+                        crate::domain::verdict::Light::Red => "#b71c1c",
+                    };
+                    let _ = writeln!(
+                        svg,
+                        "<text x=\"{cx:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.8\" font-weight=\"600\" fill=\"{color}\" text-anchor=\"middle\">{}</text>",
+                        cy + 5.8,
+                        escaped(&rdl.plan_badge_text())
+                    );
+                }
             }
         }
     }

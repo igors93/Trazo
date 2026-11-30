@@ -696,6 +696,7 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
 
     if project.category_visible(crate::domain::layers::LayerCategory::Rooms) {
         paint_room_labels(painter, view, project, &mut occupied);
+        comfort::paint_daylight_ratios(painter, view, project, &mut occupied);
     }
     if show_dims && project.category_visible(crate::domain::layers::LayerCategory::Openings) {
         paint_frame_tags(painter, view, project, &mut occupied);

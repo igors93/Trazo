@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 use super::{CodeDiscipline, ResolvedSection, RuleKind, stairs::stair_findings};
 use crate::domain::{
     circulation::{CirculationElement, CirculationKind},
+    comfort::daylight::room_window_areas_for_code,
     geometry::Point,
     model::{Opening, OpeningKind, Project, Room},
-    openings::WindowType,
 };
 
 const EPS: f64 = 1e-6;
@@ -534,9 +534,9 @@ pub fn room_findings(project: &Project, room: &Room) -> Vec<CodeFinding> {
         });
     }
 
-    // 4 & 5. Natural lighting and ventilation ratios over exterior room walls
+    // 4 & 5. Natural lighting and ventilation ratios over exterior room walls (#132 feeds #73).
     if (rule_kind.light_min > EPS || rule_kind.vent_min > EPS) && area_m2 > EPS {
-        let (window_area_m2, vent_area_m2) = room_window_areas(project, room, &rules);
+        let (window_area_m2, vent_area_m2) = room_window_areas_for_code(project, room, &rules);
         let light_ratio = window_area_m2 / area_m2;
         let vent_ratio = vent_area_m2 / area_m2;
 
@@ -667,48 +667,6 @@ fn room_ceiling_height_m(project: &Project, room: &Room) -> f64 {
         sum / count as f64
     } else {
         default_h
-    }
-}
-
-fn room_window_areas(project: &Project, room: &Room, rules: &RoomRules) -> (f64, f64) {
-    let mut total_light = 0.0;
-    let mut total_vent = 0.0;
-    for opening in &project.openings {
-        if opening.kind != OpeningKind::Window || !room.wall_ids.contains(&opening.wall_id) {
-            continue;
-        }
-        // Only exterior walls (referenced by at most 1 room) count toward natural light & ventilation.
-        let room_refs = project
-            .rooms
-            .iter()
-            .filter(|r| r.wall_ids.contains(&opening.wall_id))
-            .count();
-        if room_refs > 1 {
-            continue;
-        }
-        let height = opening.height().unwrap_or(project.wall_height);
-        let area = opening.width() * height;
-        total_light += area;
-        let factor_key = window_type_key(opening.effective_window_type());
-        let factor = rules
-            .window_vent_factors
-            .get(factor_key)
-            .copied()
-            .unwrap_or(1.0);
-        total_vent += area * factor;
-    }
-    (total_light, total_vent)
-}
-
-fn window_type_key(wt: WindowType) -> &'static str {
-    match wt {
-        WindowType::Sliding => "sliding",
-        WindowType::Basculante => "basculante",
-        WindowType::MaximAr => "maxim_ar",
-        WindowType::Casement => "casement",
-        WindowType::TiltTurn => "tilt_turn",
-        WindowType::Fixed => "fixed",
-        WindowType::BayWindow => "bay_window",
     }
 }
 

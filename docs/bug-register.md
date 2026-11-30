@@ -41,3 +41,14 @@ Registro de bugs, inconsistências e pontos para análise mais profunda encontra
 - **Impacto:** Em projetos com planta rotacionada em relação ao Norte verdadeiro, os módulos FV podem ser alocados na água errada (ex.: face Sul real tratada como Norte) e o fator de transposição (`f_orient`) fica superestimado.
 - **Sugestão de correção:** Girar o vetor `downhill` pelo `resolve_north_plan_bearing(project)` antes de classificar o quadrante/fator de transposição e usar o sinal de `latitude` (`north_component` quando `lat < 0`, `-north_component` quando `lat > 0`, e próximo a `1.0` próximo ao equador `|lat| < 3°`).
 - **Status:** Aberto (para correção posterior).
+
+---
+
+## BUG-004 — `checks.rs::room_window_areas` excluía janelas em paredes externas contínuas compartilhadas por dois cômodos
+
+- **Severidade:** Alta
+- **Localização:** `src/domain/codes/checks.rs:673-701` (código anterior ao item #132)
+- **Descoberto em:** Item #132 (Iluminação e ventilação natural)
+- **Descrição:** A detecção de parede externa usava apenas `project.rooms.iter().filter(|r| r.wall_ids.contains(&opening.wall_id)).count() > 1`. Quando dois ambientes lado a lado (ex.: Quarto 1 e Quarto 2) compartilhavam uma mesma parede externa contínua, `room_refs` resultava em `2`, descartando **todas** as janelas externas daquela parede como se fosse divisória interna; além disso, a posição `opening.position` ao longo da parede não era verificada geometricamente contra o polígono de cada cômodo.
+- **Correção aplicada:** Substituído em #132 por `comfort::daylight::room_window_areas_for_code`, que testa geometricamente ambos os lados normais da abertura (`±(espessura/2 + 0,15 m)`) contra `project.room_at(...)`, atribuindo cada janela apenas ao cômodo ao qual pertence e reconhecendo também aberturas voltadas para varandas/sacadas abertas.
+- **Status:** Corrigido em #132 (registrado para histórico e auditoria).
