@@ -712,38 +712,53 @@ fn roof_shadow(
     })
 }
 
-/// Casts ground shadow of a closed polygon volume (room ceiling, skeleton roof, mass).
-fn extruded_polygon_shadow(
-    outline: &[Point],
-    top_outline: Option<&[Point]>,
+/// Geometry and metadata of an extruded polygon volume casting a ground shadow.
+struct ExtrudedShadowVolume<'a> {
+    outline: &'a [Point],
+    top_outline: Option<&'a [Point]>,
     base_z_m: f64,
     top_z_m: f64,
-    source_kind: &str,
+    source_kind: &'a str,
     source_id: Option<u64>,
     source_label: String,
+}
+
+/// Casts ground shadow of a closed polygon volume (room ceiling, skeleton roof, mass).
+fn extruded_polygon_shadow(
+    volume: ExtrudedShadowVolume<'_>,
     shadow_dir: Point,
     throw_per_m: f64,
 ) -> Option<ShadowPolygon> {
-    if outline.len() < 3 || top_z_m <= 1e-4 {
+    if volume.outline.len() < 3 || volume.top_z_m <= 1e-4 {
         return None;
     }
-    let top_pts = top_outline.unwrap_or(outline);
-    let mut pts = Vec::with_capacity(outline.len() + top_pts.len());
-    for &p in outline {
-        pts.push(project_to_ground(p, base_z_m, shadow_dir, throw_per_m));
+    let top_pts = volume.top_outline.unwrap_or(volume.outline);
+    let mut pts = Vec::with_capacity(volume.outline.len() + top_pts.len());
+    for &p in volume.outline {
+        pts.push(project_to_ground(
+            p,
+            volume.base_z_m,
+            shadow_dir,
+            throw_per_m,
+        ));
     }
     for &p in top_pts {
-        pts.push(project_to_ground(p, top_z_m, shadow_dir, throw_per_m));
+        pts.push(project_to_ground(
+            p,
+            volume.top_z_m,
+            shadow_dir,
+            throw_per_m,
+        ));
     }
     let poly = convex_hull(&pts);
     if poly.len() < 3 || geometry::polygon_area(&poly) < 1e-4 {
         return None;
     }
     Some(ShadowPolygon {
-        source_kind: source_kind.to_owned(),
-        source_id,
-        source_label,
-        height_m: top_z_m,
+        source_kind: volume.source_kind.to_owned(),
+        source_id: volume.source_id,
+        source_label: volume.source_label,
+        height_m: volume.top_z_m,
         polygon: poly,
     })
 }
@@ -771,20 +786,22 @@ pub fn build_shadow_polygons(
         }
     }
     for room in &project.rooms {
-        if let Some(poly) = project.room_polygon(room) {
-            if let Some(s) = extruded_polygon_shadow(
-                &poly,
-                None,
-                active_base_z,
-                active_base_z + active_ceiling,
-                "pavimento",
-                Some(room.id),
-                room.display_name().to_owned(),
+        if let Some(poly) = project.room_polygon(room)
+            && let Some(s) = extruded_polygon_shadow(
+                ExtrudedShadowVolume {
+                    outline: &poly,
+                    top_outline: None,
+                    base_z_m: active_base_z,
+                    top_z_m: active_base_z + active_ceiling,
+                    source_kind: "pavimento",
+                    source_id: Some(room.id),
+                    source_label: room.display_name().to_owned(),
+                },
                 shadow_dir,
                 throw_per_m,
-            ) {
-                shadows.push(s);
-            }
+            )
+        {
+            shadows.push(s);
         }
     }
 
@@ -826,13 +843,15 @@ pub fn build_shadow_polygons(
             });
         let ridge_rise = ((span.1 - span.0).max(0.0) * 0.5) * (sroof.pitch_percent / 100.0);
         if let Some(s) = extruded_polygon_shadow(
-            &sroof.outline,
-            None,
-            active_base_z,
-            base_z + ridge_rise,
-            "cobertura",
-            Some(sroof.id),
-            format!("Cobertura livre #{}", sroof.id),
+            ExtrudedShadowVolume {
+                outline: &sroof.outline,
+                top_outline: None,
+                base_z_m: active_base_z,
+                top_z_m: base_z + ridge_rise,
+                source_kind: "cobertura",
+                source_id: Some(sroof.id),
+                source_label: format!("Cobertura livre #{}", sroof.id),
+            },
             shadow_dir,
             throw_per_m,
         ) {
@@ -844,16 +863,18 @@ pub fn build_shadow_polygons(
     for mass in &project.masses {
         let top_outline = mass.top.as_deref();
         if let Some(s) = extruded_polygon_shadow(
-            &mass.outline,
-            top_outline,
-            mass.base_m.max(0.0),
-            mass.base_m.max(0.0) + mass.height_m.max(0.5),
-            "massa",
-            Some(mass.id),
-            if mass.name.is_empty() {
-                format!("Massa #{}", mass.id)
-            } else {
-                mass.name.clone()
+            ExtrudedShadowVolume {
+                outline: &mass.outline,
+                top_outline,
+                base_z_m: mass.base_m.max(0.0),
+                top_z_m: mass.base_m.max(0.0) + mass.height_m.max(0.5),
+                source_kind: "massa",
+                source_id: Some(mass.id),
+                source_label: if mass.name.is_empty() {
+                    format!("Massa #{}", mass.id)
+                } else {
+                    mass.name.clone()
+                },
             },
             shadow_dir,
             throw_per_m,

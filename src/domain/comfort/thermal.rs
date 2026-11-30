@@ -918,18 +918,32 @@ fn ceiling_layer(kind: RoofCeilingKind) -> Option<ThermalLayerBreakdown> {
     })
 }
 
+/// Input descriptor for evaluating a single roof system with [`evaluate_roof`].
+#[derive(Clone, Debug)]
+pub struct RoofThermalSpec {
+    pub label: String,
+    pub roof_id: Option<u64>,
+    pub assumed_roof: bool,
+    pub tile: TileKind,
+    pub roof_exposed: bool,
+    pub project_has_slabs: bool,
+}
+
 /// Evaluates one roof system against ABNT NBR 15575-5 Tabela 14.
 pub fn evaluate_roof(
-    label: String,
-    roof_id: Option<u64>,
-    assumed_roof: bool,
-    tile: TileKind,
-    roof_exposed: bool,
-    project_has_slabs: bool,
+    spec: RoofThermalSpec,
     settings: ThermalSettings,
     zb: u8,
     zone_is_fallback: bool,
 ) -> RoofThermalResult {
+    let RoofThermalSpec {
+        label,
+        roof_id,
+        assumed_roof,
+        tile,
+        roof_exposed,
+        project_has_slabs,
+    } = spec;
     let settings = settings.sanitized();
     let zb = zb.clamp(1, 8);
     let alpha = settings
@@ -1203,12 +1217,14 @@ pub fn thermal_report(project: &Project) -> ThermalReport {
     let mut roofs = Vec::new();
     for roof in &project.structure.roofs {
         roofs.push(evaluate_roof(
-            format!("Telhado #{} ({})", roof.id, roof.style.label()),
-            Some(roof.id),
-            false,
-            roof.tile,
-            roof.exposed,
-            has_slabs,
+            RoofThermalSpec {
+                label: format!("Telhado #{} ({})", roof.id, roof.style.label()),
+                roof_id: Some(roof.id),
+                assumed_roof: false,
+                tile: roof.tile,
+                roof_exposed: roof.exposed,
+                project_has_slabs: has_slabs,
+            },
             settings,
             zb,
             zone_is_fallback,
@@ -1216,12 +1232,14 @@ pub fn thermal_report(project: &Project) -> ThermalReport {
     }
     for sroof in &project.skeleton_roofs {
         roofs.push(evaluate_roof(
-            format!("Cobertura livre #{}", sroof.id),
-            Some(sroof.id),
-            false,
-            sroof.tile,
-            false,
-            has_slabs,
+            RoofThermalSpec {
+                label: format!("Cobertura livre #{}", sroof.id),
+                roof_id: Some(sroof.id),
+                assumed_roof: false,
+                tile: sroof.tile,
+                roof_exposed: false,
+                project_has_slabs: has_slabs,
+            },
             settings,
             zb,
             zone_is_fallback,
@@ -1229,12 +1247,14 @@ pub fn thermal_report(project: &Project) -> ThermalReport {
     }
     if roofs.is_empty() {
         roofs.push(evaluate_roof(
-            "Cobertura de referência (sem telhado modelado)".to_owned(),
-            None,
-            true,
-            TileKind::Ceramic,
-            false,
-            has_slabs,
+            RoofThermalSpec {
+                label: "Cobertura de referência (sem telhado modelado)".to_owned(),
+                roof_id: None,
+                assumed_roof: true,
+                tile: TileKind::Ceramic,
+                roof_exposed: false,
+                project_has_slabs: has_slabs,
+            },
             settings,
             zb,
             zone_is_fallback,
