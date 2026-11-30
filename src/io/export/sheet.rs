@@ -491,7 +491,7 @@ fn scaled_sheet_svg_with_overlay(
         project
             .walls
             .iter()
-            .filter(|wall| project.is_wall_visible(wall))
+            .filter(|wall| project.is_wall_drawn_straight(wall))
             .map(|wall| {
                 let wall_w_mm = (wall.thickness() * mm_per_m).max(doc_style.wall_pen_mm);
                 let half_w = wall_w_mm * 0.5;
@@ -1029,6 +1029,43 @@ fn scaled_sheet_svg_with_overlay(
     }
 
     let stairs_start = svg.len();
+    // Arc walls (T-22): bands with the door and window gaps.
+    if project.category_visible(LayerCategory::Walls) {
+        for wall in project
+            .walls
+            .iter()
+            .filter(|w| w.is_arc() && project.is_wall_visible(w))
+        {
+            let points = |outline: &[Point]| {
+                outline
+                    .iter()
+                    .map(|p| {
+                        let (x, y) = pt(*p);
+                        format!("{x:.2},{y:.2}")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let _ = writeln!(
+                svg,
+                "<polygon points=\"{}\" fill=\"{wall_color}\" data-parede-curva=\"{}\"/>",
+                points(&wall.band(0.0, 1.0)),
+                wall.id
+            );
+            let length = wall.true_length().max(1e-6);
+            for opening in project.openings.iter().filter(|o| o.wall_id == wall.id) {
+                let half = opening.width() / length * 0.5;
+                let gap = wall.band((opening.t - half).max(0.0), (opening.t + half).min(1.0));
+                let _ = writeln!(
+                    svg,
+                    "<polygon points=\"{}\" fill=\"#ffffff\" stroke=\"{opening_color}\" stroke-width=\"{:.2}\"/>",
+                    points(&gap),
+                    doc_style.opening_pen_mm
+                );
+            }
+        }
+    }
+
     // Repeating details (T-21).
     for detail in &project.repeating_details {
         for (a, b) in detail.segments() {

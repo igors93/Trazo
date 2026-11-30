@@ -7,6 +7,21 @@ use crate::domain::geometry::Point;
 
 /// Largest coordinate or length accepted, in metres.
 const LIMIT: f64 = 10_000.0;
+const MAX_EXACT_JSON_INTEGER: f64 = 9_007_199_254_740_992.0;
+
+fn unsigned_json_integer(number: &serde_json::Number) -> Option<u64> {
+    number.as_u64().or_else(|| {
+        number
+            .as_f64()
+            .filter(|value| {
+                value.is_finite()
+                    && *value >= 0.0
+                    && *value <= MAX_EXACT_JSON_INTEGER
+                    && value.fract() == 0.0
+            })
+            .map(|value| value as u64)
+    })
+}
 
 pub(super) fn to_model(x: f64, y: f64) -> Point {
     Point::new(x, -y)
@@ -51,16 +66,7 @@ pub(in crate::app) fn optional_count(args: &Value, key: &str) -> Result<Option<u
     let wrong = || format!("'{key}' deve ser um número inteiro de 0 em diante.");
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::Number(number)) => number
-            .as_u64()
-            .or_else(|| {
-                number
-                    .as_f64()
-                    .filter(|value| *value >= 0.0 && value.fract() == 0.0)
-                    .map(|value| value as u64)
-            })
-            .map(Some)
-            .ok_or_else(wrong),
+        Some(Value::Number(number)) => unsigned_json_integer(number).map(Some).ok_or_else(wrong),
         Some(Value::String(text)) => text.trim().parse::<u64>().map(Some).map_err(|_| wrong()),
         Some(_) => Err(wrong()),
     }
@@ -72,12 +78,7 @@ pub(super) fn required_number(args: &Value, key: &str) -> Result<f64, String> {
 
 pub(super) fn element_id(args: &Value, key: &str) -> Result<u64, String> {
     let id = match args.get(key) {
-        Some(Value::Number(number)) => number.as_u64().or_else(|| {
-            number
-                .as_f64()
-                .filter(|v| v.fract() == 0.0 && *v >= 0.0)
-                .map(|v| v as u64)
-        }),
+        Some(Value::Number(number)) => unsigned_json_integer(number),
         Some(Value::String(text)) => text.trim().parse::<u64>().ok(),
         _ => None,
     };
@@ -111,5 +112,22 @@ pub(super) fn flag(args: &Value, key: &str) -> bool {
             matches!(text.trim().to_lowercase().as_str(), "true" | "sim" | "1")
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_floating_ids_and_counts_that_would_saturate_or_lose_precision() {
+        let huge = json!({ "id": 1e30 });
+        assert!(element_id(&huge, "id").is_err());
+        assert!(optional_count(&huge, "id").is_err());
+        let exact = json!({ "id": 3.0 });
+        assert_eq!(element_id(&exact, "id"), Ok(3));
+        assert_eq!(optional_count(&exact, "id"), Ok(Some(3)));
+        let max_u64 = json!({ "id": u64::MAX });
+        assert_eq!(element_id(&max_u64, "id"), Ok(u64::MAX));
     }
 }

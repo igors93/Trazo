@@ -180,8 +180,8 @@ fn scale_point(p: Point, origin: Point, factor: f64) -> Point {
 
 /// Produces a cloned project reflecting `params` without mutating the source.
 pub fn build_whatif_project(project: &Project, params: &WhatIfParams) -> Project {
+    let baseline = WhatIfParams::from_project(project);
     let mut sim = project.clone();
-    let baseline_live = project.structure.settings.live_kn_m2;
 
     // 1. Scale geometry if span_scale != 1.0 (keeps all beams/columns/slabs/walls connected).
     let s = params.span_scale.clamp(0.5, 2.0);
@@ -212,13 +212,25 @@ pub fn build_whatif_project(project: &Project, params: &WhatIfParams) -> Project
     let bh = (params.beam_height_cm / 100.0).clamp(0.15, 1.20);
     for beam in &mut sim.structure.beams {
         if params.target_beam_id.is_none() || params.target_beam_id == Some(beam.id) {
-            beam.width_m = bw;
-            beam.height_m = bh;
+            if (params.beam_width_cm - baseline.beam_width_cm).abs() > 1e-6 {
+                beam.width_m = bw;
+            }
+            if (params.beam_height_cm - baseline.beam_height_cm).abs() > 1e-6 {
+                beam.height_m = bh;
+            }
         }
     }
     let col_side = (params.column_side_cm / 100.0).clamp(0.14, 0.80);
-    for fix in &mut sim.fixtures {
-        if fix.kind == FixtureKind::Column {
+    if (params.column_side_cm - baseline.column_side_cm).abs() > 1e-6 {
+        for fix in &mut sim.fixtures {
+            if fix.kind != FixtureKind::Column {
+                continue;
+            }
+            let is_governing =
+                (fix.width.min(fix.depth) * 100.0 - baseline.column_side_cm).abs() < 1e-6;
+            if !is_governing && fix.width.min(fix.depth) >= col_side {
+                continue;
+            }
             if fix.width <= fix.depth {
                 fix.width = col_side;
                 fix.depth = fix.depth.max(col_side);
@@ -229,19 +241,29 @@ pub fn build_whatif_project(project: &Project, params: &WhatIfParams) -> Project
         }
     }
     let slab_h = (params.slab_thickness_cm / 100.0).clamp(0.08, 0.30);
-    for slab in &mut sim.structure.slabs {
-        slab.thickness_m = slab_h;
+    if (params.slab_thickness_cm - baseline.slab_thickness_cm).abs() > 1e-6 {
+        for slab in &mut sim.structure.slabs {
+            slab.thickness_m = slab_h;
+        }
     }
 
     // 3. Apply loads & material settings.
-    sim.structure.settings.fck_mpa = params.fck_mpa.clamp(20.0, 50.0);
-    sim.structure.settings.soil_kpa = params.soil_kpa.clamp(50.0, 600.0);
-    sim.structure.settings.occupancy = params.occupancy;
-    sim.structure.settings.live_kn_m2 = params.live_load_kn_m2.clamp(0.5, 10.0);
-    if (params.live_load_kn_m2 - baseline_live).abs() > 1e-3 {
+    if (params.fck_mpa - baseline.fck_mpa).abs() > 1e-6 {
+        sim.structure.settings.fck_mpa = params.fck_mpa.clamp(20.0, 50.0);
+    }
+    if (params.soil_kpa - baseline.soil_kpa).abs() > 1e-6 {
+        sim.structure.settings.soil_kpa = params.soil_kpa.clamp(50.0, 600.0);
+    }
+    if params.occupancy != baseline.occupancy {
+        sim.structure.settings.occupancy = params.occupancy;
+    }
+    if (params.live_load_kn_m2 - baseline.live_load_kn_m2).abs() > 1e-6 {
+        sim.structure.settings.live_kn_m2 = params.live_load_kn_m2.clamp(0.5, 10.0);
         sim.structure.settings.per_room_live_loads = false;
     }
-    sim.structure.wind.v0_ms = params.wind_v0_ms.clamp(25.0, 55.0);
+    if (params.wind_v0_ms - baseline.wind_v0_ms).abs() > 1e-6 {
+        sim.structure.wind.v0_ms = params.wind_v0_ms.clamp(25.0, 55.0);
+    }
 
     sim
 }
@@ -250,17 +272,30 @@ pub fn build_whatif_project(project: &Project, params: &WhatIfParams) -> Project
 /// project (span scaling is left non-destructive so room coordinates are not
 /// unexpectedly shifted unless edited explicitly).
 pub fn apply_whatif_to_project(project: &mut Project, params: &WhatIfParams) {
+    let baseline = WhatIfParams::from_project(project);
     let bw = (params.beam_width_cm / 100.0).clamp(0.10, 0.60);
     let bh = (params.beam_height_cm / 100.0).clamp(0.15, 1.20);
     for beam in &mut project.structure.beams {
         if params.target_beam_id.is_none() || params.target_beam_id == Some(beam.id) {
-            beam.width_m = bw;
-            beam.height_m = bh;
+            if (params.beam_width_cm - baseline.beam_width_cm).abs() > 1e-6 {
+                beam.width_m = bw;
+            }
+            if (params.beam_height_cm - baseline.beam_height_cm).abs() > 1e-6 {
+                beam.height_m = bh;
+            }
         }
     }
     let col_side = (params.column_side_cm / 100.0).clamp(0.14, 0.80);
-    for fix in &mut project.fixtures {
-        if fix.kind == FixtureKind::Column {
+    if (params.column_side_cm - baseline.column_side_cm).abs() > 1e-6 {
+        for fix in &mut project.fixtures {
+            if fix.kind != FixtureKind::Column {
+                continue;
+            }
+            let is_governing =
+                (fix.width.min(fix.depth) * 100.0 - baseline.column_side_cm).abs() < 1e-6;
+            if !is_governing && fix.width.min(fix.depth) >= col_side {
+                continue;
+            }
             if fix.width <= fix.depth {
                 fix.width = col_side;
                 fix.depth = fix.depth.max(col_side);
@@ -271,18 +306,27 @@ pub fn apply_whatif_to_project(project: &mut Project, params: &WhatIfParams) {
         }
     }
     let slab_h = (params.slab_thickness_cm / 100.0).clamp(0.08, 0.30);
-    for slab in &mut project.structure.slabs {
-        slab.thickness_m = slab_h;
+    if (params.slab_thickness_cm - baseline.slab_thickness_cm).abs() > 1e-6 {
+        for slab in &mut project.structure.slabs {
+            slab.thickness_m = slab_h;
+        }
     }
-    let old_live = project.structure.settings.live_kn_m2;
-    project.structure.settings.fck_mpa = params.fck_mpa.clamp(20.0, 50.0);
-    project.structure.settings.soil_kpa = params.soil_kpa.clamp(50.0, 600.0);
-    project.structure.settings.occupancy = params.occupancy;
-    project.structure.settings.live_kn_m2 = params.live_load_kn_m2.clamp(0.5, 10.0);
-    if (params.live_load_kn_m2 - old_live).abs() > 1e-3 {
+    if (params.fck_mpa - baseline.fck_mpa).abs() > 1e-6 {
+        project.structure.settings.fck_mpa = params.fck_mpa.clamp(20.0, 50.0);
+    }
+    if (params.soil_kpa - baseline.soil_kpa).abs() > 1e-6 {
+        project.structure.settings.soil_kpa = params.soil_kpa.clamp(50.0, 600.0);
+    }
+    if params.occupancy != baseline.occupancy {
+        project.structure.settings.occupancy = params.occupancy;
+    }
+    if (params.live_load_kn_m2 - baseline.live_load_kn_m2).abs() > 1e-6 {
+        project.structure.settings.live_kn_m2 = params.live_load_kn_m2.clamp(0.5, 10.0);
         project.structure.settings.per_room_live_loads = false;
     }
-    project.structure.wind.v0_ms = params.wind_v0_ms.clamp(25.0, 55.0);
+    if (params.wind_v0_ms - baseline.wind_v0_ms).abs() > 1e-6 {
+        project.structure.wind.v0_ms = params.wind_v0_ms.clamp(25.0, 55.0);
+    }
 }
 
 fn estimate_concrete_m3(project: &Project, report: &StructureReport) -> f64 {
@@ -619,6 +663,63 @@ pub fn evaluate_whatif(project: &Project, params: &WhatIfParams) -> WhatIfResult
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn untouched_whatif_sliders_preserve_mixed_sections() {
+        let mut project = Project::default();
+        project.set_terrain(Point::new(-2.0, -2.0), Point::new(20.0, 20.0));
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 4.0), "Sala")
+            .unwrap();
+        project
+            .add_room(Point::new(4.0, 0.0), Point::new(8.0, 4.0), "Quarto")
+            .unwrap();
+        project.generate_structure();
+        assert!(project.structure.beams.len() > 1);
+        assert!(project.structure.slabs.len() > 1);
+        project.structure.beams[0].height_m = 0.50;
+        project.structure.beams[1].height_m = 0.35;
+        project.structure.slabs[0].thickness_m = 0.12;
+        project.structure.slabs[1].thickness_m = 0.18;
+        let columns: Vec<usize> = project
+            .fixtures
+            .iter()
+            .enumerate()
+            .filter_map(|(index, fixture)| (fixture.kind == FixtureKind::Column).then_some(index))
+            .take(2)
+            .collect();
+        assert_eq!(columns.len(), 2);
+        project.fixtures[columns[0]].width = 0.20;
+        project.fixtures[columns[0]].depth = 0.20;
+        project.fixtures[columns[1]].width = 0.30;
+        project.fixtures[columns[1]].depth = 0.30;
+        project.structure.settings.fck_mpa = 55.0;
+        project.structure.settings.soil_kpa = 550.0;
+        project.structure.settings.live_kn_m2 = 6.5;
+        project.structure.wind.v0_ms = 55.0;
+
+        let params = WhatIfParams::from_project(&project);
+        let simulated = build_whatif_project(&project, &params);
+        assert_eq!(simulated.structure.beams, project.structure.beams);
+        assert_eq!(simulated.structure.slabs, project.structure.slabs);
+        assert_eq!(simulated.fixtures, project.fixtures);
+        assert_eq!(simulated.structure.settings, project.structure.settings);
+        assert_eq!(simulated.structure.wind, project.structure.wind);
+
+        let mut applied = project.clone();
+        apply_whatif_to_project(&mut applied, &params);
+        assert_eq!(applied.structure.beams, project.structure.beams);
+        assert_eq!(applied.structure.slabs, project.structure.slabs);
+        assert_eq!(applied.fixtures, project.fixtures);
+        assert_eq!(applied.structure.settings, project.structure.settings);
+        assert_eq!(applied.structure.wind, project.structure.wind);
+
+        let mut larger_minimum = params;
+        larger_minimum.column_side_cm = 25.0;
+        let simulated = build_whatif_project(&project, &larger_minimum);
+        assert_eq!(simulated.fixtures[columns[1]].width, 0.30);
+        assert_eq!(simulated.fixtures[columns[1]].depth, 0.30);
+    }
 
     #[test]
     fn whatif_sliders_update_sample_house_under_100ms_and_compute_safe_ranges() {

@@ -344,7 +344,9 @@ pub fn section_svg(project: &Project, section: &SectionLine) -> String {
             cut_spans.push((
                 pos - half,
                 pos + half,
-                wall.height_at(storey_h, wall.start.lerp(wall.end, t_wall)),
+                // A profiled wall (T-22) is cut at its profile's height.
+                wall.profile_top_at(t_wall * wall.true_length())
+                    .unwrap_or_else(|| wall.height_at(storey_h, wall.start.lerp(wall.end, t_wall))),
             ));
             min_cut = min_cut.min(pos - half);
             max_cut = max_cut.max(pos + half);

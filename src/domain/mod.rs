@@ -80,6 +80,7 @@ pub mod wall_foundations;
 pub mod wall_heights;
 pub mod wall_layers;
 pub mod wall_reference;
+pub mod wall_shapes;
 pub mod whatif;
 pub mod wind;
 pub mod xref;

@@ -46,6 +46,7 @@ mod terrain;
 #[cfg(test)]
 mod tests;
 mod view_graphics;
+mod wall_shapes;
 
 use crate::{
     domain::{geometry::format_meters, model::Project},
@@ -287,6 +288,7 @@ impl FloorPlanApp {
             "colar_elementos" => self.tool_paste(args),
             "publicar" => self.tool_publishing(args),
             "edicao_avancada" => self.tool_editing_aids(args),
+            "forma_parede" => self.tool_wall_shapes(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

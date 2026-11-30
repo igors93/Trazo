@@ -284,7 +284,13 @@ fn respond(
         match request.method() {
             Method::Post => {
                 let mut bytes = Vec::new();
-                let read = request.as_reader().take(MAX_BODY).read_to_end(&mut bytes);
+                // Read one byte beyond the limit to distinguish a complete
+                // 8 MiB message from a truncated larger message. A valid JSON
+                // prefix must never be dispatched while its suffix is ignored.
+                let read = request
+                    .as_reader()
+                    .take(MAX_BODY + 1)
+                    .read_to_end(&mut bytes);
                 if read.is_err() {
                     text_response(
                         400,
@@ -293,6 +299,17 @@ fn respond(
                             Value::Null,
                             -32700,
                             "Corpo da requisição ilegível.",
+                        )
+                        .to_string(),
+                    )
+                } else if bytes.len() as u64 > MAX_BODY {
+                    text_response(
+                        413,
+                        "application/json",
+                        protocol::error_response(
+                            Value::Null,
+                            -32600,
+                            "Corpo da requisição excede 8 MiB.",
                         )
                         .to_string(),
                     )
@@ -459,6 +476,23 @@ mod tests {
         let (_, _, body) = http(port, "POST", "application/json", &call);
         let body: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(body["result"]["content"][0]["text"], "ran obter_planta");
+    }
+
+    #[test]
+    fn rejects_oversized_body_instead_of_running_valid_json_prefix() {
+        let port = echo_server();
+        let call = json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": { "name": "obter_planta", "arguments": {} }
+        })
+        .to_string();
+        let mut body = call;
+        body.push_str(&" ".repeat(MAX_BODY as usize - body.len()));
+        body.push('x');
+        let (status, _, response) = http(port, "POST", "application/json", &body);
+        assert_eq!(status, 413);
+        let response: Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(response["error"]["code"], -32600);
     }
 
     #[test]

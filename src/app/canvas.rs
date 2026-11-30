@@ -324,7 +324,7 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
         let visible_walls: Vec<WallRenderEntry<'_>> = project
             .walls
             .iter()
-            .filter(|wall| project.is_wall_visible(wall))
+            .filter(|wall| project.is_wall_drawn_straight(wall))
             .map(|wall| {
                 let in_room = |marked: &dyn Fn(Selection) -> bool| {
                     project.rooms.iter().any(|room| {
@@ -470,6 +470,66 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
     }
     plumbing::paint_plumbing(painter, view, project);
     drawings::paint_drawings(painter, view, project, marks);
+    // Arc walls (T-22) as bands with their door and window gaps, and the
+    // top of slanted walls dashed.
+    if project.category_visible(crate::domain::layers::LayerCategory::Walls) {
+        for wall in project.walls.iter().filter(|w| project.is_wall_visible(w)) {
+            if wall.is_arc() {
+                let band: Vec<Pos2> = wall
+                    .band(0.0, 1.0)
+                    .iter()
+                    .map(|p| view.to_screen(*p))
+                    .collect();
+                let tone = if marks.selected(Selection::Wall(wall.id)) {
+                    theme::ACCENT
+                } else {
+                    theme::WALL
+                };
+                for tri in crate::domain::geometry::triangulate_polygon(&wall.band(0.0, 1.0)) {
+                    painter.add(Shape::convex_polygon(
+                        tri.iter().map(|p| view.to_screen(*p)).collect(),
+                        tone,
+                        Stroke::NONE,
+                    ));
+                }
+                painter.add(Shape::closed_line(band, Stroke::new(1.0, tone)));
+                let length = wall.true_length().max(1e-6);
+                for opening in project.openings.iter().filter(|o| o.wall_id == wall.id) {
+                    let half = opening.width() / length * 0.5;
+                    let gap = wall.band((opening.t - half).max(0.0), (opening.t + half).min(1.0));
+                    for tri in crate::domain::geometry::triangulate_polygon(&gap) {
+                        painter.add(Shape::convex_polygon(
+                            tri.iter().map(|p| view.to_screen(*p)).collect(),
+                            theme::CANVAS,
+                            Stroke::NONE,
+                        ));
+                    }
+                    painter.add(Shape::closed_line(
+                        gap.iter().map(|p| view.to_screen(*p)).collect(),
+                        Stroke::new(1.0, theme::ACCENT),
+                    ));
+                }
+            }
+            if wall.shape.slant_deg.abs() > 0.01 {
+                let offset = wall.slant_offset(wall.mean_height(project.wall_height));
+                if let Some(dir) = wall.end.minus(wall.start).normalized() {
+                    let left = Point::new(-dir.y, dir.x).scaled(offset);
+                    let top: Vec<Pos2> = wall
+                        .centerline()
+                        .iter()
+                        .map(|p| view.to_screen(p.translated(left)))
+                        .collect();
+                    painter.extend(Shape::dashed_line(
+                        &top,
+                        Stroke::new(1.0, theme::TEXT_2),
+                        6.0,
+                        4.0,
+                    ));
+                }
+            }
+        }
+    }
+
     // Repeating details (T-21).
     let detail_stroke = Stroke::new(1.0, theme::TEXT_2);
     for detail in &project.repeating_details {

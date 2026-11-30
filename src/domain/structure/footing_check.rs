@@ -51,7 +51,11 @@ pub fn check_footing(
         let bx_eff = (bx - 2.0 * ex).max(0.01);
         let by_eff = (by - 2.0 * ey).max(0.01);
         let linear_peak = (4.0 / 3.0) * n_soil / (bx_eff * by_eff);
-        linear_peak.max(2.0 * n_soil / (bx * by))
+        // At a biaxial kern boundary the elastic corner pressure can exceed
+        // 2N/A. Keep it as a lower bound so pressure cannot drop as the load
+        // moves farther from the centre.
+        let elastic_peak = n_soil / (bx * by) * (1.0 + kern_ratio);
+        linear_peak.max(elastic_peak)
     };
 
     // Punching shear (NBR 6118 §19.5.2.1 & §22.6.2):

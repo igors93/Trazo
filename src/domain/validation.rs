@@ -192,6 +192,39 @@ fn eccentric_footing_pressure_follows_the_middle_third_rule() {
 }
 
 #[test]
+fn biaxial_footing_pressure_does_not_drop_outside_the_kern() {
+    let (load, side) = (200.0, 1.5);
+    // 6 ex/B + 6 ey/B = 1 at ex = ey = B/12.
+    let boundary = side / 12.0;
+    let inside = check_footing(
+        load,
+        side,
+        side,
+        0.4,
+        0.2,
+        0.2,
+        boundary - 1e-6,
+        boundary - 1e-6,
+        25.0,
+    );
+    let outside = check_footing(
+        load,
+        side,
+        side,
+        0.4,
+        0.2,
+        0.2,
+        boundary + 1e-6,
+        boundary + 1e-6,
+        25.0,
+    );
+    assert!(!inside.outside_middle_third);
+    assert!(outside.outside_middle_third);
+    assert!(outside.max_pressure_kpa >= inside.max_pressure_kpa);
+    assert!(outside.max_pressure_kpa > 2.9 * 1.05 * load / (side * side));
+}
+
+#[test]
 fn punching_at_the_column_face_follows_nbr_6118_19_5_3_1() {
     // τ_Sd = F_Sd/(u0·d) ≤ τ_Rd2 = 0.27·αv2·fcd, αv2 = 1 − fck/250.
     let (n, fck, h) = (400.0, 25.0, 0.30);

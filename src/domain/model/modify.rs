@@ -291,6 +291,7 @@ impl Project {
                     layer_id: wall.layer_id,
                     height_m: tail.0,
                     height_end_m: tail.1,
+                    shape: Default::default(),
                 });
                 touched.push(new_id);
             }

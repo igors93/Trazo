@@ -225,7 +225,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
 
 ### FASE 4 — Modelagem Arquitetônica Avançada, Famílias, Terreno e Georreferenciamento
 
-- [ ] **T-22 · Paredes Avançadas: Paredes Curvas, Inclinadas (*Slanted*), `Edit Profile` e Junção de Núcleo** *(Tamanho: L)*
+- [x] **T-22 · Paredes Avançadas: Paredes Curvas, Inclinadas (*Slanted*), `Edit Profile` e Junção de Núcleo** *(Tamanho: L)*
   - **Ref. BIMCraft:** `crates/core/src/walls/{mod.rs, compound.rs, profile.rs, slant.rs}`.
   - **O que implementar:**
     - Suporte a **paredes em arco** (centro/raio/ângulo) com aberturas hospedadas, cotas radiais/de arco e junções limpas.

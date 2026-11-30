@@ -75,7 +75,7 @@ impl Project {
         let visible_walls: Vec<_> = self
             .walls
             .iter()
-            .filter(|wall| self.is_wall_visible(wall))
+            .filter(|wall| self.is_wall_drawn_straight(wall))
             .collect();
         let mut candidates: Vec<Point> = Vec::new();
         for (index, first) in visible_walls.iter().enumerate() {
@@ -87,6 +87,14 @@ impl Project {
                 };
                 let first_margin = JOIN_TOLERANCE / first.length().max(JOIN_TOLERANCE);
                 let second_margin = JOIN_TOLERANCE / second.length().max(JOIN_TOLERANCE);
+                // An end that refuses to join gets no patch (T-22).
+                let refused = |wall: &crate::domain::model::Wall| {
+                    (wall.join_disallowed(true) && wall.start.near(point, JOIN_TOLERANCE))
+                        || (wall.join_disallowed(false) && wall.end.near(point, JOIN_TOLERANCE))
+                };
+                if refused(first) || refused(second) {
+                    continue;
+                }
                 if (-first_margin..=1.0 + first_margin).contains(&t)
                     && (-second_margin..=1.0 + second_margin).contains(&u)
                     && !candidates

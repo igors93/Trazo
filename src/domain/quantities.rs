@@ -254,7 +254,8 @@ impl Project {
 
         for wall in &self.walls {
             let masonry = wall.masonry.clone().unwrap_or_else(|| self.masonry.clone());
-            let length = wall.length();
+            // The arc's length and the real face (profile, slant) (T-22).
+            let length = wall.true_length();
             let openings: Vec<_> = self
                 .openings
                 .iter()
@@ -268,7 +269,7 @@ impl Project {
                 o.height().unwrap_or(top).min(top)
             };
             let openings_m2: f64 = openings.iter().map(|o| o.width() * opening_height(o)).sum();
-            let gross = length * height;
+            let gross = wall.face_area(storey);
             let net = (gross - openings_m2).max(0.0);
             let equivalent = net * masonry.blocks_per_square_metre();
             let mut half =

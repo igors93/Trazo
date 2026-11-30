@@ -413,6 +413,13 @@ pub struct Wall {
     /// the top straight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height_end_m: Option<f64>,
+
+    /// Arc, slant, edited profile and joins (T-22).
+    #[serde(
+        default,
+        skip_serializing_if = "super::wall_shapes::WallShape::is_plain"
+    )]
+    pub shape: super::wall_shapes::WallShape,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1411,6 +1418,7 @@ impl Project {
             layer_id: self.active_layer_id,
             height_m: None,
             height_end_m: None,
+            shape: Default::default(),
         });
 
         Some(id)
@@ -1418,6 +1426,10 @@ impl Project {
 
     pub fn split_wall_at(&mut self, wall_id: u64, split_point: Point) -> Option<u64> {
         let wall_idx = self.walls.iter().position(|w| w.id == wall_id)?;
+        // Arc walls (T-22) are not cut into straight pieces.
+        if self.walls[wall_idx].is_arc() {
+            return None;
+        }
 
         let old_start = self.walls[wall_idx].start;
         let old_end = self.walls[wall_idx].end;
@@ -1467,6 +1479,7 @@ impl Project {
             layer_id,
             height_m: second.0,
             height_end_m: second.1,
+            shape: Default::default(),
         });
 
         for room in &mut self.rooms {
@@ -3007,6 +3020,7 @@ mod tests {
             layer_id: None,
             height_m: None,
             height_end_m: None,
+            shape: Default::default(),
         });
         let w2 = project.id();
         project.walls.push(Wall {
@@ -3018,6 +3032,7 @@ mod tests {
             layer_id: None,
             height_m: None,
             height_end_m: None,
+            shape: Default::default(),
         });
 
         // Opening on w2 at t = 0.20 (physically at x = 8.0m)

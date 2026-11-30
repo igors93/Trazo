@@ -1483,6 +1483,27 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "forma_parede",
+            title: "Paredes curvas, inclinadas, com perfil e juntas",
+            description: "Paredes avançadas (T-22): arco dá à parede a flecha em metros (o meio do arco sai da linha entre as pontas; 0 volta a reta; até meio círculo), com aberturas ao longo do arco e quantitativos pelo comprimento do arco; inclinar até ±60° (área da face cresce, topo tracejado na planta); perfil troca o retângulo da elevação por um contorno [[ao_longo, altura], ...] com furos (quantitativos e cortes seguem); unir com permitir=false impede uma ponta (inicio/fim) de se unir e de ser arrastada junto; canto mostra o encontro de duas paredes em camadas: núcleo estrutural em topo e reboco/acabamento em meia-esquadria; info resume a forma.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["info", "arco", "inclinar", "perfil", "unir", "canto"], "description": "O que fazer; padrão info." },
+                "id": integer("Id da parede."),
+                "flecha": number("Para arco: flecha em metros (negativa curva para o outro lado)."),
+                "graus": number("Para inclinar: graus a partir da vertical (-60 a 60)."),
+                "pontos": { "type": "array", "items": { "type": "array", "items": { "type": "number" } }, "description": "Para perfil: contorno [[ao_longo_m, altura_m], ...]." },
+                "furos": { "type": "array", "items": { "type": "array" }, "description": "Para perfil: recortes, cada um uma lista de pontos." },
+                "limpar": boolean("Para perfil: volta ao retângulo."),
+                "ponta": { "type": "string", "enum": ["inicio", "fim"], "description": "Para unir." },
+                "permitir": boolean("Para unir: true volta a unir (padrão false)."),
+                "parede_a": integer("Para canto: primeira parede."),
+                "parede_b": integer("Para canto: segunda parede."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "circulacao",
             title: "Circulação vertical e desníveis",
             description: "Lista, adiciona, edita ou remove escadas, rampas, patamares, guarda-corpos e desníveis. Editar mantém o id e permite mudar origem, rotação e medidas, com verificações de Blondel e inclinação.",
@@ -1745,7 +1766,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 78);
+        assert_eq!(tools.len(), 79);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -1826,7 +1847,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 78);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 79);
     }
 }
 

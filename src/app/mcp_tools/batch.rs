@@ -29,6 +29,30 @@ const OUTSIDE_BATCH: [&str; 14] = [
     "modelos",
 ];
 
+/// File writes cannot be rolled back by restoring the project snapshot.
+fn writes_file(name: &str, args: &Value) -> bool {
+    let action = args
+        .get("acao")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_lowercase();
+    let action = action.as_str();
+    match name {
+        "publicar" => matches!(action, "publicar" | "exportar_presets" | "exportar_regiao"),
+        "planejamento_obra" => action == "pacote_obra" || args.get("formato").is_some(),
+        "projeto_eletrico" => ["salvar_csv", "salvar_svg", "salvar_pdf"]
+            .iter()
+            .any(|key| args.get(*key).is_some()),
+        "parametros" => matches!(action, "exportar_dicionario" | "exportar_valores_csv"),
+        "tabelas" => matches!(action, "exportar" | "preencher_modelo"),
+        "hachuras" => action == "exportar_pat",
+        "vistas_tecnicas" => action == "exportar",
+        "prancha" => action == "exportar_conjunto",
+        "codigos_normativos" => matches!(action, "exportar_xml" | "exportar_json"),
+        _ => false,
+    }
+}
+
 impl FloorPlanApp {
     pub(super) fn tool_batch(&mut self, args: &Value) -> Result<ToolOutput, String> {
         let actions = args
@@ -68,6 +92,12 @@ impl FloorPlanApp {
                     ));
                 }
             };
+            if writes_file(name, &arguments) {
+                return Err(format!(
+                    "Ação {}: '{name}' grava arquivos e não pode fazer parte de um lote.",
+                    index + 1
+                ));
+            }
             plan.push((name, arguments));
         }
 
@@ -179,5 +209,29 @@ mod tests {
         );
         app.undo();
         assert_eq!(app.project, before);
+    }
+
+    #[test]
+    fn a_failed_batch_cannot_leave_a_published_file_behind() {
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        let path = std::env::temp_dir().join(format!(
+            "trazo-batch-{}-{}.xml",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let outcome = app.run_mcp_tool(
+            "executar_lote",
+            &json!({ "acoes": [
+                { "ferramenta": "publicar", "argumentos": {
+                    "acao": "exportar_presets", "caminho": path.to_str().unwrap()
+                } },
+                { "ferramenta": "excluir_elemento", "argumentos": { "id": 9999 } },
+            ] }),
+        );
+        assert!(outcome.is_error);
+        assert!(!path.exists(), "a failed batch left {}", path.display());
     }
 }

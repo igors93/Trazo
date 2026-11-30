@@ -108,8 +108,11 @@ impl Project {
         for wall in &mut tx.walls {
             let old_len = wall.length();
             let is_primary = primary_walls.contains(&wall.id);
-            let start_moved = is_primary || matches_anchor(wall.start);
-            let end_moved = is_primary || matches_anchor(wall.end);
+            // An end that refuses to join is not carried along (T-22).
+            let start_moved =
+                is_primary || (matches_anchor(wall.start) && !wall.join_disallowed(true));
+            let end_moved =
+                is_primary || (matches_anchor(wall.end) && !wall.join_disallowed(false));
             if !start_moved && !end_moved {
                 continue;
             }

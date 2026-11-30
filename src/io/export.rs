@@ -469,7 +469,7 @@ fn document_with_options(
             project
                 .walls
                 .iter()
-                .filter(|wall| project.is_wall_visible(wall))
+                .filter(|wall| project.is_wall_drawn_straight(wall))
                 .map(|wall| {
                     let wall_w = (pixels_per_meter * wall.thickness()).max(1.0);
                     let half_w = wall_w * 0.5;
