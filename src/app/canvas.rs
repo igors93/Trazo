@@ -574,6 +574,52 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
         }
     }
 
+    // Free-form roof plans and slab falls (T-24).
+    {
+        use crate::domain::roof::MarkStyle;
+        let water = Color32::from_rgb(90, 160, 210);
+        let mut marks_to_draw = Vec::new();
+        if project.category_visible(crate::domain::layers::LayerCategory::Structure) {
+            marks_to_draw.extend(project.skeleton_roof_marks());
+        }
+        if project.category_visible(crate::domain::layers::LayerCategory::Plumbing) {
+            marks_to_draw.extend(project.falls_marks());
+        }
+        for mark in marks_to_draw {
+            let (a, b) = (view.to_screen(mark.a), view.to_screen(mark.b));
+            match mark.style {
+                MarkStyle::Wall => {
+                    painter.extend(Shape::dashed_line(
+                        &[a, b],
+                        Stroke::new(1.0, theme::FAINT),
+                        6.0,
+                        4.0,
+                    ));
+                }
+                MarkStyle::Ridge => {
+                    painter.extend(Shape::dashed_line(
+                        &[a, b],
+                        Stroke::new(1.4, theme::TEXT_2),
+                        10.0,
+                        3.0,
+                    ));
+                }
+                MarkStyle::Eave => {
+                    painter.line_segment([a, b], Stroke::new(1.6, theme::TEXT));
+                }
+                MarkStyle::Valley | MarkStyle::Drain => {
+                    painter.line_segment([a, b], Stroke::new(1.2, water));
+                }
+                MarkStyle::Arrow => {
+                    painter.line_segment([a, b], Stroke::new(1.0, theme::ACCENT));
+                }
+                MarkStyle::Hip | MarkStyle::Rake => {
+                    painter.line_segment([a, b], Stroke::new(1.2, theme::TEXT_2));
+                }
+            }
+        }
+    }
+
     // Repeating details (T-21).
     let detail_stroke = Stroke::new(1.0, theme::TEXT_2);
     for detail in &project.repeating_details {

@@ -1504,6 +1504,59 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "cobertura_livre",
+            title: "Telhado em polígono livre (planta de cobertura)",
+            description: "Telhados sobre qualquer contorno — em L, U, com pátios — pelo esqueleto reto (T-24): criar sobre 'pontos' ou um 'comodo', com inclinação padrão em %, beiral, altura do beiral e telha; cada aresta (índice na ordem dos pontos, depois os pátios) pode ter a sua inclinação ou ser oitão (aresta), o que dá meia-água, duas águas, quatro águas e combinações. O resultado traz cumeeiras, espigões, rincões (calhas) e empenas com alturas, a área de cada água, a área total de telhado e avisa quando uma água fica abaixo da inclinação mínima da telha. extrusao troca o esqueleto por um perfil extrudado (shed, arco em segmentos, dente de serra). condutor marca condutores; altura dá a altura do telhado num ponto; madeiramento dimensiona caibros, ripas e terças pela NBR 7190 usando a água de maior caimento. A planta de cobertura (beirais, linhas, setas de caimento) aparece no desenho e nas pranchas.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["criar", "info", "aresta", "patio", "extrusao", "condutor", "altura", "madeiramento", "remover"], "description": "O que fazer; padrão info." },
+                "id": integer("Id do telhado livre."),
+                "pontos": { "type": "array", "description": "criar: contorno na linha das paredes; patio: contorno do pátio. Lista de {x, y}." },
+                "comodo": integer("criar: usa o contorno deste cômodo."),
+                "patios": { "type": "array", "description": "criar: lista de pátios (cada um uma lista de pontos)." },
+                "inclinacao": number("criar: inclinação padrão em %; aresta: inclinação desta aresta."),
+                "beiral": number("criar: beiral em m (padrão 0,50)."),
+                "altura_beiral": number("criar: altura da linha do beiral em m (padrão 2,80)."),
+                "telha": string("criar: tipo de telha (ceramica, concreto, fibrocimento, metalica...)."),
+                "oitoes": { "type": "array", "items": { "type": "integer" }, "description": "criar: índices das arestas que são oitão." },
+                "indice": integer("aresta: índice da aresta."),
+                "oitao": boolean("aresta: a aresta vira oitão."),
+                "padrao": boolean("aresta: volta à inclinação padrão."),
+                "eixo_graus": number("extrusao: direção em que o perfil corre, graus a partir do eixo x."),
+                "perfil": { "type": "array", "description": "extrusao: [[distância através, altura acima do beiral], ...] em m, distâncias crescentes." },
+                "remover": boolean("extrusao: volta ao esqueleto."),
+                "x": number("condutor/altura: x do ponto."),
+                "y": number("condutor/altura: y do ponto."),
+                "remover_indice": integer("condutor: remove o condutor deste índice."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
+            name: "caimentos",
+            title: "Caimentos de laje para ralos",
+            description: "Caimentos automáticos de lajes, terraços e áreas impermeabilizadas para os ralos (T-24): criar sobre 'pontos' ou um 'comodo' com a lista de 'ralos', as 'aberturas' (shafts, claraboias) e o caimento mínimo (padrão 1 %, NBR 9575). Cada ralo recebe a área mais próxima dele; entre ralos sobem divisores (cumeeiras) na cota do contorno; de cada ralo saem rincões para os cantos que ele vê e, em volta das aberturas, pelo caminho mais curto. Os planos saem de uma triangulação de Delaunay restrita exata e cada ralo desce só o necessário para todos os planos caírem pelo menos o pedido. Informa o rebaixo de cada ralo, o contrapiso máximo, o volume de argamassa e — sem esconder — os cantos que não enxergam ralo, planos fracos e empoçamentos.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["criar", "info", "ralo", "abertura", "caimento", "remover"], "description": "O que fazer; padrão info." },
+                "id": integer("Id da laje com caimentos."),
+                "pontos": { "type": "array", "description": "criar: contorno da laje; abertura: contorno da abertura. Lista de {x, y}." },
+                "comodo": integer("criar: usa o contorno deste cômodo."),
+                "ralos": { "type": "array", "description": "criar: lista de pontos dos ralos." },
+                "aberturas": { "type": "array", "description": "criar: lista de aberturas (cada uma uma lista de pontos)." },
+                "cumeeiras": { "type": "array", "description": "criar: divisores extras, cada um um par de pontos." },
+                "caimento": number("criar/caimento: caimento mínimo em %."),
+                "contrapiso_min": number("criar: espessura mínima do contrapiso no ralo, m (padrão 0,02)."),
+                "nome": string("criar: nome da área."),
+                "planos": boolean("info: lista cada plano com as cotas dos cantos."),
+                "x": number("ralo: x do novo ralo."),
+                "y": number("ralo: y do novo ralo."),
+                "remover_indice": integer("ralo: remove o ralo deste índice."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "fachada_cortina",
             title: "Fachadas cortina (pele de vidro)",
             description: "Fachadas cortina procedurais (T-23): definir transforma uma parede numa grade de painéis e montantes, com regra vertical e horizontal (fixo: a cada N m; flexivel: partes iguais até N m; uniforme: N partes), seção dos montantes, montantes de canto onde duas fachadas cortina se encontram e junta (topo ou meia_esquadria). painel muda um painel (coluna, linha) para vidro, opaco, porta ou vazio; linha remove (ou restaura) uma linha da grade fundindo painéis. É um só elemento: quantitativos dá área de vidro, opaco, portas e metros de montantes (a alvenaria dela sai dos quantitativos de blocos); elevacao_svg desenha a fachada de frente.",
@@ -1794,7 +1847,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 80);
+        assert_eq!(tools.len(), 82);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -1875,7 +1928,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 80);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 82);
     }
 }
 

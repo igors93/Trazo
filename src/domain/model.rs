@@ -242,6 +242,14 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repeating_details: Vec<super::editing_aids::RepeatingDetail>,
 
+    /// Free-form roofs from the straight skeleton (T-24).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skeleton_roofs: Vec<super::roof::SkeletonRoof>,
+
+    /// Waterproofed slabs with falls to drains (T-24).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slab_falls: Vec<super::falls::SlabFalls>,
+
     /// Print sets for the publisher (T-20).
     #[serde(
         default,
@@ -350,6 +358,8 @@ impl Default for Project {
             publishing: super::publishing::Publishing::default(),
             pinned: Vec::new(),
             repeating_details: Vec::new(),
+            skeleton_roofs: Vec::new(),
+            slab_falls: Vec::new(),
             info: super::parameters::ProjectInformation::default(),
             next_id: 1,
         }

@@ -22,6 +22,7 @@ pub mod editing_aids;
 pub mod electrical;
 pub mod element;
 pub mod ergonomics;
+pub mod falls;
 pub mod finishes;
 pub mod fixtures;
 pub mod floors;

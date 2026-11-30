@@ -240,7 +240,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Quantitativo automático de área de vidro e metros lineares de perfis/montantes.
   - **Critério de pronto:** fachada envidraçada residencial/comercial com porta embutida é modelada, desenhada em planta/elevação/3D e quantificada sem gerar milhares de elementos soltos.
 
-- [ ] **T-24 · Telhados em Polígono Livre (*Straight Skeleton*), Pátios, Águas-Furtadas e Caimentos Automáticos para Ralos** *(Tamanho: L · Atende `#71`)*
+- [x] **T-24 · Telhados em Polígono Livre (*Straight Skeleton*), Pátios, Águas-Furtadas e Caimentos Automáticos para Ralos** *(Tamanho: L · Atende `#71`)*
   - **Ref. BIMCraft:** `crates/core/src/skeleton.rs`, `falls.rs`.
   - **O que implementar:**
     - Evoluir `src/domain/roof/` (que hoje cobre retângulos meia/duas/quatro águas) com algoritmo **Straight Skeleton** para gerar automaticamente cumeeiras, espigões e águas-furtadas (*valleys*) sobre **qualquer polígono em L, U ou com pátio interno**, permitindo inclinação individual ou oitão por aresta, além de telhados por extrusão.

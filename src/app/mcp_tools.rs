@@ -36,6 +36,7 @@ mod project_docs;
 mod protection;
 mod publishing;
 mod resources;
+mod roof_plan;
 mod rooms_walls;
 mod schedules;
 pub(in crate::app) use schedules::template_values;
@@ -291,6 +292,8 @@ impl FloorPlanApp {
             "edicao_avancada" => self.tool_editing_aids(args),
             "forma_parede" => self.tool_wall_shapes(args),
             "fachada_cortina" => self.tool_curtain(args),
+            "cobertura_livre" => self.tool_free_roof(args),
+            "caimentos" => self.tool_falls(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

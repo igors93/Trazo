@@ -7,6 +7,7 @@ mod analysis;
 mod marks;
 mod materials;
 mod sizing;
+pub mod skeleton;
 
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,7 @@ use crate::domain::geometry::Point;
 
 pub use materials::{TileKind, TimberClass, TimberSpecies, timber_design, timber_design_species};
 pub use sizing::{RoofElement, RoofElementResult, RoofReaction, RoofResult, RoofUpliftSummary};
+pub use skeleton::{MarkStyle, PlanMark, RoofLineKind, SkeletonRoof, arrow_marks, drain_marks};
 
 /// Roof geometry style (#114).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

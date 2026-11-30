@@ -1107,6 +1107,71 @@ fn scaled_sheet_svg_with_overlay(
         }
     }
 
+    // Free-form roof plans and slab falls (T-24).
+    {
+        use crate::domain::roof::MarkStyle;
+        let mut roof_marks = Vec::new();
+        if project.category_visible(LayerCategory::Structure) {
+            roof_marks.extend(project.skeleton_roof_marks());
+        }
+        if project.category_visible(LayerCategory::Plumbing) {
+            roof_marks.extend(project.falls_marks());
+        }
+        for mark in roof_marks {
+            let (x1, y1) = pt(mark.a);
+            let (x2, y2) = pt(mark.b);
+            let (color, width, dash, tag) = match mark.style {
+                MarkStyle::Eave => (
+                    wall_color.to_string(),
+                    doc_style.wall_pen_mm * 0.7,
+                    "",
+                    "beiral",
+                ),
+                MarkStyle::Wall => (
+                    wall_color.to_string(),
+                    doc_style.dimension_pen_mm,
+                    " stroke-dasharray=\"1.2 0.8\"",
+                    "parede-sob-beiral",
+                ),
+                MarkStyle::Hip => (
+                    wall_color.to_string(),
+                    doc_style.dimension_pen_mm * 1.4,
+                    "",
+                    "espigao",
+                ),
+                MarkStyle::Rake => (
+                    wall_color.to_string(),
+                    doc_style.dimension_pen_mm * 1.4,
+                    "",
+                    "empena",
+                ),
+                MarkStyle::Ridge => (
+                    wall_color.to_string(),
+                    doc_style.dimension_pen_mm * 1.6,
+                    " stroke-dasharray=\"4.0 1.2 0.8 1.2\"",
+                    "cumeeira",
+                ),
+                MarkStyle::Valley => (
+                    "#3d8fc7".to_owned(),
+                    doc_style.dimension_pen_mm * 1.4,
+                    "",
+                    "rincao",
+                ),
+                MarkStyle::Drain => ("#3d8fc7".to_owned(), doc_style.dimension_pen_mm, "", "ralo"),
+                MarkStyle::Arrow => (
+                    opening_color.to_string(),
+                    doc_style.dimension_pen_mm,
+                    "",
+                    "caimento",
+                ),
+            };
+            let _ = writeln!(
+                svg,
+                "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"{color}\" stroke-width=\"{width:.2}\"{dash} data-cobertura=\"{tag}\"/>"
+            );
+        }
+    }
+
     // Repeating details (T-21).
     for detail in &project.repeating_details {
         for (a, b) in detail.segments() {

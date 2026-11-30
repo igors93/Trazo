@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod cdt;
 mod polygon;
 pub use polygon::{interior_box, polygon_is_simple, polygon_perimeter, simplify_polygon};
 
