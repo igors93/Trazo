@@ -13,6 +13,9 @@ use crate::domain::{
     roof::{MarkStyle, PlanMark},
 };
 
+/// Triangles of each solid, by name.
+pub type NamedTriangles = Vec<(String, Vec<[P3; 3]>)>;
+
 /// Where a face-placed family sits.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "face", rename_all = "snake_case")]
@@ -334,7 +337,7 @@ impl Project {
     }
 
     /// World triangles of instance `id`, metres (x, y in plan, z up).
-    pub fn family_world_triangles(&self, id: u64) -> Result<Vec<(String, Vec<[P3; 3]>)>, String> {
+    pub fn family_world_triangles(&self, id: u64) -> Result<NamedTriangles, String> {
         let inst = self
             .family_instances
             .iter()

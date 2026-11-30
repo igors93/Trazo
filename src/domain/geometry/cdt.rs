@@ -478,9 +478,9 @@ pub fn triangulate(
     // Inside by parity of boundary edges crossed from the far outside.
     let mut depth: Vec<Option<u32>> = vec![None; mesh.tri.len()];
     let mut queue = VecDeque::new();
-    for t in 0..mesh.tri.len() {
+    for (t, slot) in depth.iter_mut().enumerate() {
         if !mesh.dead[t] && mesh.tri[t].iter().any(|v| *v < 3) {
-            depth[t] = Some(0);
+            *slot = Some(0);
             queue.push_back(t);
         }
     }

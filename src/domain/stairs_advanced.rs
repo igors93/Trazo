@@ -278,6 +278,10 @@ fn risers_for(rise: f64, fixed: Option<usize>) -> usize {
         .unwrap_or_else(|| (rise / 0.175).round().clamp(2.0, 40.0) as usize)
 }
 
+/// Inner edge, outer edge, riser params along both and which treads are
+/// winders.
+type Edges = (Vec<Point>, Vec<Point>, Vec<(f64, f64)>, Vec<bool>);
+
 /// Inner edge, outer edge and riser params of one storey.
 fn layout_edges(
     layout: &CirculationLayout,
@@ -286,7 +290,7 @@ fn layout_edges(
     treads: usize,
     walk: f64,
     narrow_min: f64,
-) -> Result<(Vec<Point>, Vec<Point>, Vec<(f64, f64)>, Vec<bool>), String> {
+) -> Result<Edges, String> {
     let w = width.max(0.6);
     let p = going.max(0.15);
     match layout {
@@ -1074,7 +1078,7 @@ mod tests {
             turn_after: None,
         });
         let plan = element.advanced_stair(&rules()).unwrap().unwrap();
-        assert_eq!(plan.treads.iter().filter(|t| t.winder).count() >= 6, true);
+        assert!(plan.treads.iter().filter(|t| t.winder).count() >= 6);
         let first = &plan.treads[0];
         assert!((first.narrow_m - first.wide_m).abs() < 1e-9);
     }

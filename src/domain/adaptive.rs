@@ -135,6 +135,7 @@ pub fn newell(points: &[P3]) -> P3 {
     n
 }
 
+#[allow(clippy::needless_range_loop)]
 /// Rotation (row-major 3×3) that best carries `from` onto `to` around their
 /// centroids: Horn's closed form with unit quaternions (the eigenvector of
 /// the largest eigenvalue of his 4×4 matrix, by Jacobi rotations).

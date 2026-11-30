@@ -84,7 +84,7 @@ impl ShapeSurface {
             let u = p.minus(a).cross(c.minus(a)) / det;
             let v = b.minus(a).cross(p.minus(a)) / det;
             (u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9)
-                .then(|| za + u * (zb - za) + v * (zc - za))
+                .then_some(za + u * (zb - za) + v * (zc - za))
         })
     }
 }

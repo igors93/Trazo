@@ -218,7 +218,7 @@ impl Project {
             name: new_name,
             legacy_kind: None,
             wall_ids,
-            hatch: room.hatch.clone(),
+            hatch: room.hatch,
             fill: None,
             finishes: room.finishes.clone(),
             frozen_outline: None,

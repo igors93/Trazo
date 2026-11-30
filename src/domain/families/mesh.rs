@@ -53,8 +53,11 @@ fn outward(mut tris: Vec<[P3; 3]>) -> Vec<[P3; 3]> {
     tris
 }
 
+/// The 2D profiles that cap a loft at its first and last ring.
+pub type Caps<'a> = Option<(&'a [[f64; 2]], &'a [[f64; 2]])>;
+
 /// A closed tube through `rings` (same vertex count), capped at both ends.
-pub fn loft(rings: &[Vec<P3>], cap_profile: Option<(&[[f64; 2]], &[[f64; 2]])>) -> Vec<[P3; 3]> {
+pub fn loft(rings: &[Vec<P3>], cap_profile: Caps<'_>) -> Vec<[P3; 3]> {
     let mut tris = Vec::new();
     if rings.len() < 2 {
         return tris;

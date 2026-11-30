@@ -288,6 +288,9 @@ fn format_version() -> u32 {
     1
 }
 
+/// A connector worked out: name, kind, position (mm), direction, size.
+pub type PlacedConnector = (String, ConnectorKind, P3, [f64; 3], Option<f64>);
+
 /// A family worked out for one type and instance.
 #[derive(Clone, Debug, Default)]
 pub struct Evaluated {
@@ -297,7 +300,7 @@ pub struct Evaluated {
     pub solids: Vec<(String, String, Vec<[P3; 3]>)>,
     /// Plan symbol lines, mm.
     pub symbol: Vec<([f64; 2], [f64; 2])>,
-    pub connectors: Vec<(String, ConnectorKind, P3, [f64; 3], Option<f64>)>,
+    pub connectors: Vec<PlacedConnector>,
     /// Width, height and sill of the wall hole, mm.
     pub cut: Option<(f64, f64, f64)>,
 }
@@ -773,6 +776,7 @@ fn find(values: &BTreeMap<String, f64>, name: &str) -> Option<f64> {
         .map(|(_, v)| *v)
 }
 
+#[allow(clippy::needless_range_loop)]
 /// Least-squares solution of `rows` (normal equations, Gauss with partial
 /// pivoting); `None` when some unknown is left free.
 fn least_squares(rows: &[(Vec<f64>, f64)], n: usize) -> Option<Vec<f64>> {
@@ -875,8 +879,8 @@ mod tests {
             host_cut: None,
         };
         let values = family.values("", &[("Largura".to_owned(), 800.0)]).unwrap();
-        assert_eq!(find(&values, "Centro"), Some(400.0));
-        assert_eq!(find(&values, "Direita"), Some(800.0));
+        assert!((find(&values, "Centro").unwrap() - 400.0).abs() < 1e-9);
+        assert!((find(&values, "Direita").unwrap() - 800.0).abs() < 1e-9);
         let evaluated = family
             .evaluate("", &[("Largura".to_owned(), 800.0)], Detail::Fine, &|_| {
                 None

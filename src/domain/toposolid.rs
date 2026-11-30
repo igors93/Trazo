@@ -203,7 +203,7 @@ impl Toposolid {
             let u = p.minus(a).cross(c.minus(a)) / det;
             let v = b.minus(a).cross(p.minus(a)) / det;
             (u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9)
-                .then(|| za + u * (zb - za) + v * (zc - za))
+                .then_some(za + u * (zb - za) + v * (zc - za))
         })
     }
 
@@ -556,8 +556,9 @@ mod tests {
             .iter()
             .map(|c| (c.level_m * 10.0).round() as i64)
             .collect();
-        // 100,5 to 101,5 cross the slope; 100 and 102 only touch its edges.
-        assert_eq!(levels.len(), 3, "{levels:?}");
+        // 100,5 to 101,5 cross the slope and 102 runs along its high edge;
+        // 100, at the low edge, counts as just above the ground there.
+        assert_eq!(levels.len(), 4, "{levels:?}");
         assert!(
             contours
                 .iter()

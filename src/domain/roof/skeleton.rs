@@ -853,19 +853,18 @@ impl SkeletonRoof {
         if !(1.5..=30.0).contains(&self.eave_m) {
             return Err("A altura do beiral deve ficar entre 1,50 e 30 m.".to_owned());
         }
-        if let Some(extrusion) = &self.extrusion {
-            if extrusion.profile.len() < 2
+        if let Some(extrusion) = &self.extrusion
+            && (extrusion.profile.len() < 2
                 || extrusion.profile.windows(2).any(|w| w[1].0 <= w[0].0)
                 || extrusion
                     .profile
                     .iter()
-                    .any(|(d, z)| !d.is_finite() || !z.is_finite() || *z < 0.0)
-            {
-                return Err(
-                    "O perfil extrudado precisa de 2 ou mais pontos com distâncias crescentes e alturas ≥ 0."
-                        .to_owned(),
-                );
-            }
+                    .any(|(d, z)| !d.is_finite() || !z.is_finite() || *z < 0.0))
+        {
+            return Err(
+                "O perfil extrudado precisa de 2 ou mais pontos com distâncias crescentes e alturas ≥ 0."
+                    .to_owned(),
+            );
         }
         Ok(())
     }
