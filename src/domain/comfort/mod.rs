@@ -3,9 +3,11 @@
 //! - `#131` Thermal performance — NBR 15575 simplified method & NBR 15220 (`thermal`)
 //! - `#132` Natural lighting and ventilation ratios per room (`daylight`)
 //! - `#133` Acoustic estimate of walls and floors — NBR 15575-3 / 15575-4 (`acoustic`)
+//! - `#134` Residential energy use estimate & photovoltaic offset (`energy`)
 
 pub mod acoustic;
 pub mod daylight;
+pub mod energy;
 pub mod solar;
 pub mod thermal;
 
@@ -13,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use acoustic::AcousticSettings;
 use daylight::DaylightSettings;
+use energy::EnergySettings;
 use solar::SolarSettings;
 use thermal::ThermalSettings;
 
@@ -32,6 +35,9 @@ pub struct ComfortSettings {
     /// NBR 15575-3 / 15575-4 acoustic estimate settings (#133).
     #[serde(default, skip_serializing_if = "AcousticSettings::is_default")]
     pub acoustic: AcousticSettings,
+    /// Residential energy consumption & PV offset settings (#134).
+    #[serde(default, skip_serializing_if = "EnergySettings::is_default")]
+    pub energy: EnergySettings,
 }
 
 impl ComfortSettings {
@@ -40,5 +46,6 @@ impl ComfortSettings {
             && self.thermal.is_default()
             && self.daylight.is_default()
             && self.acoustic.is_default()
+            && self.energy.is_default()
     }
 }

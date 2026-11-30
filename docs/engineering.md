@@ -569,6 +569,10 @@ Checked for #132 by `every_room_computes_lighting_ventilation_ratios_and_cross_v
 
 Checked for #133 by `facade_window_reduces_composite_insulation_and_acoustic_glazing_recovers_class_iii`, `floating_screed_and_acoustic_ceiling_improve_floor_to_superior_nbr_15575`, `thermoacoustic_double_wall_beats_standard_hollow_masonry` and `mcp_desempenho_acustico_evaluates_walls_and_floors`.
 
+| Energy use & PV offset (#134) | Bottom-up 12-month residential model across four end uses: appliances (detected from plan `FixtureKind` & extra TUEs + PROCEL residential baseline), lighting (from #125 Lumen Method watts × room-class daily hours × Southern Hemisphere daylight seasonality), water heating (synced with #119 `Heater`: electric shower power × ZB cold-water seasonal factor; gas LPG `Q/(η·12.8 kWh/kg)` & P13 cylinders; solar thermal fraction from monthly HSP + electric backup) and inverter split HVAC modulated by NBR 15220 ZB 1–8 cooling season. Runs a 2-year steady-state ANEEL REN 1000 / Lei 14.300 credit-banking balance against #126 12-month PV generation and availability fee (`30/50/100 kWh/month`), reporting PV offset %, BRL savings, EUI (`kWh/(m²·year)`) and avoided CO₂ (`0.075 kg CO₂/kWh`, MCTI SIN) | PROCEL/EPE · INPE/CRESESB · ANEEL REN 1000 · Lei 14.300 · MCTI |
+
+Checked for #134 by `energy_estimate_breaks_down_appliances_lighting_water_heating_and_pv_offset`, `adding_ac_increases_summer_hvac_consumption_in_hot_zones` and `mcp_estimativa_energia_returns_12_month_balance_and_pv_offset`.
+
 ## Construction quantities
 
 `construction_takeoff` (active floor), `construction_takeoff_all_floors` and `construction_takeoff_with_options` (`src/domain/quantities.rs`) consolidate the construction takeoff for the active floor or across every floor in the project:

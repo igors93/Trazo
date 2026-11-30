@@ -3,6 +3,7 @@
 //! - `desempenho_termico` (#131): NBR 15575 simplified thermal performance by bioclimatic zone.
 //! - `iluminacao_ventilacao` (#132): per-room natural lighting and ventilation ratios.
 //! - `desempenho_acustico` (#133): NBR 15575-3 / 15575-4 acoustic estimate of walls and floors.
+//! - `estimativa_energia` (#134): residential energy use estimate and PV offset.
 
 use serde_json::{Value, json};
 
@@ -18,6 +19,7 @@ use crate::{
             DaylightVentilationReport, RoomDaylightVentilation, daylight_csv,
             daylight_ventilation_report,
         },
+        energy::{EnergyReport, EnergySettings, UsageProfile, energy_csv, energy_report},
         solar::{
             SolarSettings, SolarStudyReport, cardinal_direction, format_date_short, format_hour,
             solar_study_at, solar_study_report,
@@ -391,6 +393,159 @@ impl FloorPlanApp {
             )),
         }
     }
+
+    pub(in crate::app::mcp_tools) fn tool_energy_estimate(
+        &mut self,
+        args: &Value,
+    ) -> Result<ToolOutput, String> {
+        let action = text(args, "acao")
+            .unwrap_or_else(|| "consultar".to_owned())
+            .to_lowercase();
+
+        match action.as_str() {
+            "consultar" | "info" => {
+                let report = energy_report(&self.project);
+                let data = energy_report_json(&report);
+                let summary = format!(
+                    "Estimativa energética ({}, ZB {}, {} moradores): {:.0} kWh/mês ({:.0} kWh/ano, EUI {:.1} kWh/m²·ano · faixa {}). Compensação FV: {:.0}% (economia R$ {:.0}/ano).",
+                    report.city_label,
+                    report.bioclimatic_zone,
+                    report.residents,
+                    report.mean_monthly_consumption_kwh,
+                    report.annual_consumption_kwh,
+                    report.eui_kwh_m2_year,
+                    report.efficiency_band,
+                    report.pv_offset_pct,
+                    report.annual_savings_brl,
+                );
+                Ok(ToolOutput::ok(summary).with_structured(data))
+            }
+            "csv" => {
+                let report = energy_report(&self.project);
+                Ok(ToolOutput::ok("CSV do balanço energético anual gerado.")
+                    .with_structured(json!({ "csv": energy_csv(&report) })))
+            }
+            "configurar" | "definir" => {
+                let next = apply_energy_args(self.project.comfort.energy, args)?;
+                self.apply_change(None, |project| {
+                    project.comfort.energy = next;
+                    let report = energy_report(project);
+                    let data = energy_report_json(&report);
+                    Ok(Change::new(format!(
+                        "Parâmetros de consumo energético atualizados: {:.0} kWh/mês, compensação FV {:.0}%, economia R$ {:.0}/ano.",
+                        report.mean_monthly_consumption_kwh,
+                        report.pv_offset_pct,
+                        report.annual_savings_brl,
+                    ))
+                    .data(data))
+                })
+            }
+            other => Err(format!(
+                "Ação energética desconhecida '{other}'. Use 'consultar', 'configurar' ou 'csv'."
+            )),
+        }
+    }
+}
+
+fn apply_energy_args(base: EnergySettings, args: &Value) -> Result<EnergySettings, String> {
+    let mut next = base;
+    if let Some(raw) = text(args, "perfil") {
+        next.profile = UsageProfile::parse(&raw).ok_or_else(|| {
+            format!("Perfil desconhecido '{raw}'. Use economico, padrao ou intenso.")
+        })?;
+    }
+    if let Some(r) = number(args, "moradores")? {
+        next.residents_override = Some(r.round().clamp(1.0, 20.0) as u32);
+    } else if flag(args, "moradores_automatico") {
+        next.residents_override = None;
+    }
+    if let Some(min) = number(args, "minutos_banho")? {
+        next.shower_minutes_per_person_day = min;
+    }
+    if let Some(ac) = number(args, "ar_condicionado_unidades")? {
+        next.ac_units = ac.round().clamp(0.0, 12.0) as u32;
+    }
+    if let Some(h) = number(args, "ar_condicionado_horas")? {
+        next.ac_hours_per_day = h;
+    }
+    if let Some(t) = number(args, "tarifa_brl_kwh")? {
+        next.tariff_brl_kwh = t;
+    }
+    if let Some(g) = number(args, "preco_gas_p13_brl")? {
+        next.lpg_price_brl_per_13kg = g;
+    }
+    if let Some(pv) = args.get("incluir_fotovoltaico").and_then(Value::as_bool) {
+        next.include_pv_offset = pv;
+    }
+    Ok(next.sanitized())
+}
+
+fn energy_report_json(report: &EnergyReport) -> Value {
+    json!({
+        "cidade": report.city_label,
+        "zona_bioclimatica": report.bioclimatic_zone,
+        "moradores": report.residents,
+        "area_piso_m2": round(report.floor_area_m2),
+        "aquecedor_agua": report.heater.key(),
+        "perfil": report.profile.key(),
+        "tarifa_brl_kwh": round(report.tariff_brl_kwh),
+        "custo_disponibilidade_kwh_mes": round(report.availability_cost_kwh_month),
+        "consumo_anual_kwh": {
+            "eletrodomesticos": round(report.annual_appliances_kwh),
+            "iluminacao": round(report.annual_lighting_kwh),
+            "aquecimento_agua": round(report.annual_water_heating_kwh),
+            "climatizacao": round(report.annual_hvac_kwh),
+            "total": round(report.annual_consumption_kwh),
+            "media_mensal": round(report.mean_monthly_consumption_kwh),
+        },
+        "glp": {
+            "kg_mes": round(report.monthly_lpg_kg),
+            "botijoes_p13_mes": round(report.monthly_lpg_cylinders_p13),
+            "custo_anual_brl": round(report.annual_lpg_cost_brl),
+        },
+        "fotovoltaico": {
+            "incluido": report.include_pv_offset,
+            "ativo_na_eletrica": report.pv_enabled_in_electrical,
+            "kwp": round(report.pv_installed_kwp),
+            "modulos": report.pv_modules,
+            "limitado_pelo_telhado": report.pv_roof_limited,
+            "geracao_anual_kwh": round(report.annual_pv_generation_kwh),
+            "compensacao_anual_kwh": round(report.annual_pv_offset_kwh),
+            "compensacao_pct": round(report.pv_offset_pct),
+            "faturado_anual_com_fv_kwh": round(report.annual_billed_kwh_with_pv),
+        },
+        "financeiro_e_ambiental": {
+            "conta_anual_sem_fv_brl": round(report.annual_bill_without_pv_brl),
+            "conta_anual_com_fv_brl": round(report.annual_bill_with_pv_brl),
+            "economia_anual_brl": round(report.annual_savings_brl),
+            "co2_evitado_kg_ano": round(report.avoided_co2_kg_year),
+            "eui_kwh_m2_ano": round(report.eui_kwh_m2_year),
+            "eui_liquido_kwh_m2_ano": round(report.net_eui_kwh_m2_year),
+            "faixa_eficiencia": report.efficiency_band,
+        },
+        "itens": report.items.iter().map(|i| json!({
+            "categoria": i.category,
+            "nome": i.name,
+            "quantidade": i.quantity,
+            "kwh_mes": round(i.monthly_kwh),
+            "kwh_ano": round(i.annual_kwh),
+            "origem": i.source,
+        })).collect::<Vec<_>>(),
+        "meses": report.months.iter().map(|m| json!({
+            "mes": m.month,
+            "consumo_kwh": round(m.total_consumption_kwh),
+            "eletrodomesticos_kwh": round(m.appliances_kwh),
+            "iluminacao_kwh": round(m.lighting_kwh),
+            "agua_quente_kwh": round(m.water_heating_kwh),
+            "climatizacao_kwh": round(m.hvac_kwh),
+            "geracao_fv_kwh": round(m.pv_generation_kwh),
+            "creditos_usados_kwh": round(m.credits_used_kwh),
+            "faturado_kwh": round(m.net_billed_kwh),
+            "conta_sem_fv_brl": round(m.bill_without_pv_brl),
+            "conta_com_fv_brl": round(m.bill_with_pv_brl),
+        })).collect::<Vec<_>>(),
+        "notas": report.notes,
+    })
 }
 
 fn apply_acoustic_args(base: AcousticSettings, args: &Value) -> Result<AcousticSettings, String> {
@@ -738,5 +893,40 @@ mod tests {
         assert_eq!(data["aprovado_geral"], true);
         assert!(!data["paredes"].as_array().unwrap().is_empty());
         assert!(data["pisos"][0]["lntw_db"].as_f64().unwrap() <= 60.0);
+    }
+
+    #[test]
+    fn mcp_estimativa_energia_returns_12_month_balance_and_pv_offset() {
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        app.run_mcp_tool(
+            "local_clima",
+            &json!({ "acao": "aplicar_cidade", "cidade": "sao_paulo_sp" }),
+        );
+        app.run_mcp_tool(
+            "criar_comodo",
+            &json!({ "nome": "Sala", "x": 0.0, "y": 0.0, "largura": 5.0, "comprimento": 4.0 }),
+        );
+        app.run_mcp_tool(
+            "criar_comodo",
+            &json!({ "nome": "Quarto", "x": 5.0, "y": 0.0, "largura": 3.5, "comprimento": 4.0 }),
+        );
+        let res = app.run_mcp_tool(
+            "estimativa_energia",
+            &json!({
+                "acao": "configurar",
+                "perfil": "padrao",
+                "moradores": 4,
+                "ar_condicionado_unidades": 1,
+                "tarifa_brl_kwh": 0.90,
+                "incluir_fotovoltaico": true
+            }),
+        );
+        assert!(!res.is_error, "{}", res.text);
+        let data = res.structured.unwrap();
+        assert_eq!(data["moradores"], 4);
+        assert_eq!(data["meses"].as_array().unwrap().len(), 12);
+        assert!(data["consumo_anual_kwh"]["total"].as_f64().unwrap() > 2000.0);
+        assert!(data["fotovoltaico"]["compensacao_pct"].as_f64().unwrap() > 40.0);
+        assert!(data["financeiro_e_ambiental"]["economia_anual_brl"].as_f64().unwrap() > 500.0);
     }
 }

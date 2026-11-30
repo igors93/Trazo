@@ -316,6 +316,7 @@ impl FloorPlanApp {
             "desempenho_termico" => self.tool_thermal_performance(args),
             "iluminacao_ventilacao" => self.tool_daylight_ventilation(args),
             "desempenho_acustico" => self.tool_acoustic_estimate(args),
+            "estimativa_energia" => self.tool_energy_estimate(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

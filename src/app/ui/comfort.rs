@@ -3,8 +3,9 @@
 //! - Tab 1: Thermal performance — NBR 15575 simplified method & NBR 15220 (#131)
 //! - Tab 2: Natural lighting and ventilation ratios per room (#132)
 //! - Tab 3: Acoustic estimate of walls and floors — NBR 15575-3 / 15575-4 (#133)
+//! - Tab 4: Residential energy use estimate & photovoltaic offset (#134)
 
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, RichText, Sense, Stroke, Ui, Vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 
 use super::super::{DocDialog, FloorPlanApp, theme::*};
 use super::widgets::{secondary_button, toggle_pill};
@@ -15,6 +16,7 @@ use crate::domain::{
             NoiseClass, acoustic_report,
         },
         daylight::{RoomDaylightVentilation, daylight_ventilation_report},
+        energy::{EnergyReport, EnergySettings, UsageProfile, energy_report},
         solar::{
             SolarSettings, SolarStudyReport, SunPathCurve, cardinal_direction, days_in_month,
             format_date_short, format_hour, solar_study_report,
@@ -23,14 +25,16 @@ use crate::domain::{
             RoofCeilingKind, RoofInsulationKind, ThermalSettings, thermal_report,
         },
     },
+    plumbing::Heater,
     verdict::Light,
 };
 
-const TAB_NAMES: [&str; 4] = [
+const TAB_NAMES: [&str; 5] = [
     "Sol e sombras",
     "Térmico (NBR 15575)",
     "Iluminação e ventilação",
     "Acústico (NBR 15575)",
+    "Energia e solar FV",
 ];
 
 const MONTH_NAMES: [&str; 12] = [
@@ -90,7 +94,8 @@ impl FloorPlanApp {
                     0 => self.comfort_solar_tab(ui),
                     1 => self.comfort_thermal_tab(ui),
                     2 => self.comfort_daylight_tab(ui, &mut open_dialog),
-                    _ => self.comfort_acoustic_tab(ui),
+                    3 => self.comfort_acoustic_tab(ui),
+                    _ => self.comfort_energy_tab(ui, &mut open_dialog),
                 }
             });
 
@@ -1025,6 +1030,333 @@ impl FloorPlanApp {
             }
         });
     }
+
+    fn comfort_energy_tab(&mut self, ui: &mut Ui, open_dialog: &mut Option<DocDialog>) {
+        let before = self.project.comfort.energy;
+        let mut settings: EnergySettings = before;
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Perfil de uso:").font(strong(12.0)));
+            egui::ComboBox::from_id_salt("energy_profile")
+                .selected_text(settings.profile.label())
+                .show_ui(ui, |ui| {
+                    for p in UsageProfile::ALL {
+                        ui.selectable_value(&mut settings.profile, p, p.label());
+                    }
+                });
+
+            let mut manual_res = settings.residents_override.is_some();
+            if ui.checkbox(&mut manual_res, "Moradores:").changed() {
+                settings.residents_override = if manual_res { Some(4) } else { None };
+            }
+            if let Some(ref mut r) = settings.residents_override {
+                ui.add(egui::DragValue::new(r).range(1..=20));
+            }
+
+            ui.label("Banho/pessoa:");
+            ui.add(
+                egui::DragValue::new(&mut settings.shower_minutes_per_person_day)
+                    .speed(1.0)
+                    .range(2.0..=30.0)
+                    .suffix(" min/dia"),
+            );
+        });
+
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Ar-condicionado (un.):");
+            ui.add(egui::DragValue::new(&mut settings.ac_units).range(0..=12));
+            if settings.ac_units > 0 {
+                ui.label("Uso:");
+                ui.add(
+                    egui::DragValue::new(&mut settings.ac_hours_per_day)
+                        .speed(0.5)
+                        .range(0.5..=24.0)
+                        .suffix(" h/dia"),
+                );
+            }
+            ui.label("Tarifa:");
+            ui.add(
+                egui::DragValue::new(&mut settings.tariff_brl_kwh)
+                    .speed(0.01)
+                    .range(0.20..=4.00)
+                    .prefix("R$ ")
+                    .suffix("/kWh"),
+            );
+            ui.checkbox(&mut settings.include_pv_offset, "Compensação fotovoltaica");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if secondary_button(ui, "Solar FV (#126)").clicked() {
+                    *open_dialog = Some(DocDialog::Electrical);
+                }
+            });
+        });
+
+        let sanitized = settings.sanitized();
+        if sanitized != before {
+            let previous = self.project.clone();
+            self.project.comfort.energy = sanitized;
+            self.record_change(previous);
+        }
+
+        let report = energy_report(&self.project);
+        ui.add_space(6.0);
+        ui.separator();
+
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            // Headline KPIs.
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "Consumo estimado: {:.0} kWh/mês ({:.0} kWh/ano) · {} moradores · {:.1} m² · EUI {:.1} kWh/m²·ano [Faixa {}]",
+                        report.mean_monthly_consumption_kwh,
+                        report.annual_consumption_kwh,
+                        report.residents,
+                        report.floor_area_m2,
+                        report.eui_kwh_m2_year,
+                        report.efficiency_band,
+                    ))
+                    .font(strong(12.0)),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                if report.include_pv_offset {
+                    ui.label(
+                        RichText::new(format!(
+                            "Fotovoltaico ({:.2} kWp, {} módulos): gera {:.0} kWh/ano · compensa {:.0}% · conta R$ {:.0}/mês → R$ {:.0}/mês (economia R$ {:.0}/ano · {:.0} kg CO₂/ano evitados)",
+                            report.pv_installed_kwp,
+                            report.pv_modules,
+                            report.annual_pv_generation_kwh,
+                            report.pv_offset_pct,
+                            report.annual_bill_without_pv_brl / 12.0,
+                            report.annual_bill_with_pv_brl / 12.0,
+                            report.annual_savings_brl,
+                            report.avoided_co2_kg_year,
+                        ))
+                        .size(11.5)
+                        .color(Color32::from_rgb(27, 94, 32)),
+                    );
+                } else {
+                    ui.label(
+                        RichText::new(format!(
+                            "Conta estimada sem fotovoltaico: R$ {:.0}/mês (R$ {:.0}/ano).",
+                            report.annual_bill_without_pv_brl / 12.0,
+                            report.annual_bill_without_pv_brl,
+                        ))
+                        .size(11.5),
+                    );
+                }
+            });
+            if report.heater == Heater::Gas {
+                ui.label(
+                    RichText::new(format!(
+                        "Gás GLP (aquecimento de água): {:.1} kg/mês ≈ {:.2} botijão P13/mês (R$ {:.0}/ano).",
+                        report.monthly_lpg_kg,
+                        report.monthly_lpg_cylinders_p13,
+                        report.annual_lpg_cost_brl,
+                    ))
+                    .size(11.5)
+                    .color(WARNING),
+                );
+            }
+
+            ui.add_space(6.0);
+            paint_energy_breakdown_bar(ui, &report);
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new("Balanço mensal (12 meses): Consumo vs Geração Fotovoltaica (kWh)")
+                    .font(strong(12.0)),
+            );
+            paint_monthly_energy_chart(ui, &report);
+
+            ui.add_space(8.0);
+            ui.label(RichText::new("Detalhamento por uso final").font(strong(12.0)));
+            egui::Grid::new("comfort_energy_items_grid")
+                .striped(true)
+                .min_col_width(72.0)
+                .show(ui, |ui| {
+                    for h in ["Categoria", "Item", "Qtd.", "kWh/mês", "kWh/ano", "Origem"] {
+                        ui.label(RichText::new(h).font(strong(11.0)));
+                    }
+                    ui.end_row();
+                    for item in &report.items {
+                        ui.label(&item.category);
+                        ui.label(&item.name);
+                        ui.label(format!("{}", item.quantity));
+                        ui.label(format!("{:.1}", item.monthly_kwh));
+                        ui.label(format!("{:.0}", item.annual_kwh));
+                        ui.label(RichText::new(&item.source).size(10.5).color(TEXT_2));
+                        ui.end_row();
+                    }
+                });
+
+            if !report.notes.is_empty() {
+                ui.add_space(6.0);
+                for n in &report.notes {
+                    ui.label(RichText::new(format!("• {n}")).size(11.0).color(TEXT_2));
+                }
+            }
+        });
+    }
+}
+
+/// Paints a horizontal stacked bar of the 4 energy end-use shares.
+fn paint_energy_breakdown_bar(ui: &mut Ui, report: &EnergyReport) {
+    let total = report.annual_consumption_kwh.max(1.0);
+    let slices = [
+        (
+            "Eletrodomésticos",
+            report.annual_appliances_kwh,
+            Color32::from_rgb(37, 99, 235),
+        ),
+        (
+            "Iluminação",
+            report.annual_lighting_kwh,
+            Color32::from_rgb(245, 158, 11),
+        ),
+        (
+            "Água quente",
+            report.annual_water_heating_kwh,
+            Color32::from_rgb(220, 38, 38),
+        ),
+        (
+            "Climatização",
+            report.annual_hvac_kwh,
+            Color32::from_rgb(13, 148, 136),
+        ),
+    ];
+
+    let bar_w = (ui.available_width() - 8.0).clamp(240.0, 780.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(bar_w, 22.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    let mut x = rect.left();
+    for (_, val, color) in &slices {
+        if *val <= 0.5 {
+            continue;
+        }
+        let w = (val / total) as f32 * rect.width();
+        let seg = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(w, rect.height()));
+        painter.rect_filled(seg, 0.0, *color);
+        if w >= 42.0 {
+            painter.text(
+                seg.center(),
+                Align2::CENTER_CENTER,
+                format!("{:.0}%", val / total * 100.0),
+                FontId::proportional(10.0),
+                Color32::WHITE,
+            );
+        }
+        x += w;
+    }
+    painter.rect_stroke(
+        rect,
+        2.0,
+        Stroke::new(0.8, BORDER),
+        egui::StrokeKind::Inside,
+    );
+
+    ui.horizontal_wrapped(|ui| {
+        for (lbl, val, color) in &slices {
+            if *val <= 0.5 {
+                continue;
+            }
+            ui.label(
+                RichText::new(format!(
+                    "■ {lbl}: {:.0} kWh/mês ({:.0}%)",
+                    val / 12.0,
+                    val / total * 100.0
+                ))
+                .size(11.0)
+                .color(*color),
+            );
+        }
+    });
+}
+
+/// Paints a 12-month dual-bar chart of consumption vs PV generation (kWh).
+fn paint_monthly_energy_chart(ui: &mut Ui, report: &EnergyReport) {
+    let w = (ui.available_width() - 8.0).clamp(320.0, 780.0);
+    let h = 148.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 4.0, Color32::from_rgb(248, 250, 252));
+    painter.rect_stroke(
+        rect,
+        4.0,
+        Stroke::new(1.0, BORDER),
+        egui::StrokeKind::Inside,
+    );
+
+    let max_val = report
+        .months
+        .iter()
+        .map(|m| m.total_consumption_kwh.max(m.pv_generation_kwh))
+        .fold(50.0_f64, f64::max)
+        * 1.12;
+
+    let pad_l = 40.0;
+    let pad_r = 10.0;
+    let pad_t = 14.0;
+    let pad_b = 22.0;
+    let plot = Rect::from_min_max(
+        Pos2::new(rect.left() + pad_l, rect.top() + pad_t),
+        Pos2::new(rect.right() - pad_r, rect.bottom() - pad_b),
+    );
+
+    // Baseline and midpoint horizontal guides.
+    for frac in [0.0_f32, 0.5, 1.0] {
+        let y = plot.bottom() - frac * plot.height();
+        painter.line_segment(
+            [Pos2::new(plot.left(), y), Pos2::new(plot.right(), y)],
+            Stroke::new(0.6, Color32::from_rgb(203, 213, 225)),
+        );
+        painter.text(
+            Pos2::new(plot.left() - 4.0, y),
+            Align2::RIGHT_CENTER,
+            format!("{:.0}", max_val * f64::from(frac)),
+            FontId::proportional(9.0),
+            FAINT,
+        );
+    }
+
+    let n = report.months.len().max(1) as f32;
+    let slot_w = plot.width() / n;
+    let bar_w = (slot_w * 0.34).clamp(4.0, 18.0);
+    for (i, m) in report.months.iter().enumerate() {
+        let cx = plot.left() + (i as f32 + 0.5) * slot_w;
+        let cons_h = (m.total_consumption_kwh / max_val) as f32 * plot.height();
+        let pv_h = (m.pv_generation_kwh / max_val) as f32 * plot.height();
+
+        let cons_rect = Rect::from_min_max(
+            Pos2::new(cx - bar_w - 1.0, plot.bottom() - cons_h),
+            Pos2::new(cx - 1.0, plot.bottom()),
+        );
+        painter.rect_filled(cons_rect, 1.5, Color32::from_rgb(59, 130, 246));
+
+        if report.include_pv_offset && pv_h > 0.5 {
+            let pv_rect = Rect::from_min_max(
+                Pos2::new(cx + 1.0, plot.bottom() - pv_h),
+                Pos2::new(cx + bar_w + 1.0, plot.bottom()),
+            );
+            painter.rect_filled(pv_rect, 1.5, Color32::from_rgb(34, 197, 94));
+        }
+
+        painter.text(
+            Pos2::new(cx, plot.bottom() + 10.0),
+            Align2::CENTER_CENTER,
+            &m.month,
+            FontId::proportional(9.5),
+            TEXT_2,
+        );
+    }
+
+    // Legend top-right inside plot.
+    painter.text(
+        Pos2::new(plot.right() - 4.0, rect.top() + 7.0),
+        Align2::RIGHT_CENTER,
+        "■ Consumo (azul)   ■ Geração FV (verde)",
+        FontId::proportional(9.5),
+        TEXT_2,
+    );
 }
 
 fn light_color(light: Light) -> Color32 {

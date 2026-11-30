@@ -1504,6 +1504,26 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "estimativa_energia",
+            title: "Estimativa de consumo energético e compensação FV",
+            description: "Estimativa mensal e anual de energia residencial (#134): detalha eletrodomésticos (detectados dos móveis/TUEs da planta + base PROCEL), iluminação (integrada ao Método dos Lúmens #125), aquecimento de água (chuveiro elétrico, aquecedor a gás com kg/botijões P13 ou aquecedor solar #119) e climatização (ar-condicionado sazonal por zona bioclimática), com balanço de 12 meses contra a geração fotovoltaica (#126), banco de créditos ANEEL, custo de disponibilidade, economia estimada em R$/ano, EUI (kWh/m²·ano) e CO₂ evitado.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["consultar", "configurar", "csv"], "description": "consultar calcula o balanço energético; configurar ajusta perfil, moradores, ar-condicionado e tarifa; csv gera tabela mensal CSV." },
+                "perfil": { "type": "string", "enum": ["economico", "padrao", "intenso"], "description": "Perfil de consumo residencial." },
+                "moradores": integer("Número de moradores (1 a 20)."),
+                "moradores_automatico": boolean("Volta a estimar moradores pela hidráulica/quartos."),
+                "minutos_banho": number("Minutos de banho quente por pessoa por dia (2 a 30)."),
+                "ar_condicionado_unidades": integer("Número de aparelhos de ar-condicionado inverter (0 a 12)."),
+                "ar_condicionado_horas": number("Horas médias diárias de uso do ar-condicionado na estação quente (0,5 a 24)."),
+                "tarifa_brl_kwh": number("Tarifa de energia elétrica em R$/kWh (padrão 0,85)."),
+                "preco_gas_p13_brl": number("Preço do botijão P13 (13 kg) em R$ para aquecimento a gás."),
+                "incluir_fotovoltaico": boolean("Inclui ou omite a compensação fotovoltaica no balanço."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "desempenho_acustico",
             title: "Estimativa acústica (NBR 15575)",
             description: "Estimativa preliminar de desempenho acústico de paredes, fachadas e pisos/lajes segundo a ABNT NBR 15575-3 e 15575-4 (#133). Calcula massa superficial, isolamento aéreo R_w da parede e composto com aberturas (ISO 12354-3), D_2m,nT,w por Classe de Ruído (I/II/III), e nos pisos o isolamento aéreo D_nT,w (≥ 45/50/55 dB) e ruído de impacto L'_nT,w (≤ 80/65/55 dB) conforme tipo de laje, contrapiso flutuante e forro acústico.",
@@ -2126,7 +2146,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 97);
+        assert_eq!(tools.len(), 98);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2207,7 +2227,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 97);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 98);
     }
 }
 

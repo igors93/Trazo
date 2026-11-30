@@ -52,3 +52,15 @@ Registro de bugs, inconsistências e pontos para análise mais profunda encontra
 - **Descrição:** A detecção de parede externa usava apenas `project.rooms.iter().filter(|r| r.wall_ids.contains(&opening.wall_id)).count() > 1`. Quando dois ambientes lado a lado (ex.: Quarto 1 e Quarto 2) compartilhavam uma mesma parede externa contínua, `room_refs` resultava em `2`, descartando **todas** as janelas externas daquela parede como se fosse divisória interna; além disso, a posição `opening.position` ao longo da parede não era verificada geometricamente contra o polígono de cada cômodo.
 - **Correção aplicada:** Substituído em #132 por `comfort::daylight::room_window_areas_for_code`, que testa geometricamente ambos os lados normais da abertura (`±(espessura/2 + 0,15 m)`) contra `project.room_at(...)`, atribuindo cada janela apenas ao cômodo ao qual pertence e reconhecendo também aberturas voltadas para varandas/sacadas abertas.
 - **Status:** Corrigido em #132 (registrado para histórico e auditoria).
+
+---
+
+## BUG-005 — Cálculo luminotécnico (`lighting.rs`) ignora pé-direito do pavimento ativo em projetos multipavimentos
+
+- **Severidade:** Baixa / Média
+- **Localização:** `src/domain/electrical/lighting.rs:314`
+- **Descoberto em:** Item #134 (Integração da iluminação na estimativa energética)
+- **Descrição:** Em `lighting_report(project)`, a altura de montagem das luminárias é calculada como `let hm = (project.wall_height - settings.work_plane_m).max(0.5);`, usando sempre o campo raiz `project.wall_height` em vez do pé-direito do pavimento ativo (`project.active_floor().map(|f| f.ceiling_height_m)`) ou da altura média das paredes do cômodo (como já faz `codes::checks::room_ceiling_height_m`).
+- **Impacto:** Em sobrados ou projetos onde o pavimento superior/térreo tem pé-direito diferente de `project.wall_height` (ex.: pé-direito duplo na sala), o índice do recinto `K`, o fator de utilização `Fu` e a iluminância mantida (lux) ficam imprecisos.
+- **Sugestão de correção:** Calcular `hm` por cômodo usando a altura média das paredes do cômodo com fallback para `project.active_floor().ceiling_height_m` e então `project.wall_height`.
+- **Status:** Aberto (para correção posterior).
