@@ -1504,6 +1504,30 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "escada_avancada",
+            title: "Escadas e rampas avançadas",
+            description: "Escadas e rampas avançadas sobre uma escada ou rampa já criada ('id'), T-26: leque faz a volta em L (ou em U com meia_volta) com degraus em leque em volta de um pequeno olho, simples ou balanceada (os degraus vizinhos também se estreitam); espiral em volta de um pilar (raio_interno, giro_graus, horario); sketch distribui os degraus ao longo de uma linha de caminhamento desenhada; multipavimento recebe a altura de piso a piso de cada pavimento e ajusta o número de espelhos de cada lance; construcao escolhe monolítica, longarinas, viga central ou degraus engastados e pré-dimensiona a peça; abrir_laje cria a abertura na laje de cima onde a altura livre não bastaria; rampa_arco faz a rampa em curva (raio na linha de centro) e camadas monta a rampa como laje inclinada por camadas. Os guarda-corpos acompanham a forma. verificar confere degrau a degrau — piso na linha de caminhamento, ponta estreita, Blondel, espelhos de cada lance, leque permitido, espiral com altura livre, raio de rampa curva — pelas regras de escada da norma ativa (NBR 9050/9077) e dá o pré-dimensionamento.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["leque", "espiral", "sketch", "multipavimento", "construcao", "normal", "rampa_arco", "camadas", "abrir_laje", "verificar"], "description": "O que fazer; padrão verificar." },
+                "id": integer("Id da escada ou rampa."),
+                "meia_volta": boolean("leque: volta de 180° (escada em U)."),
+                "leques": integer("leque: degraus em leque por quarto de volta (vazio: pelo piso e pela linha de caminhamento)."),
+                "balanceada": boolean("leque: balanceia os degraus vizinhos ao leque."),
+                "degraus_antes": integer("leque: degraus antes da volta."),
+                "raio_interno": number("espiral: raio do pilar central, m (padrão 0,15)."),
+                "giro_graus": number("espiral/rampa_arco: quanto gira, graus."),
+                "horario": boolean("espiral/rampa_arco: gira no sentido horário."),
+                "caminho": { "type": "array", "description": "sketch: linha de caminhamento, lista de {x, y}." },
+                "alturas": { "type": "array", "items": { "type": "number" }, "description": "multipavimento: altura de piso a piso de cada pavimento, m." },
+                "modo": { "type": "string", "enum": ["monolitica", "longarinas", "viga_central", "engastada"], "description": "construcao: como a escada é construída." },
+                "raio": number("rampa_arco: raio da linha de centro, m."),
+                "camadas": { "type": "array", "description": "camadas: [{nome, espessura}] em m, de baixo para cima." },
+            }),
+            required: &["id"],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "shaft",
             title: "Shafts verticais",
             description: "Shafts (T-25): abertura vertical — poço de escada ou elevador, prumada de dutos, poço de luz — desenhada uma vez e recortada de todas as lajes, pisos, forros, telhados e contrapisos com caimento que atravessa, em todos os pavimentos do seu alcance (de_pavimento/ate_pavimento por id ou nome; vazio vai do primeiro ao último). Aparece em planta com o X da ABNT. info lista o que cada shaft recorta em cada pavimento.",
@@ -1914,7 +1938,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 86);
+        assert_eq!(tools.len(), 87);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -1995,7 +2019,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 86);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 87);
     }
 }
 

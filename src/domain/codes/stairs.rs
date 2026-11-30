@@ -307,6 +307,10 @@ pub fn stair_findings(project: &Project, element: &CirculationElement) -> Vec<St
 
     let (rules, resolved) = resolve_stair_rules(project);
     let mut findings = Vec::new();
+    // Winders, spirals, sketches and multistorey flights, tread by tread (T-26).
+    findings.extend(crate::domain::stairs_advanced::advanced_findings(
+        project, element,
+    ));
 
     let riser_mm = metrics.riser_height_m * MM_PER_M;
     let going_mm = tread_m * MM_PER_M;

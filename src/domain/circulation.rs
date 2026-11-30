@@ -179,6 +179,13 @@ pub struct CirculationElement {
     pub kind: CirculationKind,
     #[serde(default, skip_serializing_if = "StairDetails::is_default")]
     pub stair_details: StairDetails,
+    /// Winders, spirals, sketches, multistorey, construction, curved and
+    /// layered ramps (T-26).
+    #[serde(
+        default,
+        skip_serializing_if = "super::stairs_advanced::CirculationExtras::is_default"
+    )]
+    pub extras: super::stairs_advanced::CirculationExtras,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -239,6 +246,21 @@ impl CirculationElement {
     /// World-space 2D polygon and top elevation (m above floor) for each tread
     /// and landing of a stair — used by the 3D headroom clearance check (T-10).
     pub fn stair_step_polygons(&self) -> Vec<(Vec<Point>, f64)> {
+        // Winders, spirals and sketches (T-26).
+        let rules = super::codes::stairs::StairRules::default();
+        if let Some(Ok(plan)) = self.advanced_stair(&rules) {
+            return plan
+                .treads
+                .iter()
+                .filter(|t| t.storey == 0)
+                .map(|t| {
+                    (
+                        t.polygon.iter().map(|p| self.local_to_world(*p)).collect(),
+                        t.z_top,
+                    )
+                })
+                .collect();
+        }
         let CirculationKind::Stair {
             shape,
             width_m,
@@ -493,6 +515,14 @@ impl CirculationElement {
     }
 
     pub fn plan_geometry(&self) -> CirculationGeometry {
+        // Winders, spirals, sketches and curved ramps (T-26).
+        if self.extras.layout.is_some()
+            && let Some(mut geom) =
+                self.advanced_geometry(&super::codes::stairs::StairRules::default())
+        {
+            geom.label = self.summary();
+            return geom;
+        }
         let mut geom = CirculationGeometry {
             label_pos: self.origin,
             ..Default::default()
@@ -740,6 +770,7 @@ impl Project {
                 landing_depth_m: width_m.max(1.20),
             },
             stair_details: StairDetails::default(),
+            extras: Default::default(),
         });
         Ok(id)
     }
@@ -772,6 +803,7 @@ impl Project {
                 landing_depth_m: 1.20,
             },
             stair_details: StairDetails::default(),
+            extras: Default::default(),
         });
         Ok(id)
     }
@@ -802,6 +834,7 @@ impl Project {
                 elevation_m,
             },
             stair_details: StairDetails::default(),
+            extras: Default::default(),
         });
         Ok(id)
     }
@@ -822,6 +855,7 @@ impl Project {
                 height_m: height_m.clamp(0.80, 1.80),
             },
             stair_details: StairDetails::default(),
+            extras: Default::default(),
         });
         Ok(id)
     }
@@ -849,6 +883,7 @@ impl Project {
                 to_elev_m,
             },
             stair_details: StairDetails::default(),
+            extras: Default::default(),
         });
         Ok(id)
     }

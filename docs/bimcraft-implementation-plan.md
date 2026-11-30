@@ -256,7 +256,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - **`Room Separation Lines`** (divide ambientes integrados sala/jantar sem parede real), `Room Bounding` opcional por parede/pilar, **Frozen Rooms** (para performance) e geração automática de pisos/forros a partir dos acabamentos do `RoomType`.
   - **Critério de pronto:** shaft de escada/elevador recorta múltiplos pavimentos automaticamente; sala/jantar integrados com linha separadora calculam áreas e acabamentos separadamente.
 
-- [ ] **T-26 · Escadas e Rampas Avançadas (Leque/Balanceadas, Espirais, Sketch, Multistorey e Longarinas)** *(Tamanho: M)*
+- [x] **T-26 · Escadas e Rampas Avançadas (Leque/Balanceadas, Espirais, Sketch, Multistorey e Longarinas)** *(Tamanho: M)*
   - **Ref. BIMCraft:** `crates/core/src/stairs.rs`, `ramps.rs`, `ui-egui/src/stairgrips.rs`.
   - **O que implementar:**
     - Expandir `src/domain/circulation.rs` com degraus em leque (*winders*) e balanceados, escadas espirais, escadas por sketch livre, **escadas multistorey** (adaptando número de espelhos em pavimentos de pés-direitos distintos), modos construtivos (monolítica, longarina lateral, viga central, degraus engastados) e abertura automática da laje superior (`stair_opening`).

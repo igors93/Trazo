@@ -40,6 +40,7 @@ mod roof_plan;
 mod rooms_walls;
 mod schedules;
 mod spaces;
+mod stairs_advanced;
 pub(in crate::app) use schedules::template_values;
 mod shapes;
 mod structure;
@@ -299,6 +300,7 @@ impl FloorPlanApp {
             "separador_ambientes" => self.tool_room_separator(args),
             "forma_piso" => self.tool_shape_edit(args),
             "acabamentos_automaticos" => self.tool_auto_finishes(args),
+            "escada_avancada" => self.tool_advanced_stair(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

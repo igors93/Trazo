@@ -309,9 +309,15 @@ fn analyse_stair(
     let riser_h = total_rise_m / risers;
     let tread = tread_m.clamp(0.24, 0.40);
     let total_treads = (risers - 1.0).max(1.0);
-    let flight_span_m = match shape {
-        StairShape::Straight => total_treads * tread,
-        StairShape::LShaped | StairShape::UShaped => {
+    // Winders, spirals and sketches (T-26) span along their walking line.
+    let advanced_span = circ
+        .advanced_stair(&crate::domain::codes::stairs::StairRules::default())
+        .and_then(Result::ok)
+        .map(|plan| plan.structural_span_m());
+    let flight_span_m = match (advanced_span, shape) {
+        (Some(span), _) => span,
+        (None, StairShape::Straight) => total_treads * tread,
+        (None, StairShape::LShaped | StairShape::UShaped) => {
             (total_treads * 0.5).ceil() * tread + landing_depth_m.max(width_m)
         }
     }

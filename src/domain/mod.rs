@@ -70,6 +70,7 @@ pub mod slabs;
 pub mod snap;
 pub mod soil;
 pub mod spatial;
+pub mod stairs_advanced;
 pub mod storage;
 pub mod structure;
 pub mod templates;

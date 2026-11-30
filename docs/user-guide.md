@@ -117,6 +117,10 @@ All of these live on the *Editar* tab, the *Editar* menu and the context menu. E
 
 Through MCP (`forma_parede`) a wall can bend into an arc (its *flecha*, how far the arc's middle sits from the line between its ends, up to half a circle), lean up to 60° (the face area grows and the top shows dashed on the plan), take an edited elevation outline with cut-outs (quantities and sections follow it) and refuse to join at one end (it is then neither patched into a corner nor dragged along with it). Arc walls show as curved bands with their doors and windows as gaps, on screen and on sheets, and are measured along the arc. For two layered walls meeting at a corner, the structural core meets butt-jointed while plaster and finishes close on the mitre.
 
+### Advanced stairs and ramps
+
+Through MCP (`escada_avancada`) a stair turns on winders in L or U around a small well — simple, or balanced so the steps next to the turn taper too — becomes a spiral around a column, follows a sketched walking line, or runs through several storeys with each flight's riser count adapted to its storey height. Its construction (waist slab, side stringers, central beam, cantilevered steps) is pre-sized, and `abrir_laje` creates the opening in the slab above where the headroom would not be enough. Ramps can curve and be built as a layered sloped slab. Railings follow every shape. `verificar` checks every tread — going on the walking line, narrow end, Blondel, risers of each flight, winders allowed, spiral headroom, curved-ramp radius — against the stair rules of the active code (NBR 9050/9077).
+
 ### Shafts, room separators, shape editing and automatic finishes
 
 A shaft (`shaft` in MCP) is drawn once — stair or lift well, duct riser, light well — and cut out of every slab, floor finish, ceiling, roof and screed with falls it passes through, on every storey of its range; the plan shows it with the ABNT cross, and the tool lists what it cuts on each storey.
