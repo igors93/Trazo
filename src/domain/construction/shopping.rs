@@ -784,7 +784,19 @@ pub fn build_stage_shopping_list(project: &Project) -> StageShoppingList {
         let tile_waste = catalogue.find("tile_roof").map_or(5.0, |m| m.waste_pct);
         let total_timber_net: f64 = structure.roofs.iter().map(|r| r.timber_m3).sum();
         let total_surface_m2: f64 = structure.roofs.iter().map(|r| r.surface_m2).sum();
-        let total_tiles: f64 = structure.roofs.iter().filter_map(|r| r.tiles).sum();
+        let total_tiles_net: f64 = structure
+            .roofs
+            .iter()
+            .filter_map(|result| {
+                project
+                    .structure
+                    .roofs
+                    .iter()
+                    .find(|roof| roof.id == result.id)
+                    .and_then(|roof| roof.tile.per_m2())
+                    .map(|per_m2| result.surface_m2 * per_m2)
+            })
+            .sum();
         let rplans = roof_plans(project);
         let total_gutter_m: f64 = rplans
             .iter()
@@ -818,14 +830,14 @@ pub fn build_stage_shopping_list(project: &Project) -> StageShoppingList {
                 ),
             });
         }
-        if total_tiles > 1.0 {
-            let buy_tiles = total_tiles.ceil();
+        if total_tiles_net > 1.0 {
+            let buy_tiles = (total_tiles_net * (1.0 + tile_waste / 100.0)).ceil();
             stage5.push(ShoppingItem {
                 item_code: "telha_un".to_owned(),
                 stage: ConstructionStage::Roof,
                 discipline: "Cobertura",
                 description: "Telhas de cobertura (cerâmica / concreto)".to_owned(),
-                net_quantity: total_tiles / 1.05,
+                net_quantity: total_tiles_net,
                 buy_quantity: buy_tiles,
                 waste_pct: tile_waste,
                 unit: "un".to_owned(),
@@ -1387,7 +1399,49 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::samples::SampleProject;
+    use crate::domain::{
+        construction::materials::MaterialOverride,
+        geometry::Point,
+        roof::{Roof, RoofSide},
+        samples::SampleProject,
+    };
+
+    #[test]
+    fn roof_tile_purchases_follow_catalogue_waste_percentage() {
+        let mut project = Project::default();
+        project
+            .add_roof(Roof::new(
+                Point::new(0.0, 0.0),
+                Point::new(5.0, 5.0),
+                RoofSide::West,
+                4.3,
+                2.6,
+            ))
+            .unwrap();
+        let net = project.structure_report().roofs[0].surface_m2
+            * project.structure.roofs[0].tile.per_m2().unwrap();
+
+        for waste_pct in [5.0, 25.0] {
+            project
+                .edit_catalogue_material(
+                    "tile_roof",
+                    MaterialOverride {
+                        waste_pct: Some(waste_pct),
+                        ..MaterialOverride::default()
+                    },
+                )
+                .unwrap();
+            let item = project
+                .stage_shopping_list()
+                .all_items()
+                .find(|item| item.item_code == "telha_un")
+                .unwrap()
+                .clone();
+            assert!((item.net_quantity - net).abs() < 1e-9);
+            assert_eq!(item.waste_pct, waste_pct);
+            assert_eq!(item.buy_quantity, (net * (1.0 + waste_pct / 100.0)).ceil());
+        }
+    }
 
     #[test]
     fn expand_mix_volume_matches_hand_calculation_for_c20_concrete() {
