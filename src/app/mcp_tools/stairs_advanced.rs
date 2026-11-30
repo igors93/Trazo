@@ -192,19 +192,19 @@ impl FloorPlanApp {
                     .ok_or("Use primeiro leque, espiral, sketch ou multipavimento.")??;
                 let active = self.project.floors.active_floor_id;
                 let levels = &self.project.floors.levels;
-                let here = levels.iter().find(|l| Some(l.id) == active);
-                let above = here.and_then(|h| {
-                    levels
-                        .iter()
-                        .filter(|l| l.elevation_m > h.elevation_m + 1e-6)
-                        .min_by(|a, b| a.elevation_m.total_cmp(&b.elevation_m))
-                });
-                let slab = here.map_or(0.12, |h| h.slab_thickness_m);
+                let here = levels.iter().find(|l| Some(l.id) == active)
+                    .ok_or("Selecione o pavimento da escada antes de abrir a laje.")?;
+                let above = levels
+                    .iter()
+                    .filter(|l| l.elevation_m > here.elevation_m + 1e-6)
+                    .min_by(|a, b| a.elevation_m.total_cmp(&b.elevation_m))
+                    .ok_or("Não há pavimento superior para abrir a laje da escada.")?;
+                let slab = here.slab_thickness_m;
                 let headroom = if rules.headroom > 0.0 { rules.headroom / 1000.0 } else { 2.10 };
                 let polygon = element
                     .stair_opening(&plan, slab, headroom)
                     .ok_or("A escada não passa sob a laje de cima com menos que a altura livre: não precisa de abertura.")?;
-                let floor = above.map(|l| l.id);
+                let floor = Some(above.id);
                 let name = format!("Abertura da {}", element.name);
                 self.apply_change(None, |project| {
                     let shaft = project.add_shaft(Shaft { id: 0, name, outline: polygon, from_floor: floor, to_floor: floor })?;

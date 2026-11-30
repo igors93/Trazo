@@ -18,6 +18,47 @@ fn ok(app: &mut FloorPlanApp, name: &str, args: Value) -> ToolOutput {
 }
 
 #[test]
+fn advanced_stair_opening_requires_an_upper_floor() {
+    let mut app = app();
+    app.project.ensure_default_floor();
+    let id = app
+        .project
+        .add_stair(
+            Point::new(0.0, 0.0),
+            crate::domain::circulation::StairShape::Straight,
+            1.10,
+            2.80,
+            0.28,
+        )
+        .unwrap();
+    app.project
+        .circulations
+        .iter_mut()
+        .find(|c| c.id == id)
+        .unwrap()
+        .extras
+        .layout = Some(crate::domain::stairs_advanced::CirculationLayout::Winder {
+        half_turn: false,
+        winders: None,
+        balanced: false,
+        turn_after: None,
+    });
+
+    let output = run(
+        &mut app,
+        "escada_avancada",
+        json!({ "acao": "abrir_laje", "id": id }),
+    );
+    assert!(output.is_error);
+    assert!(
+        output.text.contains("pavimento superior"),
+        "{}",
+        output.text
+    );
+    assert!(app.project.shafts.is_empty());
+}
+
+#[test]
 fn builds_a_plan_in_the_assistants_coordinates() {
     let mut app = app();
     ok(
