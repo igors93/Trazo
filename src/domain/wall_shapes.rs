@@ -101,6 +101,9 @@ pub struct WallShape {
     /// A curtain wall: a grid of panels and mullions instead of masonry (T-23).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub curtain: Option<super::curtain::CurtainSpec>,
+    /// The wall does not bound rooms found automatically (T-25).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub not_room_bounding: bool,
 }
 
 impl WallShape {

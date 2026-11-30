@@ -248,7 +248,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Implementar **`falls` (caimentos automáticos de lajes/terraços para ralos)**: particionamento por cumeeiras + Voronoi por ralo + caminho mínimo Dijkstra contornando aberturas/shafts, garantindo declividade mínima em todas as faces.
   - **Critério de pronto:** casa em L gera planta de cobertura completa com espigões/rincões corretos e laje impermeabilizada gera planos de caimento válidos para cada ralo.
 
-- [ ] **T-25 · Shape Editing de Lajes/Pisos (Delaunay Restrito Exato), `Shaft Openings`, `Room Separators` e Acabamentos Automáticos** *(Tamanho: M)*
+- [x] **T-25 · Shape Editing de Lajes/Pisos (Delaunay Restrito Exato), `Shaft Openings`, `Room Separators` e Acabamentos Automáticos** *(Tamanho: M)*
   - **Ref. BIMCraft:** `crates/core/src/triangulation.rs`, `rooms.rs`, `spots.rs`, `ui-egui/src/shape.rs`.
   - **O que implementar:**
     - Triangulador **Delaunay restrito determinístico em grade inteira (0,01 mm)** para editar cotas de pontos e linhas de quebra em pisos, terraços e terrenos, com suporte a **camada variável** (contrapiso/regularização mantém fundo da laje plano!) e anotação **`Spot Slope`** (seta de declividade).

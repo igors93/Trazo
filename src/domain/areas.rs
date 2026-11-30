@@ -47,16 +47,24 @@ impl Project {
         for index in 0..outline.len() {
             let a = outline[index];
             let b = outline[(index + 1) % outline.len()];
-            let wall = self.walls.iter().find(|wall| {
-                (wall.start.near(a, 0.05) && wall.end.near(b, 0.05))
-                    || (wall.start.near(b, 0.05) && wall.end.near(a, 0.05))
-            })?;
+            let along = |s: Point, e: Point| {
+                (s.near(a, 0.05) && e.near(b, 0.05)) || (s.near(b, 0.05) && e.near(a, 0.05))
+            };
+            let thickness = match self.walls.iter().find(|wall| along(wall.start, wall.end)) {
+                Some(wall) => wall.thickness(),
+                // A separation line (T-25) bounds the room with no thickness.
+                None => self
+                    .room_separators
+                    .iter()
+                    .find(|s| room.wall_ids.contains(&s.id) && along(s.start, s.end))
+                    .map(|_| 0.0)?,
+            };
             let delta = b.minus(a);
             let length = delta.length();
             if length <= 1e-9 {
                 return None;
             }
-            let half = wall.thickness() / 2.0;
+            let half = thickness / 2.0;
             let normal = Point::new(
                 -delta.y / length * direction * half,
                 delta.x / length * direction * half,

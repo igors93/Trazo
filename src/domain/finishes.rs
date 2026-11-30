@@ -185,7 +185,10 @@ impl Project {
             .room_usable_area(room)
             .or_else(|| self.room_area(room))?;
         let outline = self.room_outline(room)?;
-        let perimeter = polygon_perimeter(&outline);
+        // Separation lines (T-25) take no paint nor baseboard; shafts (T-25)
+        // cut the floor and the ceiling.
+        let perimeter = (polygon_perimeter(&outline) - self.room_separator_length(room)).max(0.0);
+        let floor_area_m2 = (floor_area_m2 - self.shaft_area_inside(&outline)).max(0.0);
         let storey_h = self.wall_height.max(2.0);
 
         // Compute gross wall area using each enclosing wall's actual mean height (#145)
@@ -272,6 +275,95 @@ impl Project {
             baseboard_linear_m,
             waterproofing_m2,
         })
+    }
+}
+
+impl RoomFinishPreset {
+    /// The preset a room's name suggests (T-25), if any.
+    pub fn for_room_name(name: &str) -> Option<Self> {
+        let name = name.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+        if has(&[
+            "banheiro",
+            "lavabo",
+            "wc",
+            "sanitário",
+            "sanitario",
+            "ducha",
+        ]) {
+            Some(Self::AreaMolhadaBanheiro)
+        } else if has(&["cozinha", "serviço", "servico", "lavanderia", "copa"]) {
+            Some(Self::CozinhaAreaServico)
+        } else if has(&[
+            "varanda", "terraço", "terraco", "externa", "garagem", "quintal", "sacada", "churrasq",
+        ]) {
+            Some(Self::AreaExternaVaranda)
+        } else if has(&["quarto", "dormitório", "dormitorio", "suíte", "suite"]) {
+            Some(Self::DormitorioMadeira)
+        } else if has(&[
+            "sala",
+            "estar",
+            "jantar",
+            "living",
+            "escritório",
+            "escritorio",
+            "hall",
+            "circulação",
+            "circulacao",
+            "corredor",
+        ]) {
+            Some(Self::SocialPorcelanato)
+        } else {
+            None
+        }
+    }
+}
+
+/// A floor or ceiling surface generated from a room's finishes (T-25).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FinishSurface {
+    pub room_id: u64,
+    pub room: String,
+    pub floor: String,
+    pub ceiling: String,
+    /// Floor and ceiling area less the shafts through the room, m².
+    pub area_m2: f64,
+}
+
+impl Project {
+    /// Gives rooms the finishes their names suggest (T-25): only those
+    /// without finishes, or every one when `overwrite`. Returns how many
+    /// changed.
+    pub fn auto_room_finishes(&mut self, overwrite: bool) -> usize {
+        let picks: Vec<(u64, RoomFinishPreset)> = self
+            .rooms
+            .iter()
+            .filter(|r| overwrite || r.finishes.is_none())
+            .filter_map(|r| RoomFinishPreset::for_room_name(r.display_name()).map(|p| (r.id, p)))
+            .collect();
+        for (id, preset) in &picks {
+            let _ = self.apply_room_finish_preset(*id, *preset);
+        }
+        picks.len()
+    }
+
+    /// The floors and ceilings the rooms' finishes call for, one per room
+    /// (a separation line gives each part its own), less the shafts.
+    pub fn finish_surfaces(&self) -> Vec<FinishSurface> {
+        self.rooms
+            .iter()
+            .filter_map(|room| {
+                let finishes = room.finishes.as_ref()?;
+                let q = self.room_finish_quantities(room)?;
+                Some(FinishSurface {
+                    room_id: room.id,
+                    room: room.display_name().to_owned(),
+                    floor: finishes.floor.clone(),
+                    ceiling: finishes.ceiling.clone(),
+                    area_m2: q.floor_area_m2,
+                })
+            })
+            .collect()
     }
 }
 

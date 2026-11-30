@@ -1,7 +1,8 @@
 //! Exact constrained Delaunay triangulation (T-24, reused by T-25's shape
 //! editing).
 //!
-//! Coordinates are snapped to a millimetre grid and every predicate
+//! Coordinates are snapped to a 0.01 mm grid (from the centre of their
+//! extent) and every predicate
 //! (orientation, in-circle) is evaluated in `i128`, so the triangulation
 //! never disagrees with itself: no sliver flips back and forth, no constraint
 //! is lost to rounding. Points are inserted with Lawson flips; constraint
@@ -14,12 +15,12 @@ use std::collections::{HashMap, VecDeque};
 
 use super::Point;
 
-/// Grid step: millimetres.
-const GRID: f64 = 1000.0;
+/// Grid step: hundredths of a millimetre.
+const GRID: f64 = 100_000.0;
 
-/// The largest coordinate accepted, metres (10 km from the origin keeps the
-/// in-circle determinant inside `i128`).
-const LIMIT_M: f64 = 10_000.0;
+/// The widest extent accepted, metres: with coordinates taken from the
+/// centre of the extent, 2 km keeps the in-circle determinant inside `i128`.
+const EXTENT_M: f64 = 2_000.0;
 
 type Q = (i64, i64);
 
@@ -39,8 +40,7 @@ pub struct Triangulation {
 impl Triangulation {
     /// Index of the point at `p` (same millimetre).
     pub fn index_of(&self, p: Point) -> Option<usize> {
-        let q = quantize(p);
-        self.points.iter().position(|v| quantize(*v) == q)
+        self.points.iter().position(|v| v.distance(p) < 0.5 / GRID)
     }
 
     /// Whether the edge between `a` and `b` is constrained.
@@ -74,12 +74,15 @@ impl Triangulation {
     }
 }
 
-fn quantize(p: Point) -> Q {
-    ((p.x * GRID).round() as i64, (p.y * GRID).round() as i64)
+fn quantize(p: Point, origin: Point) -> Q {
+    (
+        ((p.x - origin.x) * GRID).round() as i64,
+        ((p.y - origin.y) * GRID).round() as i64,
+    )
 }
 
-fn unquantize(q: Q) -> Point {
-    Point::new(q.0 as f64 / GRID, q.1 as f64 / GRID)
+fn unquantize(q: Q, origin: Point) -> Point {
+    Point::new(q.0 as f64 / GRID + origin.x, q.1 as f64 / GRID + origin.y)
 }
 
 fn orient(a: Q, b: Q, c: Q) -> i128 {
@@ -112,6 +115,7 @@ fn proper_cross(a: Q, b: Q, c: Q, d: Q) -> bool {
 }
 
 struct Mesh {
+    origin: Point,
     p: Vec<Q>,
     tri: Vec<[usize; 3]>,
     dead: Vec<bool>,
@@ -284,8 +288,12 @@ impl Mesh {
                 if self.fixed.contains_key(&key(u, v)) {
                     return Err(format!(
                         "Duas linhas obrigatórias se cruzam perto de ({:.2}; {:.2}).",
-                        (unquantize(self.p[u]).x + unquantize(self.p[v]).x) / 2.0,
-                        (unquantize(self.p[u]).y + unquantize(self.p[v]).y) / 2.0
+                        (unquantize(self.p[u], self.origin).x
+                            + unquantize(self.p[v], self.origin).x)
+                            / 2.0,
+                        (unquantize(self.p[u], self.origin).y
+                            + unquantize(self.p[v], self.origin).y)
+                            / 2.0
                     ));
                 }
                 crossing.push_back((u, v));
@@ -376,7 +384,7 @@ fn split_segments(segments: &[(Point, Point, bool)]) -> Vec<(Point, Point, bool)
         ts.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
         for pair in ts.windows(2) {
             let (p, q) = (a.lerp(*b, pair[0]), a.lerp(*b, pair[1]));
-            if quantize(p) != quantize(q) {
+            if p.distance(q) >= 1.0 / GRID {
                 out.push((p, q, *boundary));
             }
         }
@@ -403,8 +411,8 @@ pub fn triangulate(
         .chain(segments.iter().flat_map(|(a, b)| [a, b]));
     let mut bounds = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
     for p in all {
-        if !p.is_finite() || p.x.abs() > LIMIT_M || p.y.abs() > LIMIT_M {
-            return Err("Coordenada fora do limite de 10 km.".to_owned());
+        if !p.is_finite() || p.x.abs() > 1e6 || p.y.abs() > 1e6 {
+            return Err("Coordenada inválida.".to_owned());
         }
         bounds = (
             bounds.0.min(p.x),
@@ -422,26 +430,30 @@ pub fn triangulate(
     raw.extend(segments.iter().map(|(a, b)| (*a, *b, false)));
     let pieces = split_segments(&raw);
 
+    let extent = (bounds.2 - bounds.0).max(bounds.3 - bounds.1).max(1.0);
+    if extent > EXTENT_M {
+        return Err("A triangulação aceita até 2 km de extensão.".to_owned());
+    }
+    let origin = Point::new((bounds.0 + bounds.2) * 0.5, (bounds.1 + bounds.3) * 0.5);
     let mut mesh = Mesh {
+        origin,
         p: Vec::new(),
         tri: Vec::new(),
         dead: Vec::new(),
         edges: HashMap::new(),
         fixed: HashMap::new(),
     };
-    let size = ((bounds.2 - bounds.0).max(bounds.3 - bounds.1).max(1.0) * GRID) as i64;
-    let (cx, cy) = (
-        ((bounds.0 + bounds.2) * 0.5 * GRID) as i64,
-        ((bounds.1 + bounds.3) * 0.5 * GRID) as i64,
-    );
-    mesh.p.push((cx - 20 * size, cy - 10 * size));
-    mesh.p.push((cx + 20 * size, cy - 10 * size));
-    mesh.p.push((cx, cy + 20 * size));
+    // A super-triangle three extents wide holds every point; the boundary
+    // constraints keep it out of the result.
+    let size = (extent * GRID).ceil() as i64;
+    mesh.p.push((-3 * size, -2 * size));
+    mesh.p.push((3 * size, -2 * size));
+    mesh.p.push((0, 3 * size));
     mesh.add([0, 1, 2]);
 
     let mut lookup: HashMap<Q, usize> = HashMap::new();
     let mut vertex = |mesh: &mut Mesh, p: Point| -> Result<usize, String> {
-        let q = quantize(p);
+        let q = quantize(p, origin);
         if let Some(index) = lookup.get(&q) {
             return Ok(*index);
         }
@@ -506,7 +518,7 @@ pub fn triangulate(
         .map(|((a, b), boundary)| (a - 3, b - 3, *boundary))
         .collect();
     Ok(Triangulation {
-        points: mesh.p[3..].iter().map(|q| unquantize(*q)).collect(),
+        points: mesh.p[3..].iter().map(|q| unquantize(*q, origin)).collect(),
         triangles,
         constrained,
     })
@@ -567,10 +579,13 @@ mod tests {
         assert!((mesh.area() - 100.0).abs() < 1e-6);
         // Every triangle is counter-clockwise and none has a point inside its circle.
         for t in &mesh.triangles {
-            let q: Vec<Q> = t.iter().map(|i| quantize(mesh.points[*i])).collect();
+            let q: Vec<Q> = t
+                .iter()
+                .map(|i| quantize(mesh.points[*i], Point::ORIGIN))
+                .collect();
             assert!(orient(q[0], q[1], q[2]) > 0);
             for p in &mesh.points {
-                assert!(incircle(q[0], q[1], q[2], quantize(*p)) <= 0);
+                assert!(incircle(q[0], q[1], q[2], quantize(*p, Point::ORIGIN)) <= 0);
             }
         }
     }

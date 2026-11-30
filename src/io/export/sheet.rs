@@ -1117,6 +1117,32 @@ fn scaled_sheet_svg_with_overlay(
         if project.category_visible(LayerCategory::Plumbing) {
             roof_marks.extend(project.falls_marks());
         }
+        // Shafts with the ABNT cross, shape-edited floors (T-25).
+        if project.category_visible(LayerCategory::Structure) {
+            roof_marks.extend(project.shaft_marks());
+            let (shape_marks, labels) = project.shape_edit_marks();
+            roof_marks.extend(shape_marks);
+            for (at, text) in labels {
+                let (x, y) = pt(at);
+                let _ = writeln!(
+                    svg,
+                    "<text x=\"{x:.2}\" y=\"{:.2}\" font-family=\"{font_family}\" font-size=\"1.8\" fill=\"{opening_color}\" text-anchor=\"middle\">{}</text>",
+                    y - 1.2,
+                    escaped(&text)
+                );
+            }
+        }
+        if project.category_visible(LayerCategory::Rooms) {
+            for separator in &project.room_separators {
+                let (x1, y1) = pt(separator.start);
+                let (x2, y2) = pt(separator.end);
+                let _ = writeln!(
+                    svg,
+                    "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\" stroke-dasharray=\"1.5 1.0\" data-separador=\"{}\"/>",
+                    doc_style.dimension_pen_mm, separator.id
+                );
+            }
+        }
         for mark in roof_marks {
             let (x1, y1) = pt(mark.a);
             let (x2, y2) = pt(mark.b);

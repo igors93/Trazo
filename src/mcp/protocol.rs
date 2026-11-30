@@ -1504,6 +1504,73 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "shaft",
+            title: "Shafts verticais",
+            description: "Shafts (T-25): abertura vertical — poço de escada ou elevador, prumada de dutos, poço de luz — desenhada uma vez e recortada de todas as lajes, pisos, forros, telhados e contrapisos com caimento que atravessa, em todos os pavimentos do seu alcance (de_pavimento/ate_pavimento por id ou nome; vazio vai do primeiro ao último). Aparece em planta com o X da ABNT. info lista o que cada shaft recorta em cada pavimento.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["criar", "info", "remover"], "description": "O que fazer; padrão info." },
+                "id": integer("remover: id do shaft."),
+                "pontos": { "type": "array", "description": "criar: contorno do shaft, lista de {x, y}." },
+                "nome": string("criar: nome (Elevador, Shaft hidráulico...)."),
+                "de_pavimento": { "description": "criar: pavimento mais baixo (id ou nome)." },
+                "ate_pavimento": { "description": "criar: pavimento mais alto (id ou nome)." },
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
+            name: "separador_ambientes",
+            title: "Linhas separadoras de ambientes",
+            description: "Divide ambientes integrados sem parede (T-25): dividir corta o 'comodo' por uma linha separadora 'de' um ponto 'ate' outro da sua borda — sala e jantar, cozinha americana — e cada parte fica com área, nome e acabamentos próprios (a linha não leva pintura nem rodapé e não é alvenaria). remover junta de novo; delimita (parede, valor) faz uma parede deixar de delimitar ambientes na detecção automática (mureta, linha de pilares); congelar (comodo, valor) mantém o contorno do cômodo como está, sem recalcular pelas paredes.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["dividir", "remover", "delimita", "congelar", "info"], "description": "O que fazer; padrão dividir." },
+                "comodo": integer("dividir/congelar: id do cômodo."),
+                "de": { "type": "object", "description": "dividir: ponto {x, y} na borda do cômodo." },
+                "ate": { "type": "object", "description": "dividir: outro ponto {x, y} na borda." },
+                "nome": string("dividir: nome da nova parte."),
+                "id": integer("remover: id da linha separadora."),
+                "parede": integer("delimita: id da parede."),
+                "valor": boolean("delimita: se a parede delimita; congelar: congela (true) ou descongela (false)."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
+            name: "forma_piso",
+            title: "Edição de forma de pisos e lajes",
+            description: "Shape editing de pisos, terraços e lajes (T-25): sobre um 'comodo' ou 'pontos', 'pontos_cota' [{x, y, cota}] sobem ou descem pontos (m) e 'linhas' [{de, ate, cota_de, cota_ate}] criam linhas de quebra; a superfície sai de uma triangulação de Delaunay restrita exata em grade de 0,01 mm, com os shafts recortados. 'camada_variavel' (espessura em m) mantém o fundo da laje plano e faz o contrapiso acompanhar a forma: informa o volume e avisa onde a camada ficaria fina demais. Setas de declividade com o % aparecem em planta. info dá cotas, declividades e a cota num 'ponto'.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["criar", "editar", "info", "remover"], "description": "O que fazer; padrão info." },
+                "id": integer("editar/info/remover: id da edição."),
+                "comodo": integer("criar: segue o contorno deste cômodo."),
+                "pontos": { "type": "array", "description": "criar: contorno próprio, lista de {x, y}." },
+                "nome": string("criar: nome."),
+                "pontos_cota": { "type": "array", "description": "Pontos {x, y, cota} com a cota em m em relação ao topo (negativa desce)." },
+                "linhas": { "type": "array", "description": "Linhas de quebra {de: {x, y}, ate: {x, y}, cota_de, cota_ate}." },
+                "camada_variavel": number("Espessura da camada variável no topo, m."),
+                "sem_camada": boolean("editar: tira a camada variável."),
+                "substituir": boolean("editar: troca os pontos e linhas em vez de acrescentar."),
+                "ponto": { "type": "object", "description": "info: ponto {x, y} para saber a cota." },
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
+            name: "acabamentos_automaticos",
+            title: "Acabamentos, pisos e forros automáticos",
+            description: "Acabamentos automáticos (T-25): aplicar dá a cada cômodo sem acabamento o conjunto que o nome indica (banheiro, cozinha/serviço, quarto, sala/jantar, varanda/garagem), ou a todos com sobrescrever; listar gera os pisos e forros de cada cômodo a partir dos acabamentos, com a área já sem os shafts — ambientes divididos por linha separadora aparecem separados.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["aplicar", "listar"], "description": "O que fazer; padrão listar." },
+                "sobrescrever": boolean("aplicar: troca também os acabamentos já definidos."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "cobertura_livre",
             title: "Telhado em polígono livre (planta de cobertura)",
             description: "Telhados sobre qualquer contorno — em L, U, com pátios — pelo esqueleto reto (T-24): criar sobre 'pontos' ou um 'comodo', com inclinação padrão em %, beiral, altura do beiral e telha; cada aresta (índice na ordem dos pontos, depois os pátios) pode ter a sua inclinação ou ser oitão (aresta), o que dá meia-água, duas águas, quatro águas e combinações. O resultado traz cumeeiras, espigões, rincões (calhas) e empenas com alturas, a área de cada água, a área total de telhado e avisa quando uma água fica abaixo da inclinação mínima da telha. extrusao troca o esqueleto por um perfil extrudado (shed, arco em segmentos, dente de serra). condutor marca condutores; altura dá a altura do telhado num ponto; madeiramento dimensiona caibros, ripas e terças pela NBR 7190 usando a água de maior caimento. A planta de cobertura (beirais, linhas, setas de caimento) aparece no desenho e nas pranchas.",
@@ -1847,7 +1914,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 82);
+        assert_eq!(tools.len(), 86);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -1928,7 +1995,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 82);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 86);
     }
 }
 

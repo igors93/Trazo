@@ -667,6 +667,23 @@ impl SlabFalls {
     }
 }
 
+impl SlabFalls {
+    /// This slab with the shafts through it (T-25) as openings.
+    pub fn with_shafts(&self, project: &super::model::Project) -> SlabFalls {
+        let mut out = self.clone();
+        for hole in project.shaft_holes_inside(&self.outline) {
+            if !out
+                .openings
+                .iter()
+                .any(|o| super::shafts::overlap_area(o, &hole) > 1e-6)
+            {
+                out.openings.push(hole);
+            }
+        }
+        out
+    }
+}
+
 impl super::model::Project {
     /// Adds a slab with falls, returning its id.
     pub fn add_slab_falls(&mut self, mut falls: SlabFalls) -> Result<u64, String> {
@@ -701,7 +718,7 @@ impl super::model::Project {
         use super::roof::{MarkStyle, PlanMark, arrow_marks, drain_marks};
         let mut out = Vec::new();
         for falls in &self.slab_falls {
-            let Ok(plan) = falls.solve() else {
+            let Ok(plan) = falls.with_shafts(self).solve() else {
                 continue;
             };
             for (a, b) in &plan.ridges {

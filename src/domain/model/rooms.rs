@@ -55,6 +55,7 @@ impl Project {
             hatch: None,
             fill: None,
             finishes: None,
+            frozen_outline: None,
         });
         *self = tx;
         Ok(id)

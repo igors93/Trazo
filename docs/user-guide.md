@@ -117,6 +117,16 @@ All of these live on the *Editar* tab, the *Editar* menu and the context menu. E
 
 Through MCP (`forma_parede`) a wall can bend into an arc (its *flecha*, how far the arc's middle sits from the line between its ends, up to half a circle), lean up to 60° (the face area grows and the top shows dashed on the plan), take an edited elevation outline with cut-outs (quantities and sections follow it) and refuse to join at one end (it is then neither patched into a corner nor dragged along with it). Arc walls show as curved bands with their doors and windows as gaps, on screen and on sheets, and are measured along the arc. For two layered walls meeting at a corner, the structural core meets butt-jointed while plaster and finishes close on the mitre.
 
+### Shafts, room separators, shape editing and automatic finishes
+
+A shaft (`shaft` in MCP) is drawn once — stair or lift well, duct riser, light well — and cut out of every slab, floor finish, ceiling, roof and screed with falls it passes through, on every storey of its range; the plan shows it with the ABNT cross, and the tool lists what it cuts on each storey.
+
+`separador_ambientes` divides an integrated space without a wall: a separation line across living and dining gives each part its own area, name and finishes (the line takes no paint nor baseboard and is not masonry); removing it joins them again. A wall can stop bounding rooms for the automatic detection (a parapet, a line of columns), and a room can be frozen so its outline no longer follows the walls.
+
+`forma_piso` edits the shape of a floor, terrace or slab: spot elevations and break lines over an exact constrained Delaunay mesh (0.01 mm grid), shafts cut out, with an optional variable layer — the screed takes the shape while the slab underneath stays flat — and spot slope arrows with the percentage on the plan. Trazo warns where the layer would get too thin.
+
+`acabamentos_automaticos` gives each room without finishes the set its name suggests (bathroom, kitchen, bedroom, living, balcony) and lists the floors and ceilings the finishes call for, room by room, with the shafts already taken off.
+
 ### Free-form roofs and falls to drains
 
 Through MCP, `cobertura_livre` puts a roof over any outline — L, U, with courtyards — using the straight skeleton: every eave edge can have its own pitch or stand as a gable, so mono-pitch, gable, hip and their mixes come from the same tool. The roof plan shows the eaves, the wall line under them, ridges, hips, valleys (gutters), rakes, fall arrows and downpipes, on the plan and on the sheets. It reports every face's area, the total roof area, the ridge height and the lengths to buy, warns when a face is flatter than the tile allows, gives the roof height at any point and sizes battens, rafters and purlins to NBR 7190 from the face with the longest run. An extruded profile (shed, segmented barrel, saw-tooth) can replace the skeleton.

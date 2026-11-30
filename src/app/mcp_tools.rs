@@ -39,6 +39,7 @@ mod resources;
 mod roof_plan;
 mod rooms_walls;
 mod schedules;
+mod spaces;
 pub(in crate::app) use schedules::template_values;
 mod shapes;
 mod structure;
@@ -294,6 +295,10 @@ impl FloorPlanApp {
             "fachada_cortina" => self.tool_curtain(args),
             "cobertura_livre" => self.tool_free_roof(args),
             "caimentos" => self.tool_falls(args),
+            "shaft" => self.tool_shaft(args),
+            "separador_ambientes" => self.tool_room_separator(args),
+            "forma_piso" => self.tool_shape_edit(args),
+            "acabamentos_automaticos" => self.tool_auto_finishes(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

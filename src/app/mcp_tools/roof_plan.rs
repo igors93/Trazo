@@ -389,7 +389,7 @@ impl FloorPlanApp {
                         .last()
                         .cloned()
                         .ok_or("Laje não criada.")?;
-                    let (message, data) = Self::falls_summary(&added)?;
+                    let (message, data) = Self::falls_summary(&added.with_shafts(project))?;
                     Ok(Change::new(message).data(data))
                 })
             }
@@ -401,9 +401,9 @@ impl FloorPlanApp {
                     .iter()
                     .find(|f| f.id == id)
                     .ok_or("Laje com caimentos não encontrada.")?;
-                let (message, mut data) = Self::falls_summary(falls)?;
+                let (message, mut data) = Self::falls_summary(&falls.with_shafts(&self.project))?;
                 if flag(args, "planos") {
-                    let plan = falls.solve()?;
+                    let plan = falls.with_shafts(&self.project).solve()?;
                     data["lista_planos"] = plan
                         .planes
                         .iter()
@@ -442,7 +442,7 @@ impl FloorPlanApp {
                         .find(|f| f.id == id)
                         .cloned()
                         .ok_or("Laje não encontrada.")?;
-                    let (message, data) = Self::falls_summary(&falls)?;
+                    let (message, data) = Self::falls_summary(&falls.with_shafts(project))?;
                     Ok(Change::new(message).data(data))
                 })
             }
@@ -457,7 +457,7 @@ impl FloorPlanApp {
                         .find(|f| f.id == id)
                         .cloned()
                         .ok_or("Laje não encontrada.")?;
-                    let (message, data) = Self::falls_summary(&falls)?;
+                    let (message, data) = Self::falls_summary(&falls.with_shafts(project))?;
                     Ok(Change::new(message).data(data))
                 })
             }
@@ -472,7 +472,7 @@ impl FloorPlanApp {
                         .find(|f| f.id == id)
                         .cloned()
                         .ok_or("Laje não encontrada.")?;
-                    let (message, data) = Self::falls_summary(&falls)?;
+                    let (message, data) = Self::falls_summary(&falls.with_shafts(project))?;
                     Ok(Change::new(message).data(data))
                 })
             }

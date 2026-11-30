@@ -30,11 +30,17 @@ impl Project {
             }
         };
         let mut edges = Vec::new();
-        for wall in &self.walls {
-            let start = node_for(wall.start);
-            let end = node_for(wall.end);
+        let bounding = self
+            .walls
+            .iter()
+            .filter(|w| !w.shape.not_room_bounding)
+            .map(|w| (w.start, w.end, w.id))
+            .chain(self.room_separators.iter().map(|s| (s.start, s.end, s.id)));
+        for (a, b, id) in bounding {
+            let start = node_for(a);
+            let end = node_for(b);
             if start != end {
-                edges.push((start, end, wall.id));
+                edges.push((start, end, id));
             }
         }
         drop(node_for);
@@ -152,6 +158,7 @@ impl Project {
                 hatch: None,
                 fill: None,
                 finishes: None,
+                frozen_outline: None,
             });
         }
         detected.len()

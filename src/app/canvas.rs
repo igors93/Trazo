@@ -585,6 +585,36 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
         if project.category_visible(crate::domain::layers::LayerCategory::Plumbing) {
             marks_to_draw.extend(project.falls_marks());
         }
+        // Shafts with the ABNT cross, shape-edited floors (T-25).
+        let mut slope_labels = Vec::new();
+        if project.category_visible(crate::domain::layers::LayerCategory::Structure) {
+            marks_to_draw.extend(project.shaft_marks());
+            let (shape_marks, labels) = project.shape_edit_marks();
+            marks_to_draw.extend(shape_marks);
+            slope_labels = labels;
+        }
+        if project.category_visible(crate::domain::layers::LayerCategory::Rooms) {
+            for separator in &project.room_separators {
+                painter.extend(Shape::dashed_line(
+                    &[
+                        view.to_screen(separator.start),
+                        view.to_screen(separator.end),
+                    ],
+                    Stroke::new(1.0, theme::MUTED),
+                    5.0,
+                    3.0,
+                ));
+            }
+        }
+        for (at, text) in slope_labels {
+            painter.text(
+                view.to_screen(at) + Vec2::new(0.0, -10.0),
+                egui::Align2::CENTER_CENTER,
+                text,
+                theme::strong(9.0),
+                theme::ACCENT,
+            );
+        }
         for mark in marks_to_draw {
             let (a, b) = (view.to_screen(mark.a), view.to_screen(mark.b));
             match mark.style {

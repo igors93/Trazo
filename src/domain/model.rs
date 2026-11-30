@@ -250,6 +250,18 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slab_falls: Vec<super::falls::SlabFalls>,
 
+    /// Room separation lines of the storey being edited (T-25).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub room_separators: Vec<super::room_separators::RoomSeparator>,
+
+    /// Vertical shafts through storeys (T-25).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shafts: Vec<super::shafts::Shaft>,
+
+    /// Shape-edited floors and slabs (T-25).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shape_edits: Vec<super::shape_editing::ShapeEdit>,
+
     /// Print sets for the publisher (T-20).
     #[serde(
         default,
@@ -360,6 +372,9 @@ impl Default for Project {
             repeating_details: Vec::new(),
             skeleton_roofs: Vec::new(),
             slab_falls: Vec::new(),
+            room_separators: Vec::new(),
+            shafts: Vec::new(),
+            shape_edits: Vec::new(),
             info: super::parameters::ProjectInformation::default(),
             next_id: 1,
         }
@@ -423,6 +438,9 @@ impl Project {
             repeating_details: self.repeating_details.clone(),
             skeleton_roofs: self.skeleton_roofs.clone(),
             slab_falls: self.slab_falls.clone(),
+            room_separators: self.room_separators.clone(),
+            shafts: self.shafts.clone(),
+            shape_edits: self.shape_edits.clone(),
             publishing: self.publishing.clone(),
             info: self.info.clone(),
             next_id: self.next_id,
@@ -482,6 +500,9 @@ impl Project {
             repeating_details,
             skeleton_roofs,
             slab_falls,
+            room_separators,
+            shafts,
+            shape_edits,
             publishing,
             info,
             next_id,
@@ -526,6 +547,9 @@ impl Project {
             && *repeating_details == other.repeating_details
             && *skeleton_roofs == other.skeleton_roofs
             && *slab_falls == other.slab_falls
+            && *room_separators == other.room_separators
+            && *shafts == other.shafts
+            && *shape_edits == other.shape_edits
             && *publishing == other.publishing
             && *info == other.info
             && *next_id == other.next_id
@@ -741,6 +765,11 @@ pub struct Room {
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finishes: Option<super::finishes::RoomFinishes>,
+
+    /// Outline kept as it was when the room was frozen (T-25): no longer
+    /// worked out from the walls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen_outline: Option<Vec<Point>>,
 
     /// The two-layer hatch: a solid background and a `.pat` pattern (T-19).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2173,18 +2202,26 @@ impl Project {
     }
 
     pub fn room_polygon(&self, room: &Room) -> Option<Vec<Point>> {
-        let room_walls: Vec<&Wall> = self
+        if let Some(frozen) = &room.frozen_outline {
+            return Some(frozen.clone());
+        }
+        let mut segments: Vec<(Point, Point)> = self
             .walls
             .iter()
             .filter(|wall| room.wall_ids.contains(&wall.id))
+            .map(|w| (w.start, w.end))
             .collect();
+        // Separation lines bound rooms like walls of no thickness (T-25).
+        segments.extend(
+            self.room_separators
+                .iter()
+                .filter(|s| room.wall_ids.contains(&s.id))
+                .map(|s| (s.start, s.end)),
+        );
 
-        if room_walls.len() < 3 {
+        if segments.len() < 3 {
             return None;
         }
-
-        let mut segments: Vec<(Point, Point)> =
-            room_walls.iter().map(|w| (w.start, w.end)).collect();
 
         let mut polygon = Vec::with_capacity(segments.len());
 

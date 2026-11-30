@@ -49,6 +49,8 @@ pub struct FloorPlanData {
     pub roofs: Vec<super::roof::Roof>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slabs: Vec<super::structure::Slab>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub room_separators: Vec<super::room_separators::RoomSeparator>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -164,6 +166,7 @@ impl Project {
             wall_foundations: std::mem::take(&mut self.structure.wall_foundations),
             roofs: std::mem::take(&mut self.structure.roofs),
             slabs: std::mem::take(&mut self.structure.slabs),
+            room_separators: std::mem::take(&mut self.room_separators),
         }
     }
 
@@ -183,6 +186,7 @@ impl Project {
         self.structure.wall_foundations = data.wall_foundations;
         self.structure.roofs = data.roofs;
         self.structure.slabs = data.slabs;
+        self.room_separators = data.room_separators;
     }
 
     pub fn active_floor(&self) -> Option<&FloorLevel> {
