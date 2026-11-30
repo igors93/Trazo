@@ -820,6 +820,7 @@ fn least_squares(rows: &[(Vec<f64>, f64)], n: usize) -> Option<Vec<f64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::model::Project;
 
     #[test]
     fn explicit_unknown_family_type_does_not_fall_back_to_first_type() {
