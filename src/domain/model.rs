@@ -367,6 +367,172 @@ impl Default for Project {
 }
 
 impl Project {
+    /// Everything the undo history keeps outside its chunked plan
+    /// collections (walls, rooms, openings, fixtures, drawings, dimensions,
+    /// notes, markups, circulations, conduits), which are left empty. Every
+    /// field is named, so a new one cannot be forgotten by undo and redo.
+    pub(crate) fn history_metadata(&self) -> Project {
+        Project {
+            version: self.version,
+            name: self.name.clone(),
+            walls: Vec::new(),
+            rooms: Vec::new(),
+            openings: Vec::new(),
+            terrain: self.terrain.clone(),
+            lots: self.lots.clone(),
+            setbacks: self.setbacks,
+            fixtures: Vec::new(),
+            masonry: self.masonry.clone(),
+            wall_height: self.wall_height,
+            drawings: Vec::new(),
+            layers: self.layers.clone(),
+            active_layer_id: self.active_layer_id,
+            dimensions: Vec::new(),
+            notes: Vec::new(),
+            markups: Vec::new(),
+            markup_settings: self.markup_settings,
+            sheet: self.sheet.clone(),
+            schedules: self.schedules.clone(),
+            doc_style: self.doc_style.clone(),
+            views: self.views.clone(),
+            sheet_set: self.sheet_set.clone(),
+            groups: self.groups.clone(),
+            constraints: self.constraints.clone(),
+            circulations: Vec::new(),
+            floors: self.floors.clone(),
+            library: self.library.clone(),
+            blocks: self.blocks.clone(),
+            block_instances: self.block_instances.clone(),
+            conduits: Vec::new(),
+            structure: self.structure.clone(),
+            electrical: self.electrical,
+            underlays: self.underlays.clone(),
+            xrefs: self.xrefs.clone(),
+            workspace_tabs: self.workspace_tabs.clone(),
+            guids: self.guids.clone(),
+            codes: self.codes.clone(),
+            protection: self.protection.clone(),
+            plumbing: self.plumbing.clone(),
+            construction: self.construction.clone(),
+            graphics: self.graphics.clone(),
+            phasing: self.phasing.clone(),
+            parameters: self.parameters.clone(),
+            pat_patterns: self.pat_patterns.clone(),
+            custom_colors: self.custom_colors.clone(),
+            pinned: self.pinned.clone(),
+            repeating_details: self.repeating_details.clone(),
+            skeleton_roofs: self.skeleton_roofs.clone(),
+            slab_falls: self.slab_falls.clone(),
+            publishing: self.publishing.clone(),
+            info: self.info.clone(),
+            next_id: self.next_id,
+        }
+    }
+
+    /// Whether `self` and `other` agree outside the chunked collections.
+    pub(crate) fn same_history_metadata(&self, other: &Project) -> bool {
+        let Project {
+            version,
+            name,
+            walls: _,
+            rooms: _,
+            openings: _,
+            terrain,
+            lots,
+            setbacks,
+            fixtures: _,
+            masonry,
+            wall_height,
+            drawings: _,
+            layers,
+            active_layer_id,
+            dimensions: _,
+            notes: _,
+            markups: _,
+            markup_settings,
+            sheet,
+            schedules,
+            doc_style,
+            views,
+            sheet_set,
+            groups,
+            constraints,
+            circulations: _,
+            floors,
+            library,
+            blocks,
+            block_instances,
+            conduits: _,
+            structure,
+            electrical,
+            underlays,
+            xrefs,
+            workspace_tabs,
+            guids,
+            codes,
+            protection,
+            plumbing,
+            construction,
+            graphics,
+            phasing,
+            parameters,
+            pat_patterns,
+            custom_colors,
+            pinned,
+            repeating_details,
+            skeleton_roofs,
+            slab_falls,
+            publishing,
+            info,
+            next_id,
+        } = self;
+        *version == other.version
+            && *name == other.name
+            && *terrain == other.terrain
+            && *lots == other.lots
+            && *setbacks == other.setbacks
+            && *masonry == other.masonry
+            && *wall_height == other.wall_height
+            && *layers == other.layers
+            && *active_layer_id == other.active_layer_id
+            && *markup_settings == other.markup_settings
+            && *sheet == other.sheet
+            && *schedules == other.schedules
+            && *doc_style == other.doc_style
+            && *views == other.views
+            && *sheet_set == other.sheet_set
+            && *groups == other.groups
+            && *constraints == other.constraints
+            && *floors == other.floors
+            && *library == other.library
+            && *blocks == other.blocks
+            && *block_instances == other.block_instances
+            && *structure == other.structure
+            && *electrical == other.electrical
+            && *underlays == other.underlays
+            && *xrefs == other.xrefs
+            && *workspace_tabs == other.workspace_tabs
+            && *guids == other.guids
+            && *codes == other.codes
+            && *protection == other.protection
+            && *plumbing == other.plumbing
+            && *construction == other.construction
+            && *graphics == other.graphics
+            && *phasing == other.phasing
+            && *parameters == other.parameters
+            && *pat_patterns == other.pat_patterns
+            && *custom_colors == other.custom_colors
+            && *pinned == other.pinned
+            && *repeating_details == other.repeating_details
+            && *skeleton_roofs == other.skeleton_roofs
+            && *slab_falls == other.slab_falls
+            && *publishing == other.publishing
+            && *info == other.info
+            && *next_id == other.next_id
+    }
+}
+
+impl Project {
     /// Apply a bundled Brazilian city climate preset and propagate `V0` to
     /// `project.structure.wind.v0_ms` (T-09).
     pub fn apply_site_preset(
@@ -1192,10 +1358,7 @@ impl Project {
         id
     }
 
-    pub(crate) fn next_id(&self) -> u64 {
-        self.next_id
-    }
-
+    #[cfg(test)]
     pub(crate) fn set_next_id(&mut self, next_id: u64) {
         self.next_id = next_id;
     }

@@ -10,32 +10,15 @@
 use std::collections::BTreeSet;
 
 use super::{
-    blocks::{BlockDefinition, BlockInstance},
     circulation::CirculationElement,
     conduits::Conduit,
     dimensions::DimensionEntity,
-    discipline::WorkspaceTab,
-    doc_style::DocStyle,
     drawing::Drawing,
-    electrical::ElectricalSettings,
     fixtures::Fixture,
-    floors::ProjectFloors,
-    guid::GuidRegistry,
-    layers::Layer,
-    library::LibraryItem,
     markups::Markup,
-    masonry::Masonry,
-    model::{Constraint, Group, Lot, Opening, Project, Room, Terrain, Wall},
+    model::{Opening, Project, Room, Wall},
     notes::AnnotationNote,
-    schedules::ScheduleConfig,
-    setbacks::Setbacks,
-    sheet::SheetLayout,
-    sheet_set::SheetSet,
     storage::{ChunkedStore, Shared, approximate_value_bytes},
-    structure::ProjectStructure,
-    underlay::ImageUnderlay,
-    views::ProjectViews,
-    xref::ExternalReference,
 };
 
 /// Maximum number of undo steps retained.
@@ -61,105 +44,19 @@ fn history_budget() -> usize {
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 struct ProjectMetadata {
-    version: u32,
-    name: String,
-    terrain: Option<Terrain>,
-    lots: Vec<Lot>,
-    setbacks: Setbacks,
-    masonry: Masonry,
-    wall_height: f64,
-    layers: Vec<Layer>,
-    active_layer_id: Option<u64>,
-    sheet: SheetLayout,
-    schedules: ScheduleConfig,
-    doc_style: DocStyle,
-    views: ProjectViews,
-    sheet_set: SheetSet,
-    groups: Vec<Group>,
-    constraints: Vec<Constraint>,
-    floors: ProjectFloors,
-    library: Vec<LibraryItem>,
-    blocks: Vec<BlockDefinition>,
-    block_instances: Vec<BlockInstance>,
-    structure: ProjectStructure,
-    electrical: ElectricalSettings,
-    underlays: Vec<ImageUnderlay>,
-    xrefs: Vec<ExternalReference>,
-    workspace_tabs: Vec<WorkspaceTab>,
-    guids: GuidRegistry,
-    codes: super::codes::BuildingCodes,
-    construction: super::construction::ConstructionPlan,
-    next_id: u64,
-    markup_settings: super::markups::MarkupSettings,
+    /// The project without its chunked collections.
+    base: Project,
 }
 
 impl ProjectMetadata {
     fn from_project(project: &Project) -> Self {
         Self {
-            version: project.version,
-            name: project.name.clone(),
-            terrain: project.terrain.clone(),
-            lots: project.lots.clone(),
-            setbacks: project.setbacks,
-            masonry: project.masonry.clone(),
-            wall_height: project.wall_height,
-            layers: project.layers.clone(),
-            active_layer_id: project.active_layer_id,
-            sheet: project.sheet.clone(),
-            schedules: project.schedules.clone(),
-            doc_style: project.doc_style.clone(),
-            views: project.views.clone(),
-            sheet_set: project.sheet_set.clone(),
-            groups: project.groups.clone(),
-            constraints: project.constraints.clone(),
-            floors: project.floors.clone(),
-            library: project.library.clone(),
-            blocks: project.blocks.clone(),
-            block_instances: project.block_instances.clone(),
-            structure: project.structure.clone(),
-            electrical: project.electrical,
-            underlays: project.underlays.clone(),
-            xrefs: project.xrefs.clone(),
-            workspace_tabs: project.workspace_tabs.clone(),
-            guids: project.guids.clone(),
-            codes: project.codes.clone(),
-            construction: project.construction.clone(),
-            next_id: project.next_id(),
-            markup_settings: project.markup_settings,
+            base: project.history_metadata(),
         }
     }
 
     fn matches_project(&self, project: &Project) -> bool {
-        self.version == project.version
-            && self.name == project.name
-            && self.next_id == project.next_id()
-            && self.wall_height == project.wall_height
-            && self.active_layer_id == project.active_layer_id
-            && self.doc_style == project.doc_style
-            && self.setbacks == project.setbacks
-            && self.electrical == project.electrical
-            && self.terrain == project.terrain
-            && self.lots == project.lots
-            && self.masonry == project.masonry
-            && self.layers == project.layers
-            && self.sheet == project.sheet
-            && self.schedules == project.schedules
-            && self.views == project.views
-            && self.sheet_set == project.sheet_set
-            && self.groups == project.groups
-            && self.constraints == project.constraints
-            && self.floors == project.floors
-            && self.library == project.library
-            && self.blocks == project.blocks
-            && self.block_instances == project.block_instances
-            && self.structure == project.structure
-            && self.underlays == project.underlays
-            && self.xrefs == project.xrefs
-            && self.workspace_tabs == project.workspace_tabs
-            && self.guids == project.guids
-            && self.codes == project.codes
-            && self.construction == project.construction
-            && self.markup_settings == project.markup_settings
+        self.base.same_history_metadata(project)
     }
 
     fn approx_bytes(&self) -> usize {
@@ -283,48 +180,17 @@ impl ProjectSnapshot {
 
     /// Reconstructs the exact [`Project`] state from this snapshot.
     pub fn to_project(&self) -> Project {
-        let meta = &*self.metadata;
-        let mut project = Project::default();
-        project.version = meta.version;
-        project.name = meta.name.clone();
+        let mut project = self.metadata.base.clone();
         project.walls = self.walls.to_vec();
         project.rooms = self.rooms.to_vec();
         project.openings = self.openings.to_vec();
-        project.terrain = meta.terrain.clone();
-        project.lots = meta.lots.clone();
-        project.setbacks = meta.setbacks;
         project.fixtures = self.fixtures.to_vec();
-        project.masonry = meta.masonry.clone();
-        project.wall_height = meta.wall_height;
         project.drawings = self.drawings.to_vec();
-        project.layers = meta.layers.clone();
-        project.active_layer_id = meta.active_layer_id;
         project.dimensions = self.dimensions.to_vec();
         project.notes = self.notes.to_vec();
         project.markups = self.markups.to_vec();
-        project.markup_settings = meta.markup_settings;
-        project.sheet = meta.sheet.clone();
-        project.schedules = meta.schedules.clone();
-        project.doc_style = meta.doc_style.clone();
-        project.views = meta.views.clone();
-        project.sheet_set = meta.sheet_set.clone();
-        project.groups = meta.groups.clone();
-        project.constraints = meta.constraints.clone();
         project.circulations = self.circulations.to_vec();
-        project.floors = meta.floors.clone();
-        project.library = meta.library.clone();
-        project.blocks = meta.blocks.clone();
-        project.block_instances = meta.block_instances.clone();
         project.conduits = self.conduits.to_vec();
-        project.structure = meta.structure.clone();
-        project.electrical = meta.electrical;
-        project.underlays = meta.underlays.clone();
-        project.xrefs = meta.xrefs.clone();
-        project.workspace_tabs = meta.workspace_tabs.clone();
-        project.guids = meta.guids.clone();
-        project.codes = meta.codes.clone();
-        project.construction = meta.construction.clone();
-        project.set_next_id(meta.next_id);
         project
     }
 
@@ -497,6 +363,7 @@ impl History {
 
 #[cfg(test)]
 mod tests {
+    use crate::domain::underlay::ImageUnderlay;
     use std::time::Instant;
 
     use super::*;
@@ -521,6 +388,43 @@ mod tests {
         assert_eq!(history.estimated_bytes(), retained);
         assert!(history.undo(&mut project));
         assert!(history.redo(&mut project));
+    }
+
+    #[test]
+    fn undo_and_redo_keep_every_project_field() {
+        use crate::domain::geometry::Point;
+        let mut project = Project::default();
+        project
+            .skeleton_roofs
+            .push(crate::domain::roof::SkeletonRoof::new(vec![
+                Point::new(0.0, 0.0),
+                Point::new(6.0, 0.0),
+                Point::new(6.0, 4.0),
+                Point::new(0.0, 4.0),
+            ]));
+        project
+            .slab_falls
+            .push(crate::domain::falls::SlabFalls::new(
+                vec![
+                    Point::new(0.0, 0.0),
+                    Point::new(3.0, 0.0),
+                    Point::new(3.0, 3.0),
+                    Point::new(0.0, 3.0),
+                ],
+                vec![Point::new(1.5, 1.5)],
+            ));
+        project.info.client = "Cliente".to_owned();
+        let before = project.clone();
+        let mut history = History::new();
+        history.record(project.clone());
+        project.name = "Depois".to_owned();
+        project.skeleton_roofs.clear();
+        assert!(history.undo(&mut project));
+        assert_eq!(project, before);
+        assert!(history.redo(&mut project));
+        assert!(project.skeleton_roofs.is_empty());
+        assert_eq!(project.slab_falls.len(), 1);
+        assert_eq!(project.info.client, "Cliente");
     }
 
     #[test]
