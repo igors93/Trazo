@@ -867,8 +867,22 @@ pub fn advanced_findings(project: &Project, element: &CirculationElement) -> Vec
         }
         return out;
     }
-    let Some(Ok(plan)) = element.advanced_stair(&rules) else {
-        return out;
+    let plan = match element.advanced_stair(&rules) {
+        Some(Ok(plan)) => plan,
+        Some(Err(error)) => {
+            out.push(StairFinding {
+                rule: "invalid_geometry".to_owned(),
+                value: 0.0,
+                limit: 1.0,
+                unit: String::new(),
+                kind: RuleKind::Requirement,
+                source: None,
+                message: format!("Geometria da escada inválida: {error}"),
+                suggestion: "Corrija o traçado da escada antes de verificar as regras.".to_owned(),
+            });
+            return out;
+        }
+        None => return out,
     };
     let mut winder_reported = false;
     for (storey, (risers, riser)) in plan.storeys.iter().enumerate() {
@@ -1037,6 +1051,16 @@ mod tests {
             .clone();
         element.extras.layout = Some(layout);
         element
+    }
+
+    #[test]
+    fn invalid_stair_geometry_is_reported_as_a_finding() {
+        let project = Project::default();
+        let element = stair(CirculationLayout::Sketch { path: Vec::new() });
+        let findings = advanced_findings(&project, &element);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].rule, "invalid_geometry");
+        assert!(findings[0].message.contains("pelo menos 2 pontos"));
     }
 
     #[test]
