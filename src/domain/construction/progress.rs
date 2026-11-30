@@ -195,7 +195,10 @@ pub fn build_progress_report(project: &Project) -> ProgressLogReport {
         let stage_entries: Vec<&ProgressEntry> = entries.iter().filter(|e| e.stage == st).collect();
         let entry_count = stage_entries.len();
         let photo_count: usize = stage_entries.iter().map(|e| e.photo_paths.len()).sum();
-        let latest = stage_entries.last().copied();
+        let latest = stage_entries
+            .iter()
+            .copied()
+            .max_by(|a, b| a.date.cmp(&b.date).then_with(|| a.id.cmp(&b.id)));
         let actual_pct = latest.map_or(0.0, |e| e.reported_pct.clamp(0.0, 100.0));
         let variance_pct = actual_pct - planned_pct;
 
@@ -632,5 +635,54 @@ mod tests {
 
         assert!(remove_progress_entry(&mut project, id1));
         assert_eq!(project.construction.progress_log.len(), 1);
+    }
+
+    #[test]
+    fn backdated_diary_entry_does_not_replace_latest_stage_progress() {
+        let mut project = Project::default();
+        let stage = ConstructionStage::Foundations;
+        add_progress_entry(
+            &mut project,
+            "2026-11-27".to_owned(),
+            stage,
+            80.0,
+            "Avanço recente".to_owned(),
+            vec![],
+            None,
+        )
+        .unwrap();
+        add_progress_entry(
+            &mut project,
+            "2026-11-20".to_owned(),
+            stage,
+            20.0,
+            "Anotação atrasada".to_owned(),
+            vec![],
+            None,
+        )
+        .unwrap();
+
+        let latest = |project: &Project| {
+            project
+                .progress_report()
+                .stages
+                .into_iter()
+                .find(|summary| summary.stage == stage)
+                .unwrap()
+        };
+        assert_eq!(latest(&project).actual_pct, 80.0);
+        assert_eq!(latest(&project).last_date.as_deref(), Some("2026-11-27"));
+
+        add_progress_entry(
+            &mut project,
+            "2026-11-27".to_owned(),
+            stage,
+            85.0,
+            "Atualização do mesmo dia".to_owned(),
+            vec![],
+            None,
+        )
+        .unwrap();
+        assert_eq!(latest(&project).actual_pct, 85.0);
     }
 }
