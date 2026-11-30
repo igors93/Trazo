@@ -278,7 +278,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Família adaptativa baseada em grafo acíclico (DAG) de pontos numerados, curvas Bézier/polilinhas e formas `Patch`/`Extrude`/`Loft` com orientação 6-DOF (método de quatérnios de Horn + normal de Newell) para brises, pergolados curvos, painéis de fachada, treliças especiais e coberturas livres.
   - **Critério de pronto:** colocar um painel ou treliça adaptativa clicando em 4 pontos de referência gera geometria limpa e tabelável.
 
-- [ ] **T-29 · Massas Conceituais (*Massing*), Terreno 3D (`Toposolid`) e Limites com Azimute/Rumo** *(Tamanho: L)*
+- [x] **T-29 · Massas Conceituais (*Massing*), Terreno 3D (`Toposolid`) e Limites com Azimute/Rumo** *(Tamanho: L)*
   - **Ref. BIMCraft:** `crates/core/src/massing.rs`, `site.rs`, `docs/areas/site.md`, `property-boundaries.md`.
   - **O que implementar:**
     - **Estudo de Massa (`Mass`)**: extrusões e lofts translúcidos com `Mass Floors` por pavimento (cálculo imediato de área computável/coeficiente de aproveitamento/taxa de ocupação!) e geração associativa de paredes/pisos/telhados pelas faces (`Wall/Floor/Roof by Face` + `Update to Face`).

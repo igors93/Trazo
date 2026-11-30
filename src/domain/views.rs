@@ -469,6 +469,28 @@ pub fn section_svg(project: &Project, section: &SectionLine) -> String {
         esc(&format_elevation(wall_h))
     );
 
+    // The surveyed ground cut by the section (T-29).
+    let profile = project.terrain_profile(section.start, section.end);
+    if profile.len() >= 2 {
+        let points: Vec<String> = profile
+            .iter()
+            .map(|(d, z)| format!("{:.1},{:.1}", sx(*d), sy(*z)))
+            .collect();
+        let mut fill = points.clone();
+        fill.push(format!(
+            "{:.1},{:.1}",
+            sx(profile[profile.len() - 1].0),
+            svg_h - 4.0
+        ));
+        fill.push(format!("{:.1},{:.1}", sx(profile[0].0), svg_h - 4.0));
+        let _ = writeln!(
+            svg,
+            "<polygon points=\"{}\" fill=\"#efe7d8\" fill-opacity=\"0.55\" stroke=\"none\" data-terreno=\"corte\"/>\n<polyline points=\"{}\" fill=\"none\" stroke=\"{wall_col}\" stroke-width=\"1.4\" data-terreno=\"perfil\"/>",
+            fill.join(" "),
+            points.join(" ")
+        );
+    }
+
     // Title + cross-sheet reference.
     let ref_str = section
         .target_sheet

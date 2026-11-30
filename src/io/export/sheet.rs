@@ -1133,6 +1133,30 @@ fn scaled_sheet_svg_with_overlay(
                 );
             }
         }
+        // Contours, masses and property lines (T-29).
+        if project.category_visible(LayerCategory::Terrain) {
+            roof_marks.extend(project.site_marks());
+            for line in &project.property_lines {
+                let pts: Vec<String> = line
+                    .vertices
+                    .iter()
+                    .map(|p| {
+                        let (x, y) = pt(*p);
+                        format!("{x:.2},{y:.2}")
+                    })
+                    .collect();
+                let _ = writeln!(
+                    svg,
+                    "<polygon points=\"{}\" fill=\"none\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\" stroke-dasharray=\"4.0 1.2 0.8 1.2\" data-limite=\"{}\"/>",
+                    pts.join(" "),
+                    doc_style.dimension_pen_mm * 1.5,
+                    line.id
+                );
+            }
+        }
+        if project.category_visible(LayerCategory::Drawings) {
+            roof_marks.extend(project.mass_marks());
+        }
         // Plan symbols of parametric families (T-27).
         if project.category_visible(LayerCategory::Fixtures) {
             roof_marks.extend(project.family_marks(crate::domain::families::Detail::Medium));

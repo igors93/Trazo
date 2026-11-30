@@ -594,6 +594,21 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
             marks_to_draw.extend(shape_marks);
             slope_labels = labels;
         }
+        // Contours, masses and property lines (T-29).
+        if project.category_visible(crate::domain::layers::LayerCategory::Terrain) {
+            marks_to_draw.extend(project.site_marks());
+            for line in &project.property_lines {
+                let mut ring: Vec<Pos2> =
+                    line.vertices.iter().map(|p| view.to_screen(*p)).collect();
+                if let Some(first) = ring.first().copied() {
+                    ring.push(first);
+                }
+                notes::dash_dot(painter, &ring, Stroke::new(1.4, theme::TEXT));
+            }
+        }
+        if project.category_visible(crate::domain::layers::LayerCategory::Drawings) {
+            marks_to_draw.extend(project.mass_marks());
+        }
         // Plan symbols of parametric families (T-27).
         if project.category_visible(crate::domain::layers::LayerCategory::Fixtures) {
             marks_to_draw.extend(project.family_marks(crate::domain::families::Detail::Medium));

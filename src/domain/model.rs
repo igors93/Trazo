@@ -278,6 +278,18 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adaptive_instances: Vec<super::adaptive::AdaptiveInstance>,
 
+    /// The surveyed 3D terrain (T-29).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toposolid: Option<super::toposolid::Toposolid>,
+
+    /// Lot boundaries as recorded in the deed (T-29).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub property_lines: Vec<super::toposolid::PropertyLine>,
+
+    /// Conceptual masses (T-29).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub masses: Vec<super::massing::Mass>,
+
     /// Print sets for the publisher (T-20).
     #[serde(
         default,
@@ -395,6 +407,9 @@ impl Default for Project {
             family_instances: Vec::new(),
             adaptive_families: Vec::new(),
             adaptive_instances: Vec::new(),
+            toposolid: None,
+            property_lines: Vec::new(),
+            masses: Vec::new(),
             info: super::parameters::ProjectInformation::default(),
             next_id: 1,
         }
@@ -465,6 +480,9 @@ impl Project {
             family_instances: self.family_instances.clone(),
             adaptive_families: self.adaptive_families.clone(),
             adaptive_instances: self.adaptive_instances.clone(),
+            toposolid: self.toposolid.clone(),
+            property_lines: self.property_lines.clone(),
+            masses: self.masses.clone(),
             publishing: self.publishing.clone(),
             info: self.info.clone(),
             next_id: self.next_id,
@@ -531,6 +549,9 @@ impl Project {
             family_instances,
             adaptive_families,
             adaptive_instances,
+            toposolid,
+            property_lines,
+            masses,
             publishing,
             info,
             next_id,
@@ -582,6 +603,9 @@ impl Project {
             && *family_instances == other.family_instances
             && *adaptive_families == other.adaptive_families
             && *adaptive_instances == other.adaptive_instances
+            && *toposolid == other.toposolid
+            && *property_lines == other.property_lines
+            && *masses == other.masses
             && *publishing == other.publishing
             && *info == other.info
             && *next_id == other.next_id

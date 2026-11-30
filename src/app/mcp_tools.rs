@@ -45,6 +45,7 @@ mod spaces;
 mod stairs_advanced;
 pub(in crate::app) use schedules::template_values;
 mod shapes;
+mod site_model;
 mod structure;
 mod summary;
 mod tabs;
@@ -305,6 +306,9 @@ impl FloorPlanApp {
             "escada_avancada" => self.tool_advanced_stair(args),
             "familias" => self.tool_families(args),
             "componente_adaptativo" => self.tool_adaptive(args),
+            "massa" => self.tool_mass(args),
+            "terreno_3d" => self.tool_terrain_3d(args),
+            "limite_propriedade" => self.tool_property_line(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

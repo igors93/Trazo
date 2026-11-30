@@ -117,6 +117,14 @@ All of these live on the *Editar* tab, the *Editar* menu and the context menu. E
 
 Through MCP (`forma_parede`) a wall can bend into an arc (its *flecha*, how far the arc's middle sits from the line between its ends, up to half a circle), lean up to 60° (the face area grows and the top shows dashed on the plan), take an edited elevation outline with cut-outs (quantities and sections follow it) and refuse to join at one end (it is then neither patched into a corner nor dragged along with it). Arc walls show as curved bands with their doors and windows as gaps, on screen and on sheets, and are measured along the arc. For two layered walls meeting at a corner, the structural core meets butt-jointed while plaster and finishes close on the mitre.
 
+### Massing, 3D terrain and property lines
+
+`massa` studies a building as a mass — an extrusion or a loft between a base and a top outline — cut into floors by storey height, giving at once the gross floor area, the footprint, the volume and, against the drawn lot, the floor area ratio (*coeficiente de aproveitamento*) and the site coverage (*taxa de ocupação*). Walls and a floor (a room) and a roof can be made from its faces and follow it when the mass changes.
+
+`terreno_3d` shapes the ground from surveyed points — typed, from a CSV survey or from a 3D DXF (points, lines, 3D faces, contour lines with elevation). The plan shows contour lines with heavier major ones, any point's level and a profile between two points are a question away, and the sections cut the real ground of the lot.
+
+`limite_propriedade` keeps the lot as recorded in the deed: drawn by its corners or typed side by side from the description (bearing or azimuth and distance). Trazo closes it, reports the closure error when the description does not close, and lists each side with its length, azimuth and bearing, the area and the perimeter; the plan draws it with the ABNT dash-dot line.
+
 ### Adaptive components
 
 Through MCP (`componente_adaptativo`) a component follows the numbered points you give it: a façade panel on 4 points, a planar truss on 4 points (chords, posts and diagonals per bay), a brise between 4 points (blades turned by an angle) and a curved pergola beam on 3 points (Bézier). Inside, a small graph of points — placed, between two, on a curve, offset in the component's own frame — carries panels and members; the frame comes from the points by Horn's quaternion method and panels take Newell's normal, so even a warped four-point panel comes out flat and clean. Each component reports its panels, panel area, members, member length and volume for the schedule, and exports to OBJ.

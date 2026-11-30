@@ -1504,6 +1504,59 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "massa",
+            title: "Estudo de massa",
+            description: "Massas conceituais (T-29): extrusão de um contorno ('pontos', 'altura', 'base') ou loft até um contorno de 'topo', fatiada em pavimentos pelo 'pe_direito': dá na hora a área computável, a projeção, o volume e — contra o terreno desenhado — o coeficiente de aproveitamento e a taxa de ocupação. paredes_pela_face cria as paredes e o piso (um cômodo) pelas faces; telhado_pela_face põe um telhado livre no topo; atualizar leva a massa alterada para as paredes e o telhado ligados (Update to Face).",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["criar", "info", "alterar", "paredes_pela_face", "telhado_pela_face", "atualizar", "remover"], "description": "O que fazer; padrão info." },
+                "id": integer("Id da massa."),
+                "nome": string("criar: nome."),
+                "pontos": { "type": "array", "description": "criar/alterar: contorno da base, lista de {x, y}." },
+                "topo": { "type": "array", "description": "criar: contorno do topo para um loft." },
+                "altura": number("criar/alterar: altura total, m."),
+                "base": number("criar: cota da base, m."),
+                "pe_direito": number("criar/alterar: altura de cada pavimento da massa, m (padrão 3)."),
+                "inclinacao": number("telhado_pela_face: inclinação em %."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
+            name: "terreno_3d",
+            title: "Terreno 3D (toposólido)",
+            description: "Terreno 3D (T-29) moldado por pontos cotados — digitados ('pontos' [{x, y, z}]), de um levantamento em CSV (x;y;z, vírgula decimal aceita) ou de um DXF 3D (pontos, linhas, faces 3D e curvas de nível com elevação) — sobre a triangulação de Delaunay restrita exata. Gera curvas de nível na planta (equidistância à escolha, mestras mais fortes), a cota de qualquer ponto, o perfil entre dois pontos e o corte real do terreno nas seções. 'cota_do_zero' diz que cota do terreno corresponde ao ±0,00 do projeto.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["pontos", "importar_csv", "importar_dxf", "curvas", "cota", "perfil", "info", "remover"], "description": "O que fazer; padrão info." },
+                "pontos": { "type": "array", "description": "pontos: [{x, y, z}]; perfil: [início, fim]." },
+                "substituir": boolean("pontos: troca os pontos em vez de acrescentar."),
+                "caminho": string("importar_csv/importar_dxf: arquivo do levantamento."),
+                "equidistancia": number("Equidistância das curvas de nível, m (padrão 0,5)."),
+                "cota_do_zero": number("Cota do terreno que corresponde ao ±0,00 do projeto, m."),
+                "x": number("cota: x do ponto."),
+                "y": number("cota: y do ponto."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
+            name: "limite_propriedade",
+            title: "Limites de propriedade (matrícula)",
+            description: "Limites de propriedade (T-29): desenhe pelos 'pontos' ou digite o memorial descritivo da matrícula — 'inicio' e 'trechos' [{rumo ou azimute, distancia}] (rumo como 'N 45°30 E' ou 'S45-30-00W', azimute em graus) — e Trazo fecha o polígono, informa o erro de fechamento quando o memorial não fecha, e dá a tabela de lados com distância, azimute e rumo (pelo norte verdadeiro quando o projeto está georreferenciado), a área e o perímetro. Em planta, a linha traço-ponto da ABNT.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["criar", "tabela", "remover"], "description": "O que fazer; padrão tabela." },
+                "nome": string("criar: nome (ex.: matrícula 12.345)."),
+                "pontos": { "type": "array", "description": "criar: vértices, lista de {x, y}." },
+                "inicio": { "type": "object", "description": "criar pelo memorial: ponto de partida {x, y}." },
+                "trechos": { "type": "array", "description": "criar pelo memorial: [{rumo | azimute, distancia}]." },
+                "id": integer("remover: id do limite."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "componente_adaptativo",
             title: "Componentes adaptativos",
             description: "Componentes adaptativos (T-28): peças guiadas por pontos numerados que você coloca — painel de fachada por 4 pontos, treliça plana por 4 pontos (banzos, montantes e diagonais por módulo), brise entre 4 pontos (lâminas giradas por ângulo) e viga curva de pergolado por 3 pontos (Bézier). Por dentro, um grafo acíclico de nós (ponto colocado, ponto entre dois, ponto em Bézier, deslocamento no referencial da peça) e formas (painel, peça reta, peça curva); o referencial 6-DOF vem dos pontos pelo método de quatérnios de Horn e os painéis tomam a normal de Newell, então até painéis empenados saem planos e limpos. inserir recebe 'pontos' [{x, y, z}] em m; tabela dá painéis, área, número e comprimento de peças e volume; obj exporta o 3D; definir aceita um componente próprio em JSON.",
@@ -1984,7 +2037,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 89);
+        assert_eq!(tools.len(), 92);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2065,7 +2118,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 89);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 92);
     }
 }
 
