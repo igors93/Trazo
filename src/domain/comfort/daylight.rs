@@ -158,9 +158,11 @@ pub fn window_type_key(wt: WindowType) -> &'static str {
 
 fn is_open_balcony_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    ["varanda", "sacada", "terraço", "terraco", "alpendre", "garagem", "quintal"]
-        .iter()
-        .any(|kw| lower.contains(kw))
+    [
+        "varanda", "sacada", "terraço", "terraco", "alpendre", "garagem", "quintal",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw))
 }
 
 /// Finds every exterior window geometrically belonging to `room`, properly handling
@@ -189,10 +191,7 @@ pub fn room_exterior_windows(
             continue;
         }
 
-        let mid = Point::new(
-            wall.start.x + dx * opening.t,
-            wall.start.y + dy * opening.t,
-        );
+        let mid = Point::new(wall.start.x + dx * opening.t, wall.start.y + dy * opening.t);
         let n1 = Point::new(-dy / len, dx / len);
         let n2 = Point::new(dy / len, -dx / len);
         let probe = wall.thickness() * 0.5 + 0.15;
@@ -283,11 +282,7 @@ pub fn room_exterior_windows(
 
 /// Returns `(total_window_light_m2, total_effective_vent_m2)` for `room`, called
 /// directly by building-code checks (`#73`, `src/domain/codes/checks.rs`).
-pub fn room_window_areas_for_code(
-    project: &Project,
-    room: &Room,
-    rules: &RoomRules,
-) -> (f64, f64) {
+pub fn room_window_areas_for_code(project: &Project, room: &Room, rules: &RoomRules) -> (f64, f64) {
     let openings = room_exterior_windows(project, room, rules);
     let light: f64 = openings.iter().map(|o| o.area_m2).sum();
     let vent: f64 = openings.iter().map(|o| o.effective_vent_m2).sum();
@@ -360,26 +355,27 @@ pub fn daylight_ventilation_report(project: &Project) -> DaylightVentilationRepo
                 .any(|kw| !kw.is_empty() && name_lower.contains(&kw.to_ascii_lowercase()))
         });
 
-        let (category_label, light_min, vent_min, from_active_code, rule_source) =
-            if let Some(rk) = matched_rule {
-                (
-                    rk.kind.clone(),
-                    rk.light_min,
-                    rk.vent_min,
-                    true,
-                    code_source.clone(),
-                )
-            } else {
-                uses_reference_fallback = true;
-                let (cat, lmin, vmin) = fallback_room_requirements(&name);
-                (
-                    cat.to_owned(),
-                    lmin,
-                    vmin,
-                    false,
-                    "Referência COE-BR / NBR 15575 (ative um código municipal em Normas)".to_owned(),
-                )
-            };
+        let (category_label, light_min, vent_min, from_active_code, rule_source) = if let Some(rk) =
+            matched_rule
+        {
+            (
+                rk.kind.clone(),
+                rk.light_min,
+                rk.vent_min,
+                true,
+                code_source.clone(),
+            )
+        } else {
+            uses_reference_fallback = true;
+            let (cat, lmin, vmin) = fallback_room_requirements(&name);
+            (
+                cat.to_owned(),
+                lmin,
+                vmin,
+                false,
+                "Referência COE-BR / NBR 15575 (ative um código municipal em Normas)".to_owned(),
+            )
+        };
 
         let openings = room_exterior_windows(project, room, &rules);
         let window_area_m2: f64 = openings.iter().map(|o| o.area_m2).sum();
@@ -556,13 +552,17 @@ mod tests {
             .add_opening(wall_ids[0], OpeningKind::Window, 0.5)
             .unwrap();
         project.update_opening_width(w1, 1.20).unwrap();
-        project.set_opening_window_type(w1, WindowType::Casement).unwrap();
+        project
+            .set_opening_window_type(w1, WindowType::Casement)
+            .unwrap();
 
         let w2 = project
             .add_opening(wall_ids[1], OpeningKind::Window, 0.5)
             .unwrap();
         project.update_opening_width(w2, 1.20).unwrap();
-        project.set_opening_window_type(w2, WindowType::Casement).unwrap();
+        project
+            .set_opening_window_type(w2, WindowType::Casement)
+            .unwrap();
 
         let report = daylight_ventilation_report(&project);
         assert_eq!(report.rooms.len(), 1);
@@ -637,14 +637,28 @@ mod tests {
             .add_opening(north, OpeningKind::Window, 0.25)
             .unwrap();
         project.update_opening_width(win, 1.50).unwrap();
-        project.set_opening_window_type(win, WindowType::Casement).unwrap();
+        project
+            .set_opening_window_type(win, WindowType::Casement)
+            .unwrap();
 
         let report = daylight_ventilation_report(&project);
-        let q1 = report.rooms.iter().find(|r| r.room_name == "Quarto 1").unwrap();
-        let q2 = report.rooms.iter().find(|r| r.room_name == "Quarto 2").unwrap();
+        let q1 = report
+            .rooms
+            .iter()
+            .find(|r| r.room_name == "Quarto 1")
+            .unwrap();
+        let q2 = report
+            .rooms
+            .iter()
+            .find(|r| r.room_name == "Quarto 2")
+            .unwrap();
 
         // Quarto 1 gets the 1.50 m² window (passes!); Quarto 2 has 0 m² (fails!).
-        assert!(q1.window_area_m2 > 1.4, "q1 window area = {}", q1.window_area_m2);
+        assert!(
+            q1.window_area_m2 > 1.4,
+            "q1 window area = {}",
+            q1.window_area_m2
+        );
         assert!(q1.light_passes && q1.vent_passes);
         assert!(q2.window_area_m2 < 1e-6, "q2 should not claim q1's window");
         assert!(!q2.light_passes);
@@ -652,10 +666,8 @@ mod tests {
         // Feeds #73 code checks directly: Quarto 1 passes while Quarto 2 emits findings.
         let codes = check_project_codes(&project);
         assert!(
-            !codes
-                .findings
-                .iter()
-                .any(|f| f.element_name == "Quarto 1" && matches!(f.rule.as_str(), "light_min" | "vent_min"))
+            !codes.findings.iter().any(|f| f.element_name == "Quarto 1"
+                && matches!(f.rule.as_str(), "light_min" | "vent_min"))
         );
         assert!(
             codes

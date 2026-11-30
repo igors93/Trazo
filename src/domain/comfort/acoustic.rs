@@ -68,7 +68,9 @@ impl NoiseClass {
         match raw.trim().to_lowercase().as_str() {
             "1" | "i" | "classe_1" | "classe1" | "classe_i" | "class_i" => Some(Self::ClassI),
             "2" | "ii" | "classe_2" | "classe2" | "classe_ii" | "class_ii" => Some(Self::ClassII),
-            "3" | "iii" | "classe_3" | "classe3" | "classe_iii" | "class_iii" => Some(Self::ClassIII),
+            "3" | "iii" | "classe_3" | "classe3" | "classe_iii" | "class_iii" => {
+                Some(Self::ClassIII)
+            }
             _ => None,
         }
     }
@@ -631,8 +633,7 @@ fn evaluate_wall_acoustic(
         tau_openings_sum += oa * 10.0_f64.powf(-rw_o / 10.0);
     }
     let opaque_area = (wall_area - openings_area).max(0.0);
-    let tau_total =
-        (opaque_area * 10.0_f64.powf(-rw_wall / 10.0) + tau_openings_sum) / wall_area;
+    let tau_total = (opaque_area * 10.0_f64.powf(-rw_wall / 10.0) + tau_openings_sum) / wall_area;
     let rw_composite = if tau_total > 1e-12 {
         -10.0 * tau_total.log10()
     } else {
@@ -1041,8 +1042,16 @@ mod tests {
         project.comfort.acoustic.floor_treatment = FloorAcousticTreatment::FloatingScreed10mm;
         project.comfort.acoustic.floor_ceiling = FloorCeilingAcoustic::GypsumWithWool;
         let sup = acoustic_report(&project);
-        assert!(sup.floors[0].dntw_db >= 50.0, "dntw = {}", sup.floors[0].dntw_db);
-        assert!(sup.floors[0].lntw_db <= 55.0, "lntw = {}", sup.floors[0].lntw_db);
+        assert!(
+            sup.floors[0].dntw_db >= 50.0,
+            "dntw = {}",
+            sup.floors[0].dntw_db
+        );
+        assert!(
+            sup.floors[0].lntw_db <= 55.0,
+            "lntw = {}",
+            sup.floors[0].lntw_db
+        );
         assert!(sup.floors[0].passes);
         assert!(sup.floors[0].level >= AcousticLevel::Intermediate);
     }

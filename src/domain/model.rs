@@ -295,7 +295,10 @@ pub struct Project {
     pub georeference: super::georef::Georeference,
 
     /// Comfort and building performance settings (#130–#134).
-    #[serde(default, skip_serializing_if = "super::comfort::ComfortSettings::is_default")]
+    #[serde(
+        default,
+        skip_serializing_if = "super::comfort::ComfortSettings::is_default"
+    )]
     pub comfort: super::comfort::ComfortSettings,
 
     /// Print sets for the publisher (T-20).

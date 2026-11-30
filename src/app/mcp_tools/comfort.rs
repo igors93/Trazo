@@ -260,12 +260,14 @@ impl FloorPlanApp {
             "csv" => {
                 let report = thermal_report(&self.project);
                 let csv = thermal_csv(&report);
-                Ok(ToolOutput::ok("CSV de desempenho térmico NBR 15575 gerado.").with_structured(
-                    json!({
-                        "zona_bioclimatica": report.bioclimatic_zone,
-                        "csv": csv,
-                    }),
-                ))
+                Ok(
+                    ToolOutput::ok("CSV de desempenho térmico NBR 15575 gerado.").with_structured(
+                        json!({
+                            "zona_bioclimatica": report.bioclimatic_zone,
+                            "csv": csv,
+                        }),
+                    ),
+                )
             }
             "configurar" | "definir" => {
                 let next = apply_thermal_args(self.project.comfort.thermal, args)?;
@@ -302,7 +304,10 @@ impl FloorPlanApp {
         match action.as_str() {
             "consultar" | "info" => {
                 let report = daylight_ventilation_report(&self.project);
-                let data = daylight_report_json(&report, self.project.comfort.daylight.show_ratios_on_plan);
+                let data = daylight_report_json(
+                    &report,
+                    self.project.comfort.daylight.show_ratios_on_plan,
+                );
                 let summary = format!(
                     "Iluminação e ventilação natural: {} cômodo(s) ({} aprovado(s), {} atenção, {} reprovado(s), {} com ventilação cruzada).",
                     report.rooms.len(),
@@ -315,8 +320,10 @@ impl FloorPlanApp {
             }
             "csv" => {
                 let report = daylight_ventilation_report(&self.project);
-                Ok(ToolOutput::ok("CSV de iluminação e ventilação natural gerado.")
-                    .with_structured(json!({ "csv": daylight_csv(&report) })))
+                Ok(
+                    ToolOutput::ok("CSV de iluminação e ventilação natural gerado.")
+                        .with_structured(json!({ "csv": daylight_csv(&report) })),
+                )
             }
             "configurar" | "definir" => {
                 let show = args
@@ -367,8 +374,10 @@ impl FloorPlanApp {
             }
             "csv" => {
                 let report = acoustic_report(&self.project);
-                Ok(ToolOutput::ok("CSV de estimativa acústica NBR 15575 gerado.")
-                    .with_structured(json!({ "csv": acoustic_csv(&report) })))
+                Ok(
+                    ToolOutput::ok("CSV de estimativa acústica NBR 15575 gerado.")
+                        .with_structured(json!({ "csv": acoustic_csv(&report) })),
+                )
             }
             "configurar" | "definir" => {
                 let next = apply_acoustic_args(self.project.comfort.acoustic, args)?;
@@ -927,6 +936,11 @@ mod tests {
         assert_eq!(data["meses"].as_array().unwrap().len(), 12);
         assert!(data["consumo_anual_kwh"]["total"].as_f64().unwrap() > 2000.0);
         assert!(data["fotovoltaico"]["compensacao_pct"].as_f64().unwrap() > 40.0);
-        assert!(data["financeiro_e_ambiental"]["economia_anual_brl"].as_f64().unwrap() > 500.0);
+        assert!(
+            data["financeiro_e_ambiental"]["economia_anual_brl"]
+                .as_f64()
+                .unwrap()
+                > 500.0
+        );
     }
 }

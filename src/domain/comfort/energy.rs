@@ -306,27 +306,41 @@ const LIGHTING_SEASON: [f64; 12] = [
 fn shower_season_factors(zb: u8) -> [f64; 12] {
     if zb <= 2 {
         // Cold South: higher winter water heating demand.
-        [0.72, 0.74, 0.80, 0.88, 0.98, 1.08, 1.10, 1.04, 0.95, 0.86, 0.78, 0.72]
+        [
+            0.72, 0.74, 0.80, 0.88, 0.98, 1.08, 1.10, 1.04, 0.95, 0.86, 0.78, 0.72,
+        ]
     } else if zb <= 6 {
         // Temperate / Central Brazil.
-        [0.65, 0.66, 0.70, 0.78, 0.88, 0.95, 0.96, 0.90, 0.82, 0.74, 0.68, 0.65]
+        [
+            0.65, 0.66, 0.70, 0.78, 0.88, 0.95, 0.96, 0.90, 0.82, 0.74, 0.68, 0.65,
+        ]
     } else {
         // Hot North/Northeast/Coast: milder shower power year-round.
-        [0.52, 0.52, 0.54, 0.56, 0.60, 0.64, 0.64, 0.60, 0.56, 0.54, 0.52, 0.52]
+        [
+            0.52, 0.52, 0.54, 0.56, 0.60, 0.64, 0.64, 0.60, 0.56, 0.54, 0.52, 0.52,
+        ]
     }
 }
 
 /// Monthly air-conditioning seasonal load factor by bioclimatic zone (`0.0..=1.0`).
 fn hvac_season_factors(zb: u8) -> [f64; 12] {
     if zb <= 2 {
-        [0.75, 0.70, 0.45, 0.15, 0.0, 0.0, 0.0, 0.0, 0.10, 0.25, 0.50, 0.70]
+        [
+            0.75, 0.70, 0.45, 0.15, 0.0, 0.0, 0.0, 0.0, 0.10, 0.25, 0.50, 0.70,
+        ]
     } else if zb <= 4 {
-        [0.90, 0.85, 0.70, 0.40, 0.15, 0.05, 0.05, 0.15, 0.35, 0.60, 0.75, 0.85]
+        [
+            0.90, 0.85, 0.70, 0.40, 0.15, 0.05, 0.05, 0.15, 0.35, 0.60, 0.75, 0.85,
+        ]
     } else if zb <= 6 {
-        [0.95, 0.95, 0.85, 0.60, 0.35, 0.20, 0.20, 0.35, 0.60, 0.80, 0.90, 0.95]
+        [
+            0.95, 0.95, 0.85, 0.60, 0.35, 0.20, 0.20, 0.35, 0.60, 0.80, 0.90, 0.95,
+        ]
     } else {
         // ZB 7 & ZB 8: hot year-round.
-        [1.00, 1.00, 0.95, 0.90, 0.80, 0.75, 0.75, 0.85, 0.95, 1.00, 1.00, 1.00]
+        [
+            1.00, 1.00, 0.95, 0.90, 0.80, 0.75, 0.75, 0.85, 0.95, 1.00, 1.00, 1.00,
+        ]
     }
 }
 
@@ -400,8 +414,8 @@ pub fn energy_report(project: &Project) -> EnergyReport {
                 (r.required_lumens / efficacy).max(r.area_m2 * 4.5)
             };
             total_lighting_w += watts;
-            let hours = room_lighting_hours_per_day(RoomClass::from_name(&r.room_name))
-                * profile_factor;
+            let hours =
+                room_lighting_hours_per_day(RoomClass::from_name(&r.room_name)) * profile_factor;
             base_lighting_kwh_day += (watts * hours) / 1000.0;
         }
     } else {
@@ -566,10 +580,7 @@ pub fn energy_report(project: &Project) -> EnergyReport {
             }
             Heater::Solar => {
                 // Solar thermal fraction driven by local monthly HSP; remainder is electric backup.
-                let hsp = pv_rep
-                    .months
-                    .get(m)
-                    .map_or(4.5, |pm| pm.hsp_kwh_m2_day);
+                let hsp = pv_rep.months.get(m).map_or(4.5, |pm| pm.hsp_kwh_m2_day);
                 let solar_frac = (0.45 + 0.075 * hsp).clamp(0.55, 0.86);
                 let thermal_m = daily_thermal_kwh * (shower_season[m] / 0.80) * days;
                 monthly_water_elec[m] = thermal_m * (1.0 - solar_frac);

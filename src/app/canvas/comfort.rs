@@ -29,12 +29,10 @@ pub(super) fn paint_solar_shadows(painter: &Painter, view: ViewTransform, projec
 
     // Prefer roof / room / mass shadows when present, falling back to wall shadows for
     // standalone walls, to minimise translucent overlap stripes in immediate-mode egui.
-    let has_volume_shadows = report
-        .shadows
-        .iter()
-        .any(|s| s.source_kind != "parede");
+    let has_volume_shadows = report.shadows.iter().any(|s| s.source_kind != "parede");
 
-    let fill = Color32::from_rgba_unmultiplied(30, 48, 72, if has_volume_shadows { 52 } else { 44 });
+    let fill =
+        Color32::from_rgba_unmultiplied(30, 48, 72, if has_volume_shadows { 52 } else { 44 });
     let edge = Stroke::new(0.8, Color32::from_rgba_unmultiplied(30, 48, 72, 95));
 
     for shadow in &report.shadows {
@@ -184,12 +182,13 @@ pub(super) fn paint_daylight_ratios(
             rect = Rect::from_center_size(center, pill_size);
         }
         painter.rect_filled(rect, 4.0, bg);
-        painter.rect_stroke(rect, 4.0, Stroke::new(0.9, border), egui::StrokeKind::Inside);
-        painter.circle_filled(
-            Pos2::new(rect.left() + 5.5, rect.center().y),
-            2.6,
-            border,
+        painter.rect_stroke(
+            rect,
+            4.0,
+            Stroke::new(0.9, border),
+            egui::StrokeKind::Inside,
         );
+        painter.circle_filled(Pos2::new(rect.left() + 5.5, rect.center().y), 2.6, border);
         painter.galley(
             Pos2::new(rect.left() + 10.5, rect.center().y - galley.size().y * 0.5),
             galley,

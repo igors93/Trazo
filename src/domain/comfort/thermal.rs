@@ -474,13 +474,28 @@ pub fn classify_wall_layer(layer: &WallLayer) -> ThermalLayerBreakdown {
         }
         WallLayerRole::Insulation => {
             let (lambda, rho, c, note) = if has(&["pir", "poliuret", "pu"]) {
-                (0.030, 35.0, 1.67, "Poliuretano / PIR (NBR 15220-2 Tab. B.3)")
+                (
+                    0.030,
+                    35.0,
+                    1.67,
+                    "Poliuretano / PIR (NBR 15220-2 Tab. B.3)",
+                )
             } else if has(&["eps", "isopor", "poliestir", "xps"]) {
-                (0.040, 20.0, 1.42, "Poliestireno expandido EPS (NBR 15220-2 Tab. B.3)")
+                (
+                    0.040,
+                    20.0,
+                    1.42,
+                    "Poliestireno expandido EPS (NBR 15220-2 Tab. B.3)",
+                )
             } else if has(&["vidro"]) {
                 (0.045, 25.0, 0.84, "Lã de vidro (NBR 15220-2 Tab. B.3)")
             } else {
-                (0.045, 60.0, 0.84, "Lã de rocha / mineral (NBR 15220-2 Tab. B.3)")
+                (
+                    0.045,
+                    60.0,
+                    0.84,
+                    "Lã de rocha / mineral (NBR 15220-2 Tab. B.3)",
+                )
             };
             ThermalLayerBreakdown {
                 name: layer.name.clone(),
@@ -496,9 +511,19 @@ pub fn classify_wall_layer(layer: &WallLayer) -> ThermalLayerBreakdown {
         }
         WallLayerRole::Plaster => {
             let (lambda, rho, c, note) = if has(&["gesso"]) {
-                (0.35, 900.0, 1.00, "Gesso liso / reboco de gesso (NBR 15220-2)")
+                (
+                    0.35,
+                    900.0,
+                    1.00,
+                    "Gesso liso / reboco de gesso (NBR 15220-2)",
+                )
             } else {
-                (1.15, 2000.0, 1.00, "Argamassa comum de reboco/emboço (NBR 15220-2)")
+                (
+                    1.15,
+                    2000.0,
+                    1.00,
+                    "Argamassa comum de reboco/emboço (NBR 15220-2)",
+                )
             };
             ThermalLayerBreakdown {
                 name: layer.name.clone(),
@@ -520,7 +545,12 @@ pub fn classify_wall_layer(layer: &WallLayer) -> ThermalLayerBreakdown {
             } else if has(&["madeir", "lambril"]) {
                 (0.15, 600.0, 1.34, "Revestimento de madeira (NBR 15220-2)")
             } else {
-                (1.15, 1600.0, 1.00, "Acabamento / massa corrida e pintura (NBR 15220-2)")
+                (
+                    1.15,
+                    1600.0,
+                    1.00,
+                    "Acabamento / massa corrida e pintura (NBR 15220-2)",
+                )
             };
             ThermalLayerBreakdown {
                 name: layer.name.clone(),
@@ -588,8 +618,9 @@ pub fn classify_wall_layer(layer: &WallLayer) -> ThermalLayerBreakdown {
                     resistance_m2k_w: r,
                     capacity_kj_m2k: e * rho * c,
                     surface_mass_kg_m2: e * rho,
-                    note: "Bloco vazado de concreto — resistência equivalente (NBR 15220-2 Anexo D)"
-                        .to_owned(),
+                    note:
+                        "Bloco vazado de concreto — resistência equivalente (NBR 15220-2 Anexo D)"
+                            .to_owned(),
                 }
             } else if has(&["madeira", "wood", "steel"]) {
                 let (lambda, rho, c) = (0.15, 600.0, 1.34);
@@ -632,10 +663,7 @@ fn thermal_delay_hours(r_layers: f64, layers: &[ThermalLayerBreakdown]) -> f64 {
     if r_layers <= 1e-6 || layers.is_empty() {
         return 0.0;
     }
-    let b0: f64 = layers
-        .iter()
-        .map(|l| l.capacity_kj_m2k)
-        .sum::<f64>()
+    let b0: f64 = layers.iter().map(|l| l.capacity_kj_m2k).sum::<f64>()
         - layers.first().map_or(0.0, |l| l.capacity_kj_m2k);
     let b1 = 0.226 * (b0 / r_layers.max(1e-4));
     let mut b2_sum = 0.0;
@@ -770,18 +798,34 @@ pub fn evaluate_wall_assembly(
 /// Builds the roof tile layer breakdown from [`TileKind`] (NBR 15220-2 Table B.3).
 fn roof_tile_layer(tile: TileKind) -> ThermalLayerBreakdown {
     let (e, lambda, rho, c, note) = match tile {
-        TileKind::Ceramic | TileKind::Roman | TileKind::American => {
-            (0.012, 1.05, 2000.0, 0.92, "Telha cerâmica 1,2 cm (NBR 15220-2)")
-        }
-        TileKind::Concrete => {
-            (0.015, 1.75, 2200.0, 1.00, "Telha de concreto 1,5 cm (NBR 15220-2)")
-        }
-        TileKind::FiberCement => {
-            (0.006, 0.65, 1800.0, 0.84, "Telha de fibrocimento 6 mm (NBR 15220-2)")
-        }
-        TileKind::Metal => {
-            (0.001, 55.0, 7800.0, 0.46, "Telha metálica de aço/alumínio (NBR 15220-2)")
-        }
+        TileKind::Ceramic | TileKind::Roman | TileKind::American => (
+            0.012,
+            1.05,
+            2000.0,
+            0.92,
+            "Telha cerâmica 1,2 cm (NBR 15220-2)",
+        ),
+        TileKind::Concrete => (
+            0.015,
+            1.75,
+            2200.0,
+            1.00,
+            "Telha de concreto 1,5 cm (NBR 15220-2)",
+        ),
+        TileKind::FiberCement => (
+            0.006,
+            0.65,
+            1800.0,
+            0.84,
+            "Telha de fibrocimento 6 mm (NBR 15220-2)",
+        ),
+        TileKind::Metal => (
+            0.001,
+            55.0,
+            7800.0,
+            0.46,
+            "Telha metálica de aço/alumínio (NBR 15220-2)",
+        ),
     };
     ThermalLayerBreakdown {
         name: tile.label().to_owned(),
@@ -929,7 +973,11 @@ pub fn evaluate_roof(
         {
             let e = settings.roof_insulation_cm / 100.0;
             layers.push(ThermalLayerBreakdown {
-                name: format!("{} ({:.0} cm)", settings.roof_insulation.label(), settings.roof_insulation_cm),
+                name: format!(
+                    "{} ({:.0} cm)",
+                    settings.roof_insulation.label(),
+                    settings.roof_insulation_cm
+                ),
                 thickness_m: e,
                 conductivity_w_mk: Some(lambda),
                 density_kg_m3: rho,
@@ -948,7 +996,11 @@ pub fn evaluate_roof(
         // Under-tile sandwich insulation even without suspended ceiling.
         let e = settings.roof_insulation_cm / 100.0;
         layers.push(ThermalLayerBreakdown {
-            name: format!("{} ({:.0} cm)", settings.roof_insulation.label(), settings.roof_insulation_cm),
+            name: format!(
+                "{} ({:.0} cm)",
+                settings.roof_insulation.label(),
+                settings.roof_insulation_cm
+            ),
             thickness_m: e,
             conductivity_w_mk: Some(lambda),
             density_kg_m3: rho,
@@ -1015,7 +1067,8 @@ pub fn evaluate_roof(
 
     let light = if !passes {
         Light::Red
-    } else if zone_is_fallback || (level == ThermalPerformanceLevel::Minimum && u_val / u_min > 0.90)
+    } else if zone_is_fallback
+        || (level == ThermalPerformanceLevel::Minimum && u_val / u_min > 0.90)
     {
         Light::Yellow
     } else {
@@ -1135,22 +1188,13 @@ pub fn thermal_report(project: &Project) -> ThermalReport {
             .or_insert_with(|| (asm, vec![wall.id]));
     }
     if grouped.is_empty() {
-        grouped.insert(
-            "default".to_owned(),
-            (default_assembly, Vec::new()),
-        );
+        grouped.insert("default".to_owned(), (default_assembly, Vec::new()));
     }
 
     let walls: Vec<WallThermalResult> = grouped
         .into_values()
         .map(|(asm, ids)| {
-            evaluate_wall_assembly(
-                &asm,
-                ids,
-                zb,
-                settings.wall_absorptance,
-                zone_is_fallback,
-            )
+            evaluate_wall_assembly(&asm, ids, zb, settings.wall_absorptance, zone_is_fallback)
         })
         .collect();
 
@@ -1290,7 +1334,11 @@ mod tests {
         assert!(!rep.zone_is_fallback);
         assert_eq!(rep.walls.len(), 1);
         let w = &rep.walls[0];
-        assert!(w.u_passes, "U = {} limit = {}", w.u_value_w_m2k, w.u_limit_w_m2k);
+        assert!(
+            w.u_passes,
+            "U = {} limit = {}",
+            w.u_value_w_m2k, w.u_limit_w_m2k
+        );
         assert!(
             w.ct_passes,
             "CT = {} limit = {:?}",

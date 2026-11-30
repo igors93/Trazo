@@ -380,8 +380,8 @@ pub fn solar_position(
     // Solar unit vector in local East-North-Up (ENU) coordinates.
     let east = -decl_rad.cos() * omega.sin();
     let north = phi.cos() * decl_rad.sin() - phi.sin() * decl_rad.cos() * omega.cos();
-    let up = (phi.sin() * decl_rad.sin() + phi.cos() * decl_rad.cos() * omega.cos())
-        .clamp(-1.0, 1.0);
+    let up =
+        (phi.sin() * decl_rad.sin() + phi.cos() * decl_rad.cos() * omega.cos()).clamp(-1.0, 1.0);
 
     let altitude_deg = up.asin().to_degrees();
     let azimuth_deg = if east.hypot(north) < 1e-12 {
@@ -420,15 +420,7 @@ pub fn sun_path_curve(
     let d = day.clamp(1, days_in_month(m));
 
     // Noon position gives declination & EoT for sunrise/sunset calculation.
-    let ref_noon = solar_position(
-        latitude_deg,
-        longitude_deg,
-        utc_offset_h,
-        true,
-        m,
-        d,
-        12.0,
-    );
+    let ref_noon = solar_position(latitude_deg, longitude_deg, utc_offset_h, true, m, d, 12.0);
     let phi = latitude_deg.clamp(-89.99, 89.99).to_radians();
     let decl = ref_noon.declination_deg.to_radians();
     // Standard geometric sunrise/sunset (including -0.833° refraction + solar disc radius).
@@ -540,7 +532,12 @@ pub fn resolve_site_location(project: &Project) -> (f64, Option<f64>, String, Lo
         } else {
             geo.name.clone()
         };
-        return (spot.lat, Some(spot.lon), label, LocationSource::Georeference);
+        return (
+            spot.lat,
+            Some(spot.lon),
+            label,
+            LocationSource::Georeference,
+        );
     }
     (
         DEFAULT_FALLBACK_LATITUDE_DEG,
@@ -576,7 +573,8 @@ fn convex_hull(points: &[Point]) -> Vec<Point> {
         return pts;
     }
 
-    let cross = |o: Point, a: Point, b: Point| (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    let cross =
+        |o: Point, a: Point, b: Point| (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
 
     let mut lower = Vec::with_capacity(pts.len());
     for &p in &pts {
@@ -922,16 +920,13 @@ fn shadow_areas(shadows: &[ShadowPolygon], lot_outline: Option<&[Point]>) -> (f6
         for ix in 0..nx {
             let x = min_x + (ix as f64 + 0.5) * dx;
             let p = Point::new(x, y);
-            let in_shadow = shadows
-                .iter()
-                .zip(&bboxes)
-                .any(|(s, &(x0, x1, y0, y1))| {
-                    x >= x0
-                        && x <= x1
-                        && y >= y0
-                        && y <= y1
-                        && geometry::polygon_contains_point(&s.polygon, p)
-                });
+            let in_shadow = shadows.iter().zip(&bboxes).any(|(s, &(x0, x1, y0, y1))| {
+                x >= x0
+                    && x <= x1
+                    && y >= y0
+                    && y <= y1
+                    && geometry::polygon_contains_point(&s.polygon, p)
+            });
             if in_shadow {
                 total_hits += 1;
                 if let Some(lot) = lot_outline
@@ -958,7 +953,10 @@ fn exterior_wall_outward_normal(project: &Project, wall: &Wall) -> Option<Point>
     if len < 1e-4 {
         return None;
     }
-    let mid = Point::new((wall.start.x + wall.end.x) * 0.5, (wall.start.y + wall.end.y) * 0.5);
+    let mid = Point::new(
+        (wall.start.x + wall.end.x) * 0.5,
+        (wall.start.y + wall.end.y) * 0.5,
+    );
     let n1 = Point::new(-dy / len, dx / len);
     let n2 = Point::new(dy / len, -dx / len);
     let probe = wall.thickness() * 0.5 + 0.15;
@@ -1078,7 +1076,10 @@ pub fn solar_study_at(project: &Project, settings: SolarSettings) -> SolarStudyR
     };
 
     let lot = lot_outline(project);
-    let lot_area_m2 = lot.as_deref().map(geometry::polygon_area).filter(|a| *a > 1e-4);
+    let lot_area_m2 = lot
+        .as_deref()
+        .map(geometry::polygon_area)
+        .filter(|a| *a > 1e-4);
 
     let shadows = if shadow_throw_per_m > 0.0 {
         build_shadow_polygons(project, shadow_dir_plan, shadow_throw_per_m)
@@ -1087,12 +1088,17 @@ pub fn solar_study_at(project: &Project, settings: SolarSettings) -> SolarStudyR
     };
     let (total_shadow_area_m2, lot_shaded_area_m2) = shadow_areas(&shadows, lot.as_deref());
     let lot_shaded_pct = match (lot_shaded_area_m2, lot_area_m2) {
-        (Some(shaded), Some(total)) if total > 1e-4 => Some((shaded / total * 100.0).clamp(0.0, 100.0)),
+        (Some(shaded), Some(total)) if total > 1e-4 => {
+            Some((shaded / total * 100.0).clamp(0.0, 100.0))
+        }
         _ => None,
     };
 
     let day_curve = sun_path_curve(
-        &format!("Data selecionada ({})", format_date_short(settings.day, settings.month)),
+        &format!(
+            "Data selecionada ({})",
+            format_date_short(settings.day, settings.month)
+        ),
         latitude_deg,
         longitude_deg,
         utc_offset_h,
@@ -1225,7 +1231,11 @@ mod tests {
     fn solar_position_hits_known_equinox_and_solstice_altitudes() {
         // Equator on March 21 solar noon: sun nearly overhead (~90°).
         let eq = solar_position(0.0, None, 0.0, true, 3, 21, 12.0);
-        assert!(eq.altitude_deg > 88.5, "equator equinox alt = {}", eq.altitude_deg);
+        assert!(
+            eq.altitude_deg > 88.5,
+            "equator equinox alt = {}",
+            eq.altitude_deg
+        );
 
         // São Paulo (-23.55°) on June 21 solar noon: altitude ≈ 90° - (23.55° + 23.44°) = 43.0° due North.
         let sp_jun = solar_position(-23.55, None, -3.0, true, 6, 21, 12.0);
@@ -1242,20 +1252,34 @@ mod tests {
 
         // São Paulo (-23.55°) on Dec 21 solar noon: sun nearly overhead (~89.9°).
         let sp_dec = solar_position(-23.55, None, -3.0, true, 12, 21, 12.0);
-        assert!(sp_dec.altitude_deg > 89.0, "SP Dec 21 noon alt = {}", sp_dec.altitude_deg);
+        assert!(
+            sp_dec.altitude_deg > 89.0,
+            "SP Dec 21 noon alt = {}",
+            sp_dec.altitude_deg
+        );
 
         // Morning is East (0..180), afternoon is West (180..360).
         let am = solar_position(-23.55, None, -3.0, true, 6, 21, 9.0);
         let pm = solar_position(-23.55, None, -3.0, true, 6, 21, 15.0);
-        assert!((20.0..90.0).contains(&am.azimuth_deg), "am az = {}", am.azimuth_deg);
-        assert!((270.0..340.0).contains(&pm.azimuth_deg), "pm az = {}", pm.azimuth_deg);
+        assert!(
+            (20.0..90.0).contains(&am.azimuth_deg),
+            "am az = {}",
+            am.azimuth_deg
+        );
+        assert!(
+            (270.0..340.0).contains(&pm.azimuth_deg),
+            "pm az = {}",
+            pm.azimuth_deg
+        );
         assert!((am.altitude_deg - pm.altitude_deg).abs() < 0.5);
     }
 
     #[test]
     fn north_arrow_and_georeference_rotate_shadow_direction() {
         let mut project = Project::default();
-        project.add_room(Point::new(4.0, 4.0), Point::new(8.0, 8.0), "Sala").unwrap();
+        project
+            .add_room(Point::new(4.0, 4.0), Point::new(8.0, 8.0), "Sala")
+            .unwrap();
         project.set_terrain(Point::new(0.0, 0.0), Point::new(14.0, 14.0));
         project.comfort.solar.month = 6;
         project.comfort.solar.day = 21;
@@ -1265,7 +1289,11 @@ mod tests {
         // Default: plan top = North -> Jun 21 noon sun in North (-Y) casts shadow South (+Y).
         let base = solar_study_report(&project);
         assert_eq!(base.north_source, NorthSource::DefaultTopNorth);
-        assert!(base.shadow_dir_plan.y > 0.99, "shadow_dir = {:?}", base.shadow_dir_plan);
+        assert!(
+            base.shadow_dir_plan.y > 0.99,
+            "shadow_dir = {:?}",
+            base.shadow_dir_plan
+        );
 
         // Add rotated NorthArrow note pointing East (+90° clockwise from plan top).
         let note_id = project
@@ -1275,7 +1303,12 @@ mod tests {
                 NoteKind::Symbol(TechnicalSymbol::NorthArrow),
             )
             .unwrap();
-        project.notes.iter_mut().find(|n| n.id == note_id).unwrap().rotation_deg = 90.0;
+        project
+            .notes
+            .iter_mut()
+            .find(|n| n.id == note_id)
+            .unwrap()
+            .rotation_deg = 90.0;
         let rotated = solar_study_report(&project);
         assert_eq!(rotated.north_source, NorthSource::NorthArrowNote);
         assert!((rotated.north_plan_bearing_deg - 90.0).abs() < 1e-6);

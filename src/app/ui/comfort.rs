@@ -21,9 +21,7 @@ use crate::domain::{
             SolarSettings, SolarStudyReport, SunPathCurve, cardinal_direction, days_in_month,
             format_date_short, format_hour, solar_study_report,
         },
-        thermal::{
-            RoofCeilingKind, RoofInsulationKind, ThermalSettings, thermal_report,
-        },
+        thermal::{RoofCeilingKind, RoofInsulationKind, ThermalSettings, thermal_report},
     },
     plumbing::Heater,
     verdict::Light,
@@ -129,9 +127,8 @@ impl FloorPlanApp {
                 ("21 Dez 15h", 12, 21, 15.0),
                 ("Equinócio 12h", 3, 21, 12.0),
             ] {
-                let active = settings.month == m
-                    && settings.day == d
-                    && (settings.hour - h).abs() < 0.05;
+                let active =
+                    settings.month == m && settings.day == d && (settings.hour - h).abs() < 0.05;
                 if toggle_pill(ui, label, active, label).clicked() {
                     settings.month = m;
                     settings.day = d;
@@ -240,9 +237,12 @@ impl FloorPlanApp {
                     .size(12.0),
                 );
                 right.label(
-                    RichText::new(format!("Origem das coordenadas: {}", report.location_source.label()))
-                        .size(11.0)
-                        .color(TEXT_2),
+                    RichText::new(format!(
+                        "Origem das coordenadas: {}",
+                        report.location_source.label()
+                    ))
+                    .size(11.0)
+                    .color(TEXT_2),
                 );
                 right.label(
                     RichText::new(format!(
@@ -287,7 +287,9 @@ impl FloorPlanApp {
                     );
                 }
 
-                if let (Some(sr), Some(ss)) = (report.day_curve.sunrise_h, report.day_curve.sunset_h) {
+                if let (Some(sr), Some(ss)) =
+                    (report.day_curve.sunrise_h, report.day_curve.sunset_h)
+                {
                     right.label(format!(
                         "Nascer: {} · Meio-dia solar: {} (alt. {:.1}°) · Pôr: {} ({:.1} h de dia)",
                         format_hour(sr),
@@ -321,9 +323,11 @@ impl FloorPlanApp {
                     );
                 } else {
                     right.label(
-                        RichText::new("Defina o terreno/lote para calcular a porcentagem sombreada no lote.")
-                            .size(11.0)
-                            .color(TEXT_2),
+                        RichText::new(
+                            "Defina o terreno/lote para calcular a porcentagem sombreada no lote.",
+                        )
+                        .size(11.0)
+                        .color(TEXT_2),
                     );
                 }
             });
@@ -442,7 +446,10 @@ impl FloorPlanApp {
                     }
                 });
             ui.checkbox(&mut settings.roof_reflective_foil, "Manta refletiva");
-            ui.checkbox(&mut settings.roof_ventilated_attic, "Ático ventilado (ZB 8)");
+            ui.checkbox(
+                &mut settings.roof_ventilated_attic,
+                "Ático ventilado (ZB 8)",
+            );
         });
 
         ui.horizontal_wrapped(|ui| {
@@ -475,8 +482,11 @@ impl FloorPlanApp {
                 .checkbox(&mut override_roof_alpha, "Sobrescrever α cobertura:")
                 .changed()
             {
-                settings.roof_absorptance_override =
-                    if override_roof_alpha { Some(0.40) } else { None };
+                settings.roof_absorptance_override = if override_roof_alpha {
+                    Some(0.40)
+                } else {
+                    None
+                };
             }
             if let Some(ref mut a) = settings.roof_absorptance_override {
                 ui.add(egui::DragValue::new(a).speed(0.01).range(0.10..=0.98));
@@ -733,8 +743,10 @@ impl FloorPlanApp {
 
         if report.rooms.is_empty() {
             ui.label(
-                RichText::new("Desenhe cômodos e insira janelas nas paredes externas para ver as taxas.")
-                    .color(TEXT_2),
+                RichText::new(
+                    "Desenhe cômodos e insira janelas nas paredes externas para ver as taxas.",
+                )
+                .color(TEXT_2),
             );
             return;
         }
@@ -763,19 +775,22 @@ impl FloorPlanApp {
                         let orient_summary: String = r
                             .openings
                             .iter()
-                            .map(|o| format!("{} ({:.2}m² {})", o.window_type.short_label(), o.area_m2, o.cardinal))
+                            .map(|o| {
+                                format!(
+                                    "{} ({:.2}m² {})",
+                                    o.window_type.short_label(),
+                                    o.area_m2,
+                                    o.cardinal
+                                )
+                            })
                             .collect::<Vec<_>>()
                             .join(", ");
-                        ui.label(format!(
-                            "{} ({:.2} m²)",
-                            r.openings.len(),
-                            r.window_area_m2
-                        ))
-                        .on_hover_text(if orient_summary.is_empty() {
-                            "Sem janela externa".to_owned()
-                        } else {
-                            orient_summary
-                        });
+                        ui.label(format!("{} ({:.2} m²)", r.openings.len(), r.window_area_m2))
+                            .on_hover_text(if orient_summary.is_empty() {
+                                "Sem janela externa".to_owned()
+                            } else {
+                                orient_summary
+                            });
 
                         let light_txt = format!(
                             "{:.1}% ({}) [mín. {:.1}%]",
