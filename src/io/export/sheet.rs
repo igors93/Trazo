@@ -1120,6 +1120,7 @@ fn scaled_sheet_svg_with_overlay(
         // Shafts with the ABNT cross, shape-edited floors (T-25).
         if project.category_visible(LayerCategory::Structure) {
             roof_marks.extend(project.shaft_marks());
+            roof_marks.extend(project.adaptive_marks());
             let (shape_marks, labels) = project.shape_edit_marks();
             roof_marks.extend(shape_marks);
             for (at, text) in labels {

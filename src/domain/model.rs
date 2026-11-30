@@ -270,6 +270,14 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub family_instances: Vec<super::families::project::FamilyInstance>,
 
+    /// The project's own adaptive families (T-28).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub adaptive_families: Vec<super::adaptive::AdaptiveFamily>,
+
+    /// Placed adaptive components (T-28).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub adaptive_instances: Vec<super::adaptive::AdaptiveInstance>,
+
     /// Print sets for the publisher (T-20).
     #[serde(
         default,
@@ -385,6 +393,8 @@ impl Default for Project {
             shape_edits: Vec::new(),
             families: Vec::new(),
             family_instances: Vec::new(),
+            adaptive_families: Vec::new(),
+            adaptive_instances: Vec::new(),
             info: super::parameters::ProjectInformation::default(),
             next_id: 1,
         }
@@ -453,6 +463,8 @@ impl Project {
             shape_edits: self.shape_edits.clone(),
             families: self.families.clone(),
             family_instances: self.family_instances.clone(),
+            adaptive_families: self.adaptive_families.clone(),
+            adaptive_instances: self.adaptive_instances.clone(),
             publishing: self.publishing.clone(),
             info: self.info.clone(),
             next_id: self.next_id,
@@ -517,6 +529,8 @@ impl Project {
             shape_edits,
             families,
             family_instances,
+            adaptive_families,
+            adaptive_instances,
             publishing,
             info,
             next_id,
@@ -566,6 +580,8 @@ impl Project {
             && *shape_edits == other.shape_edits
             && *families == other.families
             && *family_instances == other.family_instances
+            && *adaptive_families == other.adaptive_families
+            && *adaptive_instances == other.adaptive_instances
             && *publishing == other.publishing
             && *info == other.info
             && *next_id == other.next_id

@@ -1,3 +1,4 @@
+pub mod adaptive;
 pub mod annotations;
 pub mod areas;
 pub mod background;

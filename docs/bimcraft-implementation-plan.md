@@ -272,7 +272,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Editor de Famílias integrado com preview 3D girável, catálogo inicial CC0 (portas, janelas, mobiliário, louças, quadros, luminárias, peças hidráulicas/SPDA/dados) e Favoritos globais do usuário.
   - **Critério de pronto:** editar `Largura` ou `Altura` de uma janela paramétrica atualiza folhas, caixilhos, vidros, vão na parede, símbolo em planta, tabela e 3D.
 
-- [ ] **T-28 · Componentes Adaptativos (DAG Paramétrico + Frames 6-DOF)** *(Tamanho: L · Opcional/Avançado)*
+- [x] **T-28 · Componentes Adaptativos (DAG Paramétrico + Frames 6-DOF)** *(Tamanho: L · Opcional/Avançado)*
   - **Ref. BIMCraft:** `crates/core/src/adaptive/`, `ui-egui/src/adaptive_*.rs`.
   - **O que implementar:**
     - Família adaptativa baseada em grafo acíclico (DAG) de pontos numerados, curvas Bézier/polilinhas e formas `Patch`/`Extrude`/`Loft` com orientação 6-DOF (método de quatérnios de Horn + normal de Newell) para brises, pergolados curvos, painéis de fachada, treliças especiais e coberturas livres.

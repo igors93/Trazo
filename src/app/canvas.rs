@@ -589,6 +589,7 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
         let mut slope_labels = Vec::new();
         if project.category_visible(crate::domain::layers::LayerCategory::Structure) {
             marks_to_draw.extend(project.shaft_marks());
+            marks_to_draw.extend(project.adaptive_marks());
             let (shape_marks, labels) = project.shape_edit_marks();
             marks_to_draw.extend(shape_marks);
             slope_labels = labels;

@@ -1504,6 +1504,23 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "componente_adaptativo",
+            title: "Componentes adaptativos",
+            description: "Componentes adaptativos (T-28): peças guiadas por pontos numerados que você coloca — painel de fachada por 4 pontos, treliça plana por 4 pontos (banzos, montantes e diagonais por módulo), brise entre 4 pontos (lâminas giradas por ângulo) e viga curva de pergolado por 3 pontos (Bézier). Por dentro, um grafo acíclico de nós (ponto colocado, ponto entre dois, ponto em Bézier, deslocamento no referencial da peça) e formas (painel, peça reta, peça curva); o referencial 6-DOF vem dos pontos pelo método de quatérnios de Horn e os painéis tomam a normal de Newell, então até painéis empenados saem planos e limpos. inserir recebe 'pontos' [{x, y, z}] em m; tabela dá painéis, área, número e comprimento de peças e volume; obj exporta o 3D; definir aceita um componente próprio em JSON.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["catalogo", "inserir", "alterar", "remover", "tabela", "obj", "definir"], "description": "O que fazer; padrão catalogo." },
+                "familia": string("inserir: nome do componente."),
+                "pontos": { "type": "array", "description": "inserir/alterar: pontos {x, y, z} em m, na ordem do componente." },
+                "valores": { "type": "object", "description": "{parâmetro: valor} (mm, graus ou contagens)." },
+                "id": integer("alterar/remover: id do componente."),
+                "caminho": string("obj: arquivo."),
+                "definicao": { "type": "object", "description": "definir: componente adaptativo em JSON." },
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "familias",
             title: "Famílias paramétricas (.trazof)",
             description: "Famílias paramétricas (T-27): peças com parâmetros (de tipo ou de instância), fórmulas ('Largura / 2', 'if(Profundidade > 600; 4; 2)', nomes com espaço entre colchetes), planos de referência com restrições EQ e cota travada, sólidos (extrusão, revolução, blend, sweep, swept blend) com vazios booleanos, símbolo em planta por nível de detalhe, famílias aninhadas e conectores hidráulicos, elétricos e estruturais. catalogo lista o catálogo CC0 embutido (janela de correr, porta de giro, mesa, vaso, lavatório, luminária, quadro, registro, captor SPDA, tomada RJ45) e as famílias do projeto; inserir coloca livre (x, y, rotacao), numa 'parede' (janelas e portas abrem o vão pela própria família) ou numa face (face: parede, teto, piso); alterar muda tipo e 'valores' {parâmetro: mm} e tudo acompanha — folhas, caixilhos, vidros, vão na parede, símbolo, tabela e 3D; tabela lista as instâncias com os valores; obj exporta o 3D; salvar_trazof/abrir_trazof trocam arquivos; definir recebe uma família inteira em JSON; parametro cria ou muda um parâmetro (fórmula, valor, instância); favorito guarda favoritas entre projetos.",
@@ -1967,7 +1984,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 88);
+        assert_eq!(tools.len(), 89);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2048,7 +2065,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 88);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 89);
     }
 }
 

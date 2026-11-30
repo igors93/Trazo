@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::{FloorPlanApp, OpenResult, Selection};
 
+mod adaptive;
 mod args;
 mod batch;
 mod codes;
@@ -303,6 +304,7 @@ impl FloorPlanApp {
             "acabamentos_automaticos" => self.tool_auto_finishes(args),
             "escada_avancada" => self.tool_advanced_stair(args),
             "familias" => self.tool_families(args),
+            "componente_adaptativo" => self.tool_adaptive(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),
