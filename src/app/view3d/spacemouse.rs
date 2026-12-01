@@ -7,9 +7,16 @@
 
 use crate::domain::view3d::Camera3D;
 
-/// 3Dconnexion / Logitech USB Vendor IDs.
-#[cfg(windows)]
-const SPACEMOUSE_VIDS: [u16; 2] = [0x256F, 0x046D];
+/// Returns `true` only for genuine 3Dconnexion 6-DOF multi-axis HID interfaces
+/// (Generic Desktop `0x01` / Multi-Axis Controller `0x08`), preventing ordinary
+/// Logitech mice, keyboards, or Unifying/Bolt receivers (`VID 0x046D`) from
+/// being opened as a 3D controller.
+#[cfg(any(windows, test))]
+fn is_spacemouse_device(vid: u16, pid: u16, usage_page: u16, usage: u16) -> bool {
+    let is_multi_axis = usage_page == 0x01 && usage == 0x08;
+    let is_3dconnexion = vid == 0x256F || (vid == 0x046D && (0xC603..=0xC652).contains(&pid));
+    is_multi_axis && is_3dconnexion
+}
 
 /// Normalized 6-DOF motion sample (`-1.0..=1.0` per axis).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -121,8 +128,12 @@ impl SpaceMouseHandle {
             self.probed = true;
             if let Ok(api) = hidapi::HidApi::new() {
                 for info in api.device_list() {
-                    if SPACEMOUSE_VIDS.contains(&info.vendor_id())
-                        && let Ok(dev) = info.open_device(&api)
+                    if is_spacemouse_device(
+                        info.vendor_id(),
+                        info.product_id(),
+                        info.usage_page(),
+                        info.usage(),
+                    ) && let Ok(dev) = info.open_device(&api)
                     {
                         let _ = dev.set_blocking_mode(false);
                         self.connected_name = info
@@ -136,24 +147,45 @@ impl SpaceMouseHandle {
             }
         }
         let dev = self.device.as_ref()?;
-        let mut buf = [0u8; 16];
-        let mut combined = SpaceMouseSample::default();
+        let mut buf = [0u8; 64];
+        let mut latest = SpaceMouseSample::default();
         let mut any = false;
-        while let Ok(n) = dev.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            if let Some(s) = parse_hid_report(&buf[..n]) {
-                combined.tx += s.tx;
-                combined.ty += s.ty;
-                combined.tz += s.tz;
-                combined.rx += s.rx;
-                combined.ry += s.ry;
-                combined.rz += s.rz;
-                any = true;
+        let mut disconnected = false;
+        loop {
+            match dev.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if let Some(s) = parse_hid_report(&buf[..n]) {
+                        // Keep the latest sample per axis group rather than summing
+                        // queued packets unboundedly across frame stalls.
+                        match buf[0] {
+                            1 if n >= 13 => latest = s,
+                            1 => {
+                                latest.tx = s.tx;
+                                latest.ty = s.ty;
+                                latest.tz = s.tz;
+                            }
+                            2 => {
+                                latest.rx = s.rx;
+                                latest.ry = s.ry;
+                                latest.rz = s.rz;
+                            }
+                            _ => {}
+                        }
+                        any = true;
+                    }
+                }
+                Err(_) => {
+                    disconnected = true;
+                    break;
+                }
             }
         }
-        any.then_some(combined)
+        if disconnected {
+            self.device = None;
+            self.connected_name = None;
+        }
+        any.then_some(latest)
     }
 
     #[cfg(not(windows))]
@@ -192,5 +224,18 @@ mod tests {
         let before = cam.eye;
         apply_spacemouse(&mut cam, sc, 0.05);
         assert_ne!(cam.eye, before);
+    }
+
+    #[test]
+    fn hid_filter_rejects_ordinary_logitech_mice_and_receivers() {
+        // Real 3Dconnexion SpaceMouse Compact (VID 0x256F) and legacy SpaceNavigator (0x046D:0xC626).
+        assert!(is_spacemouse_device(0x256F, 0xC635, 0x01, 0x08));
+        assert!(is_spacemouse_device(0x046D, 0xC626, 0x01, 0x08));
+        // Ordinary Logitech mouse, keyboard, and Unifying receiver must be rejected.
+        assert!(!is_spacemouse_device(0x046D, 0xC077, 0x01, 0x02));
+        assert!(!is_spacemouse_device(0x046D, 0xC52B, 0x01, 0x02));
+        assert!(!is_spacemouse_device(0x046D, 0xC52B, 0xFF00, 0x01));
+        // Non-multi-axis interface on a SpaceMouse (e.g. button/LCD vendor page) must be rejected.
+        assert!(!is_spacemouse_device(0x256F, 0xC635, 0x01, 0x02));
     }
 }
