@@ -401,9 +401,20 @@ fn document_with_options(
         if !underlay.visible {
             continue;
         }
-        let Some(ref b64) = underlay.embedded_png_base64 else {
+        let Some(ref raw_b64) = underlay.embedded_png_base64 else {
             continue;
         };
+        let b64: String = raw_b64
+            .chars()
+            .filter(|c| !c.is_ascii_whitespace())
+            .collect();
+        if b64.is_empty()
+            || !b64
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+        {
+            continue;
+        }
         let (x, y) = point(underlay.origin);
         let w = underlay.width_m * pixels_per_meter;
         let h = underlay.height_m() * pixels_per_meter;
@@ -1714,5 +1725,35 @@ mod tests {
         assert!(text.contains("/Count 3"), "expected 3 PDF pages");
         let _ = fs::remove_file(pdf_path);
         let _ = fs::remove_dir(directory);
+    }
+
+    #[test]
+    fn malicious_underlay_base64_cannot_inject_svg_markup() {
+        let mut project = Project::default();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Sala")
+            .unwrap();
+        let underlay = crate::domain::underlay::ImageUnderlay {
+            id: 1,
+            name: "Planta \"<evil>\"".to_owned(),
+            source_path: "a.png".to_owned(),
+            page: 1,
+            pixel_width: 100,
+            pixel_height: 100,
+            origin: Point::ORIGIN,
+            width_m: 4.0,
+            rotation_deg: 0.0,
+            opacity: 0.5,
+            visible: true,
+            locked: false,
+            embedded_png_base64: Some("\"/><script>alert(1)</script><g x=\"".to_owned()),
+        };
+        project.underlays.push(underlay);
+
+        let doc = document(&project);
+        assert!(!doc.markup.contains("<script>"));
+        // SVG must remain well-formed for usvg/resvg rendering.
+        let options = svg2pdf_options();
+        assert!(svg2pdf::usvg::Tree::from_str(&doc.markup, &options).is_ok());
     }
 }
