@@ -54,6 +54,7 @@ mod tabs;
 mod terrain;
 #[cfg(test)]
 mod tests;
+mod view3d;
 mod view_graphics;
 mod wall_shapes;
 
@@ -317,6 +318,7 @@ impl FloorPlanApp {
             "iluminacao_ventilacao" => self.tool_daylight_ventilation(args),
             "desempenho_acustico" => self.tool_acoustic_estimate(args),
             "estimativa_energia" => self.tool_energy_estimate(args),
+            "vista_tridimensional" => self.tool_view_3d(args),
             "circulacao" => self.tool_circulation(args),
             "codigos_normativos" => self.tool_building_codes(args),
             "guia_de_obra" => self.tool_building_guide(),

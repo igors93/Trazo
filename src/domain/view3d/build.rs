@@ -1,0 +1,1601 @@
+//! Multi-storey 3D mesh & GPU-instance builder from a Trazo [`Project`] (T-33).
+//!
+//! Converts walls (with exact door/window cutouts, arcs and slanted profiles),
+//! room slabs (with shaft openings), pitched timber & straight-skeleton roofs,
+//! structural columns/beams/footings (with traffic-light safety colors in
+//! Structure discipline mode), stairs/ramps, curtain walls (with instanced
+//! mullions), fixtures, masses, toposolid terrain, electrical conduits and
+//! plumbing runs into cached [`SceneFragment`]s and [`Instance3D`]s.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+
+use super::{
+    Aabb3, DisciplineFilter3D, FragmentKey, Instance3D, InstanceMeta3D, LineVertex3D, Mat4,
+    Scene3D, SceneFragment, Vec3, Vertex3D,
+};
+use crate::domain::{
+    circulation::{CirculationElement, CirculationKind},
+    conduits::Conduit,
+    element::Element,
+    fixtures::{Fixture, FixtureKind},
+    geometry::{Point, polygon_contains_point, triangulate_polygon},
+    model::{Opening, OpeningKind, Project, Room, Wall},
+    roof::{Roof, SkeletonRoof},
+    shafts::Shaft,
+    structure::{Beam, StructureReport},
+    verdict::Light,
+};
+
+struct StoreySlice<'a> {
+    index: usize,
+    elevation_m: f64,
+    ceiling_h: f64,
+    slab_h: f64,
+    walls: &'a [Wall],
+    rooms: &'a [Room],
+    openings: &'a [Opening],
+    fixtures: &'a [Fixture],
+    beams: &'a [Beam],
+    roofs: &'a [Roof],
+    circulations: &'a [CirculationElement],
+    conduits: &'a [Conduit],
+}
+
+fn collect_storeys(project: &Project) -> Vec<StoreySlice<'_>> {
+    if project.floors.levels.is_empty() {
+        return vec![StoreySlice {
+            index: 0,
+            elevation_m: 0.0,
+            ceiling_h: project.wall_height.max(0.5),
+            slab_h: 0.15,
+            walls: &project.walls,
+            rooms: &project.rooms,
+            openings: &project.openings,
+            fixtures: &project.fixtures,
+            beams: &project.structure.beams,
+            roofs: &project.structure.roofs,
+            circulations: &project.circulations,
+            conduits: &project.conduits,
+        }];
+    }
+    let active_id = project.floors.active_floor_id;
+    let mut list: Vec<StoreySlice<'_>> = project
+        .floors
+        .levels
+        .iter()
+        .enumerate()
+        .map(|(index, lvl)| {
+            let active = Some(lvl.id) == active_id;
+            StoreySlice {
+                index,
+                elevation_m: lvl.elevation_m,
+                ceiling_h: lvl.ceiling_height_m.max(0.5),
+                slab_h: lvl.slab_thickness_m.clamp(0.05, 0.50),
+                walls: if active {
+                    &project.walls
+                } else {
+                    &lvl.data.walls
+                },
+                rooms: if active {
+                    &project.rooms
+                } else {
+                    &lvl.data.rooms
+                },
+                openings: if active {
+                    &project.openings
+                } else {
+                    &lvl.data.openings
+                },
+                fixtures: if active {
+                    &project.fixtures
+                } else {
+                    &lvl.data.fixtures
+                },
+                beams: if active {
+                    &project.structure.beams
+                } else {
+                    &lvl.data.beams
+                },
+                roofs: if active {
+                    &project.structure.roofs
+                } else {
+                    &lvl.data.roofs
+                },
+                circulations: if active {
+                    &project.circulations
+                } else {
+                    &lvl.data.circulations
+                },
+                conduits: if active {
+                    &project.conduits
+                } else {
+                    &lvl.data.conduits
+                },
+            }
+        })
+        .collect();
+    list.sort_by(|a, b| a.elevation_m.total_cmp(&b.elevation_m));
+    list
+}
+
+fn light_rgba(light: Light) -> [f32; 4] {
+    match light {
+        Light::Green => [0.16, 0.62, 0.38, 1.0],
+        Light::Yellow => [0.85, 0.58, 0.12, 1.0],
+        Light::Red => [0.82, 0.22, 0.18, 1.0],
+    }
+}
+
+/// Synchronizes `scene` incrementally with `project`, returning `(reused, rebuilt)`.
+pub(super) fn sync_scene(
+    scene: &mut Scene3D,
+    project: &Project,
+    filter: DisciplineFilter3D,
+) -> (usize, usize) {
+    let storeys = collect_storeys(project);
+    let struct_report: Option<StructureReport> =
+        (filter == DisciplineFilter3D::Structure).then(|| project.structure_report());
+
+    let mut column_lights: HashMap<u64, Light> = HashMap::new();
+    let mut beam_lights: HashMap<u64, Light> = HashMap::new();
+    let mut slab_lights: HashMap<u64, Light> = HashMap::new();
+    if let Some(rep) = &struct_report {
+        for c in &rep.columns {
+            let light = if !c.ok() {
+                Light::Red
+            } else if c.area_needed_cm2 / c.area_cm2.max(1.0) > 0.85 {
+                Light::Yellow
+            } else {
+                Light::Green
+            };
+            column_lights.insert(c.id, light);
+        }
+        for bl in &rep.beams {
+            for sp in &bl.spans {
+                let light = if sp.height_m + 1e-6 < sp.height_min_m {
+                    Light::Red
+                } else if sp.height_m < sp.height_min_m * 1.12 {
+                    Light::Yellow
+                } else {
+                    Light::Green
+                };
+                beam_lights.insert(sp.beam, light);
+            }
+        }
+        for s in &rep.slabs {
+            let light = if !s.ok() {
+                Light::Red
+            } else if s.deflection_mm / s.deflection_limit_mm.max(1.0) > 0.85 {
+                Light::Yellow
+            } else {
+                Light::Green
+            };
+            slab_lights.insert(s.id, light);
+        }
+    }
+
+    let mut seen_keys: HashSet<FragmentKey> = HashSet::new();
+    let mut reused = 0usize;
+    let mut rebuilt = 0usize;
+    scene.instances.clear();
+    scene.instance_meta.clear();
+    scene.level_lines.clear();
+
+    let show_arch = matches!(
+        filter,
+        DisciplineFilter3D::All | DisciplineFilter3D::Architecture
+    );
+    let show_struct = matches!(
+        filter,
+        DisciplineFilter3D::All | DisciplineFilter3D::Structure
+    );
+    let show_elec = matches!(
+        filter,
+        DisciplineFilter3D::All | DisciplineFilter3D::Electrical
+    );
+    let show_plumb = matches!(
+        filter,
+        DisciplineFilter3D::All | DisciplineFilter3D::Plumbing
+    );
+
+    // 1. Terrain / Toposolid ground base.
+    if show_arch {
+        if let Some(topo) = &project.toposolid
+            && let Ok(mesh) = topo.mesh()
+        {
+            let key = FragmentKey::Toposolid;
+            seen_keys.insert(key);
+            let fp = hash_toposolid(&mesh.triangles);
+            if scene
+                .fragments
+                .get(&key)
+                .is_some_and(|f| f.fingerprint == fp)
+            {
+                reused += 1;
+            } else {
+                let mut builder = MeshBuilder::new(900_000);
+                for tri in &mesh.triangles {
+                    let (pa, za) = tri[0];
+                    let (pb, zb) = tri[1];
+                    let (pc, zc) = tri[2];
+                    builder.tri(
+                        Vec3::from_plan(pa, za),
+                        Vec3::from_plan(pb, zb),
+                        Vec3::from_plan(pc, zc),
+                        [0.74, 0.80, 0.68, 1.0],
+                        0,
+                        false,
+                    );
+                }
+                scene.fragments.insert(
+                    key,
+                    builder.finish(key, fp, None, DisciplineFilter3D::Architecture),
+                );
+                rebuilt += 1;
+            }
+        } else if let Some(terrain) = &project.terrain {
+            let key = FragmentKey::Terrain;
+            seen_keys.insert(key);
+            let fp = hash_points(&terrain.outline());
+            if scene
+                .fragments
+                .get(&key)
+                .is_some_and(|f| f.fingerprint == fp)
+            {
+                reused += 1;
+            } else {
+                let mut builder = MeshBuilder::new(880_000);
+                let outline = terrain.outline();
+                for tri in triangulate_polygon(&outline) {
+                    builder.tri(
+                        Vec3::from_plan(tri[0], -0.05),
+                        Vec3::from_plan(tri[2], -0.05),
+                        Vec3::from_plan(tri[1], -0.05),
+                        [0.86, 0.90, 0.84, 1.0],
+                        0,
+                        false,
+                    );
+                }
+                scene.fragments.insert(
+                    key,
+                    builder.finish(
+                        key,
+                        fp,
+                        Some(Element::Terrain(terrain.id)),
+                        DisciplineFilter3D::Architecture,
+                    ),
+                );
+                rebuilt += 1;
+            }
+        }
+    }
+
+    // 2. Per-storey elements.
+    for st in &storeys {
+        let base_z = st.elevation_m;
+
+        // Level lines around storey bounds.
+        if let Some((min, max)) = storey_plan_bounds(st.walls, st.fixtures) {
+            let pad = 1.2;
+            let corners = [
+                Vec3::from_plan(Point::new(min.x - pad, min.y - pad), base_z),
+                Vec3::from_plan(Point::new(max.x + pad, min.y - pad), base_z),
+                Vec3::from_plan(Point::new(max.x + pad, max.y + pad), base_z),
+                Vec3::from_plan(Point::new(min.x - pad, max.y + pad), base_z),
+            ];
+            let col = [0.22, 0.48, 0.82, 0.65];
+            for i in 0..4 {
+                scene.level_lines.push(LineVertex3D {
+                    pos: corners[i].to_array(),
+                    color: col,
+                });
+                scene.level_lines.push(LineVertex3D {
+                    pos: corners[(i + 1) % 4].to_array(),
+                    color: col,
+                });
+            }
+        }
+
+        // Walls (architecture; ghosted reference in electrical/plumbing).
+        if show_arch || show_elec || show_plumb {
+            let wall_alpha = if show_arch { 1.0 } else { 0.22 };
+            let translucent_walls = !show_arch;
+            for wall in st.walls {
+                if wall.shape.curtain.is_some() {
+                    let key = FragmentKey::CurtainGlass(st.index, wall.id);
+                    seen_keys.insert(key);
+                    let fp = hash_wall(wall, st.elevation_m, st.ceiling_h, &[], wall_alpha);
+                    if scene
+                        .fragments
+                        .get(&key)
+                        .is_some_and(|f| f.fingerprint == fp)
+                    {
+                        reused += 1;
+                    } else {
+                        let frag =
+                            build_curtain_glass_fragment(key, fp, wall, base_z, st.ceiling_h);
+                        scene.fragments.insert(key, frag);
+                        rebuilt += 1;
+                    }
+                    // GPU-instanced curtain wall mullions!
+                    emit_curtain_mullion_instances(scene, wall, base_z, st.ceiling_h);
+                    continue;
+                }
+
+                let wall_ops: Vec<&Opening> = st
+                    .openings
+                    .iter()
+                    .filter(|o| o.wall_id == wall.id)
+                    .collect();
+                let key = FragmentKey::Wall(st.index, wall.id);
+                seen_keys.insert(key);
+                let fp = hash_wall(wall, st.elevation_m, st.ceiling_h, &wall_ops, wall_alpha);
+                if scene
+                    .fragments
+                    .get(&key)
+                    .is_some_and(|f| f.fingerprint == fp)
+                {
+                    reused += 1;
+                } else {
+                    let frag = build_wall_fragment(
+                        key,
+                        fp,
+                        wall,
+                        &wall_ops,
+                        base_z,
+                        st.ceiling_h,
+                        wall_alpha,
+                        translucent_walls,
+                    );
+                    scene.fragments.insert(key, frag);
+                    rebuilt += 1;
+                }
+            }
+        }
+
+        // Rooms / Floor slabs (with shaft opening exclusion and structural traffic-light colors).
+        if show_arch || show_struct {
+            for room in st.rooms {
+                let Some(poly) = room_polygon_from_walls(room, st.walls) else {
+                    continue;
+                };
+                let key = FragmentKey::RoomSlab(st.index, room.id);
+                seen_keys.insert(key);
+                let color = if filter == DisciplineFilter3D::Structure {
+                    slab_lights
+                        .get(&room.id)
+                        .copied()
+                        .map(light_rgba)
+                        .unwrap_or([0.64, 0.70, 0.76, 1.0])
+                } else {
+                    [0.86, 0.87, 0.85, 1.0]
+                };
+                let fp = hash_room_slab(room.id, &poly, base_z, st.slab_h, color, &project.shafts);
+                if scene
+                    .fragments
+                    .get(&key)
+                    .is_some_and(|f| f.fingerprint == fp)
+                {
+                    reused += 1;
+                } else {
+                    let frag = build_room_slab_fragment(
+                        key,
+                        fp,
+                        room.id,
+                        &poly,
+                        base_z,
+                        st.slab_h,
+                        color,
+                        &project.shafts,
+                    );
+                    scene.fragments.insert(key, frag);
+                    rebuilt += 1;
+                }
+            }
+        }
+
+        // Timber roofs (architecture + structure).
+        if show_arch || show_struct {
+            for roof in st.roofs {
+                let key = FragmentKey::Roof(st.index, roof.id);
+                seen_keys.insert(key);
+                let eave_z = base_z + st.ceiling_h + st.slab_h;
+                let fp = hash_roof(roof, eave_z);
+                if scene
+                    .fragments
+                    .get(&key)
+                    .is_some_and(|f| f.fingerprint == fp)
+                {
+                    reused += 1;
+                } else {
+                    let frag = build_roof_fragment(key, fp, roof, eave_z);
+                    scene.fragments.insert(key, frag);
+                    rebuilt += 1;
+                }
+            }
+        }
+
+        // Structural beams (Structure or All).
+        if show_struct {
+            let col_map: HashMap<u64, Point> = st
+                .fixtures
+                .iter()
+                .filter(|f| f.kind == FixtureKind::Column)
+                .map(|f| (f.id, f.center))
+                .collect();
+            for beam in st.beams {
+                let (Some(&a), Some(&b)) = (col_map.get(&beam.from), col_map.get(&beam.to)) else {
+                    continue;
+                };
+                let key = FragmentKey::Beam(st.index, beam.id);
+                seen_keys.insert(key);
+                let color = if filter == DisciplineFilter3D::Structure {
+                    beam_lights
+                        .get(&beam.id)
+                        .copied()
+                        .map(light_rgba)
+                        .unwrap_or([0.22, 0.56, 0.52, 1.0])
+                } else {
+                    [0.58, 0.62, 0.68, 1.0]
+                };
+                let top_z = base_z + st.ceiling_h;
+                let fp = hash_beam(beam, a, b, top_z, color);
+                if scene
+                    .fragments
+                    .get(&key)
+                    .is_some_and(|f| f.fingerprint == fp)
+                {
+                    reused += 1;
+                } else {
+                    let frag = build_beam_fragment(key, fp, beam, a, b, top_z, color);
+                    scene.fragments.insert(key, frag);
+                    rebuilt += 1;
+                }
+            }
+        }
+
+        // Stairs & ramps (Architecture or All).
+        if show_arch {
+            for circ in st.circulations {
+                let key = FragmentKey::Stair(st.index, circ.id);
+                seen_keys.insert(key);
+                let fp = hash_circulation(circ, base_z);
+                if scene
+                    .fragments
+                    .get(&key)
+                    .is_some_and(|f| f.fingerprint == fp)
+                {
+                    reused += 1;
+                } else {
+                    let frag = build_circulation_fragment(key, fp, circ, base_z);
+                    scene.fragments.insert(key, frag);
+                    rebuilt += 1;
+                }
+            }
+        }
+
+        // GPU-instanced columns, footings, fixtures, electrical & plumbing equipment.
+        for fix in st.fixtures {
+            let is_col = fix.kind == FixtureKind::Column;
+            let is_elec = fix.kind.is_electrical();
+            let is_plumb = fix.kind.is_plumbing();
+
+            let visible = if is_col {
+                show_struct || show_arch
+            } else if is_elec {
+                show_elec
+            } else if is_plumb {
+                show_plumb || show_arch
+            } else {
+                show_arch
+            };
+            if !visible {
+                continue;
+            }
+
+            let (h, z_off, color, disc) = if is_col {
+                let col = if filter == DisciplineFilter3D::Structure {
+                    column_lights
+                        .get(&fix.id)
+                        .copied()
+                        .map(light_rgba)
+                        .unwrap_or([0.16, 0.62, 0.38, 1.0])
+                } else {
+                    [0.62, 0.66, 0.72, 1.0]
+                };
+                (
+                    st.ceiling_h,
+                    base_z + st.ceiling_h * 0.5,
+                    col,
+                    DisciplineFilter3D::Structure,
+                )
+            } else if is_elec {
+                (
+                    0.22,
+                    base_z + 1.15,
+                    [0.82, 0.20, 0.18, 1.0],
+                    DisciplineFilter3D::Electrical,
+                )
+            } else if is_plumb {
+                (
+                    0.75,
+                    base_z + 0.38,
+                    [0.16, 0.52, 0.84, 1.0],
+                    DisciplineFilter3D::Plumbing,
+                )
+            } else {
+                (
+                    0.75,
+                    base_z + 0.38,
+                    [0.76, 0.69, 0.58, 1.0],
+                    DisciplineFilter3D::Architecture,
+                )
+            };
+
+            let yaw = -(fix.quarter_turns as f32) * std::f32::consts::FRAC_PI_2;
+            let center = Vec3::from_plan(fix.center, z_off);
+            let size = Vec3::new(
+                fix.width.max(0.08) as f32,
+                fix.depth.max(0.08) as f32,
+                h as f32,
+            );
+            push_box_instance(
+                scene,
+                Some(Element::Fixture(fix.id)),
+                disc,
+                center,
+                size,
+                yaw,
+                color,
+                0,
+            );
+
+            // Structural footing pad beneath ground-floor columns in Structure mode.
+            if is_col && st.index == 0 && show_struct {
+                let pad_center = Vec3::from_plan(fix.center, base_z - 0.30);
+                let pad_size = Vec3::new(
+                    (fix.width * 3.0).clamp(0.70, 1.40) as f32,
+                    (fix.depth * 3.0).clamp(0.70, 1.40) as f32,
+                    0.35,
+                );
+                push_box_instance(
+                    scene,
+                    Some(Element::Fixture(fix.id)),
+                    DisciplineFilter3D::Structure,
+                    pad_center,
+                    pad_size,
+                    0.0,
+                    [0.52, 0.56, 0.60, 1.0],
+                    0,
+                );
+            }
+        }
+
+        // Electrical conduits as instanced ceiling/wall pipe runs!
+        if show_elec {
+            let fix_pos: HashMap<u64, Point> =
+                st.fixtures.iter().map(|f| (f.id, f.center)).collect();
+            for cond in st.conduits {
+                let (Some(&a), Some(&b)) = (fix_pos.get(&cond.from), fix_pos.get(&cond.to)) else {
+                    continue;
+                };
+                let d = b.minus(a);
+                let len = d.length();
+                if len < 0.05 {
+                    continue;
+                }
+                let mid = a.midpoint(b);
+                let z = base_z + st.ceiling_h - 0.12;
+                let yaw = -(d.y.atan2(d.x) as f32);
+                push_box_instance(
+                    scene,
+                    None,
+                    DisciplineFilter3D::Electrical,
+                    Vec3::from_plan(mid, z),
+                    Vec3::new(len as f32, 0.04, 0.04),
+                    yaw,
+                    [0.88, 0.24, 0.20, 1.0],
+                    0,
+                );
+            }
+        }
+    }
+
+    // 3. Project-wide free-form straight-skeleton roofs (`project.skeleton_roofs`).
+    if show_arch || show_struct {
+        for sroof in &project.skeleton_roofs {
+            let key = FragmentKey::SkeletonRoof(sroof.id);
+            seen_keys.insert(key);
+            let fp = hash_skeleton_roof(sroof);
+            if scene
+                .fragments
+                .get(&key)
+                .is_some_and(|f| f.fingerprint == fp)
+            {
+                reused += 1;
+            } else {
+                let frag = build_skeleton_roof_fragment(key, fp, sroof);
+                scene.fragments.insert(key, frag);
+                rebuilt += 1;
+            }
+        }
+    }
+
+    // 4. Conceptual masses (`project.masses`, translucent).
+    if show_arch {
+        for mass in &project.masses {
+            let key = FragmentKey::Mass(mass.id);
+            seen_keys.insert(key);
+            let fp = hash_points(&mass.outline) ^ mass.height_m.to_bits();
+            if scene
+                .fragments
+                .get(&key)
+                .is_some_and(|f| f.fingerprint == fp)
+            {
+                reused += 1;
+            } else {
+                let mut builder = MeshBuilder::new(700_000 + (mass.id as u32) * 32);
+                let z0 = mass.base_m;
+                let z1 = mass.base_m + mass.height_m.max(0.5);
+                let col = [0.35, 0.62, 0.90, 0.38];
+                for tri in triangulate_polygon(&mass.outline) {
+                    builder.tri(
+                        Vec3::from_plan(tri[0], z1),
+                        Vec3::from_plan(tri[2], z1),
+                        Vec3::from_plan(tri[1], z1),
+                        col,
+                        0,
+                        true,
+                    );
+                }
+                for i in 0..mass.outline.len() {
+                    let a = mass.outline[i];
+                    let b = mass.outline[(i + 1) % mass.outline.len()];
+                    builder.quad(
+                        Vec3::from_plan(a, z0),
+                        Vec3::from_plan(b, z0),
+                        Vec3::from_plan(b, z1),
+                        Vec3::from_plan(a, z1),
+                        col,
+                        0,
+                        true,
+                    );
+                }
+                scene.fragments.insert(
+                    key,
+                    builder.finish(key, fp, None, DisciplineFilter3D::Architecture),
+                );
+                rebuilt += 1;
+            }
+        }
+    }
+
+    // Remove deleted elements' fragments cleanly.
+    scene.fragments.retain(|k, _| seen_keys.contains(k));
+    (reused, rebuilt)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_box_instance(
+    scene: &mut Scene3D,
+    element: Option<Element>,
+    _discipline: DisciplineFilter3D,
+    center: Vec3,
+    size: Vec3,
+    yaw_rad: f32,
+    color: [f32; 4],
+    material_id: u32,
+) {
+    let mat = Mat4::from_box_transform(center, size, yaw_rad);
+    let half_xy = (size.x.hypot(size.y)) * 0.5;
+    let half_z = size.z * 0.5;
+    let bounds = Aabb3::new(
+        Vec3::new(center.x - half_xy, center.y - half_xy, center.z - half_z),
+        Vec3::new(center.x + half_xy, center.y + half_xy, center.z + half_z),
+    );
+    let idx = scene.instances.len() as u32;
+    scene.instances.push(Instance3D {
+        col0: mat.cols[0],
+        col1: mat.cols[1],
+        col2: mat.cols[2],
+        col3: mat.cols[3],
+        color,
+        plane_id_offset: 1_000_000 + idx * 8,
+        material_id,
+        _pad: [0, 0],
+    });
+    scene.instance_meta.push(InstanceMeta3D {
+        element,
+        bounds,
+        center,
+    });
+}
+
+/// Helper building indexed opaque/translucent triangles with flat normals and `plane_id`.
+struct MeshBuilder {
+    opaque_verts: Vec<Vertex3D>,
+    opaque_indices: Vec<u32>,
+    translucent_verts: Vec<Vertex3D>,
+    translucent_indices: Vec<u32>,
+    bounds: Aabb3,
+    next_plane_id: u32,
+}
+
+impl MeshBuilder {
+    fn new(plane_base: u32) -> Self {
+        Self {
+            opaque_verts: Vec::new(),
+            opaque_indices: Vec::new(),
+            translucent_verts: Vec::new(),
+            translucent_indices: Vec::new(),
+            bounds: Aabb3::EMPTY,
+            next_plane_id: plane_base,
+        }
+    }
+
+    fn alloc_plane(&mut self) -> u32 {
+        let id = self.next_plane_id;
+        self.next_plane_id = self.next_plane_id.wrapping_add(1);
+        id
+    }
+
+    fn tri(
+        &mut self,
+        a: Vec3,
+        b: Vec3,
+        c: Vec3,
+        color: [f32; 4],
+        material_id: u32,
+        translucent: bool,
+    ) {
+        let pid = self.alloc_plane();
+        self.tri_with_plane(a, b, c, color, pid, material_id, translucent);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tri_with_plane(
+        &mut self,
+        a: Vec3,
+        b: Vec3,
+        c: Vec3,
+        color: [f32; 4],
+        plane_id: u32,
+        material_id: u32,
+        translucent: bool,
+    ) {
+        let normal = b.sub(a).cross(c.sub(a)).normalized();
+        self.bounds.expand_point(a);
+        self.bounds.expand_point(b);
+        self.bounds.expand_point(c);
+        let (verts, indices) = if translucent {
+            (&mut self.translucent_verts, &mut self.translucent_indices)
+        } else {
+            (&mut self.opaque_verts, &mut self.opaque_indices)
+        };
+        let base = verts.len() as u32;
+        for (p, uv) in [(a, [0.0, 0.0]), (b, [1.0, 0.0]), (c, [1.0, 1.0])] {
+            verts.push(Vertex3D {
+                pos: p.to_array(),
+                normal: normal.to_array(),
+                uv,
+                color,
+                plane_id,
+                material_id,
+            });
+        }
+        indices.extend([base, base + 1, base + 2]);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn quad(
+        &mut self,
+        a: Vec3,
+        b: Vec3,
+        c: Vec3,
+        d: Vec3,
+        color: [f32; 4],
+        material_id: u32,
+        translucent: bool,
+    ) {
+        let pid = self.alloc_plane();
+        let normal = b.sub(a).cross(c.sub(a)).normalized();
+        for p in [a, b, c, d] {
+            self.bounds.expand_point(p);
+        }
+        let u_len = b.sub(a).length();
+        let v_len = d.sub(a).length();
+        let (verts, indices) = if translucent {
+            (&mut self.translucent_verts, &mut self.translucent_indices)
+        } else {
+            (&mut self.opaque_verts, &mut self.opaque_indices)
+        };
+        let base = verts.len() as u32;
+        for (p, uv) in [
+            (a, [0.0, 0.0]),
+            (b, [u_len, 0.0]),
+            (c, [u_len, v_len]),
+            (d, [0.0, v_len]),
+        ] {
+            verts.push(Vertex3D {
+                pos: p.to_array(),
+                normal: normal.to_array(),
+                uv,
+                color,
+                plane_id: pid,
+                material_id,
+            });
+        }
+        indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn box_segment(
+        &mut self,
+        p0_left: Vec3,
+        p1_left: Vec3,
+        p1_right: Vec3,
+        p0_right: Vec3,
+        z_bot_0: f32,
+        z_top_0: f32,
+        z_bot_1: f32,
+        z_top_1: f32,
+        color: [f32; 4],
+        material_id: u32,
+        translucent: bool,
+    ) {
+        let bl0 = Vec3::new(p0_left.x, p0_left.y, z_bot_0);
+        let bl1 = Vec3::new(p1_left.x, p1_left.y, z_bot_1);
+        let br1 = Vec3::new(p1_right.x, p1_right.y, z_bot_1);
+        let br0 = Vec3::new(p0_right.x, p0_right.y, z_bot_0);
+        let tl0 = Vec3::new(p0_left.x, p0_left.y, z_top_0);
+        let tl1 = Vec3::new(p1_left.x, p1_left.y, z_top_1);
+        let tr1 = Vec3::new(p1_right.x, p1_right.y, z_top_1);
+        let tr0 = Vec3::new(p0_right.x, p0_right.y, z_top_0);
+        // 6 faces with outward normals.
+        self.quad(bl0, bl1, tl1, tl0, color, material_id, translucent);
+        self.quad(br1, br0, tr0, tr1, color, material_id, translucent);
+        self.quad(tl0, tl1, tr1, tr0, color, material_id, translucent);
+        self.quad(br0, br1, bl1, bl0, color, material_id, translucent);
+        self.quad(br0, bl0, tl0, tr0, color, material_id, translucent);
+        self.quad(bl1, br1, tr1, tl1, color, material_id, translucent);
+    }
+
+    fn finish(
+        self,
+        _key: FragmentKey,
+        fingerprint: u64,
+        element: Option<Element>,
+        _discipline: DisciplineFilter3D,
+    ) -> SceneFragment {
+        SceneFragment {
+            fingerprint,
+            element,
+            bounds: self.bounds,
+            opaque_verts: self.opaque_verts,
+            opaque_indices: self.opaque_indices,
+            translucent_verts: self.translucent_verts,
+            translucent_indices: self.translucent_indices,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_wall_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    wall: &Wall,
+    openings: &[&Opening],
+    base_z: f64,
+    storey_h: f64,
+    alpha: f32,
+    translucent: bool,
+) -> SceneFragment {
+    let mut b = MeshBuilder::new(((wall.id as u32) & 0xFFFF) * 64 + 100);
+    let wall_col = [0.91, 0.90, 0.87, alpha];
+    let frame_col = [0.36, 0.28, 0.22, alpha];
+    let glass_col = [0.46, 0.74, 0.92, 0.42];
+    let half_t = wall.thickness() * 0.5;
+    let (h0, h1) = wall.heights(storey_h);
+
+    if wall.is_arc() {
+        let pts = wall.centerline();
+        let total = pts.len().saturating_sub(1).max(1);
+        for (i, pair) in pts.windows(2).enumerate() {
+            let t0 = i as f64 / total as f64;
+            let t1 = (i + 1) as f64 / total as f64;
+            let seg = pair[1].minus(pair[0]);
+            let Some(dir) = seg.normalized() else {
+                continue;
+            };
+            let n = Point::new(-dir.y, dir.x).scaled(half_t);
+            let zt0 = (base_z + h0 + (h1 - h0) * t0) as f32;
+            let zt1 = (base_z + h0 + (h1 - h0) * t1) as f32;
+            b.box_segment(
+                Vec3::from_plan(pair[0].translated(n), 0.0),
+                Vec3::from_plan(pair[1].translated(n), 0.0),
+                Vec3::from_plan(pair[1].minus(n), 0.0),
+                Vec3::from_plan(pair[0].minus(n), 0.0),
+                base_z as f32,
+                zt0,
+                base_z as f32,
+                zt1,
+                wall_col,
+                1,
+                translucent,
+            );
+        }
+        return b.finish(
+            key,
+            fingerprint,
+            Some(Element::Wall(wall.id)),
+            DisciplineFilter3D::Architecture,
+        );
+    }
+
+    let len = wall.length();
+    if len < 0.02 {
+        return b.finish(
+            key,
+            fingerprint,
+            Some(Element::Wall(wall.id)),
+            DisciplineFilter3D::Architecture,
+        );
+    }
+    let dir = wall.end.minus(wall.start).scaled(1.0 / len);
+    let left_n = Point::new(-dir.y, dir.x).scaled(half_t);
+    let slant_dx = wall.slant_offset(wall.mean_height(storey_h));
+    let slant_shift = Point::new(-dir.y, dir.x).scaled(slant_dx);
+
+    // Sort openings along [0..len] so we cut exact vertical spans (solid -> sill + lintel + glass -> solid).
+    let mut intervals: Vec<(f64, f64, &Opening)> = openings
+        .iter()
+        .map(|o| {
+            let c = o.t * len;
+            let hw = o.width() * 0.5;
+            (
+                (c - hw).clamp(0.02, len - 0.02),
+                (c + hw).clamp(0.02, len - 0.02),
+                *o,
+            )
+        })
+        .filter(|(a, b, _)| b - a > 0.05)
+        .collect();
+    intervals.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let pt_at = |s: f64, top: bool| -> (Vec3, Vec3) {
+        let p = wall.start.translated(dir.scaled(s));
+        let p = if top { p.translated(slant_shift) } else { p };
+        (
+            Vec3::from_plan(p.translated(left_n), 0.0),
+            Vec3::from_plan(p.minus(left_n), 0.0),
+        )
+    };
+    let top_h_at = |s: f64| -> f64 {
+        let t = (s / len).clamp(0.0, 1.0);
+        wall.profile_top_at(s).unwrap_or(h0 + (h1 - h0) * t)
+    };
+
+    let mut cursor = 0.0;
+    for (s0, s1, op) in intervals {
+        if s0 > cursor + 0.01 {
+            let (l0, r0) = pt_at(cursor, false);
+            let (l1, r1) = pt_at(s0, false);
+            b.box_segment(
+                l0,
+                l1,
+                r1,
+                r0,
+                base_z as f32,
+                (base_z + top_h_at(cursor)) as f32,
+                base_z as f32,
+                (base_z + top_h_at(s0)) as f32,
+                wall_col,
+                1,
+                translucent,
+            );
+        }
+        let sill = op.sill().max(0.0);
+        let wall_top = top_h_at((s0 + s1) * 0.5);
+        let op_h = op.height().unwrap_or(wall_top);
+        let head = (sill + op_h).min(wall_top);
+
+        let (l0, r0) = pt_at(s0, false);
+        let (l1, r1) = pt_at(s1, false);
+        // Sill wall below window.
+        if sill > 0.03 {
+            b.box_segment(
+                l0,
+                l1,
+                r1,
+                r0,
+                base_z as f32,
+                (base_z + sill) as f32,
+                base_z as f32,
+                (base_z + sill) as f32,
+                wall_col,
+                1,
+                translucent,
+            );
+        }
+        // Lintel above door/window.
+        if wall_top - head > 0.03 {
+            b.box_segment(
+                l0,
+                l1,
+                r1,
+                r0,
+                (base_z + head) as f32,
+                (base_z + top_h_at(s0)) as f32,
+                (base_z + head) as f32,
+                (base_z + top_h_at(s1)) as f32,
+                wall_col,
+                1,
+                translucent,
+            );
+        }
+        // Glazing or door panel inside the opening.
+        let p_a = wall.start.translated(dir.scaled(s0));
+        let p_b = wall.start.translated(dir.scaled(s1));
+        if op.kind == OpeningKind::Window {
+            b.quad(
+                Vec3::from_plan(p_a, base_z + sill),
+                Vec3::from_plan(p_b, base_z + sill),
+                Vec3::from_plan(p_b, base_z + head),
+                Vec3::from_plan(p_a, base_z + head),
+                glass_col,
+                0,
+                true,
+            );
+        } else if op.kind.is_door() {
+            let thin = Point::new(-dir.y, dir.x).scaled(0.025);
+            b.box_segment(
+                Vec3::from_plan(p_a.translated(thin), 0.0),
+                Vec3::from_plan(p_b.translated(thin), 0.0),
+                Vec3::from_plan(p_b.minus(thin), 0.0),
+                Vec3::from_plan(p_a.minus(thin), 0.0),
+                (base_z + sill) as f32,
+                (base_z + head) as f32,
+                (base_z + sill) as f32,
+                (base_z + head) as f32,
+                frame_col,
+                2,
+                translucent,
+            );
+        }
+        cursor = s1.max(cursor);
+    }
+
+    if len - cursor > 0.01 {
+        let (l0, r0) = pt_at(cursor, false);
+        let (l1, r1) = pt_at(len, false);
+        b.box_segment(
+            l0,
+            l1,
+            r1,
+            r0,
+            base_z as f32,
+            (base_z + top_h_at(cursor)) as f32,
+            base_z as f32,
+            (base_z + top_h_at(len)) as f32,
+            wall_col,
+            1,
+            translucent,
+        );
+    }
+
+    b.finish(
+        key,
+        fingerprint,
+        Some(Element::Wall(wall.id)),
+        DisciplineFilter3D::Architecture,
+    )
+}
+
+fn build_curtain_glass_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    wall: &Wall,
+    base_z: f64,
+    storey_h: f64,
+) -> SceneFragment {
+    let mut b = MeshBuilder::new(500_000 + (wall.id as u32) * 8);
+    let (h0, h1) = wall.heights(storey_h);
+    b.quad(
+        Vec3::from_plan(wall.start, base_z),
+        Vec3::from_plan(wall.end, base_z),
+        Vec3::from_plan(wall.end, base_z + h1),
+        Vec3::from_plan(wall.start, base_z + h0),
+        [0.42, 0.72, 0.90, 0.36],
+        0,
+        true,
+    );
+    b.finish(
+        key,
+        fingerprint,
+        Some(Element::Wall(wall.id)),
+        DisciplineFilter3D::Architecture,
+    )
+}
+
+fn emit_curtain_mullion_instances(scene: &mut Scene3D, wall: &Wall, base_z: f64, storey_h: f64) {
+    let Some(spec) = &wall.shape.curtain else {
+        return;
+    };
+    let len = wall.length().max(0.1);
+    let h = wall.mean_height(storey_h);
+    let cols = ((len / 1.2).round() as usize).clamp(2, 40);
+    let mw = spec.mullion_width_m.clamp(0.03, 0.15) as f32;
+    let md = spec.mullion_depth_m.clamp(0.05, 0.25) as f32;
+    let dir = wall.end.minus(wall.start);
+    let yaw = -(dir.y.atan2(dir.x) as f32);
+    let col_rgba = [0.24, 0.28, 0.34, 1.0];
+    for i in 0..=cols {
+        let t = i as f64 / cols as f64;
+        let p = wall.start.lerp(wall.end, t);
+        push_box_instance(
+            scene,
+            Some(Element::Wall(wall.id)),
+            DisciplineFilter3D::Architecture,
+            Vec3::from_plan(p, base_z + h * 0.5),
+            Vec3::new(mw, md, h as f32),
+            yaw,
+            col_rgba,
+            0,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_room_slab_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    room_id: u64,
+    poly: &[Point],
+    base_z: f64,
+    slab_h: f64,
+    color: [f32; 4],
+    shafts: &[Shaft],
+) -> SceneFragment {
+    let mut b = MeshBuilder::new(200_000 + (room_id as u32) * 16);
+    let z_top = base_z;
+    let z_bot = base_z - slab_h;
+    for tri in triangulate_polygon(poly) {
+        let centroid = Point::new(
+            (tri[0].x + tri[1].x + tri[2].x) / 3.0,
+            (tri[0].y + tri[1].y + tri[2].y) / 3.0,
+        );
+        // Respect vertical shaft cutouts cutting through this slab!
+        let in_shaft = shafts
+            .iter()
+            .any(|s| polygon_contains_point(&s.outline, centroid));
+        if in_shaft {
+            continue;
+        }
+        b.tri(
+            Vec3::from_plan(tri[0], z_top),
+            Vec3::from_plan(tri[2], z_top),
+            Vec3::from_plan(tri[1], z_top),
+            color,
+            3,
+            false,
+        );
+        b.tri(
+            Vec3::from_plan(tri[0], z_bot),
+            Vec3::from_plan(tri[1], z_bot),
+            Vec3::from_plan(tri[2], z_bot),
+            [color[0] * 0.88, color[1] * 0.88, color[2] * 0.88, color[3]],
+            3,
+            false,
+        );
+    }
+    b.finish(
+        key,
+        fingerprint,
+        Some(Element::Room(room_id)),
+        DisciplineFilter3D::Architecture,
+    )
+}
+
+fn build_roof_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    roof: &Roof,
+    eave_z: f64,
+) -> SceneFragment {
+    let mut b = MeshBuilder::new(350_000 + (roof.id as u32) * 32);
+    let tile_col = [0.76, 0.42, 0.28, 1.0];
+    let p00 = roof.min;
+    let p10 = Point::new(roof.max.x, roof.min.y);
+    let p11 = roof.max;
+    let p01 = Point::new(roof.min.x, roof.max.y);
+    let mid = p00.midpoint(p11);
+    let z = |p: Point| eave_z + (roof.height_at(p) - roof.low_m).max(0.0);
+
+    // 4 pitched triangles meeting at the roof ridge/center using exact `roof.height_at(p)`.
+    let v_mid = Vec3::from_plan(mid, z(mid));
+    let corners = [p00, p10, p11, p01];
+    for i in 0..4 {
+        let a = corners[i];
+        let c = corners[(i + 1) % 4];
+        b.tri(
+            Vec3::from_plan(a, z(a)),
+            Vec3::from_plan(c, z(c)),
+            v_mid,
+            tile_col,
+            4,
+            false,
+        );
+    }
+    b.finish(key, fingerprint, None, DisciplineFilter3D::Architecture)
+}
+
+fn build_skeleton_roof_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    sroof: &SkeletonRoof,
+) -> SceneFragment {
+    let mut b = MeshBuilder::new(390_000 + (sroof.id as u32) * 32);
+    if sroof.outline.len() < 3 {
+        return b.finish(key, fingerprint, None, DisciplineFilter3D::Architecture);
+    }
+    let tile_col = [0.74, 0.40, 0.26, 1.0];
+    let cx = sroof.outline.iter().map(|p| p.x).sum::<f64>() / sroof.outline.len() as f64;
+    let cy = sroof.outline.iter().map(|p| p.y).sum::<f64>() / sroof.outline.len() as f64;
+    let center = Point::new(cx, cy);
+    let max_r = sroof
+        .outline
+        .iter()
+        .map(|p| p.distance(center))
+        .fold(0.5, f64::max);
+    let ridge_z = sroof.eave_m + max_r * (sroof.pitch_percent / 100.0).clamp(0.05, 1.2);
+    let apex = Vec3::from_plan(center, ridge_z);
+    for i in 0..sroof.outline.len() {
+        let a = sroof.outline[i];
+        let c = sroof.outline[(i + 1) % sroof.outline.len()];
+        b.tri(
+            Vec3::from_plan(a, sroof.eave_m),
+            Vec3::from_plan(c, sroof.eave_m),
+            apex,
+            tile_col,
+            4,
+            false,
+        );
+    }
+    b.finish(key, fingerprint, None, DisciplineFilter3D::Architecture)
+}
+
+fn build_beam_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    beam: &Beam,
+    a: Point,
+    b_pt: Point,
+    top_z: f64,
+    color: [f32; 4],
+) -> SceneFragment {
+    let mut mb = MeshBuilder::new(420_000 + (beam.id as u32) * 16);
+    if let Some(dir) = b_pt.minus(a).normalized() {
+        let n = Point::new(-dir.y, dir.x).scaled(beam.width_m.max(0.12) * 0.5);
+        let z0 = (top_z - beam.height_m.max(0.20)) as f32;
+        let z1 = top_z as f32;
+        mb.box_segment(
+            Vec3::from_plan(a.translated(n), 0.0),
+            Vec3::from_plan(b_pt.translated(n), 0.0),
+            Vec3::from_plan(b_pt.minus(n), 0.0),
+            Vec3::from_plan(a.minus(n), 0.0),
+            z0,
+            z1,
+            z0,
+            z1,
+            color,
+            5,
+            false,
+        );
+    }
+    mb.finish(key, fingerprint, None, DisciplineFilter3D::Structure)
+}
+
+fn build_circulation_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    circ: &CirculationElement,
+    base_z: f64,
+) -> SceneFragment {
+    let mut mb = MeshBuilder::new(460_000 + (circ.id as u32) * 64);
+    let (s, c) = circ.rotation_deg.to_radians().sin_cos();
+    let local = |lx: f64, ly: f64| -> Point {
+        Point::new(
+            circ.origin.x + lx * c - ly * s,
+            circ.origin.y + lx * s + ly * c,
+        )
+    };
+    let col = [0.78, 0.76, 0.72, 1.0];
+    match circ.kind {
+        CirculationKind::Stair {
+            width_m,
+            total_rise_m,
+            tread_m,
+            ..
+        } => {
+            let steps = ((total_rise_m / 0.175).round() as usize).clamp(3, 30);
+            let riser = total_rise_m / steps as f64;
+            let tread = tread_m.clamp(0.22, 0.40);
+            let w = width_m.clamp(0.7, 3.0);
+            for i in 0..steps {
+                let x0 = i as f64 * tread;
+                let x1 = x0 + tread;
+                let z0 = (base_z + i as f64 * riser) as f32;
+                let z1 = (base_z + (i + 1) as f64 * riser) as f32;
+                mb.box_segment(
+                    Vec3::from_plan(local(x0, 0.0), 0.0),
+                    Vec3::from_plan(local(x1, 0.0), 0.0),
+                    Vec3::from_plan(local(x1, w), 0.0),
+                    Vec3::from_plan(local(x0, w), 0.0),
+                    z0,
+                    z1,
+                    z0,
+                    z1,
+                    col,
+                    5,
+                    false,
+                );
+            }
+        }
+        CirculationKind::Ramp {
+            width_m,
+            length_m,
+            total_rise_m,
+            ..
+        } => {
+            let w = width_m.clamp(0.8, 3.0);
+            let l = length_m.max(1.0);
+            mb.box_segment(
+                Vec3::from_plan(local(0.0, 0.0), 0.0),
+                Vec3::from_plan(local(l, 0.0), 0.0),
+                Vec3::from_plan(local(l, w), 0.0),
+                Vec3::from_plan(local(0.0, w), 0.0),
+                base_z as f32,
+                (base_z + 0.14) as f32,
+                (base_z + total_rise_m - 0.14) as f32,
+                (base_z + total_rise_m) as f32,
+                col,
+                5,
+                false,
+            );
+        }
+        CirculationKind::Landing {
+            width_m,
+            depth_m,
+            elevation_m,
+        } => {
+            let z_land = base_z + elevation_m;
+            mb.box_segment(
+                Vec3::from_plan(local(0.0, 0.0), 0.0),
+                Vec3::from_plan(local(depth_m.max(0.8), 0.0), 0.0),
+                Vec3::from_plan(local(depth_m.max(0.8), width_m.max(0.8)), 0.0),
+                Vec3::from_plan(local(0.0, width_m.max(0.8)), 0.0),
+                (z_land - 0.15) as f32,
+                z_land as f32,
+                (z_land - 0.15) as f32,
+                z_land as f32,
+                col,
+                5,
+                false,
+            );
+        }
+        CirculationKind::Railing { end, height_m } => {
+            if let Some(dir) = end.minus(circ.origin).normalized() {
+                let n = Point::new(-dir.y, dir.x).scaled(0.025);
+                let z0 = base_z as f32;
+                let z1 = (base_z + height_m.clamp(0.6, 1.5)) as f32;
+                mb.box_segment(
+                    Vec3::from_plan(circ.origin.translated(n), 0.0),
+                    Vec3::from_plan(end.translated(n), 0.0),
+                    Vec3::from_plan(end.minus(n), 0.0),
+                    Vec3::from_plan(circ.origin.minus(n), 0.0),
+                    z0,
+                    z1,
+                    z0,
+                    z1,
+                    [0.32, 0.36, 0.42, 0.55],
+                    0,
+                    true,
+                );
+            }
+        }
+        CirculationKind::LevelChange {
+            end,
+            from_elev_m,
+            to_elev_m,
+        } => {
+            if let Some(dir) = end.minus(circ.origin).normalized() {
+                let n = Point::new(-dir.y, dir.x).scaled(0.04);
+                let z0 = (base_z + from_elev_m.min(to_elev_m)) as f32;
+                let z1 = (base_z + from_elev_m.max(to_elev_m) + 0.02) as f32;
+                mb.box_segment(
+                    Vec3::from_plan(circ.origin.translated(n), 0.0),
+                    Vec3::from_plan(end.translated(n), 0.0),
+                    Vec3::from_plan(end.minus(n), 0.0),
+                    Vec3::from_plan(circ.origin.minus(n), 0.0),
+                    z0,
+                    z1,
+                    z0,
+                    z1,
+                    col,
+                    5,
+                    false,
+                );
+            }
+        }
+    }
+    mb.finish(key, fingerprint, None, DisciplineFilter3D::Architecture)
+}
+
+fn room_polygon_from_walls(room: &Room, walls: &[Wall]) -> Option<Vec<Point>> {
+    if room.wall_ids.len() < 3 {
+        return None;
+    }
+    let mut segs: Vec<(Point, Point)> = room
+        .wall_ids
+        .iter()
+        .filter_map(|id| walls.iter().find(|w| w.id == *id))
+        .map(|w| (w.start, w.end))
+        .collect();
+    if segs.len() < 3 {
+        return None;
+    }
+    let mut poly = vec![segs[0].0, segs[0].1];
+    segs.remove(0);
+    while !segs.is_empty() {
+        let last = *poly.last()?;
+        if let Some(pos) = segs
+            .iter()
+            .position(|(a, b)| a.distance(last) < 0.08 || b.distance(last) < 0.08)
+        {
+            let (a, b) = segs.remove(pos);
+            let next = if a.distance(last) < b.distance(last) {
+                b
+            } else {
+                a
+            };
+            if next.distance(poly[0]) > 0.08 {
+                poly.push(next);
+            }
+        } else {
+            break;
+        }
+    }
+    (poly.len() >= 3).then_some(poly)
+}
+
+fn storey_plan_bounds(walls: &[Wall], fixtures: &[Fixture]) -> Option<(Point, Point)> {
+    let mut min = Point::new(f64::INFINITY, f64::INFINITY);
+    let mut max = Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for w in walls {
+        for p in [w.start, w.end] {
+            min.x = min.x.min(p.x);
+            min.y = min.y.min(p.y);
+            max.x = max.x.max(p.x);
+            max.y = max.y.max(p.y);
+        }
+    }
+    for f in fixtures {
+        min.x = min.x.min(f.center.x);
+        min.y = min.y.min(f.center.y);
+        max.x = max.x.max(f.center.x);
+        max.y = max.y.max(f.center.y);
+    }
+    (min.x.is_finite() && max.x.is_finite()).then_some((min, max))
+}
+
+fn hash_points(pts: &[Point]) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for p in pts {
+        p.x.to_bits().hash(&mut h);
+        p.y.to_bits().hash(&mut h);
+    }
+    h.finish()
+}
+
+fn hash_toposolid(tris: &[[(Point, f64); 3]]) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    tris.len().hash(&mut h);
+    for tri in tris {
+        for &(p, z) in tri {
+            p.x.to_bits().hash(&mut h);
+            p.y.to_bits().hash(&mut h);
+            z.to_bits().hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+fn hash_wall(wall: &Wall, elev: f64, storey_h: f64, ops: &[&Opening], alpha: f32) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    wall.id.hash(&mut h);
+    wall.start.x.to_bits().hash(&mut h);
+    wall.start.y.to_bits().hash(&mut h);
+    wall.end.x.to_bits().hash(&mut h);
+    wall.end.y.to_bits().hash(&mut h);
+    wall.thickness().to_bits().hash(&mut h);
+    wall.shape.slant_deg.to_bits().hash(&mut h);
+    elev.to_bits().hash(&mut h);
+    storey_h.to_bits().hash(&mut h);
+    alpha.to_bits().hash(&mut h);
+    for o in ops {
+        o.id.hash(&mut h);
+        o.t.to_bits().hash(&mut h);
+        o.width().to_bits().hash(&mut h);
+        o.sill().to_bits().hash(&mut h);
+        o.height().map(f64::to_bits).hash(&mut h);
+    }
+    h.finish()
+}
+
+fn hash_room_slab(
+    room_id: u64,
+    poly: &[Point],
+    elev: f64,
+    slab_h: f64,
+    color: [f32; 4],
+    shafts: &[Shaft],
+) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    room_id.hash(&mut h);
+    elev.to_bits().hash(&mut h);
+    slab_h.to_bits().hash(&mut h);
+    for c in color {
+        c.to_bits().hash(&mut h);
+    }
+    for p in poly {
+        p.x.to_bits().hash(&mut h);
+        p.y.to_bits().hash(&mut h);
+    }
+    shafts.len().hash(&mut h);
+    h.finish()
+}
+
+fn hash_roof(roof: &Roof, eave_z: f64) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    roof.id.hash(&mut h);
+    roof.min.x.to_bits().hash(&mut h);
+    roof.max.x.to_bits().hash(&mut h);
+    roof.high_m.to_bits().hash(&mut h);
+    roof.low_m.to_bits().hash(&mut h);
+    eave_z.to_bits().hash(&mut h);
+    h.finish()
+}
+
+fn hash_skeleton_roof(sroof: &SkeletonRoof) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    sroof.id.hash(&mut h);
+    sroof.eave_m.to_bits().hash(&mut h);
+    sroof.pitch_percent.to_bits().hash(&mut h);
+    hash_points(&sroof.outline).hash(&mut h);
+    h.finish()
+}
+
+fn hash_beam(beam: &Beam, a: Point, b: Point, top_z: f64, color: [f32; 4]) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    beam.id.hash(&mut h);
+    a.x.to_bits().hash(&mut h);
+    b.y.to_bits().hash(&mut h);
+    beam.width_m.to_bits().hash(&mut h);
+    beam.height_m.to_bits().hash(&mut h);
+    top_z.to_bits().hash(&mut h);
+    for c in color {
+        c.to_bits().hash(&mut h);
+    }
+    h.finish()
+}
+
+fn hash_circulation(circ: &CirculationElement, base_z: f64) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    circ.id.hash(&mut h);
+    circ.origin.x.to_bits().hash(&mut h);
+    circ.origin.y.to_bits().hash(&mut h);
+    circ.rotation_deg.to_bits().hash(&mut h);
+    base_z.to_bits().hash(&mut h);
+    h.finish()
+}

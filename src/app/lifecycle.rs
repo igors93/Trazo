@@ -255,6 +255,7 @@ impl FloorPlanApp {
             wgpu_render_state: None,
             retained_canvas: super::canvas::retained::RetainedPlanCache::default(),
             section_view: super::section_worker::SectionViewState::default(),
+            view3d: super::view3d::View3DState::default(),
         };
         if restored {
             app.restore_tab_drafts();
@@ -281,6 +282,7 @@ impl FloorPlanApp {
         context: &egui::Context,
     ) {
         self.retained_canvas.attach_wgpu(&render_state, context);
+        self.view3d.attach_wgpu(&render_state);
         self.wgpu_render_state = Some(render_state);
     }
 

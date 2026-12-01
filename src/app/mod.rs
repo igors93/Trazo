@@ -28,6 +28,7 @@ mod ui;
 #[cfg(test)]
 mod ui_tests;
 mod undo;
+mod view3d;
 mod view_controls;
 mod viewport;
 
@@ -443,6 +444,8 @@ pub struct FloorPlanApp {
     retained_canvas: canvas::retained::RetainedPlanCache,
     /// Interactive multi-storey section/elevation viewer & background worker (T-32).
     section_view: section_worker::SectionViewState,
+    /// Native 3D scene engine + 5-pass wgpu viewport (T-33–T-35).
+    view3d: view3d::View3DState,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -88,6 +88,7 @@ pub mod utility_profiles;
 #[cfg(test)]
 mod validation;
 pub mod verdict;
+pub mod view3d;
 pub mod views;
 pub mod wall_foundations;
 pub mod wall_heights;

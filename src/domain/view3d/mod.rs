@@ -1,0 +1,884 @@
+//! Native headless 3D scene engine for Trazo (T-33, T-34).
+//!
+//! Coordinates use right-handed architectural Z-up metres:
+//! - Plan `x` → 3D `+X` (East)
+//! - Plan `y` → 3D `-Y` (so plan Top `-Y` is 3D `+Y` North)
+//! - Elevation `z` → 3D `+Z` (Up)
+
+pub mod build;
+pub mod bvh;
+pub mod raster;
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use bytemuck::{Pod, Zeroable};
+use serde::{Deserialize, Serialize};
+
+use super::element::Element;
+use super::geometry::Point;
+use super::model::Project;
+
+pub use bvh::{Bvh3D, PickHit3D};
+pub use raster::RasterOptions;
+
+/// 3D vector (`f32` for GPU/CPU parity).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Vec3 {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+impl Vec3 {
+    pub const Y: Self = Self {
+        x: 0.0,
+        y: 1.0,
+        z: 0.0,
+    };
+    pub const Z: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        z: 1.0,
+    };
+
+    #[inline]
+    pub const fn new(x: f32, y: f32, z: f32) -> Self {
+        Self { x, y, z }
+    }
+
+    /// Converts a 2D plan point `(x, y)` + elevation `z` into 3D Z-up coordinates.
+    #[inline]
+    pub fn from_plan(p: Point, z: f64) -> Self {
+        Self::new(p.x as f32, -(p.y as f32), z as f32)
+    }
+
+    #[inline]
+    pub fn to_array(self) -> [f32; 3] {
+        [self.x, self.y, self.z]
+    }
+
+    #[inline]
+    pub fn add(self, o: Self) -> Self {
+        Self::new(self.x + o.x, self.y + o.y, self.z + o.z)
+    }
+
+    #[inline]
+    pub fn sub(self, o: Self) -> Self {
+        Self::new(self.x - o.x, self.y - o.y, self.z - o.z)
+    }
+
+    #[inline]
+    pub fn scale(self, s: f32) -> Self {
+        Self::new(self.x * s, self.y * s, self.z * s)
+    }
+
+    #[inline]
+    pub fn dot(self, o: Self) -> f32 {
+        self.x * o.x + self.y * o.y + self.z * o.z
+    }
+
+    #[inline]
+    pub fn cross(self, o: Self) -> Self {
+        Self::new(
+            self.y * o.z - self.z * o.y,
+            self.z * o.x - self.x * o.z,
+            self.x * o.y - self.y * o.x,
+        )
+    }
+
+    #[inline]
+    pub fn length(self) -> f32 {
+        self.dot(self).sqrt()
+    }
+
+    #[inline]
+    pub fn normalized(self) -> Self {
+        let len = self.length();
+        if len > 1e-6 {
+            self.scale(1.0 / len)
+        } else {
+            Self::Z
+        }
+    }
+
+    #[inline]
+    pub fn min(self, o: Self) -> Self {
+        Self::new(self.x.min(o.x), self.y.min(o.y), self.z.min(o.z))
+    }
+
+    #[inline]
+    pub fn max(self, o: Self) -> Self {
+        Self::new(self.x.max(o.x), self.y.max(o.y), self.z.max(o.z))
+    }
+}
+
+/// Column-major 4×4 matrix matching WGSL `mat4x4<f32>`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mat4 {
+    pub cols: [[f32; 4]; 4],
+}
+
+impl Mat4 {
+    pub fn mul(self, rhs: Self) -> Self {
+        let mut out = [[0.0f32; 4]; 4];
+        for (c, out_col) in out.iter_mut().enumerate() {
+            for (r, cell) in out_col.iter_mut().enumerate() {
+                *cell = self.cols[0][r] * rhs.cols[c][0]
+                    + self.cols[1][r] * rhs.cols[c][1]
+                    + self.cols[2][r] * rhs.cols[c][2]
+                    + self.cols[3][r] * rhs.cols[c][3];
+            }
+        }
+        Self { cols: out }
+    }
+
+    pub fn mul_vec4(self, v: [f32; 4]) -> [f32; 4] {
+        [
+            self.cols[0][0] * v[0]
+                + self.cols[1][0] * v[1]
+                + self.cols[2][0] * v[2]
+                + self.cols[3][0] * v[3],
+            self.cols[0][1] * v[0]
+                + self.cols[1][1] * v[1]
+                + self.cols[2][1] * v[2]
+                + self.cols[3][1] * v[3],
+            self.cols[0][2] * v[0]
+                + self.cols[1][2] * v[1]
+                + self.cols[2][2] * v[2]
+                + self.cols[3][2] * v[3],
+            self.cols[0][3] * v[0]
+                + self.cols[1][3] * v[1]
+                + self.cols[2][3] * v[2]
+                + self.cols[3][3] * v[3],
+        ]
+    }
+
+    pub fn transform_point(self, p: Vec3) -> Vec3 {
+        let v = self.mul_vec4([p.x, p.y, p.z, 1.0]);
+        Vec3::new(v[0], v[1], v[2])
+    }
+
+    pub fn from_box_transform(center: Vec3, size: Vec3, yaw_rad: f32) -> Self {
+        let (s, c) = yaw_rad.sin_cos();
+        Self {
+            cols: [
+                [c * size.x, s * size.x, 0.0, 0.0],
+                [-s * size.y, c * size.y, 0.0, 0.0],
+                [0.0, 0.0, size.z, 0.0],
+                [center.x, center.y, center.z, 1.0],
+            ],
+        }
+    }
+
+    pub fn look_at(eye: Vec3, target: Vec3, up: Vec3) -> Self {
+        let f = target.sub(eye).normalized();
+        let s = f.cross(up).normalized();
+        let u = s.cross(f);
+        Self {
+            cols: [
+                [s.x, u.x, -f.x, 0.0],
+                [s.y, u.y, -f.y, 0.0],
+                [s.z, u.z, -f.z, 0.0],
+                [-s.dot(eye), -u.dot(eye), f.dot(eye), 1.0],
+            ],
+        }
+    }
+
+    /// Right-handed perspective projection mapping Z to `[0, 1]` (WGPU clip space).
+    pub fn perspective(fov_y_rad: f32, aspect: f32, near: f32, far: f32) -> Self {
+        let f = 1.0 / (fov_y_rad * 0.5).tan().max(1e-4);
+        let nf = 1.0 / (near - far);
+        Self {
+            cols: [
+                [f / aspect.max(1e-4), 0.0, 0.0, 0.0],
+                [0.0, f, 0.0, 0.0],
+                [0.0, 0.0, far * nf, -1.0],
+                [0.0, 0.0, near * far * nf, 0.0],
+            ],
+        }
+    }
+
+    /// Right-handed orthographic projection mapping Z to `[0, 1]` (WGPU clip space).
+    pub fn orthographic(half_w: f32, half_h: f32, near: f32, far: f32) -> Self {
+        let rw = 1.0 / half_w.max(1e-4);
+        let rh = 1.0 / half_h.max(1e-4);
+        let nf = 1.0 / (near - far);
+        Self {
+            cols: [
+                [rw, 0.0, 0.0, 0.0],
+                [0.0, rh, 0.0, 0.0],
+                [0.0, 0.0, nf, 0.0],
+                [0.0, 0.0, near * nf, 1.0],
+            ],
+        }
+    }
+}
+
+/// Axis-aligned 3D bounding box.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Aabb3 {
+    pub min: Vec3,
+    pub max: Vec3,
+}
+
+impl Default for Aabb3 {
+    fn default() -> Self {
+        Self::EMPTY
+    }
+}
+
+impl Aabb3 {
+    pub const EMPTY: Self = Self {
+        min: Vec3::new(f32::INFINITY, f32::INFINITY, f32::INFINITY),
+        max: Vec3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY),
+    };
+
+    pub fn new(min: Vec3, max: Vec3) -> Self {
+        Self {
+            min: min.min(max),
+            max: min.max(max),
+        }
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.min.x <= self.max.x && self.min.y <= self.max.y && self.min.z <= self.max.z
+    }
+
+    pub fn expand_point(&mut self, p: Vec3) {
+        self.min = self.min.min(p);
+        self.max = self.max.max(p);
+    }
+
+    pub fn expand_aabb(&mut self, other: Self) {
+        if other.is_valid() {
+            self.min = self.min.min(other.min);
+            self.max = self.max.max(other.max);
+        }
+    }
+
+    pub fn center(&self) -> Vec3 {
+        self.min.add(self.max).scale(0.5)
+    }
+
+    pub fn size(&self) -> Vec3 {
+        self.max.sub(self.min)
+    }
+
+    pub fn radius(&self) -> f32 {
+        self.size().length() * 0.5
+    }
+}
+
+/// 3D ray for BVH picking.
+#[derive(Clone, Copy, Debug)]
+pub struct Ray3 {
+    pub origin: Vec3,
+    pub dir: Vec3,
+}
+
+/// 6-plane view frustum extracted from a view-projection matrix for culling.
+#[derive(Clone, Copy, Debug)]
+pub struct Frustum3D {
+    /// Planes `[a, b, c, d]` where `ax + by + cz + d >= 0` is inside.
+    planes: [[f32; 4]; 6],
+}
+
+impl Frustum3D {
+    pub fn from_view_proj(vp: Mat4) -> Self {
+        let row =
+            |r: usize| -> [f32; 4] { [vp.cols[0][r], vp.cols[1][r], vp.cols[2][r], vp.cols[3][r]] };
+        let r0 = row(0);
+        let r1 = row(1);
+        let r2 = row(2);
+        let r3 = row(3);
+        let add = |a: [f32; 4], b: [f32; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
+        let sub = |a: [f32; 4], b: [f32; 4]| [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]];
+        let normalize = |p: [f32; 4]| {
+            let len = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt().max(1e-6);
+            [p[0] / len, p[1] / len, p[2] / len, p[3] / len]
+        };
+        Self {
+            planes: [
+                normalize(add(r3, r0)), // Left
+                normalize(sub(r3, r0)), // Right
+                normalize(add(r3, r1)), // Bottom
+                normalize(sub(r3, r1)), // Top
+                normalize(r2),          // Near (WGPU z >= 0)
+                normalize(sub(r3, r2)), // Far (WGPU z <= w)
+            ],
+        }
+    }
+
+    pub fn intersects_aabb(&self, aabb: Aabb3) -> bool {
+        if !aabb.is_valid() {
+            return false;
+        }
+        for p in &self.planes {
+            let px = if p[0] >= 0.0 { aabb.max.x } else { aabb.min.x };
+            let py = if p[1] >= 0.0 { aabb.max.y } else { aabb.min.y };
+            let pz = if p[2] >= 0.0 { aabb.max.z } else { aabb.min.z };
+            if p[0] * px + p[1] * py + p[2] * pz + p[3] < 0.0 {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Camera projection mode.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum Projection3D {
+    Axonometric,
+    Perspective {
+        /// Vertical field of view in degrees (`20..=95`).
+        fov_deg: f32,
+        /// Equivalent 35mm focal length in mm (e.g. `35.0`).
+        focal_length_mm: f32,
+    },
+}
+
+impl Default for Projection3D {
+    fn default() -> Self {
+        Self::Perspective {
+            fov_deg: 46.0,
+            focal_length_mm: 35.0,
+        }
+    }
+}
+
+/// 3D camera supporting both Axonometric and Perspective views.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Camera3D {
+    pub eye: Vec3,
+    pub target: Vec3,
+    pub up: Vec3,
+    pub projection: Projection3D,
+    /// Half vertical world span in metres when in `Axonometric` mode.
+    pub ortho_half_height: f32,
+    pub near: f32,
+    pub far: f32,
+}
+
+impl Default for Camera3D {
+    fn default() -> Self {
+        Self {
+            eye: Vec3::new(14.0, -14.0, 11.0),
+            target: Vec3::new(4.0, -3.0, 1.5),
+            up: Vec3::Z,
+            projection: Projection3D::default(),
+            ortho_half_height: 9.0,
+            near: 0.1,
+            far: 400.0,
+        }
+    }
+}
+
+impl Camera3D {
+    pub fn fit_bounds(bounds: Aabb3, projection: Projection3D) -> Self {
+        if !bounds.is_valid() {
+            return Self {
+                projection,
+                ..Default::default()
+            };
+        }
+        let center = bounds.center();
+        let radius = bounds.radius().max(3.0);
+        let dist = radius * 2.35;
+        let dir = Vec3::new(0.62, -0.62, 0.48).normalized();
+        Self {
+            eye: center.add(dir.scale(dist)),
+            target: center,
+            up: Vec3::Z,
+            projection,
+            ortho_half_height: (radius * 1.25).max(3.0),
+            near: (dist * 0.01).clamp(0.05, 0.5),
+            far: (dist * 12.0).max(200.0),
+        }
+    }
+
+    pub fn view_matrix(&self) -> Mat4 {
+        let up = self.safe_up();
+        Mat4::look_at(self.eye, self.target, up)
+    }
+
+    pub fn proj_matrix(&self, aspect: f32) -> Mat4 {
+        let aspect = aspect.max(0.1);
+        match self.projection {
+            Projection3D::Axonometric => {
+                let hh = self.ortho_half_height.max(0.5);
+                Mat4::orthographic(hh * aspect, hh, -self.far * 0.5, self.far)
+            }
+            Projection3D::Perspective { fov_deg, .. } => Mat4::perspective(
+                fov_deg.clamp(15.0, 100.0).to_radians(),
+                aspect,
+                self.near,
+                self.far,
+            ),
+        }
+    }
+
+    pub fn view_proj(&self, aspect: f32) -> Mat4 {
+        self.proj_matrix(aspect).mul(self.view_matrix())
+    }
+
+    pub fn frustum(&self, aspect: f32) -> Frustum3D {
+        Frustum3D::from_view_proj(self.view_proj(aspect))
+    }
+
+    fn safe_up(&self) -> Vec3 {
+        let fwd = self.target.sub(self.eye).normalized();
+        if fwd.cross(self.up).length() < 1e-3 {
+            Vec3::Y
+        } else {
+            self.up
+        }
+    }
+
+    /// Generates a world-space picking ray for normalized device coordinates
+    /// `ndc_x in [-1, 1]` (left→right), `ndc_y in [-1, 1]` (bottom→top).
+    pub fn ray_for_ndc(&self, ndc_x: f32, ndc_y: f32, aspect: f32) -> Ray3 {
+        let aspect = aspect.max(0.1);
+        let fwd = self.target.sub(self.eye).normalized();
+        let right = fwd.cross(self.safe_up()).normalized();
+        let up = right.cross(fwd).normalized();
+        match self.projection {
+            Projection3D::Axonometric => {
+                let hh = self.ortho_half_height.max(0.5);
+                let hw = hh * aspect;
+                let origin = self
+                    .eye
+                    .add(right.scale(ndc_x * hw))
+                    .add(up.scale(ndc_y * hh));
+                Ray3 { origin, dir: fwd }
+            }
+            Projection3D::Perspective { fov_deg, .. } => {
+                let tan_half = (fov_deg.clamp(15.0, 100.0).to_radians() * 0.5).tan();
+                let dir = fwd
+                    .add(right.scale(ndc_x * tan_half * aspect))
+                    .add(up.scale(ndc_y * tan_half))
+                    .normalized();
+                Ray3 {
+                    origin: self.eye,
+                    dir,
+                }
+            }
+        }
+    }
+}
+
+/// 3D discipline filter allowing isolated inspection of architecture, structure
+/// (with Trazo safety traffic-light colors!), electrical or plumbing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DisciplineFilter3D {
+    #[default]
+    All,
+    Architecture,
+    Structure,
+    Electrical,
+    Plumbing,
+}
+
+impl DisciplineFilter3D {
+    pub const ALL: [Self; 5] = [
+        Self::All,
+        Self::Architecture,
+        Self::Structure,
+        Self::Electrical,
+        Self::Plumbing,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "Modelo Completo",
+            Self::Architecture => "Só Arquitetura",
+            Self::Structure => "Só Estrutura (Semáforo)",
+            Self::Electrical => "Só Elétrica",
+            Self::Plumbing => "Só Hidráulica",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_lowercase().as_str() {
+            "todos" | "all" | "completo" => Some(Self::All),
+            "arquitetura" | "architecture" | "arq" => Some(Self::Architecture),
+            "estrutura" | "structure" | "est" => Some(Self::Structure),
+            "eletrica" | "elétrica" | "electrical" | "ele" => Some(Self::Electrical),
+            "hidraulica" | "hidráulica" | "hidro" | "plumbing" => Some(Self::Plumbing),
+            _ => None,
+        }
+    }
+}
+
+/// Visual rendering style (expanded with full controls in T-34).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VisualStyle3D {
+    #[default]
+    Shaded,
+    HiddenLine,
+    Wireframe,
+    ConsistentColors,
+}
+
+impl VisualStyle3D {
+    pub const ALL: [Self; 4] = [
+        Self::Shaded,
+        Self::HiddenLine,
+        Self::Wireframe,
+        Self::ConsistentColors,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Shaded => "Sombreado",
+            Self::HiddenLine => "Linha Oculta",
+            Self::Wireframe => "Aramado",
+            Self::ConsistentColors => "Cores Consistentes",
+        }
+    }
+}
+
+/// 6-face axis-aligned 3D Section Box (expanded with interactive faces & caps in T-34).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SectionBox3D {
+    pub enabled: bool,
+    pub min: Vec3,
+    pub max: Vec3,
+    pub sync_with_plan: bool,
+}
+
+impl Default for SectionBox3D {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            min: Vec3::new(-2.0, -14.0, -1.0),
+            max: Vec3::new(14.0, 2.0, 7.0),
+            sync_with_plan: false,
+        }
+    }
+}
+
+impl SectionBox3D {
+    pub fn from_bounds(bounds: Aabb3) -> Self {
+        let pad = Vec3::new(0.4, 0.4, 0.3);
+        Self {
+            enabled: false,
+            min: bounds.min.sub(pad),
+            max: bounds.max.add(pad),
+            sync_with_plan: false,
+        }
+    }
+
+    pub fn contains_point(&self, p: Vec3) -> bool {
+        if !self.enabled {
+            return true;
+        }
+        p.x >= self.min.x
+            && p.x <= self.max.x
+            && p.y >= self.min.y
+            && p.y <= self.max.y
+            && p.z >= self.min.z
+            && p.z <= self.max.z
+    }
+}
+
+/// Active 3D work plane rendered in Pass 5 (selectable via Triad Alt+Click in T-35).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum WorkPlaneAxis {
+    XY,
+    XZ,
+    YZ,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorkPlane3D {
+    pub axis: WorkPlaneAxis,
+    pub offset_m: f32,
+    pub visible: bool,
+    pub spacing_m: f32,
+}
+
+impl Default for WorkPlane3D {
+    fn default() -> Self {
+        Self {
+            axis: WorkPlaneAxis::XY,
+            offset_m: 0.0,
+            visible: true,
+            spacing_m: 1.0,
+        }
+    }
+}
+
+/// Vertex layout shared by CPU rasterizer and `wgpu` 5-pass pipeline.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct Vertex3D {
+    pub pos: [f32; 3],
+    pub normal: [f32; 3],
+    pub uv: [f32; 2],
+    pub color: [f32; 4],
+    /// Planar face identifier driving crease edge detection in Pass 3.
+    pub plane_id: u32,
+    /// Procedural/image material slot (0 = flat color).
+    pub material_id: u32,
+}
+
+/// GPU instance transform + color for repeated 3D boxes (columns, mullions, fixtures, runs).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct Instance3D {
+    pub col0: [f32; 4],
+    pub col1: [f32; 4],
+    pub col2: [f32; 4],
+    pub col3: [f32; 4],
+    pub color: [f32; 4],
+    pub plane_id_offset: u32,
+    pub material_id: u32,
+    pub _pad: [u32; 2],
+}
+
+/// Metadata paired 1:1 with `Scene3D::instances` for BVH picking and culling.
+#[derive(Clone, Copy, Debug)]
+pub struct InstanceMeta3D {
+    pub element: Option<Element>,
+    pub bounds: Aabb3,
+    pub center: Vec3,
+}
+
+/// Line vertex for Pass 4 (level lines, axes, wireframe) and Pass 5 (work plane).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct LineVertex3D {
+    pub pos: [f32; 3],
+    pub color: [f32; 4],
+}
+
+/// Key identifying an incrementally updatable geometry fragment inside [`Scene3D`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FragmentKey {
+    Wall(usize, u64),
+    RoomSlab(usize, u64),
+    Roof(usize, u64),
+    SkeletonRoof(u64),
+    Beam(usize, u64),
+    Stair(usize, u64),
+    CurtainGlass(usize, u64),
+    Mass(u64),
+    Toposolid,
+    Terrain,
+}
+
+/// Cached per-element mesh fragment supporting incremental scene updates.
+#[derive(Clone, Debug)]
+pub struct SceneFragment {
+    pub fingerprint: u64,
+    pub element: Option<Element>,
+    pub bounds: Aabb3,
+    pub opaque_verts: Vec<Vertex3D>,
+    pub opaque_indices: Vec<u32>,
+    pub translucent_verts: Vec<Vertex3D>,
+    pub translucent_indices: Vec<u32>,
+}
+
+/// Telemetry for the built 3D scene.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SceneStats3D {
+    pub fragments: usize,
+    pub reused_fragments: usize,
+    pub rebuilt_fragments: usize,
+    pub opaque_triangles: usize,
+    pub translucent_triangles: usize,
+    pub instances: usize,
+    pub build_ms: f64,
+}
+
+/// Headless 3D scene built from a Trazo [`Project`].
+#[derive(Clone, Debug, Default)]
+pub struct Scene3D {
+    pub filter: DisciplineFilter3D,
+    pub fragments: HashMap<FragmentKey, SceneFragment>,
+    pub instances: Vec<Instance3D>,
+    pub instance_meta: Vec<InstanceMeta3D>,
+    pub level_lines: Vec<LineVertex3D>,
+    pub bounds: Aabb3,
+    pub bvh: Bvh3D,
+    pub stats: SceneStats3D,
+    pub revision: u64,
+}
+
+impl Scene3D {
+    /// Builds a fresh 3D scene from `project` under `filter`.
+    pub fn build(project: &Project, filter: DisciplineFilter3D) -> Self {
+        let mut scene = Self {
+            filter,
+            bounds: Aabb3::EMPTY,
+            ..Default::default()
+        };
+        scene.update_incremental(project, filter);
+        scene
+    }
+
+    /// Incrementally synchronizes `self` with `project`: unchanged fragments are
+    /// reused verbatim while only edited/added/removed elements are re-meshed.
+    pub fn update_incremental(&mut self, project: &Project, filter: DisciplineFilter3D) {
+        let t0 = Instant::now();
+        let filter_changed = self.filter != filter;
+        self.filter = filter;
+        if filter_changed {
+            self.fragments.clear();
+        }
+        let (reused, rebuilt) = build::sync_scene(self, project, filter);
+        self.recompute_bounds_and_bvh();
+        self.stats.fragments = self.fragments.len();
+        self.stats.reused_fragments = reused;
+        self.stats.rebuilt_fragments = rebuilt;
+        self.stats.opaque_triangles = self
+            .fragments
+            .values()
+            .map(|f| f.opaque_indices.len() / 3)
+            .sum::<usize>()
+            + self.instances.len() * 12;
+        self.stats.translucent_triangles = self
+            .fragments
+            .values()
+            .map(|f| f.translucent_indices.len() / 3)
+            .sum();
+        self.stats.instances = self.instances.len();
+        self.stats.build_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    fn recompute_bounds_and_bvh(&mut self) {
+        let mut bounds = Aabb3::EMPTY;
+        for frag in self.fragments.values() {
+            bounds.expand_aabb(frag.bounds);
+        }
+        for meta in &self.instance_meta {
+            bounds.expand_aabb(meta.bounds);
+        }
+        if !bounds.is_valid() {
+            bounds = Aabb3::new(Vec3::new(0.0, -6.0, 0.0), Vec3::new(8.0, 0.0, 3.0));
+        }
+        self.bounds = bounds;
+        self.bvh = Bvh3D::build(&self.fragments, &self.instance_meta);
+    }
+
+    /// Ray-picks the nearest 3D element using the BVH.
+    pub fn pick_ray(&self, ray: Ray3, section_box: Option<SectionBox3D>) -> Option<PickHit3D> {
+        self.bvh
+            .pick_ray(ray, &self.fragments, &self.instance_meta, section_box)
+    }
+
+    /// Generates Pass 5 work-plane grid line vertices inside the scene envelope.
+    pub fn work_plane_lines(&self, wp: WorkPlane3D) -> Vec<LineVertex3D> {
+        if !wp.visible {
+            return Vec::new();
+        }
+        let step = wp.spacing_m.clamp(0.25, 10.0);
+        let pad = 2.0f32;
+        let b = self.bounds;
+        let mut lines = Vec::new();
+        let minor = [0.65, 0.74, 0.85, 0.55];
+        let major = [0.22, 0.45, 0.78, 0.80];
+
+        match wp.axis {
+            WorkPlaneAxis::XY => {
+                let x0 = ((b.min.x - pad) / step).floor() as i32;
+                let x1 = ((b.max.x + pad) / step).ceil() as i32;
+                let y0 = ((b.min.y - pad) / step).floor() as i32;
+                let y1 = ((b.max.y + pad) / step).ceil() as i32;
+                let z = wp.offset_m;
+                for ix in x0..=x1.min(x0 + 80) {
+                    let x = ix as f32 * step;
+                    let col = if ix % 5 == 0 { major } else { minor };
+                    lines.push(LineVertex3D {
+                        pos: [x, y0 as f32 * step, z],
+                        color: col,
+                    });
+                    lines.push(LineVertex3D {
+                        pos: [x, y1 as f32 * step, z],
+                        color: col,
+                    });
+                }
+                for iy in y0..=y1.min(y0 + 80) {
+                    let y = iy as f32 * step;
+                    let col = if iy % 5 == 0 { major } else { minor };
+                    lines.push(LineVertex3D {
+                        pos: [x0 as f32 * step, y, z],
+                        color: col,
+                    });
+                    lines.push(LineVertex3D {
+                        pos: [x1 as f32 * step, y, z],
+                        color: col,
+                    });
+                }
+            }
+            WorkPlaneAxis::XZ => {
+                let x0 = ((b.min.x - pad) / step).floor() as i32;
+                let x1 = ((b.max.x + pad) / step).ceil() as i32;
+                let z0 = ((b.min.z - 0.5) / step).floor() as i32;
+                let z1 = ((b.max.z + pad) / step).ceil() as i32;
+                let y = wp.offset_m;
+                for ix in x0..=x1.min(x0 + 80) {
+                    let x = ix as f32 * step;
+                    let col = if ix % 5 == 0 { major } else { minor };
+                    lines.push(LineVertex3D {
+                        pos: [x, y, z0 as f32 * step],
+                        color: col,
+                    });
+                    lines.push(LineVertex3D {
+                        pos: [x, y, z1 as f32 * step],
+                        color: col,
+                    });
+                }
+                for iz in z0..=z1.min(z0 + 40) {
+                    let z = iz as f32 * step;
+                    let col = if iz % 5 == 0 { major } else { minor };
+                    lines.push(LineVertex3D {
+                        pos: [x0 as f32 * step, y, z],
+                        color: col,
+                    });
+                    lines.push(LineVertex3D {
+                        pos: [x1 as f32 * step, y, z],
+                        color: col,
+                    });
+                }
+            }
+            WorkPlaneAxis::YZ => {
+                let y0 = ((b.min.y - pad) / step).floor() as i32;
+                let y1 = ((b.max.y + pad) / step).ceil() as i32;
+                let z0 = ((b.min.z - 0.5) / step).floor() as i32;
+                let z1 = ((b.max.z + pad) / step).ceil() as i32;
+                let x = wp.offset_m;
+                for iy in y0..=y1.min(y0 + 80) {
+                    let y = iy as f32 * step;
+                    let col = if iy % 5 == 0 { major } else { minor };
+                    lines.push(LineVertex3D {
+                        pos: [x, y, z0 as f32 * step],
+                        color: col,
+                    });
+                    lines.push(LineVertex3D {
+                        pos: [x, y, z1 as f32 * step],
+                        color: col,
+                    });
+                }
+                for iz in z0..=z1.min(z0 + 40) {
+                    let z = iz as f32 * step;
+                    let col = if iz % 5 == 0 { major } else { minor };
+                    lines.push(LineVertex3D {
+                        pos: [x, y0 as f32 * step, z],
+                        color: col,
+                    });
+                    lines.push(LineVertex3D {
+                        pos: [x, y1 as f32 * step, z],
+                        color: col,
+                    });
+                }
+            }
+        }
+        lines
+    }
+}

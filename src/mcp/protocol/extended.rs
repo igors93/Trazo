@@ -230,5 +230,26 @@ pub(super) fn catalogue() -> Vec<Tool> {
             false,
             false,
         ),
+        tool(
+            "vista_tridimensional",
+            "Vista 3D nativa (wgpu + CPU)",
+            "Motor 3D nativo (wgpu 5-pass + rasterizador CPU): consulta cena 3D multipavimento, filtra por disciplina (incluindo estrutura com semáforo), seleciona por raio BVH e renderiza PNG 3D.",
+            json!({
+                "acao": choices(&["consultar", "abrir", "fechar", "selecionar_raio", "renderizar_png"]),
+                "disciplina": choices(&["todos", "arquitetura", "estrutura", "eletrica", "hidraulica"]),
+                "projecao": choices(&["perspectiva", "axonometrica"]),
+                "largura": integer("Largura da imagem PNG 3D (160 a 2048 px)."),
+                "altura": integer("Altura da imagem PNG 3D (160 a 2048 px)."),
+                "ox": number("Origem X do raio 3D (m)."),
+                "oy": number("Origem Y do raio 3D (m)."),
+                "oz": number("Origem Z do raio 3D (m)."),
+                "dx": number("Direção X do raio 3D."),
+                "dy": number("Direção Y do raio 3D."),
+                "dz": number("Direção Z do raio 3D."),
+                "caminho": string("Caminho opcional para salvar o PNG 3D.")
+            }),
+            false,
+            false,
+        ),
     ]
 }

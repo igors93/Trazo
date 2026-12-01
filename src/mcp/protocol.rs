@@ -2156,7 +2156,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 98);
+        assert_eq!(tools.len(), 99);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();

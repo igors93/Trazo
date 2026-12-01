@@ -208,6 +208,7 @@ impl FloorPlanApp {
         self.codes_dialog(&context);
         self.comfort_dialog(&context);
         self.section_viewer_window(&context);
+        self.view3d_window(&context);
     }
 
     fn show_ribbon_panel(&mut self, ui: &mut Ui) -> egui::InnerResponse<()> {

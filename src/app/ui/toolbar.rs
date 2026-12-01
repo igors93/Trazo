@@ -583,6 +583,20 @@ impl FloorPlanApp {
     }
 
     fn view_tab(&mut self, ui: &mut Ui) {
+        ribbon_panel(ui, "3D", |ui| {
+            let active = self.view3d.open;
+            if tip(
+                ribbon_button(ui, Icon::Plan, "Vista 3D", active, false),
+                "Abrir vista 3D nativa acelerada na GPU (wgpu 5-pass + seleção BVH)",
+            )
+            .clicked()
+            {
+                self.view3d.open = !self.view3d.open;
+                if self.view3d.open {
+                    self.sync_3d_scene();
+                }
+            }
+        });
         ribbon_panel(ui, "Navegar", |ui| {
             if tip(
                 ribbon_button(ui, Icon::ZoomFit, "Enquadrar", false, false),

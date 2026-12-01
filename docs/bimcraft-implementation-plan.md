@@ -313,7 +313,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Permitir edição básica (mover aberturas/cotas/linhas de detalhe) diretamente dentro do corte/elevação.
   - **Critério de pronto:** cortes e elevações de sobrados completos mostram corretamente elementos além do corte em linha oculta, atualizam em background e renderizam em `< 200 ms`.
 
-- [ ] **T-33 · Motor 3D Nativo (Rasterizador CPU + Pipeline GPU `wgpu` em 5 Passes + Instancing + BVH Picking)** *(Tamanho: XL · Atende `#85`)*
+- [x] **T-33 · Motor 3D Nativo (Rasterizador CPU + Pipeline GPU `wgpu` em 5 Passes + Instancing + BVH Picking)** *(Tamanho: XL · Atende `#85`)*
   - **Ref. BIMCraft:** `crates/core/src/view3d.rs`, `view3d/{gpu.rs, update.rs, fragments.rs}`, `ui-egui/src/{gpu.rs, gpu.wgsl}`.
   - **O que implementar:**
     - Criar abstração `Scene` no domínio (headless, sem UI): gera malhas 3D de paredes (com recortes de aberturas), pisos/lajes (com shafts), telhados/madeiramento/tesouras, pilares/vigas/sapatas/baldrames/mourões, escadas/rampas, famílias e instalações.

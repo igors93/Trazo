@@ -1,0 +1,307 @@
+//! 3D Bounding Volume Hierarchy (`Bvh3D`) for sub-millisecond ray picking
+//! (Möller–Trumbore) and frustum culling (T-33).
+
+use std::collections::HashMap;
+
+use super::{Aabb3, FragmentKey, InstanceMeta3D, Ray3, SceneFragment, SectionBox3D, Vec3};
+use crate::domain::element::Element;
+
+/// Result of a 3D ray pick against the scene BVH.
+#[derive(Clone, Copy, Debug)]
+pub struct PickHit3D {
+    pub element: Option<Element>,
+    pub point: Vec3,
+    pub normal: Vec3,
+    pub distance: f32,
+    pub plane_id: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum BvhItem {
+    Fragment(FragmentKey),
+    Instance(usize),
+}
+
+#[derive(Clone, Debug)]
+struct BvhNode {
+    bounds: Aabb3,
+    left: usize,
+    right: usize,
+    first_item: usize,
+    item_count: usize,
+}
+
+/// Static-per-revision BVH accelerating 3D ray picking and box queries.
+#[derive(Clone, Debug, Default)]
+pub struct Bvh3D {
+    nodes: Vec<BvhNode>,
+    items: Vec<BvhItem>,
+}
+
+impl Bvh3D {
+    pub fn build(
+        fragments: &HashMap<FragmentKey, SceneFragment>,
+        instances: &[InstanceMeta3D],
+    ) -> Self {
+        let mut entries: Vec<(Aabb3, Vec3, BvhItem)> =
+            Vec::with_capacity(fragments.len() + instances.len());
+        for (&key, frag) in fragments {
+            if frag.bounds.is_valid() {
+                entries.push((frag.bounds, frag.bounds.center(), BvhItem::Fragment(key)));
+            }
+        }
+        for (idx, meta) in instances.iter().enumerate() {
+            if meta.bounds.is_valid() {
+                entries.push((meta.bounds, meta.bounds.center(), BvhItem::Instance(idx)));
+            }
+        }
+        if entries.is_empty() {
+            return Self::default();
+        }
+        let mut bvh = Self {
+            nodes: Vec::with_capacity(entries.len() * 2),
+            items: Vec::with_capacity(entries.len()),
+        };
+        let len = entries.len();
+        bvh.build_node(&mut entries, 0, len);
+        bvh
+    }
+
+    fn build_node(
+        &mut self,
+        entries: &mut [(Aabb3, Vec3, BvhItem)],
+        start: usize,
+        end: usize,
+    ) -> usize {
+        let mut bounds = Aabb3::EMPTY;
+        let mut centroid_bounds = Aabb3::EMPTY;
+        for (b, c, _) in &entries[start..end] {
+            bounds.expand_aabb(*b);
+            centroid_bounds.expand_point(*c);
+        }
+        let count = end - start;
+        let node_idx = self.nodes.len();
+        self.nodes.push(BvhNode {
+            bounds,
+            left: 0,
+            right: 0,
+            first_item: 0,
+            item_count: 0,
+        });
+
+        if count <= 4 {
+            let first = self.items.len();
+            for (_, _, item) in &entries[start..end] {
+                self.items.push(*item);
+            }
+            self.nodes[node_idx].first_item = first;
+            self.nodes[node_idx].item_count = count;
+            return node_idx;
+        }
+
+        let extent = centroid_bounds.size();
+        let axis = if extent.x >= extent.y && extent.x >= extent.z {
+            0
+        } else if extent.y >= extent.z {
+            1
+        } else {
+            2
+        };
+        let slice = &mut entries[start..end];
+        let mid_rel = count / 2;
+        slice.select_nth_unstable_by(mid_rel, |a, b| {
+            let ca = [a.1.x, a.1.y, a.1.z][axis];
+            let cb = [b.1.x, b.1.y, b.1.z][axis];
+            ca.total_cmp(&cb)
+        });
+        let mid = start + mid_rel;
+        let left = self.build_node(entries, start, mid);
+        let right = self.build_node(entries, mid, end);
+        self.nodes[node_idx].left = left;
+        self.nodes[node_idx].right = right;
+        node_idx
+    }
+
+    /// Intersects `ray` with every scene triangle and instance box via BVH traversal.
+    pub fn pick_ray(
+        &self,
+        ray: Ray3,
+        fragments: &HashMap<FragmentKey, SceneFragment>,
+        instances: &[InstanceMeta3D],
+        section_box: Option<SectionBox3D>,
+    ) -> Option<PickHit3D> {
+        if self.nodes.is_empty() {
+            return None;
+        }
+        let mut best: Option<PickHit3D> = None;
+        let mut best_t = f32::INFINITY;
+        let mut stack = Vec::with_capacity(64);
+        stack.push(0usize);
+
+        while let Some(node_idx) = stack.pop() {
+            let node = &self.nodes[node_idx];
+            if ray_aabb_hit(ray, node.bounds, best_t).is_none() {
+                continue;
+            }
+            if node.item_count > 0 {
+                let end = node.first_item + node.item_count;
+                for &item in &self.items[node.first_item..end] {
+                    match item {
+                        BvhItem::Fragment(key) => {
+                            let Some(frag) = fragments.get(&key) else {
+                                continue;
+                            };
+                            if ray_aabb_hit(ray, frag.bounds, best_t).is_none() {
+                                continue;
+                            }
+                            for (verts, indices) in [
+                                (&frag.opaque_verts, &frag.opaque_indices),
+                                (&frag.translucent_verts, &frag.translucent_indices),
+                            ] {
+                                for tri in indices.as_chunks::<3>().0 {
+                                    let (i0, i1, i2) =
+                                        (tri[0] as usize, tri[1] as usize, tri[2] as usize);
+                                    if i0 >= verts.len() || i1 >= verts.len() || i2 >= verts.len() {
+                                        continue;
+                                    }
+                                    let v0 = Vec3::new(
+                                        verts[i0].pos[0],
+                                        verts[i0].pos[1],
+                                        verts[i0].pos[2],
+                                    );
+                                    let v1 = Vec3::new(
+                                        verts[i1].pos[0],
+                                        verts[i1].pos[1],
+                                        verts[i1].pos[2],
+                                    );
+                                    let v2 = Vec3::new(
+                                        verts[i2].pos[0],
+                                        verts[i2].pos[1],
+                                        verts[i2].pos[2],
+                                    );
+                                    if let Some(t) = ray_triangle_hit(ray, v0, v1, v2, best_t) {
+                                        let hit_pt = ray.origin.add(ray.dir.scale(t));
+                                        if section_box.is_some_and(|sb| !sb.contains_point(hit_pt))
+                                        {
+                                            continue;
+                                        }
+                                        best_t = t;
+                                        best = Some(PickHit3D {
+                                            element: frag.element,
+                                            point: hit_pt,
+                                            normal: Vec3::new(
+                                                verts[i0].normal[0],
+                                                verts[i0].normal[1],
+                                                verts[i0].normal[2],
+                                            )
+                                            .normalized(),
+                                            distance: t,
+                                            plane_id: verts[i0].plane_id,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                        BvhItem::Instance(idx) => {
+                            let Some(meta) = instances.get(idx) else {
+                                continue;
+                            };
+                            if let Some((t, normal)) = ray_aabb_hit_normal(ray, meta.bounds, best_t)
+                            {
+                                let hit_pt = ray.origin.add(ray.dir.scale(t));
+                                if section_box.is_some_and(|sb| !sb.contains_point(hit_pt)) {
+                                    continue;
+                                }
+                                best_t = t;
+                                best = Some(PickHit3D {
+                                    element: meta.element,
+                                    point: hit_pt,
+                                    normal,
+                                    distance: t,
+                                    plane_id: (idx as u32 + 1) * 16,
+                                });
+                            }
+                        }
+                    }
+                }
+            } else {
+                stack.push(node.left);
+                stack.push(node.right);
+            }
+        }
+        best
+    }
+}
+
+/// Slab-method ray-AABB intersection returning entry distance `t >= 0` when `< max_t`.
+pub fn ray_aabb_hit(ray: Ray3, aabb: Aabb3, max_t: f32) -> Option<f32> {
+    ray_aabb_hit_normal(ray, aabb, max_t).map(|(t, _)| t)
+}
+
+fn ray_aabb_hit_normal(ray: Ray3, aabb: Aabb3, max_t: f32) -> Option<(f32, Vec3)> {
+    let mut tmin = 0.0f32;
+    let mut tmax = max_t;
+    let mut hit_axis = 0usize;
+    let mut hit_sign = -1.0f32;
+
+    let origins = [ray.origin.x, ray.origin.y, ray.origin.z];
+    let dirs = [ray.dir.x, ray.dir.y, ray.dir.z];
+    let mins = [aabb.min.x, aabb.min.y, aabb.min.z];
+    let maxs = [aabb.max.x, aabb.max.y, aabb.max.z];
+
+    for axis in 0..3 {
+        if dirs[axis].abs() < 1e-7 {
+            if origins[axis] < mins[axis] || origins[axis] > maxs[axis] {
+                return None;
+            }
+        } else {
+            let inv = 1.0 / dirs[axis];
+            let mut t1 = (mins[axis] - origins[axis]) * inv;
+            let mut t2 = (maxs[axis] - origins[axis]) * inv;
+            let mut sign = -1.0;
+            if t1 > t2 {
+                std::mem::swap(&mut t1, &mut t2);
+                sign = 1.0;
+            }
+            if t1 > tmin {
+                tmin = t1;
+                hit_axis = axis;
+                hit_sign = sign;
+            }
+            tmax = tmax.min(t2);
+            if tmin > tmax {
+                return None;
+            }
+        }
+    }
+    let normal = match hit_axis {
+        0 => Vec3::new(hit_sign, 0.0, 0.0),
+        1 => Vec3::new(0.0, hit_sign, 0.0),
+        _ => Vec3::new(0.0, 0.0, hit_sign),
+    };
+    Some((tmin, normal))
+}
+
+/// Möller–Trumbore ray-triangle intersection (double-sided) within `(1e-4, max_t)`.
+pub fn ray_triangle_hit(ray: Ray3, v0: Vec3, v1: Vec3, v2: Vec3, max_t: f32) -> Option<f32> {
+    let e1 = v1.sub(v0);
+    let e2 = v2.sub(v0);
+    let h = ray.dir.cross(e2);
+    let a = e1.dot(h);
+    if a.abs() < 1e-6 {
+        return None;
+    }
+    let f = 1.0 / a;
+    let s = ray.origin.sub(v0);
+    let u = f * s.dot(h);
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = s.cross(e1);
+    let v = f * ray.dir.dot(q);
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = f * e2.dot(q);
+    if t > 1e-4 && t < max_t { Some(t) } else { None }
+}
