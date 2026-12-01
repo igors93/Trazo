@@ -179,98 +179,158 @@ pub struct SectionWork {
     pub stats: SectionStats,
 }
 
-/// 8×8 px tile occlusion buffer storing minimum opaque depth per screen tile.
+/// Column-based tile occlusion buffer storing exact vertical opaque spans
+/// `(z0, z1, depth_m)` for each horizontal tile column.
+///
+/// Conservative horizontally (`stamp_solid` only stamps fully-covered columns;
+/// `is_occluded` checks every overlapped column and returns `false` if any part
+/// falls outside the grid) and exact vertically (handles equal-height walls on
+/// the same storey without tile-quantization misses or false occlusions).
 pub struct TileOccluder {
     tiles_x: usize,
-    tiles_y: usize,
     u_min: f64,
-    z_min: f64,
-    px_per_m: f64,
-    /// Minimum depth (`f64::INFINITY` = open) covering every pixel of the tile.
-    depths: Vec<f64>,
+    tile_u_m: f64,
+    /// Per-column list of `(z0, z1, depth_m)` spans completely covering the column in `u`.
+    columns: Vec<Vec<(f64, f64, f64)>>,
 }
 
 impl TileOccluder {
-    pub fn new(u_min: f64, u_max: f64, z_min: f64, z_max: f64, px_per_m: f64) -> Self {
+    pub fn new(u_min: f64, u_max: f64, _z_min: f64, _z_max: f64, px_per_m: f64) -> Self {
         let px_per_m = px_per_m.clamp(8.0, 200.0);
-        let w_px = ((u_max - u_min).max(0.5) * px_per_m).ceil() as usize;
-        let h_px = ((z_max - z_min).max(0.5) * px_per_m).ceil() as usize;
+        let u_span = (u_max - u_min).max(0.5);
+        let w_px = (u_span * px_per_m).ceil() as usize;
         let tiles_x = w_px.div_ceil(OCCLUSION_TILE_PX).clamp(1, 512);
-        let tiles_y = h_px.div_ceil(OCCLUSION_TILE_PX).clamp(1, 512);
+        // Scale tile width to cover the entire `[u_min, u_max]` domain even when
+        // `tiles_x` hits the 512-column cap on large sites (> 68 m wide).
+        let tile_u_m = (u_span / tiles_x as f64).max(OCCLUSION_TILE_PX as f64 / px_per_m);
         Self {
             tiles_x,
-            tiles_y,
             u_min,
-            z_min,
-            px_per_m,
-            depths: vec![f64::INFINITY; tiles_x * tiles_y],
+            tile_u_m,
+            columns: vec![Vec::new(); tiles_x],
         }
     }
 
-    /// Returns the inclusive-exclusive tile index bounds `[x0..x1, y0..y1]` of
-    /// every 8×8 px tile whose centre lies inside `(u0..u1, z0..z1)`.
-    fn covered_tiles(
-        &self,
-        u0: f64,
-        u1: f64,
-        z0: f64,
-        z1: f64,
-    ) -> Option<(usize, usize, usize, usize)> {
-        let tile_m = OCCLUSION_TILE_PX as f64 / self.px_per_m;
+    /// Inclusive-exclusive column range strictly covered in full by `[u0, u1]`.
+    fn inner_columns(&self, u0: f64, u1: f64) -> Option<(usize, usize)> {
         let eps = 1e-6;
-        let tx0 = ((u0.min(u1) - self.u_min) / tile_m - 0.5 - eps).ceil() as isize;
-        let tx1 = ((u0.max(u1) - self.u_min) / tile_m - 0.5 + eps).floor() as isize + 1;
-        let ty0 = ((z0.min(z1) - self.z_min) / tile_m - 0.5 - eps).ceil() as isize;
-        let ty1 = ((z0.max(z1) - self.z_min) / tile_m - 0.5 + eps).floor() as isize + 1;
-        if tx1 <= tx0
-            || ty1 <= ty0
-            || tx1 <= 0
-            || ty1 <= 0
-            || tx0 >= self.tiles_x as isize
-            || ty0 >= self.tiles_y as isize
-        {
+        let lo = u0.min(u1);
+        let hi = u0.max(u1);
+        let tx0 = ((lo - self.u_min) / self.tile_u_m - eps).ceil() as isize;
+        let tx1 = ((hi - self.u_min) / self.tile_u_m + eps).floor() as isize;
+        if tx1 <= tx0 || tx1 <= 0 || tx0 >= self.tiles_x as isize {
             return None;
         }
-        let x0 = tx0.clamp(0, (self.tiles_x - 1) as isize) as usize;
-        let x1 = tx1.clamp(x0 as isize + 1, self.tiles_x as isize) as usize;
-        let y0 = ty0.clamp(0, (self.tiles_y - 1) as isize) as usize;
-        let y1 = ty1.clamp(y0 as isize + 1, self.tiles_y as isize) as usize;
-        Some((x0, x1, y0, y1))
+        let x0 = tx0.clamp(0, self.tiles_x as isize) as usize;
+        let x1 = tx1.clamp(0, self.tiles_x as isize) as usize;
+        (x1 > x0).then_some((x0, x1))
     }
 
-    /// Returns `true` when every 8×8 px tile covered by `(u0..u1, z0..z1)`
-    /// already has an opaque occluder strictly closer than `depth_m - 0.02`.
+    /// Inclusive-exclusive column range overlapped by `[u0, u1]`.
+    /// Returns `None` if empty or if any portion extends outside the grid.
+    fn outer_columns(&self, u0: f64, u1: f64) -> Option<(usize, usize)> {
+        let eps = 1e-6;
+        let lo = u0.min(u1);
+        let hi = u0.max(u1);
+        if hi <= lo + eps {
+            return None;
+        }
+        let tx0 = ((lo - self.u_min) / self.tile_u_m + eps).floor() as isize;
+        let tx1 = ((hi - self.u_min) / self.tile_u_m - eps).ceil() as isize;
+        if tx0 < 0 || tx1 > self.tiles_x as isize || tx1 <= tx0 {
+            return None;
+        }
+        Some((tx0 as usize, tx1 as usize))
+    }
+
+    /// Returns `true` when every overlapped column in `(u0..u1)` is completely
+    /// covered across `[z0, z1]` by opaque occluders strictly closer than `depth_m - 0.02`.
     pub fn is_occluded(&self, u0: f64, u1: f64, z0: f64, z1: f64, depth_m: f64) -> bool {
-        let Some((x0, x1, y0, y1)) = self.covered_tiles(u0, u1, z0, z1) else {
+        let zlo = z0.min(z1);
+        let zhi = z0.max(z1);
+        if zhi <= zlo + 1e-6 {
+            return false;
+        }
+        let Some((x0, x1)) = self.outer_columns(u0, u1) else {
             return false;
         };
         let threshold = depth_m - 0.02;
-        for ty in y0..y1 {
-            let row = ty * self.tiles_x;
-            for tx in x0..x1 {
-                if self.depths[row + tx] >= threshold {
+        let mut spans: Vec<(f64, f64)> = Vec::new();
+        for tx in x0..x1 {
+            spans.clear();
+            for &(sz0, sz1, sdepth) in &self.columns[tx] {
+                if sdepth < threshold && sz1 > zlo && sz0 < zhi {
+                    spans.push((sz0, sz1));
+                }
+            }
+            if spans.is_empty() {
+                return false;
+            }
+            spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut covered = zlo;
+            for &(a, b) in &spans {
+                if a > covered + 1e-4 {
                     return false;
                 }
+                covered = covered.max(b);
+                if covered >= zhi - 1e-4 {
+                    break;
+                }
+            }
+            if covered < zhi - 1e-4 {
+                return false;
             }
         }
         true
     }
 
     /// Stamps an opaque solid rectangle `(u0..u1, z0..z1)` at `depth_m` into
-    /// every 8×8 px tile whose centre lies within it.
+    /// every column completely covered by `[u0, u1]`.
     pub fn stamp_solid(&mut self, u0: f64, u1: f64, z0: f64, z1: f64, depth_m: f64) {
-        let Some((x0, x1, y0, y1)) = self.covered_tiles(u0, u1, z0, z1) else {
+        let zlo = z0.min(z1);
+        let zhi = z0.max(z1);
+        if zhi <= zlo + 1e-6 {
+            return;
+        }
+        let Some((x0, x1)) = self.inner_columns(u0, u1) else {
             return;
         };
-        for ty in y0..y1 {
-            let row = ty * self.tiles_x;
-            for tx in x0..x1 {
-                if depth_m < self.depths[row + tx] {
-                    self.depths[row + tx] = depth_m;
-                }
-            }
+        for tx in x0..x1 {
+            self.columns[tx].push((zlo, zhi, depth_m));
         }
     }
+}
+
+/// Clips a parametric segment interval `[t0, t1]` so `v0 + (v1 - v0) * t` stays
+/// inside `[lo, hi]`. Returns `false` if the clipped interval is empty.
+fn clip_param_interval(t0: &mut f64, t1: &mut f64, v0: f64, v1: f64, lo: f64, hi: f64) -> bool {
+    let dv = v1 - v0;
+    if dv.abs() < 1e-12 {
+        return v0 >= lo - 1e-9 && v0 <= hi + 1e-9;
+    }
+    let mut a = (lo - v0) / dv;
+    let mut b = (hi - v0) / dv;
+    if a > b {
+        std::mem::swap(&mut a, &mut b);
+    }
+    *t0 = t0.max(a);
+    *t1 = t1.min(b);
+    *t0 <= *t1 + 1e-9
+}
+
+fn escape_xml(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 struct StoreySnapshot<'a> {
@@ -305,7 +365,11 @@ fn collect_storeys(project: &Project) -> Vec<StoreySnapshot<'_>> {
             StoreySnapshot {
                 name: lvl.name.clone(),
                 elevation_m: lvl.elevation_m,
-                ceiling_h: lvl.ceiling_height_m.max(0.5),
+                ceiling_h: if is_active {
+                    project.wall_height.max(0.5)
+                } else {
+                    lvl.ceiling_height_m.max(0.5)
+                },
                 slab_h: lvl.slab_thickness_m.clamp(0.05, 0.60),
                 walls: if is_active {
                     &project.walls
@@ -353,8 +417,13 @@ impl SectionWork {
         cancel: Option<&dyn Fn() -> bool>,
     ) -> Option<Self> {
         let dir = section.end.minus(section.start);
-        let span_m = dir.length().max(0.5);
-        let u_dir = Point::new(dir.x / span_m, dir.y / span_m);
+        let raw_len = dir.length();
+        let span_m = raw_len.max(0.5);
+        let u_dir = if raw_len > 1e-6 {
+            Point::new(dir.x / raw_len, dir.y / raw_len)
+        } else {
+            Point::new(1.0, 0.0)
+        };
         let look_dir = if section.look_left {
             Point::new(-u_dir.y, u_dir.x)
         } else {
@@ -386,10 +455,37 @@ impl SectionWork {
         elevation: &ElevationView,
         cancel: Option<&dyn Fn() -> bool>,
     ) -> Option<Self> {
-        let (min, max) = project
-            .content_bounds()
-            .or_else(|| project.bounds())
-            .unwrap_or((Point::new(0.0, 0.0), Point::new(8.0, 6.0)));
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        if let Some((bmin, bmax)) = project.content_bounds().or_else(|| project.bounds()) {
+            min_x = min_x.min(bmin.x);
+            min_y = min_y.min(bmin.y);
+            max_x = max_x.max(bmax.x);
+            max_y = max_y.max(bmax.y);
+        }
+        for st in collect_storeys(project) {
+            for w in st.walls {
+                for p in [w.start, w.end] {
+                    min_x = min_x.min(p.x);
+                    min_y = min_y.min(p.y);
+                    max_x = max_x.max(p.x);
+                    max_y = max_y.max(p.y);
+                }
+            }
+            for r in st.roofs {
+                min_x = min_x.min(r.min.x);
+                min_y = min_y.min(r.min.y);
+                max_x = max_x.max(r.max.x);
+                max_y = max_y.max(r.max.y);
+            }
+        }
+        let (min, max) = if min_x.is_finite() && max_x.is_finite() {
+            (Point::new(min_x, min_y), Point::new(max_x, max_y))
+        } else {
+            (Point::new(0.0, 0.0), Point::new(8.0, 6.0))
+        };
         let pad = 1.0;
         let (origin, end, u_dir, look_dir) = match elevation.side {
             ElevationSide::South => (
@@ -495,6 +591,10 @@ impl SectionWork {
             u1: f64,
             z0: f64,
             z1: f64,
+            /// Conservative rectangular top elevation stamped into the occluder
+            /// (`min(h0, h1)` for sloped walls so geometry above the lower end is never culled).
+            stamp_z1: f64,
+            has_openings: bool,
             is_cut: bool,
             prim: SectionPrimitive,
             openings: Vec<SectionPrimitive>,
@@ -539,12 +639,14 @@ impl SectionWork {
                 }
 
                 // Check direct intersection with the section cut plane (not in elevation mode).
+                let mut was_cut = false;
                 if !frame.is_elevation
                     && let Some((_, t_sec, t_wall)) =
                         line_intersection(frame.origin, frame.end, wall.start, wall.end)
                     && (0.0..=1.0).contains(&t_sec)
                     && (-0.01..=1.01).contains(&t_wall)
                 {
+                    was_cut = true;
                     let pos = t_sec * frame.span_m;
                     let half = wall.thickness() * 0.5;
                     let h = wall
@@ -562,6 +664,8 @@ impl SectionWork {
                         u1: cu1,
                         z0: base_z,
                         z1: base_z + h,
+                        stamp_z1: base_z + h,
+                        has_openings: false,
                         is_cut: true,
                         prim: SectionPrimitive {
                             element: Some(Element::Wall(wall.id)),
@@ -583,36 +687,66 @@ impl SectionWork {
                         },
                         openings: Vec::new(),
                     });
-                    continue;
                 }
 
                 // Volume culling against viewing half-plane and far_clip_m.
                 let min_depth = a_n.min(b_n);
                 let max_depth = a_n.max(b_n);
                 if max_depth < -0.05 {
-                    stats.culled_by_volume += 1;
+                    if !was_cut {
+                        stats.culled_by_volume += 1;
+                    }
                     continue;
                 }
                 if let Some(far) = frame.far_clip_m
                     && min_depth > far
                 {
-                    stats.culled_by_volume += 1;
+                    if !was_cut {
+                        stats.culled_by_volume += 1;
+                    }
                     continue;
                 }
 
-                let pu0 = a_u.clamp(u_min, u_max);
-                let pu1 = b_u.clamp(u_min, u_max);
+                // Parametric clipping of the wall segment against n ∈ [n_lo, far]
+                // and u ∈ [u_min, u_max] so endpoints and sloped heights stay exact.
+                let mut t0 = 0.0_f64;
+                let mut t1 = 1.0_f64;
+                let n_lo = if was_cut || min_depth < -0.05 {
+                    0.0
+                } else {
+                    -0.05
+                };
+                let n_hi = frame.far_clip_m.unwrap_or(f64::INFINITY);
+                if !clip_param_interval(&mut t0, &mut t1, a_n, b_n, n_lo, n_hi)
+                    || !clip_param_interval(&mut t0, &mut t1, a_u, b_u, u_min, u_max)
+                {
+                    if !was_cut {
+                        stats.culled_by_volume += 1;
+                    }
+                    continue;
+                }
+
+                let pu0 = a_u + (b_u - a_u) * t0;
+                let pu1 = a_u + (b_u - a_u) * t1;
                 if (pu1 - pu0).abs() < 0.03 {
                     continue;
                 }
+                let n0 = a_n + (b_n - a_n) * t0;
+                let n1 = a_n + (b_n - a_n) * t1;
+                let h0 = h_start + (h_end - h_start) * t0;
+                let h1 = h_start + (h_end - h_start) * t1;
+
                 floor_min_u = floor_min_u.min(pu0.min(pu1));
                 floor_max_u = floor_max_u.max(pu0.max(pu1));
-                let avg_depth = ((a_n.max(0.0) + b_n.max(0.0)) * 0.5).max(0.02);
+                let avg_depth = ((n0.max(0.0) + n1.max(0.0)) * 0.5).max(0.02);
 
                 let mut op_prims = Vec::new();
                 let wall_dir = wall.end.minus(wall.start).normalized();
                 let cos_proj = wall_dir.map(|d| d.dot(frame.u_dir).abs()).unwrap_or(1.0);
                 for op in st.openings.iter().filter(|o| o.wall_id == wall.id) {
+                    if op.t < t0 - 1e-3 || op.t > t1 + 1e-3 {
+                        continue;
+                    }
                     let op_pt = wall.start.lerp(wall.end, op.t);
                     let op_n = op_pt.minus(frame.origin).dot(frame.look_dir);
                     if op_n < -0.05 || frame.far_clip_m.is_some_and(|f| op_n > f) {
@@ -620,7 +754,9 @@ impl SectionWork {
                     }
                     let op_u = op_pt.minus(frame.origin).dot(frame.u_dir);
                     let half_w = op.width() * cos_proj * 0.5;
-                    if half_w < 0.04 {
+                    let ou0 = (op_u - half_w).clamp(u_min, u_max);
+                    let ou1 = (op_u + half_w).clamp(u_min, u_max);
+                    if ou1 - ou0 < 0.04 {
                         continue;
                     }
                     let sill = base_z + op.sill();
@@ -635,12 +771,7 @@ impl SectionWork {
                         element: Some(Element::Opening(op.id)),
                         kind: SectionPrimKind::OpeningFrame,
                         depth_m: op_n.max(0.01),
-                        points: vec![
-                            [op_u - half_w, sill],
-                            [op_u + half_w, sill],
-                            [op_u + half_w, top_z],
-                            [op_u - half_w, top_z],
-                        ],
+                        points: vec![[ou0, sill], [ou1, sill], [ou1, top_z], [ou0, top_z]],
                         closed: true,
                         fill_rgba: Some([255, 255, 255, 235]),
                         stroke_rgba: Some(stroke),
@@ -651,12 +782,15 @@ impl SectionWork {
                     });
                 }
 
+                let has_openings = !op_prims.is_empty();
                 candidates.push(SolidCandidate {
                     depth_m: avg_depth,
                     u0: pu0.min(pu1),
                     u1: pu0.max(pu1),
                     z0: base_z,
-                    z1: base_z + h_start.max(h_end),
+                    z1: base_z + h0.max(h1),
+                    stamp_z1: base_z + h0.min(h1),
+                    has_openings,
                     is_cut: false,
                     prim: SectionPrimitive {
                         element: Some(Element::Wall(wall.id)),
@@ -665,8 +799,8 @@ impl SectionWork {
                         points: vec![
                             [pu0, base_z],
                             [pu1, base_z],
-                            [pu1, base_z + h_end],
-                            [pu0, base_z + h_start],
+                            [pu1, base_z + h1],
+                            [pu0, base_z + h0],
                         ],
                         closed: true,
                         fill_rgba: Some([246, 250, 254, 255]),
@@ -706,14 +840,21 @@ impl SectionWork {
                 ];
                 let mut r_u0 = f64::INFINITY;
                 let mut r_u1 = f64::NEG_INFINITY;
-                let mut r_depth = f64::INFINITY;
+                let mut r_min_depth = f64::INFINITY;
+                let mut r_max_depth = f64::NEG_INFINITY;
                 for c in corners {
                     let rel = c.minus(frame.origin);
                     r_u0 = r_u0.min(rel.dot(frame.u_dir));
                     r_u1 = r_u1.max(rel.dot(frame.u_dir));
-                    r_depth = r_depth.min(rel.dot(frame.look_dir));
+                    let d = rel.dot(frame.look_dir);
+                    r_min_depth = r_min_depth.min(d);
+                    r_max_depth = r_max_depth.max(d);
                 }
-                if r_u1 < u_min || r_u0 > u_max || frame.far_clip_m.is_some_and(|f| r_depth > f) {
+                if r_u1 < u_min
+                    || r_u0 > u_max
+                    || r_max_depth < -0.05
+                    || frame.far_clip_m.is_some_and(|f| r_min_depth > f)
+                {
                     stats.culled_by_volume += 1;
                     continue;
                 }
@@ -726,7 +867,7 @@ impl SectionWork {
                 roof_prims.push(SectionPrimitive {
                     element: None,
                     kind: SectionPrimKind::RoofFill,
-                    depth_m: r_depth.max(0.0),
+                    depth_m: r_min_depth.max(0.0),
                     points: vec![[ru0, eave_z], [mid_u, ridge_z], [ru1, eave_z]],
                     closed: true,
                     fill_rgba: Some([222, 168, 128, 180]),
@@ -743,7 +884,7 @@ impl SectionWork {
             return None;
         }
 
-        // Front-to-back sort for 8×8 px tile occlusion culling.
+        // Front-to-back sort for tile occlusion culling.
         candidates.sort_by(|a, b| {
             a.depth_m
                 .total_cmp(&b.depth_m)
@@ -751,7 +892,9 @@ impl SectionWork {
         });
 
         let mut occluder = TileOccluder::new(u_min, u_max, z_min, z_max, 60.0);
-        let mut visible_back: Vec<SectionPrimitive> = Vec::new();
+        // Keep each wall paired with its own openings so back-to-front depth sorting
+        // never paints an oblique host wall on top of its own doors/windows.
+        let mut visible_groups: Vec<(f64, SectionPrimitive, Vec<SectionPrimitive>)> = Vec::new();
         let mut hidden_edges: Vec<SectionPrimitive> = Vec::new();
         let mut cut_prims: Vec<SectionPrimitive> = Vec::new();
 
@@ -760,7 +903,7 @@ impl SectionWork {
                 return None;
             }
             if cand.is_cut {
-                occluder.stamp_solid(cand.u0, cand.u1, cand.z0, cand.z1, cand.depth_m);
+                occluder.stamp_solid(cand.u0, cand.u1, cand.z0, cand.stamp_z1, cand.depth_m);
                 cut_prims.push(cand.prim);
                 continue;
             }
@@ -778,19 +921,23 @@ impl SectionWork {
                 }
                 continue;
             }
-            occluder.stamp_solid(cand.u0, cand.u1, cand.z0, cand.z1, cand.depth_m);
-            visible_back.push(cand.prim);
-            for op in cand.openings {
-                visible_back.push(op);
+            // Walls containing doors/windows are perforated and must not occlude
+            // geometry visible behind their openings.
+            if !cand.has_openings {
+                occluder.stamp_solid(cand.u0, cand.u1, cand.z0, cand.stamp_z1, cand.depth_m);
             }
+            visible_groups.push((cand.depth_m, cand.prim, cand.openings));
         }
 
         // Paint order: back-to-front (hidden edges -> far background -> near background -> roofs -> slabs -> cut poché -> terrain -> levels -> annotations).
-        visible_back.sort_by(|a, b| b.depth_m.total_cmp(&a.depth_m));
+        visible_groups.sort_by(|a, b| b.0.total_cmp(&a.0));
 
         let mut primitives: Vec<SectionPrimitive> = Vec::new();
         primitives.extend(hidden_edges);
-        primitives.extend(visible_back);
+        for (_, wall_prim, openings) in visible_groups {
+            primitives.push(wall_prim);
+            primitives.extend(openings);
+        }
         primitives.extend(roof_prims);
 
         // Floor & ceiling slabs.
@@ -1028,14 +1175,23 @@ impl SectionWork {
                 .iter()
                 .map(|p| format!("{:.1},{:.1}", sx(p[0]), sy(p[1])))
                 .collect();
-            let fill = prim
-                .effective_fill()
-                .map(rgba_hex)
-                .unwrap_or_else(|| "none".to_owned());
-            let stroke = prim
-                .effective_stroke()
-                .map(rgba_hex)
-                .unwrap_or_else(|| "none".to_owned());
+            // Always export base technical colors (never interactive UI hover/selection tint).
+            let (fill, fill_opacity) = match prim.fill_rgba {
+                Some(c) if c[3] < 255 => (
+                    rgba_hex(c),
+                    format!(" fill-opacity=\"{:.2}\"", f64::from(c[3]) / 255.0),
+                ),
+                Some(c) => (rgba_hex(c), String::new()),
+                None => ("none".to_owned(), String::new()),
+            };
+            let (stroke, stroke_opacity) = match prim.stroke_rgba {
+                Some(c) if c[3] < 255 => (
+                    rgba_hex(c),
+                    format!(" stroke-opacity=\"{:.2}\"", f64::from(c[3]) / 255.0),
+                ),
+                Some(c) => (rgba_hex(c), String::new()),
+                None => ("none".to_owned(), String::new()),
+            };
             let dash = if prim.dashed {
                 " stroke-dasharray=\"5 3\""
             } else {
@@ -1044,14 +1200,14 @@ impl SectionWork {
             if prim.closed {
                 let _ = writeln!(
                     svg,
-                    "<polygon points=\"{}\" fill=\"{fill}\" stroke=\"{stroke}\" stroke-width=\"{:.2}\"{dash}/>",
+                    "<polygon points=\"{}\" fill=\"{fill}\"{fill_opacity} stroke=\"{stroke}\"{stroke_opacity} stroke-width=\"{:.2}\"{dash}/>",
                     pts.join(" "),
                     prim.stroke_px
                 );
             } else {
                 let _ = writeln!(
                     svg,
-                    "<polyline points=\"{}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{:.2}\"{dash}/>",
+                    "<polyline points=\"{}\" fill=\"none\" stroke=\"{stroke}\"{stroke_opacity} stroke-width=\"{:.2}\"{dash}/>",
                     pts.join(" "),
                     prim.stroke_px
                 );
@@ -1062,9 +1218,10 @@ impl SectionWork {
             {
                 let _ = writeln!(
                     svg,
-                    "<text x=\"{:.1}\" y=\"{:.1}\" font-family=\"sans-serif\" font-size=\"10.5\" fill=\"#334155\">{lbl}</text>",
+                    "<text x=\"{:.1}\" y=\"{:.1}\" font-family=\"sans-serif\" font-size=\"10.5\" fill=\"#334155\">{}</text>",
                     sx(last[0]) + 4.0,
-                    sy(last[1]) + 3.5
+                    sy(last[1]) + 3.5,
+                    escape_xml(lbl)
                 );
             }
         }
@@ -1072,12 +1229,13 @@ impl SectionWork {
         let sheet_ref = self
             .target_sheet
             .as_deref()
-            .map(|s| format!(" · Ref. {s}"))
+            .map(|s| format!(" · Ref. {}", escape_xml(s)))
             .unwrap_or_default();
         let _ = writeln!(
             svg,
             "<text x=\"{margin:.1}\" y=\"32\" font-family=\"sans-serif\" font-size=\"16\" font-weight=\"700\" fill=\"#182230\">{} — {}{sheet_ref}</text>\n</svg>",
-            self.title, project.name
+            escape_xml(&self.title),
+            escape_xml(&project.name)
         );
         svg
     }
@@ -1086,7 +1244,7 @@ impl SectionWork {
 impl Project {
     /// Edits an opening directly from a section or elevation view (T-32):
     /// shifts its horizontal position along its host wall projected onto `u_dir`,
-    /// and/or updates its sill and height.
+    /// and/or updates its sill and height across both active and inactive storeys.
     pub fn edit_opening_in_section(
         &mut self,
         opening_id: u64,
@@ -1095,45 +1253,62 @@ impl Project {
         new_height_m: Option<f64>,
         section_u_dir: Point,
     ) -> Result<(), String> {
-        let op_idx = self
-            .openings
-            .iter()
-            .position(|o| o.id == opening_id)
-            .ok_or("Abertura não encontrada no pavimento ativo.")?;
-        let wall_id = self.openings[op_idx].wall_id;
-        let wall = self
-            .walls
-            .iter()
-            .find(|w| w.id == wall_id)
-            .cloned()
-            .ok_or("Parede hospedeira da abertura não encontrada.")?;
+        if let Some(sill) = new_sill_m
+            && (!sill.is_finite() || !(0.0..=2.5).contains(&sill))
+        {
+            return Err("Peitoril deve ficar entre 0,00 m e 2,50 m.".to_owned());
+        }
+        if let Some(h) = new_height_m
+            && (!h.is_finite() || !(0.30..=4.0).contains(&h))
+        {
+            return Err("Altura da abertura deve ficar entre 0,30 m e 4,00 m.".to_owned());
+        }
 
-        if delta_u_m.is_finite() && delta_u_m.abs() > 1e-4 {
-            let len = wall.length().max(0.2);
-            if let Some(w_dir) = wall.end.minus(wall.start).normalized() {
-                let proj = w_dir.dot(section_u_dir);
-                if proj.abs() > 0.15 {
-                    let delta_along = delta_u_m / proj;
-                    let half_t = (self.openings[op_idx].width() * 0.5 / len).clamp(0.02, 0.45);
-                    let next_t =
-                        (self.openings[op_idx].t + delta_along / len).clamp(half_t, 1.0 - half_t);
-                    self.openings[op_idx].t = next_t;
+        let apply_edit = |openings: &mut [Opening], walls: &[Wall]| -> Result<bool, String> {
+            let Some(op_idx) = openings.iter().position(|o| o.id == opening_id) else {
+                return Ok(false);
+            };
+            let wall_id = openings[op_idx].wall_id;
+            let wall = walls
+                .iter()
+                .find(|w| w.id == wall_id)
+                .ok_or("Parede hospedeira da abertura não encontrada.")?;
+
+            if delta_u_m.is_finite() && delta_u_m.abs() > 1e-4 {
+                let len = wall.length().max(0.2);
+                if let Some(w_dir) = wall.end.minus(wall.start).normalized() {
+                    let proj = w_dir.dot(section_u_dir);
+                    if proj.abs() > 0.15 {
+                        let delta_along = delta_u_m / proj;
+                        let half_t = (openings[op_idx].width() * 0.5 / len).clamp(0.02, 0.45);
+                        let next_t =
+                            (openings[op_idx].t + delta_along / len).clamp(half_t, 1.0 - half_t);
+                        openings[op_idx].t = next_t;
+                    }
                 }
             }
-        }
-        if let Some(sill) = new_sill_m {
-            if !sill.is_finite() || !(0.0..=2.5).contains(&sill) {
-                return Err("Peitoril deve ficar entre 0,00 m e 2,50 m.".to_owned());
+            if let Some(sill) = new_sill_m {
+                openings[op_idx].sill = Some(sill);
             }
-            self.openings[op_idx].sill = Some(sill);
-        }
-        if let Some(h) = new_height_m {
-            if !h.is_finite() || !(0.30..=4.0).contains(&h) {
-                return Err("Altura da abertura deve ficar entre 0,30 m e 4,00 m.".to_owned());
+            if let Some(h) = new_height_m {
+                openings[op_idx].height = Some(h);
             }
-            self.openings[op_idx].height = Some(h);
+            Ok(true)
+        };
+
+        if apply_edit(&mut self.openings, &self.walls)? {
+            return Ok(());
         }
-        Ok(())
+        let active_id = self.floors.active_floor_id;
+        for lvl in &mut self.floors.levels {
+            if Some(lvl.id) == active_id {
+                continue;
+            }
+            if apply_edit(&mut lvl.data.openings, &lvl.data.walls)? {
+                return Ok(());
+            }
+        }
+        Err("Abertura não encontrada no projeto.".to_owned())
     }
 
     /// Adds a 2D detail line directly inside a section or elevation view (T-32).
@@ -1335,5 +1510,124 @@ mod tests {
         assert!(l_id >= 1 && d_id > l_id);
         let svg = work.to_svg(&project);
         assert!(svg.contains("<svg") && svg.contains("Corte AA"));
+    }
+
+    #[test]
+    fn occlusion_culling_handles_wide_sites_openings_oblique_walls_roofs_and_svg_escaping() {
+        // 1. Wide-site TileOccluder covers > 68 m and never falsely culls out-of-bounds queries.
+        let mut occ = TileOccluder::new(0.0, 120.0, 0.0, 4.0, 60.0);
+        occ.stamp_solid(80.0, 110.0, 0.0, 2.8, 2.0);
+        assert!(occ.is_occluded(85.0, 105.0, 0.0, 2.8, 5.0));
+        assert!(!occ.is_occluded(108.0, 115.0, 0.0, 2.8, 5.0));
+        assert!(!occ.is_occluded(118.0, 125.0, 0.0, 2.8, 5.0));
+
+        // 2. Near wall WITH a window must NOT occlude a far wall behind it.
+        let mut project = Project::default();
+        project.name = "Casa A & B <Rev 1>".to_owned();
+        let near_id = project
+            .add_wall(Point::new(0.0, 2.0), Point::new(6.0, 2.0))
+            .unwrap();
+        let _win = project
+            .add_opening(near_id, OpeningKind::Window, 0.5)
+            .unwrap();
+        let far_id = project
+            .add_wall(Point::new(1.0, 5.0), Point::new(5.0, 5.0))
+            .unwrap();
+        // 3. Oblique wall with an opening on its farther half (t = 0.8 -> depth > avg_depth).
+        let ob_id = project
+            .add_wall(Point::new(0.5, 1.0), Point::new(5.5, 4.0))
+            .unwrap();
+        let ob_op = project.add_opening(ob_id, OpeningKind::Door, 0.8).unwrap();
+        // 4. Oblique wall crossing the cut plane y = 0 from y = -1 to y = 2.
+        let cut_ob_id = project
+            .add_wall(Point::new(1.0, -1.0), Point::new(3.0, 2.0))
+            .unwrap();
+        // 5. Roof completely behind the cut plane (y = -5..-2 when looking +Y).
+        let mut behind_roof = Roof::new(
+            Point::new(0.0, -5.0),
+            Point::new(6.0, -2.0),
+            crate::domain::roof::RoofSide::North,
+            3.8,
+            2.8,
+        );
+        behind_roof.id = 1;
+        project.structure.roofs.push(behind_roof);
+
+        let sec_id = project
+            .add_section_line(
+                "A&B",
+                Point::new(0.0, 0.0),
+                Point::new(6.0, 0.0),
+                true,
+                None,
+            )
+            .unwrap();
+        let sec = project
+            .views
+            .sections
+            .iter()
+            .find(|s| s.id == sec_id)
+            .unwrap()
+            .clone();
+        let mut work = SectionWork::build_section(&project, &sec, None).unwrap();
+
+        // Far wall behind windowed near wall remains visible.
+        assert!(
+            work.primitives
+                .iter()
+                .any(|p| p.element == Some(Element::Wall(far_id))
+                    && p.kind == SectionPrimKind::BackgroundFill)
+        );
+        // Opening on oblique wall's far half paints AFTER its host wall.
+        let host_pos = work
+            .primitives
+            .iter()
+            .position(|p| p.element == Some(Element::Wall(ob_id)))
+            .expect("oblique host wall present");
+        let op_pos = work
+            .primitives
+            .iter()
+            .position(|p| p.element == Some(Element::Opening(ob_op)))
+            .expect("oblique wall opening present");
+        assert!(op_pos > host_pos, "opening must paint after host wall");
+
+        // Oblique cut wall produces both CutFill and behind-plane BackgroundFill.
+        assert!(
+            work.primitives
+                .iter()
+                .any(|p| p.element == Some(Element::Wall(cut_ob_id))
+                    && p.kind == SectionPrimKind::CutFill)
+        );
+        assert!(
+            work.primitives
+                .iter()
+                .any(|p| p.element == Some(Element::Wall(cut_ob_id))
+                    && p.kind == SectionPrimKind::BackgroundFill)
+        );
+
+        // Roof behind cut plane was culled.
+        assert!(
+            !work
+                .primitives
+                .iter()
+                .any(|p| p.kind == SectionPrimKind::RoofFill)
+        );
+
+        // SVG escapes XML entities, emits opacity for translucent primitives, and ignores hover tint.
+        work.retint(Some(Element::Wall(far_id)), &[Element::Wall(near_id)]);
+        let svg = work.to_svg(&project);
+        assert!(svg.contains("Casa A &amp; B &lt;Rev 1&gt;"));
+        assert!(svg.contains("Corte A&amp;B"));
+        assert!(svg.contains("stroke-opacity="));
+        assert!(
+            !svg.contains("#216bd6") && !svg.contains("#5b9ce8"),
+            "SVG export must not bake interactive hover/selection blue tint"
+        );
+
+        // Short section line (< 0.5 m) keeps unit-length u_dir.
+        let mut short_sec = sec;
+        short_sec.end = Point::new(0.2, 0.0);
+        let short_work = SectionWork::build_section(&project, &short_sec, None).unwrap();
+        assert!((short_work.u_dir.length() - 1.0).abs() < 1e-6);
     }
 }
