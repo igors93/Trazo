@@ -1063,7 +1063,7 @@ pub fn export_view_pdf(markup: &str, path: &Path) -> Result<(), String> {
     let pdf = svg2pdf::to_pdf(
         &tree,
         svg2pdf::ConversionOptions::default(),
-        svg2pdf::PageOptions::default(),
+        svg2pdf::PageOptions { dpi: options.dpi },
     )
     .map_err(|e| e.to_string())?;
     fs::write(path, pdf).map_err(|e| e.to_string())

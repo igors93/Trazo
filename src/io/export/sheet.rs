@@ -2253,16 +2253,7 @@ pub fn export_sheet_item_pdf(
 ) -> Result<(), String> {
     item.layout.validate()?;
     let markup = scaled_sheet_item_svg(project, item);
-    let options = super::svg2pdf_options();
-    let tree =
-        svg2pdf::usvg::Tree::from_str(&markup, &options).map_err(|error| error.to_string())?;
-    let pdf = svg2pdf::to_pdf(
-        &tree,
-        svg2pdf::ConversionOptions::default(),
-        svg2pdf::PageOptions::default(),
-    )
-    .map_err(|error| error.to_string())?;
-    fs::write(path, pdf).map_err(|error| error.to_string())
+    super::write_single_svg_pdf(&markup, path)
 }
 
 #[cfg(test)]
@@ -2406,5 +2397,39 @@ mod tests {
         assert!(String::from_utf8_lossy(&bytes).contains("/Count 3"));
         let _ = fs::remove_file(pdf_path);
         let _ = fs::remove_dir(dir);
+    }
+
+    #[test]
+    fn single_page_scaled_pdf_preserves_exact_physical_page_size() {
+        let mut project = Project::default();
+        project.sheet.size = PaperSize::A3;
+        project.sheet.orientation = Orientation::Landscape;
+        project.sheet.scale = DrawingScale::S1_50;
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(5.0, 4.0), "Sala")
+            .unwrap();
+
+        let path = std::env::temp_dir().join(format!("trazo-a3-dpi-{}.pdf", std::process::id()));
+        export_scaled_pdf(&project, &path).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let _ = fs::remove_file(&path);
+        let text = String::from_utf8_lossy(&bytes);
+        let marker = "/MediaBox [";
+        let start = text.find(marker).expect("PDF missing /MediaBox") + marker.len();
+        let end = text[start..].find(']').expect("unterminated /MediaBox");
+        let nums: Vec<f64> = text[start..start + end]
+            .split_whitespace()
+            .map(|s| s.parse::<f64>().unwrap())
+            .collect();
+        assert_eq!(nums.len(), 4);
+        // A3 landscape = 420 x 297 mm = 1190.55 x 841.89 pt (at 72 pt/in).
+        let expected_w = 420.0 * 72.0 / 25.4;
+        let expected_h = 297.0 * 72.0 / 25.4;
+        assert!(
+            (nums[2] - expected_w).abs() < 1.0 && (nums[3] - expected_h).abs() < 1.0,
+            "expected A3 MediaBox ~({expected_w:.2}, {expected_h:.2}), got ({}, {})",
+            nums[2],
+            nums[3]
+        );
     }
 }
