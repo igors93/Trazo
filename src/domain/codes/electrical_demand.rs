@@ -201,8 +201,16 @@ pub struct CelescTableMethod {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CelescNetworkTable {
+    #[serde(alias = "network")]
     pub system: String,
     pub rows: Vec<CelescCategoryRow>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CelescEarthing {
+    pub copper: Option<f64>,
+    pub copper_clad_steel: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -213,7 +221,9 @@ pub struct CelescCategoryRow {
     pub over: f64,
     pub up_to: f64,
     pub breaker: f64,
+    #[serde(alias = "entry")]
     pub cable: Option<f64>,
+    pub earthing: Option<CelescEarthing>,
 }
 
 /// Input loads for a single consumer unit demand evaluation (`CPFL D = a..i` / Enel / Celesc).
@@ -426,12 +436,8 @@ fn eval_cpfl_terms(
     }
 }
 
-fn eval_enel_annexes(
-    utility: &str,
-    m: &EnelAnnexesMethod,
-    input: &UnitDemandInput,
-) -> UnitDemandResult {
-    let installed_kw = input.installed_kw_override.unwrap_or_else(|| {
+fn total_unit_installed_kw(input: &UnitDemandInput) -> f64 {
+    input.installed_kw_override.unwrap_or_else(|| {
         (input.lighting_va + input.outlets_va) / W_PER_KW
             + input.heaters_kw.iter().sum::<f64>()
             + input.boilers_kw.iter().sum::<f64>()
@@ -439,7 +445,17 @@ fn eval_enel_annexes(
             + input.stoves_kw.iter().sum::<f64>()
             + input.air_kva.iter().sum::<f64>()
             + input.motors_kva.iter().sum::<f64>()
-    });
+            + input.special_kw.iter().map(|(_, kw)| *kw).sum::<f64>()
+            + input.hydromassage_kva.iter().sum::<f64>()
+    })
+}
+
+fn eval_enel_annexes(
+    utility: &str,
+    m: &EnelAnnexesMethod,
+    input: &UnitDemandInput,
+) -> UnitDemandResult {
+    let installed_kw = total_unit_installed_kw(input);
     let net = if input.network.is_empty() {
         m.networks.first()
     } else {
@@ -490,17 +506,18 @@ fn eval_celesc_table(
     m: &CelescTableMethod,
     input: &UnitDemandInput,
 ) -> UnitDemandResult {
-    let installed_kw = input.installed_kw_override.unwrap_or_else(|| {
-        (input.lighting_va + input.outlets_va) / W_PER_KW
-            + input.heaters_kw.iter().sum::<f64>()
-            + input.appliances_kw.iter().sum::<f64>()
-    });
-    let net = if input.system.is_empty() {
+    let installed_kw = total_unit_installed_kw(input);
+    let wanted = if !input.system.is_empty() {
+        input.system.as_str()
+    } else {
+        input.network.as_str()
+    };
+    let net = if wanted.is_empty() {
         m.networks.first()
     } else {
         m.networks
             .iter()
-            .find(|n| n.system == input.system)
+            .find(|n| n.system == wanted)
             .or_else(|| m.networks.first())
     };
     let min_phases = input.min_phases.unwrap_or(1);
@@ -526,7 +543,7 @@ fn eval_celesc_table(
         breaker_a: picked.map(|r| r.breaker),
         cable_mm2: picked.and_then(|r| r.cable),
         conduit_mm: None,
-        earthing_mm2: None,
+        earthing_mm2: picked.and_then(|r| r.earthing.as_ref().and_then(|e| e.copper)),
         requires_primary: picked.is_none() && installed_kw > EPS,
         notes,
     }
@@ -583,8 +600,13 @@ pub struct EntranceMember {
 #[serde(default)]
 pub struct EntranceMemberChange {
     pub table: Option<String>,
+    pub system: Option<String>,
+    #[serde(rename = "use", alias = "use_kind")]
+    pub use_kind: Option<String>,
+    #[serde(alias = "category")]
     pub row: Option<String>,
     pub measurement: Option<String>,
+    #[serde(alias = "source")]
     pub note: Option<String>,
 }
 
@@ -719,11 +741,13 @@ pub fn pick_entrance_category(
             .find(|m| m.id.eq_ignore_ascii_case(mem_id))
     {
         for ch in &member.changes {
+            let sys_matches = ch.system.as_deref().is_none_or(|s| s == table.system);
+            let use_matches = ch.use_kind.as_deref().is_none_or(|u| u == table.use_kind);
             let row_matches = ch
                 .row
                 .as_deref()
                 .is_none_or(|rn| rn.eq_ignore_ascii_case(&row.name));
-            if row_matches {
+            if sys_matches && use_matches && row_matches {
                 if let Some(m) = &ch.measurement {
                     measurement = Some(m.clone());
                     changed_by = Some(member.id.clone());
@@ -1081,4 +1105,77 @@ fn eval_tiered_bands(total_kw: f64, bands: &[CommonBand]) -> f64 {
         }
     }
     acc
+}
+
+#[cfg(test)]
+mod schema_tests {
+    use super::*;
+    use crate::domain::codes::BuildingCode;
+
+    #[test]
+    fn celesc_deserializes_networks_entry_earthing_and_sums_all_loads() {
+        let code: BuildingCode =
+            serde_json::from_str(include_str!("../../../data/codes/electrical/celesc.json"))
+                .unwrap();
+        let std: UnitDemandStandard =
+            serde_json::from_value(code.sections["unit_demand"].clone()).unwrap();
+        let res = calculate_unit_demand(
+            &std,
+            &UnitDemandInput {
+                system: "220/440".to_owned(),
+                heaters_kw: vec![15.0],
+                stoves_kw: vec![10.0],
+                air_kva: vec![10.0],
+                ..Default::default()
+            },
+        );
+        assert!(
+            (res.installed_kw - 35.0).abs() < 1e-6,
+            "stoves and AC must be included in Celesc installed_kw, got {}",
+            res.installed_kw
+        );
+        assert!(res.cable_mm2.is_some(), "entry cable must deserialize");
+        assert!(
+            res.earthing_mm2.is_some(),
+            "earthing copper section must deserialize"
+        );
+        let res_380 = calculate_unit_demand(
+            &std,
+            &UnitDemandInput {
+                system: "220/380".to_owned(),
+                installed_kw_override: Some(35.0),
+                ..Default::default()
+            },
+        );
+        assert_ne!(
+            res.category, res_380.category,
+            "220/440 and 220/380 networks must select distinct Celesc tables"
+        );
+    }
+
+    #[test]
+    fn fecoergs_member_override_applies_only_to_matching_category() {
+        let code: BuildingCode =
+            serde_json::from_str(include_str!("../../../data/codes/electrical/fecoergs.json"))
+                .unwrap();
+        let util: EntranceUtility =
+            serde_json::from_value(code.sections["entrance"].clone()).unwrap();
+        let small = pick_entrance_category(
+            &util,
+            &EntrancePickInput {
+                system: "220/380".to_owned(),
+                use_kind: "individual".to_owned(),
+                member: Some("COPREL".to_owned()),
+                installed_kw: Some(5.0),
+                demand_kva: Some(5.0),
+                min_phases: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            small.changed_by, None,
+            "COPREL C18 override must not apply to small category {:?}",
+            small.category
+        );
+    }
 }
