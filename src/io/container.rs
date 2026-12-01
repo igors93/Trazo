@@ -26,6 +26,8 @@ const PIECE_BYTES: usize = 1 << 20;
 const MAX_PIECES: usize = 1 << 16;
 const MAX_ENTRIES: usize = 64;
 const MAX_DIRECTORY_BYTES: usize = MAX_ENTRIES * (46 + 3 * 65_535);
+const MAX_UNZIP_ENTRIES: usize = 4096;
+const MAX_UNZIP_DIRECTORY_BYTES: usize = 16 << 20;
 const MAX_THUMBNAIL_BYTES: u64 = 4 << 20;
 const LOCAL_SIG: &[u8; 4] = b"PK\x03\x04";
 const DAMAGED: &str = "O arquivo .trazo está corrompido (ZIP inválido).";
@@ -362,7 +364,7 @@ impl ZipEntry {
 /// Every file of a ZIP, stored or deflated, checked against its CRC: the
 /// office documents of T-18 (`.odt` templates, `.xlsx`, `.ods`).
 pub(crate) fn unzip(bytes: &[u8], max_inflated: u64) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let entries = parse_entries(bytes)?;
+    let entries = parse_entries_with_limit(bytes, MAX_UNZIP_ENTRIES, MAX_UNZIP_DIRECTORY_BYTES)?;
     let mut total = 0u64;
     let mut out = Vec::with_capacity(entries.len());
     for entry in entries {
@@ -397,11 +399,27 @@ fn read_u32(b: &[u8], at: usize) -> Option<u32> {
 }
 
 fn parse_entries(b: &[u8]) -> Result<Vec<ZipEntry>, String> {
-    parse_entries_reader(&mut Cursor::new(b))
+    parse_entries_with_limit(b, MAX_ENTRIES, MAX_DIRECTORY_BYTES)
+}
+
+fn parse_entries_with_limit(
+    b: &[u8],
+    max_entries: usize,
+    max_directory_bytes: usize,
+) -> Result<Vec<ZipEntry>, String> {
+    parse_entries_reader_with_limit(&mut Cursor::new(b), max_entries, max_directory_bytes)
 }
 
 /// Read only the ZIP tail and bounded central directory, even for multi-GB projects.
 fn parse_entries_reader(reader: &mut (impl Read + Seek)) -> Result<Vec<ZipEntry>, String> {
+    parse_entries_reader_with_limit(reader, MAX_ENTRIES, MAX_DIRECTORY_BYTES)
+}
+
+fn parse_entries_reader_with_limit(
+    reader: &mut (impl Read + Seek),
+    max_entries: usize,
+    max_directory_bytes: usize,
+) -> Result<Vec<ZipEntry>, String> {
     let damaged = || DAMAGED.to_owned();
     let len = reader.seek(SeekFrom::End(0)).map_err(|_| damaged())?;
     let tail_len = len.min(22 + 65_535) as usize;
@@ -423,8 +441,8 @@ fn parse_entries_reader(reader: &mut (impl Read + Seek)) -> Result<Vec<ZipEntry>
     if read_u16(&tail, end + 4) != Some(0)
         || read_u16(&tail, end + 6) != Some(0)
         || read_u16(&tail, end + 8) != Some(count)
-        || count > MAX_ENTRIES
-        || directory_len > MAX_DIRECTORY_BYTES
+        || count > max_entries
+        || directory_len > max_directory_bytes
         || offset + directory_len as u64 > len - tail_len as u64 + end as u64
     {
         return Err(damaged());

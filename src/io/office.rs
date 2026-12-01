@@ -386,7 +386,14 @@ pub fn fill_odt_template(
                     rest = "";
                     break;
                 };
-                let key = after[..end].trim();
+                let raw_key = &after[..end];
+                // A stray literal `{{` must not swallow XML tags or a later `{{key}}`.
+                if raw_key.contains('<') || raw_key.contains('>') || raw_key.contains("{{") {
+                    filled.push_str("{{");
+                    rest = after;
+                    continue;
+                }
+                let key = raw_key.trim();
                 match values.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
                     Some((_, value)) => filled.push_str(&xml(value)),
                     None => {
@@ -401,7 +408,7 @@ pub fn fill_odt_template(
             filled.push_str(rest);
             out.push((name, filled.into_bytes(), false));
         } else {
-            let stored = name == "mimetype";
+            let stored = name == "mimetype" || (data.is_empty() && name.ends_with('/'));
             out.push((name, data, stored));
         }
     }
@@ -496,5 +503,45 @@ mod tests {
         assert!(content.contains("Obra: Casa &amp; quintal · Cliente: Maria"));
         assert!(content.contains("<table:table-cell><text:p>Quarto</text:p>"));
         assert!(fill_odt_template(b"not a zip", &[]).is_err());
+    }
+
+    #[test]
+    fn odt_template_handles_more_than_64_entries_and_stray_braces() {
+        let mut owned: Vec<(String, Vec<u8>, bool)> = vec![
+            (
+                "mimetype".to_owned(),
+                b"application/vnd.oasis.opendocument.text".to_vec(),
+                true,
+            ),
+            (
+                "content.xml".to_owned(),
+                b"<text:p>Nota {{ solta</text:p><text:p>Obra: {{obra}}</text:p>".to_vec(),
+                false,
+            ),
+            ("Pictures/".to_owned(), Vec::new(), true),
+        ];
+        for i in 0..70 {
+            owned.push((format!("Pictures/img-{i}.bin"), vec![i as u8; 4], false));
+        }
+        let borrowed: Vec<(&str, Vec<u8>, bool)> = owned
+            .iter()
+            .map(|(n, d, s)| (n.as_str(), d.clone(), *s))
+            .collect();
+        let template = zip(&borrowed).unwrap();
+        let (filled, missing) =
+            fill_odt_template(&template, &[("obra".to_owned(), "Residência".to_owned())]).unwrap();
+        assert!(missing.is_empty(), "unexpected missing keys: {missing:?}");
+        let entries = crate::io::container::unzip(&filled, 1 << 20).unwrap();
+        assert_eq!(entries.len(), 73);
+        let content = String::from_utf8(
+            entries
+                .into_iter()
+                .find(|(n, _)| n == "content.xml")
+                .unwrap()
+                .1,
+        )
+        .unwrap();
+        assert!(content.contains("Nota {{ solta"));
+        assert!(content.contains("Obra: Residência"));
     }
 }
