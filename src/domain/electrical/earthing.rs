@@ -207,11 +207,12 @@ impl EarthingSettings {
 }
 
 /// Dwight's formula for one vertical cylindrical rod of length `L` (m) and
-/// diameter `d` (m) in homogeneous soil of resistivity `rho` (Ω·m).
+/// diameter `d` (m) (radius `a = d / 2`) in homogeneous soil of resistivity
+/// `rho` (Ω·m): `R = (ρ / 2πL) · (ln(4L / a) - 1)`.
 pub fn single_rod_resistance_ohm(rho_ohm_m: f64, length_m: f64, diameter_m: f64) -> f64 {
     let l = length_m.max(0.5);
-    let d = diameter_m.clamp(0.006, 0.10);
-    let factor = (4.0 * l / d).ln() - 1.0;
+    let radius = diameter_m.clamp(0.006, 0.10) * 0.5;
+    let factor = (4.0 * l / radius).ln() - 1.0;
     (rho_ohm_m.max(10.0) / (2.0 * std::f64::consts::PI * l)) * factor.max(1.0)
 }
 
@@ -1034,15 +1035,15 @@ mod tests {
     use super::*;
     use crate::domain::{codes::SiteClimate, fixtures::FixtureKind, samples::SampleProject};
 
-    /// Worked example 1 (Dwight's earthing formula):
-    /// ρ = 200 Ω·m, L = 2.40 m, d = 0.016 m (5/8"):
-    ///   ln(4 * 2.40 / 0.016) - 1 = ln(600) - 1 = 6.3969 - 1 = 5.3969
-    ///   R1 = 200 / (2 * π * 2.40) * 5.3969 = 13.2629 * 5.3969 = 71.58 Ω
-    ///   3 rods (K3 = 0.42): R3 = 30.06 Ω -> auto-sizes to 4 rods (K4 = 0.33 -> R4 = 23.62 Ω ≤ 25 Ω)!
+    /// Worked example 1 (Dwight's earthing formula, IEEE Std 142 / NBR 5410):
+    /// ρ = 200 Ω·m, L = 2.40 m, d = 0.016 m (5/8", radius a = 0.008 m):
+    ///   ln(4 * 2.40 / 0.008) - 1 = ln(1200) - 1 = 7.0901 - 1 = 6.0901
+    ///   R1 = 200 / (2 * π * 2.40) * 6.0901 = 13.2629 * 6.0901 = 80.77 Ω
+    ///   4 rods (K4 = 0.33): R4 = 26.65 Ω > 25 Ω -> auto-sizes to 5 rods (K5 = 0.28 -> R5 = 22.62 Ω ≤ 25 Ω)!
     #[test]
     fn worked_example_dwight_earthing_matches_hand_calculation_and_sizes_rods() {
         let r1 = single_rod_resistance_ohm(200.0, 2.40, 0.016);
-        assert!((r1 - 71.58).abs() < 0.2, "r1={r1}");
+        assert!((r1 - 80.77).abs() < 0.2, "r1={r1}");
 
         let mut project = SampleProject::CasaTerrea.build();
         project.electrical.earthing.soil_resistivity_ohm_m = 200.0;
@@ -1059,12 +1060,12 @@ mod tests {
             .unwrap();
 
         let report = project.earthing_and_spda_report();
-        assert_eq!(report.rod_count, 4);
-        assert!((report.array_resistance_ohm - r1 * 0.33).abs() < 0.1);
+        assert_eq!(report.rod_count, 5);
+        assert!((report.array_resistance_ohm - r1 * 0.28).abs() < 0.1);
         assert!(report.array_resistance_ohm <= 25.0);
         assert_eq!(report.earthing_light, Light::Green);
         assert!(report.bep_position.is_some());
-        assert_eq!(report.rods.len(), 4);
+        assert_eq!(report.rods.len(), 5);
         assert!(!project.earthing_plan_marks().is_empty());
     }
 

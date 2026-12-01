@@ -1544,7 +1544,7 @@ mod tests {
         let res = app.run_mcp_tool("projeto_eletrico", &json!({ "acao": "aterramento_spda" }));
         assert!(!res.is_error, "{}", res.text);
         let data = res.structured.unwrap();
-        assert_eq!(data["aterramento"]["numero_hastes"], 4);
+        assert_eq!(data["aterramento"]["numero_hastes"], 5);
         assert_eq!(data["spda"]["spda_exigido"], false);
         assert!(!data["aterramento"]["hastes"].as_array().unwrap().is_empty());
     }
