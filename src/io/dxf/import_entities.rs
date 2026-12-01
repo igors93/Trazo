@@ -457,6 +457,18 @@ pub(super) fn import_dimension(
     scale: f64,
     report: &mut DxfImportReport,
 ) {
+    // Low 3 bits of group 70 classify the DXF dimension subtype:
+    // 0 = rotated/horizontal/vertical linear, 1 = aligned, 2..=6 = angular/radial/ordinate.
+    let dim_type = slice
+        .iter()
+        .find(|p| p.code == 70)
+        .and_then(|p| p.value.trim().parse::<i32>().ok())
+        .map_or(1, |flags| flags & 7);
+    if dim_type > 1 {
+        report.skipped_entities += 1;
+        return;
+    }
+
     let (Some(x1), Some(y1), Some(x2), Some(y2)) = (
         find_f64(slice, 13),
         find_f64(slice, 23),
@@ -466,7 +478,17 @@ pub(super) fn import_dimension(
         return;
     };
     let a = from_dxf(x1, y1, scale);
-    let b = from_dxf(x2, y2, scale);
+    let raw_b = from_dxf(x2, y2, scale);
+    // For rotated/orthogonal linear dimensions (type 0), project the second
+    // anchor onto the measurement axis (group 50, degrees CCW in DXF Y-up).
+    let b = if dim_type == 0 {
+        let angle = find_f64(slice, 50).unwrap_or(0.0).to_radians();
+        let dir = Point::new(angle.cos(), -angle.sin());
+        let span = (raw_b.x - a.x) * dir.x + (raw_b.y - a.y) * dir.y;
+        Point::new(a.x + dir.x * span, a.y + dir.y * span)
+    } else {
+        raw_b
+    };
     if a.distance(b) < 0.02 {
         return;
     }

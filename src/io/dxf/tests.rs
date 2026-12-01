@@ -344,3 +344,41 @@ fn floor_conduits_use_dashed_linetype_and_structure_labels_scale_with_sheet() {
     let entities_100 = dxf_100.split("ENTITIES").nth(1).unwrap();
     assert!(entities_100.contains(" 40\n0.220000\n"));
 }
+
+#[test]
+fn dxf_handles_utf8_bom_linear_vs_angular_dimensions_and_multiline_overrides() {
+    use crate::domain::dimensions::{DimensionAnchor, DimensionKind};
+
+    let dxf = "\u{feff}  0\nSECTION\n  2\nHEADER\n  9\n$INSUNITS\n 70\n6\n  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n  0\nDIMENSION\n  8\nCOTAS\n 70\n0\n 50\n0.0\n 10\n4.0\n 20\n4.0\n 13\n0.0\n 23\n0.0\n 14\n4.0\n 24\n3.0\n  0\nDIMENSION\n  8\nCOTAS\n 70\n2\n 13\n0.0\n 23\n0.0\n 14\n4.0\n 24\n3.0\n  0\nENDSEC\n  0\nEOF\n";
+    let mut imported = Project::default();
+    let report = import_str(&mut imported, dxf).unwrap();
+    assert_eq!(report.dimensions, 1);
+    assert_eq!(report.skipped_entities, 1);
+    // Horizontal DIMLINEAR from (0,0) to (4,3) measures 4.0 m, not diagonal 5.0 m.
+    let DimensionKind::Aligned { a, b, .. } = imported.dimensions[0].kind else {
+        panic!("expected linear dimension");
+    };
+    let pa = a.resolve(&imported).unwrap();
+    let pb = b.resolve(&imported).unwrap();
+    assert!((pa.distance(pb) - 4.0).abs() < 1e-4);
+
+    // Multiline override text must not corrupt DXF export/re-import.
+    let mut project = Project::default();
+    let id = project
+        .add_dimension(DimensionKind::Aligned {
+            a: DimensionAnchor::from_point(Point::new(0.0, 0.0)),
+            b: DimensionAnchor::from_point(Point::new(4.0, 0.0)),
+            offset: 0.5,
+        })
+        .unwrap();
+    project
+        .dimensions
+        .iter_mut()
+        .find(|d| d.id == id)
+        .unwrap()
+        .override_text = Some("4,00\nconf.".to_owned());
+    let exported = to_dxf_string(&project);
+    let mut roundtrip = Project::default();
+    let rt_report = import_str(&mut roundtrip, &exported).unwrap();
+    assert_eq!(rt_report.dimensions, 1);
+}

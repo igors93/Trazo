@@ -17,6 +17,7 @@ pub(super) struct DxfPair<'a> {
 }
 
 pub(super) fn tokenize_dxf(content: &str) -> Result<Vec<DxfPair<'_>>, String> {
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
     let mut lines = content.lines();
     let mut pairs = Vec::new();
     while let Some(code_line) = lines.next() {

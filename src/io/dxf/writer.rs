@@ -12,7 +12,12 @@ use crate::domain::{geometry::Point, layers::Layer};
 use super::{Extents, linetype_to_dxf, rgb_to_aci, sanitize_layer_name, to_dxf};
 
 pub(super) fn write_pair(out: &mut String, code: i32, value: &str) {
-    let _ = writeln!(out, "{code:3}\n{value}");
+    if value.contains(['\r', '\n']) {
+        let sanitized = value.replace("\r\n", " ").replace(['\r', '\n'], " ");
+        let _ = writeln!(out, "{code:3}\n{sanitized}");
+    } else {
+        let _ = writeln!(out, "{code:3}\n{value}");
+    }
 }
 
 pub(super) fn write_f64(out: &mut String, code: i32, value: f64) {
