@@ -73,9 +73,13 @@ impl FloorPlanApp {
                 let dx = number(args, "dx")?.unwrap_or(0.0) as f32;
                 let dy = number(args, "dy")?.unwrap_or(1.0) as f32;
                 let dz = number(args, "dz")?.unwrap_or(0.0) as f32;
+                let raw_dir = Vec3::new(dx, dy, dz);
+                if raw_dir.length() <= 1e-6 {
+                    return Err("'dx', 'dy' e 'dz' não podem ser todos zero.".to_owned());
+                }
                 let ray = Ray3 {
                     origin: Vec3::new(ox, oy, oz),
-                    dir: Vec3::new(dx, dy, dz).normalized(),
+                    dir: raw_dir.normalized(),
                 };
                 match self
                     .view3d
@@ -111,9 +115,18 @@ impl FloorPlanApp {
                     .unwrap_or(600.0)
                     .clamp(120.0, 2048.0) as u32;
                 let scene = Scene3D::build(&self.project, self.view3d.filter);
-                let proj = match text(args, "projecao").as_deref() {
+                let proj = match text(args, "projecao")
+                    .map(|p| p.to_lowercase())
+                    .as_deref()
+                {
                     Some("axonometrica" | "axonométrica" | "orto") => Projection3D::Axonometric,
-                    _ => self.view3d.camera.projection,
+                    Some("perspectiva" | "persp") => Projection3D::default(),
+                    Some(other) => {
+                        return Err(format!(
+                            "'projecao' inválida ('{other}'): use 'perspectiva' ou 'axonometrica'."
+                        ));
+                    }
+                    None => self.view3d.camera.projection,
                 };
                 let cam = Camera3D::fit_bounds(scene.bounds, proj);
                 let buf = rasterize(
@@ -163,8 +176,18 @@ impl FloorPlanApp {
                 let ty = number(args, "alvo_y")?.unwrap_or(-self.view3d.camera.target.y as f64);
                 let tz = number(args, "alvo_z")?.unwrap_or(1.50);
                 let focal = number(args, "distancia_focal_mm")?.unwrap_or(35.0) as f32;
-                let ortho = text(args, "projecao")
-                    .is_some_and(|p| p.eq_ignore_ascii_case("axonometrica"));
+                let ortho = match text(args, "projecao")
+                    .map(|p| p.to_lowercase())
+                    .as_deref()
+                {
+                    Some("axonometrica" | "axonométrica" | "orto") => true,
+                    Some("perspectiva" | "persp") | None => false,
+                    Some(other) => {
+                        return Err(format!(
+                            "'projecao' inválida ('{other}'): use 'perspectiva' ou 'axonometrica'."
+                        ));
+                    }
+                };
                 let sheet = text(args, "prancha_ref");
                 let style = self.view3d.style;
                 self.apply_change(None, |project| {
@@ -272,27 +295,35 @@ impl FloorPlanApp {
             }
             "section_box" => {
                 self.sync_3d_scene();
+                let mut sb = self.view3d.section_box;
                 if let Some(en) = args.get("ativo").and_then(Value::as_bool) {
-                    self.view3d.section_box.enabled = en;
+                    sb.enabled = en;
                 }
                 if let Some(v) = number(args, "min_x")?.filter(|v| v.is_finite()) {
-                    self.view3d.section_box.min.x = v as f32;
+                    sb.min.x = v as f32;
                 }
                 if let Some(v) = number(args, "max_x")?.filter(|v| v.is_finite()) {
-                    self.view3d.section_box.max.x = v as f32;
+                    sb.max.x = v as f32;
                 }
                 if let Some(v) = number(args, "min_y")?.filter(|v| v.is_finite()) {
-                    self.view3d.section_box.min.y = v as f32;
+                    sb.min.y = v as f32;
                 }
                 if let Some(v) = number(args, "max_y")?.filter(|v| v.is_finite()) {
-                    self.view3d.section_box.max.y = v as f32;
+                    sb.max.y = v as f32;
                 }
                 if let Some(v) = number(args, "min_z")?.filter(|v| v.is_finite()) {
-                    self.view3d.section_box.min.z = v as f32;
+                    sb.min.z = v as f32;
                 }
                 if let Some(v) = number(args, "max_z")?.filter(|v| v.is_finite()) {
-                    self.view3d.section_box.max.z = v as f32;
+                    sb.max.z = v as f32;
                 }
+                if sb.min.x >= sb.max.x || sb.min.y >= sb.max.y || sb.min.z >= sb.max.z {
+                    return Err(
+                        "Section Box inválido: 'min_x < max_x', 'min_y < max_y' e 'min_z < max_z' são obrigatórios."
+                            .to_owned(),
+                    );
+                }
+                self.view3d.section_box = sb;
                 let caps = crate::domain::view3d::caps::build_section_box_caps(
                     &self.view3d.scene,
                     self.view3d.section_box,
@@ -313,12 +344,35 @@ impl FloorPlanApp {
             }
             "pintar_face" => {
                 let wall_id = super::element_id(args, "parede_id")?;
-                let plane_id = number(args, "plane_id")?.unwrap_or(100.0) as u32;
+                let wall_exists = self.project.walls.iter().any(|w| w.id == wall_id)
+                    || self
+                        .project
+                        .floors
+                        .levels
+                        .iter()
+                        .filter(|lvl| Some(lvl.id) != self.project.floors.active_floor_id)
+                        .any(|lvl| lvl.data.walls.iter().any(|w| w.id == wall_id));
+                if !wall_exists {
+                    return Err(format!("Parede {wall_id} não encontrada no projeto."));
+                }
+                let plane_id = match super::optional_count(args, "plane_id")? {
+                    Some(v) => u32::try_from(v)
+                        .map_err(|_| "'plane_id' excede o limite suportado (u32).".to_owned())?,
+                    None => 100,
+                };
                 let tex_raw = text(args, "textura").unwrap_or_else(|| "tijolo".to_owned());
                 let tex = crate::domain::view3d::textures::TextureKind::parse(&tex_raw)
-                    .unwrap_or(crate::domain::view3d::textures::TextureKind::Brick);
+                    .ok_or_else(|| {
+                        format!(
+                            "'textura' inválida ('{tex_raw}'): use lisa, tijolo, bloco, madeira, telha, concreto, piso ou imagem."
+                        )
+                    })?;
                 let name = text(args, "nome").unwrap_or_else(|| tex.label().to_owned());
-                let tile_m = number(args, "escala_m")?.unwrap_or(0.40) as f32;
+                let tile_raw = number(args, "escala_m")?.unwrap_or(0.40);
+                if tile_raw <= 0.0 {
+                    return Err("'escala_m' deve ser maior que zero.".to_owned());
+                }
+                let tile_m = (tile_raw as f32).clamp(0.05, 20.0);
                 let spec = crate::domain::view3d::textures::MaterialPaintSpec {
                     name: name.clone(),
                     texture: tex,
@@ -326,7 +380,7 @@ impl FloorPlanApp {
                     tile_size_m: tile_m,
                     image_base64: None,
                 };
-                self.apply_change(None, |project| {
+                let result = self.apply_change(None, |project| {
                     project.paint_face_3d(
                         crate::domain::element::Element::Wall(wall_id),
                         plane_id,
@@ -335,10 +389,56 @@ impl FloorPlanApp {
                     Ok(super::Change::new(format!(
                         "Face {plane_id} da parede {wall_id} pintada com '{name}'."
                     )))
-                })
+                });
+                if result.is_ok() {
+                    self.view3d.invalidate_scene();
+                }
+                result
             }
             "navegacao" => {
                 self.sync_3d_scene();
+                let spd = number(args, "velocidade_mps")?;
+                let align_dir = if let Some(axis_raw) = text(args, "alinhar_eixo") {
+                    let dir = match axis_raw.trim().to_uppercase().as_str() {
+                        "+X" | "X" | "LESTE" => Vec3::new(1.0, 0.0, 0.0),
+                        "-X" | "OESTE" => Vec3::new(-1.0, 0.0, 0.0),
+                        "+Y" | "Y" | "NORTE" => Vec3::Y,
+                        "-Y" | "SUL" => Vec3::new(0.0, -1.0, 0.0),
+                        "+Z" | "Z" | "TOPO" => Vec3::Z,
+                        "-Z" | "BASE" => Vec3::new(0.0, 0.0, -1.0),
+                        "ISO" | "ISOMETRICA" | "ISOMÉTRICA" => {
+                            Vec3::new(0.62, -0.62, 0.48).normalized()
+                        }
+                        _ => {
+                            return Err(format!(
+                                "'alinhar_eixo' inválido ('{axis_raw}'): use +X, -X, +Y, -Y, +Z, -Z ou ISO."
+                            ));
+                        }
+                    };
+                    Some(dir)
+                } else {
+                    None
+                };
+                enum WorkPlaneCmd {
+                    Set(crate::domain::view3d::WorkPlaneAxis),
+                    Hide,
+                }
+                let wp_cmd = if let Some(wp_raw) = text(args, "plano_trabalho") {
+                    let cmd = match wp_raw.trim().to_uppercase().as_str() {
+                        "XY" => WorkPlaneCmd::Set(crate::domain::view3d::WorkPlaneAxis::XY),
+                        "XZ" => WorkPlaneCmd::Set(crate::domain::view3d::WorkPlaneAxis::XZ),
+                        "YZ" => WorkPlaneCmd::Set(crate::domain::view3d::WorkPlaneAxis::YZ),
+                        "OCULTAR" | "OFF" => WorkPlaneCmd::Hide,
+                        _ => {
+                            return Err(format!(
+                                "'plano_trabalho' inválido ('{wp_raw}'): use XY, XZ, YZ ou OCULTAR."
+                            ));
+                        }
+                    };
+                    Some(cmd)
+                } else {
+                    None
+                };
                 if let Some(v) = args.get("vinculado_3d").and_then(Value::as_bool) {
                     self.view3d.linked_split = v;
                     if v {
@@ -350,47 +450,30 @@ impl FloorPlanApp {
                 {
                     self.view3d.fly.toggle(&mut self.view3d.camera);
                 }
-                if let Some(spd) = number(args, "velocidade_mps")? {
+                if let Some(spd) = spd {
                     self.view3d.fly.speed_mps = (spd as f32).clamp(0.5, 20.0);
                 }
-                if let Some(axis_raw) = text(args, "alinhar_eixo") {
-                    let dir = match axis_raw.trim().to_uppercase().as_str() {
-                        "+X" | "X" | "LESTE" => Some(Vec3::new(1.0, 0.0, 0.0)),
-                        "-X" | "OESTE" => Some(Vec3::new(-1.0, 0.0, 0.0)),
-                        "+Y" | "Y" | "NORTE" => Some(Vec3::Y),
-                        "-Y" | "SUL" => Some(Vec3::new(0.0, -1.0, 0.0)),
-                        "+Z" | "Z" | "TOPO" => Some(Vec3::Z),
-                        "-Z" | "BASE" => Some(Vec3::new(0.0, 0.0, -1.0)),
-                        "ISO" | "ISOMETRICA" => Some(Vec3::new(0.62, -0.62, 0.48).normalized()),
-                        _ => None,
-                    };
-                    if let Some(dir) = dir {
-                        crate::app::view3d::triad::apply_triad_action(
-                            crate::app::view3d::triad::TriadAction::SnapView(dir),
-                            &mut self.view3d.camera,
-                            &mut self.view3d.work_plane,
-                            self.view3d.scene.bounds,
-                        );
-                    }
+                if let Some(dir) = align_dir {
+                    crate::app::view3d::triad::apply_triad_action(
+                        crate::app::view3d::triad::TriadAction::SnapView(dir),
+                        &mut self.view3d.camera,
+                        &mut self.view3d.work_plane,
+                        self.view3d.scene.bounds,
+                    );
                 }
-                if let Some(wp_raw) = text(args, "plano_trabalho") {
-                    let wp = match wp_raw.trim().to_uppercase().as_str() {
-                        "XY" => Some(crate::domain::view3d::WorkPlaneAxis::XY),
-                        "XZ" => Some(crate::domain::view3d::WorkPlaneAxis::XZ),
-                        "YZ" => Some(crate::domain::view3d::WorkPlaneAxis::YZ),
-                        "OCULTAR" | "OFF" => {
-                            self.view3d.work_plane.visible = false;
-                            None
+                if let Some(cmd) = wp_cmd {
+                    match cmd {
+                        WorkPlaneCmd::Set(axis) => {
+                            crate::app::view3d::triad::apply_triad_action(
+                                crate::app::view3d::triad::TriadAction::SetWorkPlane(axis),
+                                &mut self.view3d.camera,
+                                &mut self.view3d.work_plane,
+                                self.view3d.scene.bounds,
+                            );
                         }
-                        _ => None,
-                    };
-                    if let Some(axis) = wp {
-                        crate::app::view3d::triad::apply_triad_action(
-                            crate::app::view3d::triad::TriadAction::SetWorkPlane(axis),
-                            &mut self.view3d.camera,
-                            &mut self.view3d.work_plane,
-                            self.view3d.scene.bounds,
-                        );
+                        WorkPlaneCmd::Hide => {
+                            self.view3d.work_plane.visible = false;
+                        }
                     }
                 }
                 Ok(ToolOutput::ok(format!(
@@ -554,6 +637,121 @@ mod tests {
         app.run_key_command("voo_3d");
         assert!(!app.view3d.fly.active);
         app.run_key_command("vista_3d_vinculada");
+        assert!(!app.view3d.linked_split);
+    }
+
+    #[test]
+    fn mcp_vista_3d_validates_inputs_and_accepts_large_plane_ids() {
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        app.project = SampleProject::CasaTerrea.build();
+        let wall_id = app.project.walls[0].id;
+
+        // Plane IDs for high wall IDs (> 155) and GPU instances (>= 1_000_000) must not hit
+        // the +/- 10_000 metre coordinate cap.
+        app.tool_view_3d(&json!({
+            "acao": "pintar_face",
+            "parede_id": wall_id,
+            "plane_id": 1_000_042,
+            "textura": "concreto",
+            "escala_m": 0.01
+        }))
+        .unwrap();
+        let paint = app
+            .project
+            .views
+            .face_paints
+            .iter()
+            .find(|p| p.key.plane_id == 1_000_042)
+            .expect("face paint with large plane_id should be stored");
+        assert!((paint.material.tile_size_m - 0.05).abs() < 1e-6);
+
+        // Non-existent wall, unknown texture, and non-positive scale must error.
+        assert!(
+            app.tool_view_3d(&json!({
+                "acao": "pintar_face",
+                "parede_id": 999_999,
+                "plane_id": 100
+            }))
+            .is_err()
+        );
+        assert!(
+            app.tool_view_3d(&json!({
+                "acao": "pintar_face",
+                "parede_id": wall_id,
+                "plane_id": 100,
+                "textura": "marmore_inexistente"
+            }))
+            .is_err()
+        );
+        assert!(
+            app.tool_view_3d(&json!({
+                "acao": "pintar_face",
+                "parede_id": wall_id,
+                "plane_id": 100,
+                "escala_m": 0.0
+            }))
+            .is_err()
+        );
+
+        // Inverted section box must be rejected without corrupting prior state.
+        app.sync_3d_scene();
+        let prev_sb = app.view3d.section_box;
+        assert!(
+            app.tool_view_3d(&json!({
+                "acao": "section_box",
+                "ativo": true,
+                "min_x": 10.0,
+                "max_x": 5.0
+            }))
+            .is_err()
+        );
+        assert_eq!(app.view3d.section_box, prev_sb);
+
+        // Zero direction vector in selecionar_raio must be rejected.
+        assert!(
+            app.tool_view_3d(&json!({
+                "acao": "selecionar_raio",
+                "dx": 0.0,
+                "dy": 0.0,
+                "dz": 0.0
+            }))
+            .is_err()
+        );
+
+        // Accented and shorthand orthographic projections in salvar_camera.
+        app.tool_view_3d(&json!({
+            "acao": "salvar_camera",
+            "nome": "Orto Acento",
+            "projecao": "axonométrica"
+        }))
+        .unwrap();
+        app.tool_view_3d(&json!({
+            "acao": "salvar_camera",
+            "nome": "Orto Curta",
+            "projecao": "orto"
+        }))
+        .unwrap();
+        assert!(app.project.views.cameras_3d.iter().all(|c| c.orthographic));
+
+        // Invalid navigation options must error without mutating linked_split.
+        assert!(!app.view3d.linked_split);
+        assert!(
+            app.tool_view_3d(&json!({
+                "acao": "navegacao",
+                "vinculado_3d": true,
+                "alinhar_eixo": "INVALIDO"
+            }))
+            .is_err()
+        );
+        assert!(!app.view3d.linked_split);
+        assert!(
+            app.tool_view_3d(&json!({
+                "acao": "navegacao",
+                "vinculado_3d": true,
+                "plano_trabalho": "WW"
+            }))
+            .is_err()
+        );
         assert!(!app.view3d.linked_split);
     }
 }

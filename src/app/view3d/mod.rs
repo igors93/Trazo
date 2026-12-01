@@ -99,6 +99,11 @@ impl View3DState {
         self.gpu = Some(gpu::Gpu3DPipeline::from_render_state(state));
     }
 
+    pub(crate) fn invalidate_scene(&mut self) {
+        self.last_project_fp = 0;
+        self.last_render_key = 0;
+    }
+
     pub(crate) fn fit_camera(&mut self) {
         self.camera = Camera3D::fit_bounds(self.scene.bounds, self.camera.projection);
         self.section_box = SectionBox3D::from_bounds(self.scene.bounds);
