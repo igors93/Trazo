@@ -68,6 +68,11 @@ fn shade_surface(in: SurfOut) -> vec4<f32> {
     } else if in.material_id == 4u {
         let wave = sin(in.uv.x * 24.0) * 0.5 + 0.5;
         base = base * (0.88 + 0.18 * wave);
+    } else if in.material_id == 5u {
+        let seam_x = step(0.97, fract(in.uv.x * 0.83));
+        let seam_y = step(0.97, fract(in.uv.y * 0.83));
+        let grain = sin(in.uv.x * 17.0 + in.uv.y * 13.0) * 0.03;
+        base = mix(base * (1.0 + grain), base * 0.86, clamp(seam_x + seam_y, 0.0, 1.0) * 0.35);
     }
 
     let style = u_scene.flags.x;
@@ -89,7 +94,11 @@ fn check_section_box(world_pos: vec3<f32>) -> bool {
     if u_scene.clip_min.w < 0.5 {
         return true;
     }
-    return all(world_pos >= u_scene.clip_min.xyz) && all(world_pos <= u_scene.clip_max.xyz);
+    // Small epsilon prevents interpolation drift from discarding cut-cap quads
+    // that sit exactly on the section-box boundary planes.
+    let eps = vec3<f32>(1.5e-3);
+    return all(world_pos >= u_scene.clip_min.xyz - eps)
+        && all(world_pos <= u_scene.clip_max.xyz + eps);
 }
 
 @vertex
@@ -201,10 +210,17 @@ fn fs_composite_post(in: PostOut) -> @location(0) vec4<f32> {
     var col = textureLoad(t_color, c_px, 0);
     let g0 = textureLoad(t_gbuf, c_px, 0);
 
-    // Background sky-to-paper gradient where nothing was rasterized.
-    if g0.r < 0.5 && col.a < 0.05 {
+    // Background sky-to-paper gradient where no opaque surface was rasterized.
+    // Translucent glass or line overlays drawn onto transparent black already
+    // store premultiplied `src.rgb * src.a`, so composite them over the sky.
+    if g0.r < 0.5 {
         let sky = mix(vec3<f32>(0.91, 0.94, 0.98), vec3<f32>(0.99, 0.995, 1.0), uv.y);
-        let out_rgb = select(sky, linear_from_srgb(sky), u_scene.flags.w == 1u);
+        let comp = select(
+            clamp(col.rgb + sky * (1.0 - col.a), vec3<f32>(0.0), vec3<f32>(1.0)),
+            sky,
+            col.a < 0.004,
+        );
+        let out_rgb = select(comp, linear_from_srgb(comp), u_scene.flags.w == 1u);
         return vec4<f32>(out_rgb, 1.0);
     }
 

@@ -648,8 +648,13 @@ impl FloorPlanApp {
         }
 
         let ppp = ui.ctx().pixels_per_point();
-        let px_w = (rect.width() * ppp).round().clamp(64.0, 2048.0) as u32;
-        let px_h = (rect.height() * ppp).round().clamp(64.0, 2048.0) as u32;
+        let raw_w = (rect.width() * ppp).max(64.0);
+        let raw_h = (rect.height() * ppp).max(64.0);
+        // Scale uniformly when clamping to 2048 px so ultrawide/4K HiDPI
+        // viewports keep exact aspect ratio and BVH picking alignment.
+        let downscale = (2048.0 / raw_w.max(raw_h)).min(1.0);
+        let px_w = (raw_w * downscale).round().clamp(64.0, 2048.0) as u32;
+        let px_h = (raw_h * downscale).round().clamp(64.0, 2048.0) as u32;
 
         let used_gpu = if !self.view3d.force_cpu
             && let Some(gpu_pipe) = self.view3d.gpu.as_ref().map(Arc::clone)
@@ -674,12 +679,13 @@ impl FloorPlanApp {
 
         if !used_gpu {
             // Graceful CPU reference fallback (progressive budget when dragging).
-            let render_w = (rect.width() as u32).clamp(160, 720);
-            let render_h = (rect.height() as u32).clamp(120, 480);
-            let key = self.view3d_render_key(render_w, render_h);
+            let cpu_scale = (720.0 / rect.width().max(rect.height()).max(1.0)).min(1.0);
+            let render_w = (rect.width() * cpu_scale).round().clamp(160.0, 720.0) as u32;
+            let render_h = (rect.height() * cpu_scale).round().clamp(120.0, 720.0) as u32;
+            let dragging = response.dragged();
+            let key = self.view3d_render_key(render_w, render_h, dragging);
             if self.view3d.last_render_key != key || self.view3d.cpu_texture.is_none() {
                 self.view3d.last_render_key = key;
-                let dragging = response.dragged();
                 let buf = rasterize(
                     &self.view3d.scene,
                     &self.view3d.camera,
@@ -835,18 +841,30 @@ impl FloorPlanApp {
         );
     }
 
-    fn view3d_render_key(&self, w: u32, h: u32) -> u64 {
+    fn view3d_render_key(&self, w: u32, h: u32, dragging: bool) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.view3d.scene.revision.hash(&mut hasher);
         w.hash(&mut hasher);
         h.hash(&mut hasher);
+        dragging.hash(&mut hasher);
         self.view3d.camera.eye.x.to_bits().hash(&mut hasher);
         self.view3d.camera.eye.y.to_bits().hash(&mut hasher);
         self.view3d.camera.eye.z.to_bits().hash(&mut hasher);
         self.view3d.camera.target.x.to_bits().hash(&mut hasher);
         self.view3d.camera.target.y.to_bits().hash(&mut hasher);
         self.view3d.camera.target.z.to_bits().hash(&mut hasher);
+        match self.view3d.camera.projection {
+            Projection3D::Axonometric => 0u8.hash(&mut hasher),
+            Projection3D::Perspective {
+                fov_deg,
+                focal_length_mm,
+            } => {
+                1u8.hash(&mut hasher);
+                fov_deg.to_bits().hash(&mut hasher);
+                focal_length_mm.to_bits().hash(&mut hasher);
+            }
+        }
         self.view3d
             .camera
             .ortho_half_height
@@ -862,7 +880,39 @@ impl FloorPlanApp {
         self.view3d.section_box.max.y.to_bits().hash(&mut hasher);
         self.view3d.section_box.min.z.to_bits().hash(&mut hasher);
         self.view3d.section_box.max.z.to_bits().hash(&mut hasher);
+        self.view3d.work_plane.visible.hash(&mut hasher);
+        (self.view3d.work_plane.axis as u8).hash(&mut hasher);
+        self.view3d.work_plane.offset_m.to_bits().hash(&mut hasher);
+        self.view3d.work_plane.spacing_m.to_bits().hash(&mut hasher);
         self.selection.hash(&mut hasher);
         hasher.finish()
+    }
+}
+
+#[cfg(test)]
+mod render_key_tests {
+    use super::*;
+
+    #[test]
+    fn cpu_render_key_changes_on_projection_work_plane_and_drag_release() {
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        let k0 = app.view3d_render_key(640, 480, false);
+        let k_drag = app.view3d_render_key(640, 480, true);
+        assert_ne!(
+            k0, k_drag,
+            "releasing drag must invalidate progressive cache"
+        );
+
+        app.view3d.camera.projection = Projection3D::Axonometric;
+        let k_ortho = app.view3d_render_key(640, 480, false);
+        assert_ne!(k0, k_ortho, "switching projection must invalidate cache");
+
+        app.view3d.camera.projection = Projection3D::from_focal_mm(50.0);
+        let k_lens = app.view3d_render_key(640, 480, false);
+        assert_ne!(k0, k_lens, "changing focal length must invalidate cache");
+
+        app.view3d.work_plane.visible = !app.view3d.work_plane.visible;
+        let k_wp = app.view3d_render_key(640, 480, false);
+        assert_ne!(k_lens, k_wp, "toggling work plane must invalidate cache");
     }
 }
