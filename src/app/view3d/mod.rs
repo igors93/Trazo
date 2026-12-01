@@ -106,9 +106,7 @@ impl View3DState {
     }
 
     pub(crate) fn pan_by(&mut self, dx: f32, dy: f32) {
-        let fwd = self.camera.target.sub(self.camera.eye).normalized();
-        let right = fwd.cross(Vec3::Z).normalized();
-        let up = right.cross(fwd).normalized();
+        let (_, right, up) = self.camera.basis();
         let dist = self.camera.eye.sub(self.camera.target).length().max(1.0);
         let scale = dist * 0.0018;
         let shift = right.scale(-dx * scale).add(up.scale(dy * scale));

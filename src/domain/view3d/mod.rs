@@ -456,19 +456,29 @@ impl Camera3D {
         }
     }
 
+    /// Orthonormal camera basis `(forward, right, up)`, handling `+Z`/`-Z`
+    /// top and bottom views cleanly without gimbal-lock degeneracy.
+    pub fn basis(&self) -> (Vec3, Vec3, Vec3) {
+        let fwd = self.target.sub(self.eye).normalized();
+        let right = fwd.cross(self.safe_up()).normalized();
+        let up = right.cross(fwd).normalized();
+        (fwd, right, up)
+    }
+
     /// Generates a world-space picking ray for normalized device coordinates
     /// `ndc_x in [-1, 1]` (left→right), `ndc_y in [-1, 1]` (bottom→top).
     pub fn ray_for_ndc(&self, ndc_x: f32, ndc_y: f32, aspect: f32) -> Ray3 {
         let aspect = aspect.max(0.1);
-        let fwd = self.target.sub(self.eye).normalized();
-        let right = fwd.cross(self.safe_up()).normalized();
-        let up = right.cross(fwd).normalized();
+        let (fwd, right, up) = self.basis();
         match self.projection {
             Projection3D::Axonometric => {
                 let hh = self.ortho_half_height.max(0.5);
                 let hw = hh * aspect;
+                // Match `Mat4::orthographic(..., -self.far * 0.5, self.far)` so
+                // visible orthographic geometry behind `self.eye` is pickable.
                 let origin = self
                     .eye
+                    .sub(fwd.scale(self.far * 0.5))
                     .add(right.scale(ndc_x * hw))
                     .add(up.scale(ndc_y * hh));
                 Ray3 { origin, dir: fwd }

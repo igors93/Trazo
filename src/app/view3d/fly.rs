@@ -106,8 +106,13 @@ impl FlyModeState {
             moved = true;
         }
 
-        // WASD / QE translation.
-        let right = dir.cross(Vec3::Z).normalized();
+        // WASD / QE translation (safe fallback when looking straight along ±Z).
+        let raw_right = dir.cross(Vec3::Z);
+        let right = if raw_right.length() > 1e-3 {
+            raw_right.normalized()
+        } else {
+            dir.cross(Vec3::Y).normalized()
+        };
         let move_vec = dir
             .scale(input.forward)
             .add(right.scale(input.right))

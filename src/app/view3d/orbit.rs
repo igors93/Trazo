@@ -76,22 +76,21 @@ pub(crate) fn orbit_around_pivot(camera: &mut Camera3D, pivot: Vec3, dx: f32, dy
     let rel_tgt = rotate_around_axis(camera.target.sub(pivot), Vec3::Z, yaw_delta);
 
     // 2. Compute current view elevation and clamp pitch delta to [-1.46, 1.46] rad.
+    // Fall back to `Vec3::Y` when viewing straight along ±Z so Top/Bottom views
+    // never gimbal-lock (`Vec3::normalized()` would otherwise map zero to `Vec3::Z`).
     let fwd = rel_tgt.sub(rel_eye).normalized();
     let cur_pitch = fwd.z.atan2(fwd.x.hypot(fwd.y));
     let next_pitch = (cur_pitch + raw_pitch_delta).clamp(-1.46, 1.46);
     let pitch_delta = next_pitch - cur_pitch;
-    let right = fwd.cross(Vec3::Z).normalized();
+    let raw_right = fwd.cross(Vec3::Z);
+    let right = if raw_right.length() > 1e-3 {
+        raw_right.normalized()
+    } else {
+        fwd.cross(Vec3::Y).normalized()
+    };
 
-    let rel_eye = if right.length() > 1e-4 {
-        rotate_around_axis(rel_eye, right, pitch_delta)
-    } else {
-        rel_eye
-    };
-    let rel_tgt = if right.length() > 1e-4 {
-        rotate_around_axis(rel_tgt, right, pitch_delta)
-    } else {
-        rel_tgt
-    };
+    let rel_eye = rotate_around_axis(rel_eye, right, pitch_delta);
+    let rel_tgt = rotate_around_axis(rel_tgt, right, pitch_delta);
 
     camera.eye = pivot.add(rel_eye);
     camera.target = pivot.add(rel_tgt);
@@ -242,5 +241,29 @@ mod tests {
         orbit_around_pivot(&mut cam, pivot, 30.0, -10.0);
         assert_ne!(cam.eye, before_eye);
         assert!((cam.eye.sub(cam.target).length() - before_dist).abs() < 1e-3);
+    }
+
+    #[test]
+    fn orbit_and_camera_basis_do_not_gimbal_lock_in_top_and_bottom_views() {
+        for z in [12.0_f32, -12.0_f32] {
+            let origin = Vec3::new(0.0, 0.0, 0.0);
+            let mut cam = Camera3D {
+                eye: Vec3::new(0.0, 0.0, z),
+                target: origin,
+                ..Default::default()
+            };
+            let (_, right, up) = cam.basis();
+            // Horizontal basis in Top/Bottom view must stay in the XY plane, never Vec3::Z.
+            assert!(right.z.abs() < 1e-4, "right={right:?}");
+            assert!(up.z.abs() < 1e-4, "up={up:?}");
+
+            orbit_around_pivot(&mut cam, origin, 20.0, 15.0);
+            assert!(
+                cam.eye.x.hypot(cam.eye.y) > 0.5,
+                "camera stayed gimbal-locked at z={z}: eye={:?}",
+                cam.eye
+            );
+            assert!((cam.eye.length() - 12.0).abs() < 1e-2);
+        }
     }
 }

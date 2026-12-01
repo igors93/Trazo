@@ -5,7 +5,7 @@
 //! VID `0x256F`) is attached on Windows, and compiles cleanly as a safe no-op
 //! on Linux/macOS or when no SpaceMouse is connected.
 
-use crate::domain::view3d::{Camera3D, Vec3};
+use crate::domain::view3d::Camera3D;
 
 /// 3Dconnexion / Logitech USB Vendor IDs.
 #[cfg(windows)]
@@ -79,9 +79,7 @@ pub(crate) fn apply_spacemouse(camera: &mut Camera3D, sample: SpaceMouseSample, 
     let dt = dt_secs.clamp(0.001, 0.1);
     let offset = camera.eye.sub(camera.target);
     let dist = offset.length().max(1.0);
-    let fwd = camera.target.sub(camera.eye).normalized();
-    let right = fwd.cross(Vec3::Z).normalized();
-    let up = right.cross(fwd).normalized();
+    let (fwd, right, up) = camera.basis();
 
     let move_speed = dist * 0.65 * dt;
     let shift = right
