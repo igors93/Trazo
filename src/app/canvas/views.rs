@@ -96,4 +96,40 @@ pub(super) fn paint_views(painter: &Painter, view: ViewTransform, project: &Proj
             theme::WARNING,
         );
     }
+
+    // Saved 3D camera icons & viewing frustum cones on the 2D plan (T-34).
+    for cam in &project.views.cameras_3d {
+        let eye = view.to_screen(cam.eye_plan);
+        let target = view.to_screen(cam.target_plan);
+        let dir = (target - eye).normalized();
+        let cone_len = (target - eye).length().clamp(26.0, 90.0);
+        let half_fov = (12.0 / cam.focal_length_mm.clamp(14.0, 150.0)).atan();
+        let (s, c) = half_fov.sin_cos();
+        let left_ray = egui::vec2(dir.x * c - dir.y * s, dir.x * s + dir.y * c) * cone_len;
+        let right_ray = egui::vec2(dir.x * c + dir.y * s, -dir.x * s + dir.y * c) * cone_len;
+        let cone_col = theme::ACCENT;
+        let cone_fill = egui::Color32::from_rgba_unmultiplied(33, 107, 214, 28);
+        painter.add(Shape::convex_polygon(
+            vec![eye, eye + left_ray, eye + right_ray],
+            cone_fill,
+            Stroke::NONE,
+        ));
+        painter.line_segment([eye, eye + left_ray], Stroke::new(1.1, cone_col));
+        painter.line_segment([eye, eye + right_ray], Stroke::new(1.1, cone_col));
+        painter.extend(Shape::dashed_line(
+            &[eye, target],
+            Stroke::new(0.9, cone_col),
+            4.0,
+            3.0,
+        ));
+        painter.circle(eye, 5.5, theme::PANEL, Stroke::new(1.6, cone_col));
+        painter.circle_filled(eye, 2.2, cone_col);
+        painter.text(
+            eye + egui::vec2(0.0, -13.0),
+            egui::Align2::CENTER_CENTER,
+            &cam.name,
+            theme::strong(10.0),
+            theme::ACCENT_TEXT,
+        );
+    }
 }

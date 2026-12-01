@@ -198,7 +198,17 @@ pub fn rasterize(scene: &Scene3D, camera: &Camera3D, opts: RasterOptions) -> Ras
             let base = if is_selected {
                 [0.16, 0.48, 0.90, 1.0]
             } else {
-                v0.color
+                let u_mid = (v0.uv[0] + v1.uv[0] + v2.uv[0]) / 3.0;
+                let v_mid = (v0.uv[1] + v1.uv[1] + v2.uv[1]) / 3.0;
+                let tex_kind = match v0.material_id {
+                    1 => super::textures::TextureKind::Brick,
+                    2 => super::textures::TextureKind::Wood,
+                    3 => super::textures::TextureKind::FloorTile,
+                    4 => super::textures::TextureKind::CeramicTile,
+                    5 => super::textures::TextureKind::Concrete,
+                    _ => super::textures::TextureKind::Flat,
+                };
+                super::textures::sample_procedural_texture(tex_kind, u_mid, v_mid, v0.color, 0.50)
             };
             let lit = shade_color(base, n, sun, opts.style);
             raster_triangle(
@@ -270,6 +280,33 @@ pub fn rasterize(scene: &Scene3D, camera: &Camera3D, opts: RasterOptions) -> Ras
         }
     }
 
+    // Section Box hatched caps (T-34).
+    let section_caps = super::caps::build_section_box_caps(scene, opts.section_box);
+    if !wireframe_only && !section_caps.cap_indices.is_empty() {
+        for tri in section_caps.cap_indices.as_chunks::<3>().0 {
+            let v0 = section_caps.cap_verts[tri[0] as usize];
+            let v1 = section_caps.cap_verts[tri[1] as usize];
+            let v2 = section_caps.cap_verts[tri[2] as usize];
+            let n = Vec3::new(v0.normal[0], v0.normal[1], v0.normal[2]).normalized();
+            let lit = shade_color(v0.color, n, sun, opts.style);
+            raster_triangle(
+                Vec3::new(v0.pos[0], v0.pos[1], v0.pos[2]),
+                Vec3::new(v1.pos[0], v1.pos[1], v1.pos[2]),
+                Vec3::new(v2.pos[0], v2.pos[1], v2.pos[2]),
+                lit,
+                v0.plane_id,
+                vp,
+                w,
+                h,
+                &mut rgba,
+                &mut depth,
+                &mut plane_buf,
+                false,
+            );
+            triangles_drawn += 1;
+        }
+    }
+
     // Pass 2: Translucent geometry (glass, curtain panels, conceptual masses).
     if !wireframe_only {
         for frag in scene.fragments.values() {
@@ -321,8 +358,16 @@ pub fn rasterize(scene: &Scene3D, camera: &Camera3D, opts: RasterOptions) -> Ras
         );
     }
 
-    // Pass 4: Level lines.
+    // Pass 4: Level lines & Section Box hatched cap lines.
     draw_line_list(&scene.level_lines, vp, w, h, &mut rgba, &depth);
+    draw_line_list(
+        &section_caps.hatch_and_box_lines,
+        vp,
+        w,
+        h,
+        &mut rgba,
+        &depth,
+    );
 
     // Pass 5: Work-plane grid.
     let wp_lines = scene.work_plane_lines(opts.work_plane);

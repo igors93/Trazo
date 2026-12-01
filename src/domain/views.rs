@@ -122,6 +122,58 @@ fn default_detail_scale() -> DrawingScale {
     DrawingScale::S1_25
 }
 
+/// A named 3D camera view saved in the project (T-34), drawn on the 2D plan
+/// with its viewing cone and exportable directly to SVG/PDF sheets.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Camera3DView {
+    pub id: u64,
+    pub name: String,
+    pub eye_plan: Point,
+    #[serde(default = "default_eye_height")]
+    pub eye_height_m: f64,
+    pub target_plan: Point,
+    #[serde(default = "default_eye_height")]
+    pub target_height_m: f64,
+    #[serde(default = "default_focal_mm")]
+    pub focal_length_mm: f32,
+    #[serde(default)]
+    pub orthographic: bool,
+    #[serde(default)]
+    pub style: super::view3d::VisualStyle3D,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_sheet: Option<String>,
+}
+
+fn default_eye_height() -> f64 {
+    1.60
+}
+
+fn default_focal_mm() -> f32 {
+    35.0
+}
+
+impl Camera3DView {
+    pub fn to_camera_3d(&self) -> super::view3d::Camera3D {
+        use super::view3d::{Camera3D, Projection3D, Vec3};
+        let eye = Vec3::from_plan(self.eye_plan, self.eye_height_m);
+        let target = Vec3::from_plan(self.target_plan, self.target_height_m);
+        let dist = eye.sub(target).length().max(1.0);
+        Camera3D {
+            eye,
+            target,
+            up: Vec3::Z,
+            projection: if self.orthographic {
+                Projection3D::Axonometric
+            } else {
+                Projection3D::from_focal_mm(self.focal_length_mm)
+            },
+            ortho_half_height: (dist * 0.65).clamp(2.0, 60.0),
+            near: 0.1,
+            far: 400.0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProjectViews {
@@ -131,11 +183,21 @@ pub struct ProjectViews {
     pub elevations: Vec<ElevationView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<DetailCallout>,
+    /// Named 3D camera views placeable on plan and sheets (T-34).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cameras_3d: Vec<Camera3DView>,
+    /// Per-face `Paint` (`PT`) material overrides persisted in the project (T-34).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub face_paints: Vec<super::view3d::textures::FacePaint>,
 }
 
 impl ProjectViews {
     pub fn is_empty(&self) -> bool {
-        self.sections.is_empty() && self.elevations.is_empty() && self.details.is_empty()
+        self.sections.is_empty()
+            && self.elevations.is_empty()
+            && self.details.is_empty()
+            && self.cameras_3d.is_empty()
+            && self.face_paints.is_empty()
     }
 }
 
@@ -150,7 +212,92 @@ impl Project {
             .max()
             .unwrap_or(0);
         let max_d = self.views.details.iter().map(|v| v.id).max().unwrap_or(0);
-        max_s.max(max_e).max(max_d) + 1
+        let max_c = self
+            .views
+            .cameras_3d
+            .iter()
+            .map(|v| v.id)
+            .max()
+            .unwrap_or(0);
+        max_s.max(max_e).max(max_d).max(max_c) + 1
+    }
+
+    /// Saves a named 3D camera view on the project (T-34).
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_camera_3d(
+        &mut self,
+        name: &str,
+        eye_plan: Point,
+        eye_height_m: f64,
+        target_plan: Point,
+        target_height_m: f64,
+        focal_length_mm: f32,
+        orthographic: bool,
+        style: super::view3d::VisualStyle3D,
+        target_sheet: Option<String>,
+    ) -> Result<u64, String> {
+        if !eye_plan.is_finite()
+            || !target_plan.is_finite()
+            || eye_plan.distance(target_plan) < 0.25
+        {
+            return Err("A câmera precisa estar a pelo menos 25 cm do alvo.".to_owned());
+        }
+        let id = self.next_view_id();
+        let clean = if name.trim().is_empty() {
+            format!("Câmera {:02}", self.views.cameras_3d.len() + 1)
+        } else {
+            name.trim().to_owned()
+        };
+        self.views.cameras_3d.push(Camera3DView {
+            id,
+            name: clean,
+            eye_plan: eye_plan.rounded(),
+            eye_height_m: eye_height_m.clamp(0.3, 40.0),
+            target_plan: target_plan.rounded(),
+            target_height_m: target_height_m.clamp(0.0, 40.0),
+            focal_length_mm: focal_length_mm.clamp(14.0, 150.0),
+            orthographic,
+            style,
+            target_sheet: normalize_ref(target_sheet),
+        });
+        Ok(id)
+    }
+
+    pub fn remove_camera_3d(&mut self, id: u64) -> bool {
+        let before = self.views.cameras_3d.len();
+        self.views.cameras_3d.retain(|c| c.id != id);
+        self.views.cameras_3d.len() != before
+    }
+
+    /// Paints a single 3D face (`PT`, T-34), replacing any previous override on that face.
+    pub fn paint_face_3d(
+        &mut self,
+        element: super::element::Element,
+        plane_id: u32,
+        material: super::view3d::textures::MaterialPaintSpec,
+    ) {
+        let key = super::view3d::textures::FacePaintKey {
+            element_key: super::view3d::textures::element_paint_key(element),
+            plane_id,
+        };
+        if let Some(existing) = self.views.face_paints.iter_mut().find(|f| f.key == key) {
+            existing.material = material;
+        } else {
+            self.views
+                .face_paints
+                .push(super::view3d::textures::FacePaint { key, material });
+        }
+    }
+
+    /// Removes a per-face `Paint` override if present.
+    pub fn clear_face_paint_3d(&mut self, element: super::element::Element, plane_id: u32) -> bool {
+        let key = super::view3d::textures::FacePaintKey {
+            element_key: super::view3d::textures::element_paint_key(element),
+            plane_id,
+        };
+        let before = self.views.face_paints.len();
+        self.views.face_paints.retain(|f| f.key != key);
+        self.views.face_paints.len() != before
     }
 
     pub fn add_section_line(
@@ -854,6 +1001,56 @@ pub fn detail_svg(project: &Project, detail: &DetailCallout) -> String {
         esc(&ref_str)
     );
     svg
+}
+
+/// Generates a sheet-ready SVG (convertible to PDF via `export_view_pdf`)
+/// containing the rasterized 3D perspective/axonometric view of `cam_view` (T-34).
+pub fn camera_3d_svg(project: &Project, cam_view: &Camera3DView) -> Result<String, String> {
+    use base64::Engine as _;
+    let scene = super::view3d::Scene3D::build(project, super::view3d::DisciplineFilter3D::All);
+    let cam = cam_view.to_camera_3d();
+    let buf = super::view3d::raster::rasterize(
+        &scene,
+        &cam,
+        super::view3d::RasterOptions {
+            width: 840,
+            height: 520,
+            style: cam_view.style,
+            silhouettes: true,
+            ambient_shadows: true,
+            ..Default::default()
+        },
+    );
+    let png = buf.to_png_bytes()?;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
+    let ref_str = cam_view
+        .target_sheet
+        .as_deref()
+        .map(|s| format!(" · Ref. Prancha {s}"))
+        .unwrap_or_default();
+    let lens = if cam_view.orthographic {
+        "Axonométrica".to_owned()
+    } else {
+        format!(
+            "Perspectiva f={:.0} mm · h={:.2} m",
+            cam_view.focal_length_mm, cam_view.eye_height_m
+        )
+    };
+    Ok(format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"920\" height=\"620\" viewBox=\"0 0 920 620\">\n\
+         <rect width=\"920\" height=\"620\" fill=\"#ffffff\"/>\n\
+         <rect x=\"38\" y=\"52\" width=\"844\" height=\"524\" fill=\"none\" stroke=\"#182230\" stroke-width=\"1.5\"/>\n\
+         <image x=\"40\" y=\"54\" width=\"840\" height=\"520\" href=\"data:image/png;base64,{b64}\"/>\n\
+         <text x=\"40\" y=\"36\" font-family=\"sans-serif\" font-size=\"17\" font-weight=\"700\" fill=\"#182230\">{} — {} ({}{})</text>\n\
+         <text x=\"40\" y=\"598\" font-family=\"sans-serif\" font-size=\"11\" fill=\"#526275\">Estilo: {} · Trazo 3D</text>\n\
+         </svg>",
+        esc(&cam_view.name),
+        esc(&project.name),
+        esc(&lens),
+        esc(&ref_str),
+        esc(cam_view.style.label()),
+    ))
 }
 
 pub fn export_view_svg(markup: &str, path: &Path) -> Result<(), String> {

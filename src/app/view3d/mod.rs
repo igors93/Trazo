@@ -29,6 +29,11 @@ pub(crate) struct View3DState {
     pub section_box: SectionBox3D,
     pub work_plane: WorkPlane3D,
     pub force_cpu: bool,
+    /// `PT` Paint mode: clicking a 3D face paints it with `active_paint` (T-34).
+    pub paint_mode: bool,
+    pub active_paint: crate::domain::view3d::textures::MaterialPaintSpec,
+    pub paint_palette: Vec<crate::domain::view3d::textures::MaterialPaintSpec>,
+    pub new_camera_name: String,
     pub gpu: Option<Arc<gpu::Gpu3DPipeline>>,
     cpu_texture: Option<TextureHandle>,
     last_project_fp: u64,
@@ -49,6 +54,10 @@ impl Default for View3DState {
             section_box: SectionBox3D::default(),
             work_plane: WorkPlane3D::default(),
             force_cpu: false,
+            paint_mode: false,
+            active_paint: crate::domain::view3d::textures::MaterialPaintSpec::default(),
+            paint_palette: crate::domain::view3d::textures::MaterialPaintSpec::preset_palette(),
+            new_camera_name: String::new(),
             gpu: None,
             cpu_texture: None,
             last_project_fp: 0,
@@ -116,7 +125,8 @@ impl FloorPlanApp {
             &self.project,
             false,
             false,
-        ) ^ (self.view3d.filter as u64).wrapping_mul(0x9E37_79B9);
+        ) ^ (self.view3d.filter as u64).wrapping_mul(0x9E37_79B9)
+            ^ (self.project.views.face_paints.len() as u64).wrapping_mul(0x517C_C1B7);
         if fp != self.view3d.last_project_fp {
             self.view3d.last_project_fp = fp;
             self.view3d
@@ -176,6 +186,20 @@ impl FloorPlanApp {
                         };
                     }
 
+                    ui.checkbox(&mut self.view3d.silhouettes, "Silhuetas");
+                    ui.checkbox(&mut self.view3d.ambient_shadows, "SSAO");
+                    if ui
+                        .selectable_label(self.view3d.section_box.enabled, "Section Box (BX)")
+                        .clicked()
+                    {
+                        self.view3d.section_box.enabled = !self.view3d.section_box.enabled;
+                    }
+                    if ui
+                        .selectable_label(self.view3d.paint_mode, "Pintar Face (PT)")
+                        .clicked()
+                    {
+                        self.view3d.paint_mode = !self.view3d.paint_mode;
+                    }
                     ui.checkbox(&mut self.view3d.force_cpu, "CPU ref.");
 
                     if ui.small_button("Exportar PNG").clicked() {
@@ -234,6 +258,195 @@ impl FloorPlanApp {
                     });
                 });
 
+                // Second bar (T-34): Perspective lens + Saved Cameras + Section Box 6 faces + Paint palette.
+                ui.horizontal_wrapped(|ui| {
+                    if let Projection3D::Perspective {
+                        mut focal_length_mm,
+                        ..
+                    } = self.view3d.camera.projection
+                    {
+                        ui.label(RichText::new("Foco:").size(11.0).color(TEXT_2));
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut focal_length_mm)
+                                    .speed(1.0)
+                                    .range(16.0..=120.0)
+                                    .suffix(" mm"),
+                            )
+                            .changed()
+                        {
+                            self.view3d.camera.projection =
+                                Projection3D::from_focal_mm(focal_length_mm);
+                        }
+                        ui.label(RichText::new("Olho Z:").size(11.0).color(TEXT_2));
+                        ui.add(
+                            egui::DragValue::new(&mut self.view3d.camera.eye.z)
+                                .speed(0.1)
+                                .range(0.3..=30.0)
+                                .suffix(" m"),
+                        );
+                        ui.separator();
+                    }
+
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.view3d.new_camera_name)
+                            .desired_width(110.0)
+                            .hint_text("Nome da câmera"),
+                    );
+                    if ui.small_button("+ Salvar Câmera").clicked() {
+                        let eye_plan = crate::domain::geometry::Point::new(
+                            f64::from(self.view3d.camera.eye.x),
+                            -f64::from(self.view3d.camera.eye.y),
+                        );
+                        let target_plan = crate::domain::geometry::Point::new(
+                            f64::from(self.view3d.camera.target.x),
+                            -f64::from(self.view3d.camera.target.y),
+                        );
+                        let (ortho, focal) = match self.view3d.camera.projection {
+                            Projection3D::Axonometric => (true, 35.0),
+                            Projection3D::Perspective { focal_length_mm, .. } => {
+                                (false, focal_length_mm)
+                            }
+                        };
+                        let prev = self.project.clone();
+                        let cam_name = self.view3d.new_camera_name.clone();
+                        match self.project.add_camera_3d(
+                            &cam_name,
+                            eye_plan,
+                            f64::from(self.view3d.camera.eye.z),
+                            target_plan,
+                            f64::from(self.view3d.camera.target.z),
+                            focal,
+                            ortho,
+                            self.view3d.style,
+                            None,
+                        ) {
+                            Ok(_) => {
+                                self.view3d.new_camera_name.clear();
+                                self.record_change(prev);
+                                self.message =
+                                    "Câmera 3D salva na planta (exportável para prancha PDF)."
+                                        .to_owned();
+                            }
+                            Err(e) => self.message = e,
+                        }
+                    }
+
+                    if !self.project.views.cameras_3d.is_empty() {
+                        let cams = self.project.views.cameras_3d.clone();
+                        egui::ComboBox::from_id_salt("view3d_saved_cams")
+                            .selected_text(format!("Câmeras ({})", cams.len()))
+                            .show_ui(ui, |ui| {
+                                for cam in &cams {
+                                    ui.horizontal(|ui| {
+                                        if ui.button(&cam.name).clicked() {
+                                            self.view3d.camera = cam.to_camera_3d();
+                                            self.view3d.style = cam.style;
+                                        }
+                                        if ui.small_button("×").clicked() {
+                                            let prev = self.project.clone();
+                                            if self.project.remove_camera_3d(cam.id) {
+                                                self.record_change(prev);
+                                            }
+                                        }
+                                    });
+                                }
+                            });
+                        if ui.small_button("Prancha PDF (Câmera)").clicked()
+                            && let Some(cam) = cams.last()
+                            && let Ok(svg) = crate::domain::views::camera_3d_svg(&self.project, cam)
+                            && let Some(path) = rfd::FileDialog::new()
+                                .add_filter("PDF", &["pdf"])
+                                .set_file_name(format!(
+                                    "{}.pdf",
+                                    cam.name.to_lowercase().replace(' ', "-")
+                                ))
+                                .save_file()
+                        {
+                            match crate::domain::views::export_view_pdf(&svg, &path) {
+                                Ok(()) => {
+                                    self.message =
+                                        format!("Prancha 3D PDF salva em {}.", path.display())
+                                }
+                                Err(e) => self.message = e,
+                            }
+                        }
+                    }
+                });
+
+                // Section Box 6-face interactive handles & plan sync (T-34).
+                if self.view3d.section_box.enabled {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new("Section Box:")
+                                .font(strong(11.0))
+                                .color(ACCENT_TEXT),
+                        );
+                        let sb = &mut self.view3d.section_box;
+                        ui.label("X:");
+                        ui.add(egui::DragValue::new(&mut sb.min.x).speed(0.1).suffix("m"));
+                        ui.add(egui::DragValue::new(&mut sb.max.x).speed(0.1).suffix("m"));
+                        ui.label("Y:");
+                        ui.add(egui::DragValue::new(&mut sb.min.y).speed(0.1).suffix("m"));
+                        ui.add(egui::DragValue::new(&mut sb.max.y).speed(0.1).suffix("m"));
+                        ui.label("Z:");
+                        ui.add(egui::DragValue::new(&mut sb.min.z).speed(0.1).suffix("m"));
+                        ui.add(egui::DragValue::new(&mut sb.max.z).speed(0.1).suffix("m"));
+                        if ui.small_button("Resetar").clicked() {
+                            let mut fresh = SectionBox3D::from_bounds(self.view3d.scene.bounds);
+                            fresh.enabled = true;
+                            *sb = fresh;
+                        }
+                        if ui
+                            .checkbox(&mut sb.sync_with_plan, "Sincronizar com Planta")
+                            .changed()
+                            && sb.sync_with_plan
+                            && let Some(fl) = self.project.active_floor()
+                        {
+                            sb.min.z = (fl.elevation_m - 0.25) as f32;
+                            sb.max.z = (fl.elevation_m + fl.ceiling_height_m + 0.25) as f32;
+                        }
+                    });
+                }
+
+                // `PT` Paint palette bar (T-34).
+                if self.view3d.paint_mode {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new("Pintar Face (PT):")
+                                .font(strong(11.0))
+                                .color(ACCENT_TEXT),
+                        );
+                        for mat in &self.view3d.paint_palette {
+                            let selected = self.view3d.active_paint.name == mat.name;
+                            if ui.selectable_label(selected, &mat.name).clicked() {
+                                self.view3d.active_paint = mat.clone();
+                            }
+                        }
+                        if ui.small_button("Carregar PNG/JPEG…").clicked()
+                            && let Some(path) = rfd::FileDialog::new()
+                                .add_filter("Textura", &["png", "jpg", "jpeg"])
+                                .pick_file()
+                            && let Ok(bytes) = std::fs::read(&path)
+                        {
+                            let name = path
+                                .file_stem()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or("Textura")
+                                .to_owned();
+                            match crate::domain::view3d::textures::MaterialPaintSpec::from_image_bytes(
+                                name, &bytes, 0.60,
+                            ) {
+                                Ok(spec) => {
+                                    self.view3d.active_paint = spec.clone();
+                                    self.view3d.paint_palette.push(spec);
+                                }
+                                Err(e) => self.message = e,
+                            }
+                        }
+                    });
+                }
+
                 ui.add_space(4.0);
                 let avail = ui.available_size().max(Vec2::new(320.0, 260.0));
                 let (response, painter) = ui.allocate_painter(avail, Sense::click_and_drag());
@@ -256,7 +469,7 @@ impl FloorPlanApp {
                     self.view3d.pan_by(delta.x, delta.y);
                 }
 
-                // BVH 3D click picking synced with 2D selection!
+                // BVH 3D click picking: paints face in `PT` mode, else selects element in 2D+3D!
                 if response.clicked_by(egui::PointerButton::Primary)
                     && let Some(pos) = response.interact_pointer_pos()
                 {
@@ -270,11 +483,31 @@ impl FloorPlanApp {
                         .pick_ray(ray, Some(self.view3d.section_box))
                         && let Some(el) = hit.element
                     {
-                        self.select(el);
-                        self.message = format!(
-                            "Selecionado em 3D ({:.2} m, {:.2} m, z={:.2} m).",
-                            hit.point.x, -hit.point.y, hit.point.z
-                        );
+                        if self.view3d.paint_mode {
+                            let prev = self.project.clone();
+                            if ui.input(|i| i.modifiers.shift) {
+                                if self.project.clear_face_paint_3d(el, hit.plane_id) {
+                                    self.record_change(prev);
+                                    self.view3d.last_project_fp = 0;
+                                    self.message = "Pintura removida da face.".to_owned();
+                                }
+                            } else {
+                                let mat = self.view3d.active_paint.clone();
+                                self.project.paint_face_3d(el, hit.plane_id, mat.clone());
+                                self.record_change(prev);
+                                self.view3d.last_project_fp = 0;
+                                self.message = format!(
+                                    "Face revestida com '{}' (Shift+clique remove).",
+                                    mat.name
+                                );
+                            }
+                        } else {
+                            self.select(el);
+                            self.message = format!(
+                                "Selecionado em 3D ({:.2} m, {:.2} m, z={:.2} m).",
+                                hit.point.x, -hit.point.y, hit.point.z
+                            );
+                        }
                     }
                 }
 
@@ -384,6 +617,12 @@ impl FloorPlanApp {
         self.view3d.silhouettes.hash(&mut hasher);
         self.view3d.ambient_shadows.hash(&mut hasher);
         self.view3d.section_box.enabled.hash(&mut hasher);
+        self.view3d.section_box.min.x.to_bits().hash(&mut hasher);
+        self.view3d.section_box.max.x.to_bits().hash(&mut hasher);
+        self.view3d.section_box.min.y.to_bits().hash(&mut hasher);
+        self.view3d.section_box.max.y.to_bits().hash(&mut hasher);
+        self.view3d.section_box.min.z.to_bits().hash(&mut hasher);
+        self.view3d.section_box.max.z.to_bits().hash(&mut hasher);
         self.selection.hash(&mut hasher);
         hasher.finish()
     }

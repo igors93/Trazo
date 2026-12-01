@@ -322,7 +322,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Permitir exibir no 3D os mesmos **filtros por disciplina** (Só Arquitetura, Só Estrutura com cores do semáforo, Só Elétrica, Só Hidráulica!).
   - **Critério de pronto:** qualquer projeto do Trazo (incluindo *Casa Térrea*, *Sobrado* e *Área Gourmet*) abre em vista 3D fluida a 60 fps com seleção por clique, sincronizada em tempo real com a planta 2D.
 
-- [ ] **T-34 · Recursos Visuais 3D: Câmeras Perspectiva, `Section Box` com Caps, Estilos Visuais, Texturas e `Paint`** *(Tamanho: M)*
+- [x] **T-34 · Recursos Visuais 3D: Câmeras Perspectiva, `Section Box` com Caps, Estilos Visuais, Texturas e `Paint`** *(Tamanho: M)*
   - **Ref. BIMCraft:** `crates/core/src/view3d/caps.rs`, `texture.rs`, `ui-egui/src/{camera.rs, section_box.rs, display.rs}`.
   - **O que implementar:**
     - Alternância **Axonométrica / Perspectiva** (distância focal + altura do observador) e ferramenta **Câmera** em planta criando vistas 3D nomeadas (com ícone clicável na planta e inclusão em pranchas!).

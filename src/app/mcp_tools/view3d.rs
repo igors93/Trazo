@@ -154,8 +154,191 @@ impl FloorPlanApp {
                         })),
                 )
             }
+            "salvar_camera" => {
+                let name = text(args, "nome").unwrap_or_default();
+                let ex = number(args, "olho_x")?.unwrap_or(self.view3d.camera.eye.x as f64);
+                let ey = number(args, "olho_y")?.unwrap_or(-self.view3d.camera.eye.y as f64);
+                let ez = number(args, "olho_z")?.unwrap_or(1.60);
+                let tx = number(args, "alvo_x")?.unwrap_or(self.view3d.camera.target.x as f64);
+                let ty = number(args, "alvo_y")?.unwrap_or(-self.view3d.camera.target.y as f64);
+                let tz = number(args, "alvo_z")?.unwrap_or(1.50);
+                let focal = number(args, "distancia_focal_mm")?.unwrap_or(35.0) as f32;
+                let ortho = text(args, "projecao")
+                    .is_some_and(|p| p.eq_ignore_ascii_case("axonometrica"));
+                let sheet = text(args, "prancha_ref");
+                let style = self.view3d.style;
+                self.apply_change(None, |project| {
+                    let id = project.add_camera_3d(
+                        &name,
+                        crate::domain::geometry::Point::new(ex, ey),
+                        ez,
+                        crate::domain::geometry::Point::new(tx, ty),
+                        tz,
+                        focal,
+                        ortho,
+                        style,
+                        sheet.clone(),
+                    )?;
+                    Ok(super::Change::new(format!("Câmera 3D salva (id {id})."))
+                        .data(json!({ "id": id, "distancia_focal_mm": focal })))
+                })
+            }
+            "listar_cameras" => {
+                let list: Vec<Value> = self
+                    .project
+                    .views
+                    .cameras_3d
+                    .iter()
+                    .map(|c| {
+                        json!({
+                            "id": c.id,
+                            "nome": c.name,
+                            "olho": [c.eye_plan.x, c.eye_plan.y, c.eye_height_m],
+                            "alvo": [c.target_plan.x, c.target_plan.y, c.target_height_m],
+                            "distancia_focal_mm": c.focal_length_mm,
+                            "ortografica": c.orthographic,
+                            "prancha_ref": c.target_sheet,
+                        })
+                    })
+                    .collect();
+                Ok(ToolOutput::ok(format!("{} câmera(s) 3D salva(s).", list.len()))
+                    .with_structured(json!({ "cameras": list })))
+            }
+            "exportar_camera_pdf" => {
+                let id = super::element_id(args, "id")?;
+                let cam = self
+                    .project
+                    .views
+                    .cameras_3d
+                    .iter()
+                    .find(|c| c.id == id)
+                    .ok_or("Câmera 3D não encontrada.")?
+                    .clone();
+                let svg = crate::domain::views::camera_3d_svg(&self.project, &cam)?;
+                let path = match text(args, "caminho") {
+                    Some(p) => resolve_path(&p, "pdf"),
+                    None => unique_path(documents_dir().join(format!(
+                        "{}-{}.pdf",
+                        file_stem(&self.project.name),
+                        file_stem(&cam.name)
+                    ))),
+                };
+                ensure_parent(&path)?;
+                crate::domain::views::export_view_pdf(&svg, &path)?;
+                Ok(ToolOutput::ok(format!(
+                    "Câmera 3D '{}' exportada em PDF: {}",
+                    cam.name,
+                    path.display()
+                ))
+                .with_structured(json!({
+                    "id": id,
+                    "caminho": path.display().to_string(),
+                })))
+            }
+            "configurar_visual" => {
+                if let Some(raw) = text(args, "estilo") {
+                    self.view3d.style = match raw.trim().to_lowercase().as_str() {
+                        "sombreado" | "shaded" => crate::domain::view3d::VisualStyle3D::Shaded,
+                        "linha_oculta" | "hidden_line" => {
+                            crate::domain::view3d::VisualStyle3D::HiddenLine
+                        }
+                        "aramado" | "wireframe" => crate::domain::view3d::VisualStyle3D::Wireframe,
+                        "cores_consistentes" | "consistent_colors" => {
+                            crate::domain::view3d::VisualStyle3D::ConsistentColors
+                        }
+                        _ => {
+                            return Err(
+                                "'estilo' deve ser sombreado, linha_oculta, aramado ou cores_consistentes."
+                                    .to_owned(),
+                            );
+                        }
+                    };
+                }
+                if let Some(s) = args.get("silhuetas").and_then(Value::as_bool) {
+                    self.view3d.silhouettes = s;
+                }
+                if let Some(ao) = args.get("ssao").and_then(Value::as_bool) {
+                    self.view3d.ambient_shadows = ao;
+                }
+                if let Some(f) = number(args, "distancia_focal_mm")? {
+                    self.view3d.camera.projection = Projection3D::from_focal_mm(f as f32);
+                }
+                Ok(ToolOutput::ok(format!(
+                    "Estilo 3D configurado: {} (silhuetas={}, SSAO={}).",
+                    self.view3d.style.label(),
+                    self.view3d.silhouettes,
+                    self.view3d.ambient_shadows
+                )))
+            }
+            "section_box" => {
+                self.sync_3d_scene();
+                if let Some(en) = args.get("ativo").and_then(Value::as_bool) {
+                    self.view3d.section_box.enabled = en;
+                }
+                if let Some(v) = number(args, "min_x")?.filter(|v| v.is_finite()) {
+                    self.view3d.section_box.min.x = v as f32;
+                }
+                if let Some(v) = number(args, "max_x")?.filter(|v| v.is_finite()) {
+                    self.view3d.section_box.max.x = v as f32;
+                }
+                if let Some(v) = number(args, "min_y")?.filter(|v| v.is_finite()) {
+                    self.view3d.section_box.min.y = v as f32;
+                }
+                if let Some(v) = number(args, "max_y")?.filter(|v| v.is_finite()) {
+                    self.view3d.section_box.max.y = v as f32;
+                }
+                if let Some(v) = number(args, "min_z")?.filter(|v| v.is_finite()) {
+                    self.view3d.section_box.min.z = v as f32;
+                }
+                if let Some(v) = number(args, "max_z")?.filter(|v| v.is_finite()) {
+                    self.view3d.section_box.max.z = v as f32;
+                }
+                let caps = crate::domain::view3d::caps::build_section_box_caps(
+                    &self.view3d.scene,
+                    self.view3d.section_box,
+                );
+                Ok(ToolOutput::ok(format!(
+                    "Section Box {}: {} face(s) cortada(s) com cap hachurado.",
+                    if self.view3d.section_box.enabled {
+                        "ativado"
+                    } else {
+                        "desativado"
+                    },
+                    caps.cut_faces_count
+                ))
+                .with_structured(json!({
+                    "ativo": self.view3d.section_box.enabled,
+                    "faces_cortadas": caps.cut_faces_count,
+                })))
+            }
+            "pintar_face" => {
+                let wall_id = super::element_id(args, "parede_id")?;
+                let plane_id = number(args, "plane_id")?.unwrap_or(100.0) as u32;
+                let tex_raw = text(args, "textura").unwrap_or_else(|| "tijolo".to_owned());
+                let tex = crate::domain::view3d::textures::TextureKind::parse(&tex_raw)
+                    .unwrap_or(crate::domain::view3d::textures::TextureKind::Brick);
+                let name = text(args, "nome").unwrap_or_else(|| tex.label().to_owned());
+                let tile_m = number(args, "escala_m")?.unwrap_or(0.40) as f32;
+                let spec = crate::domain::view3d::textures::MaterialPaintSpec {
+                    name: name.clone(),
+                    texture: tex,
+                    base_rgba: [0.76, 0.42, 0.28, 1.0],
+                    tile_size_m: tile_m,
+                    image_base64: None,
+                };
+                self.apply_change(None, |project| {
+                    project.paint_face_3d(
+                        crate::domain::element::Element::Wall(wall_id),
+                        plane_id,
+                        spec.clone(),
+                    );
+                    Ok(super::Change::new(format!(
+                        "Face {plane_id} da parede {wall_id} pintada com '{name}'."
+                    )))
+                })
+            }
             _ => Err(
-                "Informe 'acao': consultar, abrir, fechar, selecionar_raio ou renderizar_png."
+                "Informe 'acao': consultar, abrir, fechar, selecionar_raio, renderizar_png, salvar_camera, listar_cameras, exportar_camera_pdf, configurar_visual, section_box ou pintar_face."
                     .to_owned(),
             ),
         }
@@ -192,5 +375,78 @@ mod tests {
         assert!(render.structured.unwrap()["bytes"].as_u64().unwrap() > 500);
         assert!(out.exists());
         let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn mcp_vista_3d_t34_cameras_section_box_styles_and_face_paint() {
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        app.project = SampleProject::Sobrado.build();
+
+        // Save perspective camera & export it to PDF sheet.
+        let cam_res = app
+            .tool_view_3d(&json!({
+                "acao": "salvar_camera",
+                "nome": "Fachada Principal",
+                "olho_x": -4.0,
+                "olho_y": 10.0,
+                "olho_z": 2.2,
+                "alvo_x": 4.0,
+                "alvo_y": 3.0,
+                "alvo_z": 2.0,
+                "distancia_focal_mm": 28.0,
+                "prancha_ref": "PR-04"
+            }))
+            .unwrap();
+        let cam_id = cam_res.structured.unwrap()["id"].as_u64().unwrap();
+        assert_eq!(app.project.views.cameras_3d.len(), 1);
+
+        let pdf_out = std::env::temp_dir().join("trazo-mcp-camera-3d-t34.pdf");
+        let _ = app
+            .tool_view_3d(&json!({
+                "acao": "exportar_camera_pdf",
+                "id": cam_id,
+                "caminho": pdf_out.to_string_lossy()
+            }))
+            .unwrap();
+        assert!(pdf_out.exists());
+        let _ = std::fs::remove_file(&pdf_out);
+
+        // Cut house in half with Section Box and verify hatched caps are generated.
+        app.sync_3d_scene();
+        let mid = app.view3d.scene.bounds.center();
+        let sb_res = app
+            .tool_view_3d(&json!({
+                "acao": "section_box",
+                "ativo": true,
+                "max_x": mid.x,
+                "max_z": mid.z + 0.5
+            }))
+            .unwrap();
+        assert!(
+            sb_res.structured.unwrap()["faces_cortadas"]
+                .as_u64()
+                .unwrap()
+                >= 1
+        );
+
+        // Configure visual style & paint a wall face with brick texture.
+        app.tool_view_3d(&json!({
+            "acao": "configurar_visual",
+            "estilo": "linha_oculta",
+            "silhuetas": true,
+            "ssao": true,
+            "distancia_focal_mm": 40.0
+        }))
+        .unwrap();
+        let wall_id = app.project.walls[0].id;
+        app.tool_view_3d(&json!({
+            "acao": "pintar_face",
+            "parede_id": wall_id,
+            "plane_id": 100,
+            "textura": "tijolo",
+            "nome": "Tijolo Aparente"
+        }))
+        .unwrap();
+        assert_eq!(app.project.views.face_paints.len(), 1);
     }
 }

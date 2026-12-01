@@ -691,6 +691,8 @@ pub(crate) struct Gpu3DCallback {
     pub silhouettes: bool,
     pub ambient_shadows: bool,
     pub section_box: SectionBox3D,
+    pub cap_verts: Vec<Vertex3D>,
+    pub cap_indices: Vec<u32>,
     pub level_lines: Vec<LineVertex3D>,
     pub work_plane_lines: Vec<LineVertex3D>,
 }
@@ -810,6 +812,27 @@ impl egui_wgpu::CallbackTrait for Gpu3DCallback {
                     pass.draw_indexed(0..UNIT_CUBE_INDICES.len() as u32, 0, 0..up.instance_count);
                 }
             }
+            // Section Box hatched caps (T-34) drawn right into Pass 1 color + G-buffer.
+            if !self.cap_verts.is_empty() && !self.cap_indices.is_empty() {
+                let cvb = create_init_buffer(
+                    device,
+                    queue,
+                    "trazo 3d section caps vb",
+                    wgpu::BufferUsages::VERTEX,
+                    bytemuck::cast_slice(&self.cap_verts),
+                );
+                let cib = create_init_buffer(
+                    device,
+                    queue,
+                    "trazo 3d section caps ib",
+                    wgpu::BufferUsages::INDEX,
+                    bytemuck::cast_slice(&self.cap_indices),
+                );
+                pass.set_pipeline(&self.pipeline.opaque_pipe);
+                pass.set_vertex_buffer(0, cvb.slice(..));
+                pass.set_index_buffer(cib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..self.cap_indices.len() as u32, 0, 0..1);
+            }
         }
 
         // Pass 2: Translucent geometry (depth test, no depth write, alpha blend).
@@ -928,6 +951,9 @@ pub(crate) fn paint_callback(
     scene: &Scene3D,
     work_plane: WorkPlane3D,
 ) -> egui::PaintCallback {
+    let caps = crate::domain::view3d::caps::build_section_box_caps(scene, section_box);
+    let mut level_lines = scene.level_lines.clone();
+    level_lines.extend(caps.hatch_and_box_lines);
     egui_wgpu::Callback::new_paint_callback(
         rect,
         Gpu3DCallback {
@@ -938,7 +964,9 @@ pub(crate) fn paint_callback(
             silhouettes,
             ambient_shadows,
             section_box,
-            level_lines: scene.level_lines.clone(),
+            cap_verts: caps.cap_verts,
+            cap_indices: caps.cap_indices,
+            level_lines,
             work_plane_lines: scene.work_plane_lines(work_plane),
         },
     )

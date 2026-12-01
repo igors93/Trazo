@@ -7,7 +7,9 @@
 
 pub mod build;
 pub mod bvh;
+pub mod caps;
 pub mod raster;
+pub mod textures;
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -341,9 +343,19 @@ pub enum Projection3D {
 
 impl Default for Projection3D {
     fn default() -> Self {
+        Self::from_focal_mm(35.0)
+    }
+}
+
+impl Projection3D {
+    /// Perspective projection derived from 35 mm full-frame focal length (mm).
+    pub fn from_focal_mm(focal_length_mm: f32) -> Self {
+        let f = focal_length_mm.clamp(14.0, 150.0);
+        // 35 mm full-frame vertical sensor height = 24 mm.
+        let fov_deg = (2.0 * (12.0 / f).atan().to_degrees()).clamp(15.0, 95.0);
         Self::Perspective {
-            fov_deg: 46.0,
-            focal_length_mm: 35.0,
+            fov_deg,
+            focal_length_mm: f,
         }
     }
 }
@@ -731,6 +743,7 @@ impl Scene3D {
             self.fragments.clear();
         }
         let (reused, rebuilt) = build::sync_scene(self, project, filter);
+        self.apply_face_paints(&project.views.face_paints);
         self.recompute_bounds_and_bvh();
         self.stats.fragments = self.fragments.len();
         self.stats.reused_fragments = reused;
@@ -770,6 +783,64 @@ impl Scene3D {
     pub fn pick_ray(&self, ray: Ray3, section_box: Option<SectionBox3D>) -> Option<PickHit3D> {
         self.bvh
             .pick_ray(ray, &self.fragments, &self.instance_meta, section_box)
+    }
+
+    /// Applies per-face `Paint` (`PT`, T-34) material/color/texture overrides to matching vertices.
+    pub fn apply_face_paints(&mut self, paints: &[textures::FacePaint]) {
+        if paints.is_empty() {
+            return;
+        }
+        let map: HashMap<
+            (&str, u32),
+            (
+                &textures::MaterialPaintSpec,
+                Option<textures::DecodedTexture>,
+            ),
+        > = paints
+            .iter()
+            .map(|p| {
+                (
+                    (p.key.element_key.as_str(), p.key.plane_id),
+                    (
+                        &p.material,
+                        textures::DecodedTexture::from_spec(&p.material),
+                    ),
+                )
+            })
+            .collect();
+        for frag in self.fragments.values_mut() {
+            let Some(el) = frag.element else {
+                continue;
+            };
+            let el_key = textures::element_paint_key(el);
+            for v in &mut frag.opaque_verts {
+                if let Some((mat, decoded)) = map.get(&(el_key.as_str(), v.plane_id)) {
+                    v.color = match decoded {
+                        Some(tex) => tex.sample(v.uv[0], v.uv[1]),
+                        None => mat.base_rgba,
+                    };
+                    v.material_id = mat.texture.gpu_material_id();
+                }
+            }
+        }
+        for (inst, meta) in self.instances.iter_mut().zip(&self.instance_meta) {
+            let Some(el) = meta.element else {
+                continue;
+            };
+            let el_key = textures::element_paint_key(el);
+            if let Some(mat) = paints
+                .iter()
+                .find(|p| {
+                    p.key.element_key == el_key
+                        && p.key.plane_id >= inst.plane_id_offset
+                        && p.key.plane_id < inst.plane_id_offset + 8
+                })
+                .map(|p| &p.material)
+            {
+                inst.color = mat.base_rgba;
+                inst.material_id = mat.texture.gpu_material_id();
+            }
+        }
     }
 
     /// Generates Pass 5 work-plane grid line vertices inside the scene envelope.
