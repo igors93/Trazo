@@ -34,6 +34,9 @@ struct BeamPointLoad {
     load_kn: f64,
     /// Fraction retained in the quasi-permanent service combination.
     quasi_factor: f64,
+    /// True when this point load originates from a roof (applied once at top,
+    /// never multiplied by `settings.floors`).
+    is_roof: bool,
 }
 
 impl Project {
@@ -183,6 +186,7 @@ impl Project {
                             t: t.clamp(0.02, 0.98),
                             load_kn: reaction.load_kn,
                             quasi_factor: reaction.dead_kn / reaction.load_kn.max(1e-9),
+                            is_roof: true,
                         });
                     reaction.support = Some(label(beam_id));
                 }
@@ -309,6 +313,7 @@ impl Project {
                                 t: t.clamp(0.02, 0.98),
                                 load_kn: upper.load_kn,
                                 quasi_factor: 1.0,
+                                is_roof: false,
                             });
                     }
                     report.misaligned_columns.push(MisalignedColumn {
@@ -392,6 +397,7 @@ impl Project {
                         t: t.clamp(0.02, 0.98),
                         load_kn,
                         quasi_factor: 1.0,
+                        is_roof: false,
                     });
                 let beam_label = label(beam_id);
                 report.concentrated_loads.push(ConcentratedLoadResult {
@@ -578,6 +584,7 @@ impl Project {
                                     t: t.clamp(0.02, 0.98),
                                     load_kn: share,
                                     quasi_factor: 1.0,
+                                    is_roof: false,
                                 });
                             host_labels.push(label(beam_id));
                         }
@@ -713,6 +720,9 @@ impl Project {
         // (subtracted once from `column_load * floors` so N storeys carry N-1
         // upper walls instead of N·(N-1) walls!).
         let mut column_wall_load: HashMap<u64, f64> = HashMap::new();
+        // Roof reactions transmitted through beams (also included once inside
+        // `column_load` and excluded from the `floors` multiplier).
+        let mut column_roof_beam_load: HashMap<u64, f64> = HashMap::new();
         let mut incident: HashMap<u64, Vec<Point>> = HashMap::new();
         let mut ordered_lines = self.beam_lines();
         ordered_lines.sort_by(|a, b| {
@@ -848,6 +858,7 @@ impl Project {
             let qp_moments = continuous_beam_with_point_loads(&qp_stiff, &span_pts_qp);
             let mut reactions = vec![0.0; line.joints.len()];
             let mut wall_reactions = vec![0.0; line.joints.len()];
+            let mut roof_reactions = vec![0.0; line.joints.len()];
             let mut results = Vec::new();
             let count = spans.len();
             let psi2_q = settings.occupancy.psi2();
@@ -860,7 +871,7 @@ impl Project {
                 let w = dead + live;
                 let pts = &span_points[i];
                 let pts_qp = &span_pts_qp[i];
-                let _point_records = &span_point_records[i];
+                let point_records = &span_point_records[i];
                 let p_sum: f64 = pts.iter().map(|(_, p)| *p).sum();
                 let point_v_left: f64 = pts
                     .iter()
@@ -873,6 +884,14 @@ impl Project {
                 let wall_span_load = span_wall_kn_m[i] * length * 0.5;
                 wall_reactions[i] += wall_span_load;
                 wall_reactions[i + 1] += wall_span_load;
+                for pt in point_records {
+                    if pt.is_roof {
+                        let r_left = pt.load_kn * (length - pt.t) / length;
+                        let r_right = pt.load_kn - r_left;
+                        roof_reactions[i] += r_left;
+                        roof_reactions[i + 1] += r_right;
+                    }
+                }
                 let moment_at = |x: f64| {
                     let mut m = left + v_left * x - w * x * x / 2.0;
                     for &(a_pos, p) in pts {
@@ -959,31 +978,49 @@ impl Project {
                     height_min_m: round_up(length / divisor, 0.05).max(0.25),
                 });
             }
-            for (((joint, support), reaction), wall_r) in line
+            for ((((joint, support), reaction), wall_r), roof_r) in line
                 .joints
                 .iter()
                 .zip(&line.supports)
                 .zip(&reactions)
                 .zip(&wall_reactions)
+                .zip(&roof_reactions)
             {
                 match *support {
                     BeamSupport::Column { id } => {
                         // An upward reaction does not relieve the column below.
                         *column_load.entry(id).or_default() += reaction.max(0.0);
                         *column_wall_load.entry(id).or_default() += *wall_r;
+                        *column_roof_beam_load.entry(id).or_default() += *roof_r;
                     }
                     BeamSupport::Beam { beam_id, t } => {
                         if *reaction > 0.0 {
-                            beam_point_loads
-                                .entry(beam_id)
-                                .or_default()
-                                .push(BeamPointLoad {
-                                    t,
-                                    load_kn: *reaction,
-                                    // A supporting beam receives a conservative permanent
-                                    // reaction until dead/live components are separated.
-                                    quasi_factor: 1.0,
-                                });
+                            let roof_part = (*roof_r).clamp(0.0, *reaction);
+                            let floor_part = (*reaction - roof_part).max(0.0);
+                            if floor_part > 1e-6 {
+                                beam_point_loads
+                                    .entry(beam_id)
+                                    .or_default()
+                                    .push(BeamPointLoad {
+                                        t,
+                                        load_kn: floor_part,
+                                        // A supporting beam receives a conservative permanent
+                                        // reaction until dead/live components are separated.
+                                        quasi_factor: 1.0,
+                                        is_roof: false,
+                                    });
+                            }
+                            if roof_part > 1e-6 {
+                                beam_point_loads
+                                    .entry(beam_id)
+                                    .or_default()
+                                    .push(BeamPointLoad {
+                                        t,
+                                        load_kn: roof_part,
+                                        quasi_factor: 1.0,
+                                        is_roof: true,
+                                    });
+                            }
                         }
                     }
                 }
@@ -1056,18 +1093,23 @@ impl Project {
             let upper_load_kn = incoming_column_load.get(&column.id).copied().unwrap_or(0.0);
             // The roof (#114) only bears on the top: never multiplied.
             let roof = roof_on_column.get(&column.id).copied().unwrap_or(0.0);
+            let roof_beam = column_roof_beam_load
+                .get(&column.id)
+                .copied()
+                .unwrap_or(0.0);
             let load = if use_multiplier {
-                // `column_load` already contains 1 storey of upper walls when `floors > 1`;
-                // subtract 1 storey of walls after multiplying by `floors` so N storeys
-                // carry N-1 upper walls total (never N·(N-1)).
+                // `column_load` already contains 1 storey of upper walls when `floors > 1`
+                // and 1× any roof reaction transferred via beams; exclude `roof_beam` from
+                // the `floors` multiplier and subtract 1 storey of walls so N storeys
+                // carry N-1 upper walls and 1 roof total.
                 let wall_extra = if floors > 1.0 {
                     column_wall_load.get(&column.id).copied().unwrap_or(0.0)
                 } else {
                     0.0
                 };
-                ((column_load.get(&column.id).copied().unwrap_or(0.0) + own) * floors - wall_extra)
-                    .max(0.0)
-                    + roof
+                let per_floor =
+                    (column_load.get(&column.id).copied().unwrap_or(0.0) - roof_beam).max(0.0);
+                ((per_floor + own) * floors - wall_extra).max(0.0) + roof + roof_beam
             } else {
                 column_load.get(&column.id).copied().unwrap_or(0.0) + own + upper_load_kn + roof
             };
@@ -1681,5 +1723,56 @@ impl Project {
             }
         }
         report
+    }
+}
+
+#[cfg(test)]
+mod roof_takedown_tests {
+    use super::*;
+    use crate::domain::roof::{Roof, RoofSide};
+
+    #[test]
+    fn roof_reactions_on_concrete_beams_are_not_multiplied_by_storey_count() {
+        let mut base = Project::default();
+        base.structure.settings.floors = 3;
+        base.add_room(Point::new(0.0, 0.0), Point::new(6.0, 4.0), "Sala")
+            .unwrap();
+        base.generate_structure();
+        let without_roof = base.structure_report();
+        let base_total: f64 = without_roof.columns.iter().map(|c| c.load_kn).sum();
+
+        let mut with_roof = base.clone();
+        // Roof spanning 6 m with 2.0 m beam spacing places intermediate timber
+        // rafters/beams midspan onto the perimeter concrete beams (not over columns).
+        let mut roof = Roof::new(
+            Point::new(0.0, 0.0),
+            Point::new(6.0, 4.0),
+            RoofSide::North,
+            4.2,
+            2.8,
+        );
+        roof.beam_spacing_m = 2.0;
+        with_roof.add_roof(roof).unwrap();
+
+        let report_with_roof = with_roof.structure_report();
+        assert!(
+            report_with_roof.roofs[0]
+                .reactions
+                .iter()
+                .any(|r| r.support.as_deref().is_some_and(|s| s.starts_with('V'))),
+            "expected at least one roof reaction supported on a concrete beam"
+        );
+        let roof_weight: f64 = report_with_roof.roofs[0]
+            .reactions
+            .iter()
+            .filter(|r| r.support.is_some())
+            .map(|r| r.load_kn)
+            .sum();
+        let total_with_roof: f64 = report_with_roof.columns.iter().map(|c| c.load_kn).sum();
+        let added = total_with_roof - base_total;
+        assert!(
+            (added - roof_weight).abs() < 1.0,
+            "3-storey roof load added to columns should equal 1x roof weight ({roof_weight:.1} kN), not 3x; got {added:.1} kN"
+        );
     }
 }
