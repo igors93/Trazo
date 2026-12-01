@@ -36,6 +36,7 @@ impl SpaceMouseSample {
 /// Parses a standard 3Dconnexion HID packet into a normalized [`SpaceMouseSample`].
 /// Supports both split 7-byte reports (`id=1` translation, `id=2` rotation) and
 /// combined 13-byte reports (`id=1` carrying all 6 axes as little-endian `i16`).
+#[cfg(any(windows, test))]
 pub(crate) fn parse_hid_report(packet: &[u8]) -> Option<SpaceMouseSample> {
     if packet.len() < 7 {
         return None;
