@@ -210,16 +210,24 @@ pub fn sewage(project: &Project) -> Option<Sewage> {
         .iter()
         .fold(corners[0], |m, p| Point::new(m.x.max(p.x), m.y.max(p.y)));
 
-    // One group per room.
-    let mut groups: Vec<(Option<String>, Vec<&PlumbingPoint>)> = Vec::new();
+    // One group per distinct room (by room ID, not room name, so two rooms
+    // both called "Banheiro" stay separate).
+    #[derive(PartialEq, Eq)]
+    enum GroupKey {
+        Room(u64),
+        Fixture(u64),
+    }
+    let mut groups: Vec<(GroupKey, Option<String>, Vec<&PlumbingPoint>)> = Vec::new();
     for point in &drains {
-        let key = point
-            .room
-            .clone()
-            .or_else(|| Some(format!("#{}", point.fixture_id)));
-        match groups.iter_mut().find(|(room, _)| *room == key) {
-            Some(group) => group.1.push(point),
-            None => groups.push((key, vec![point])),
+        let room_id = project
+            .fixtures
+            .iter()
+            .find(|f| f.id == point.fixture_id)
+            .and_then(|f| project.room_at(f.center));
+        let key = room_id.map_or(GroupKey::Fixture(point.fixture_id), GroupKey::Room);
+        match groups.iter_mut().find(|(k, _, _)| *k == key) {
+            Some(group) => group.2.push(point),
+            None => groups.push((key, point.room.clone(), vec![point])),
         }
     }
 
@@ -243,9 +251,13 @@ pub fn sewage(project: &Project) -> Option<Sewage> {
         }
     };
 
-    for (room, pts) in &groups {
-        let room_name = room.clone().filter(|r| !r.starts_with('#'));
-        let toilet = pts.iter().find(|p| p.fixture == FixtureKind::Toilet);
+    for (_, room_name, pts) in &groups {
+        let toilets: Vec<_> = pts
+            .iter()
+            .copied()
+            .filter(|p| p.fixture == FixtureKind::Toilet)
+            .collect();
+        let toilet = toilets.first().copied();
         let sinks: Vec<_> = pts
             .iter()
             .filter(|p| p.fixture == FixtureKind::KitchenSink)
@@ -301,6 +313,15 @@ pub fn sewage(project: &Project) -> Option<Sewage> {
         let exit = outside(min, max, anchor);
         let wet_uhc: f64 = group_uhc - sinks.iter().map(|p| uhc_of(p)).sum::<f64>();
         if let Some(toilet) = toilet {
+            for extra in toilets.iter().skip(1) {
+                push_drain(
+                    &mut out_drains,
+                    DrainRole::Fixture,
+                    l_path(extra.at, toilet.at),
+                    extra.diameter_mm.max(100.0),
+                    uhc_of(extra),
+                );
+            }
             if let Some((at, uhc, dn)) = trap {
                 push_drain(
                     &mut out_drains,
@@ -540,8 +561,7 @@ pub fn sewage(project: &Project) -> Option<Sewage> {
         }
     }
     let mut depth = vec![FIRST_DEPTH_M; n];
-    let mut main_dn = rules.main_min_dn;
-    let mut main_capacity = 0.0;
+    let (mut main_dn, mut main_capacity) = rules.main_dn(total_uhc, LARGE_SLOPE);
     for &i in &order {
         let Some(p) = nodes[i].parent else {
             continue;
@@ -549,8 +569,8 @@ pub fn sewage(project: &Project) -> Option<Sewage> {
         let (dn, capacity) = rules.main_dn(carried[i], LARGE_SLOPE);
         let run = length(&nodes[i].path);
         depth[p] = depth[p].max(depth[i] + LARGE_SLOPE * run);
-        if p == 0 {
-            main_dn = main_dn.max(dn);
+        if p == 0 && dn > main_dn {
+            main_dn = dn;
             main_capacity = capacity;
         }
         out_drains.push(Drain {
@@ -652,4 +672,61 @@ pub fn sewage(project: &Project) -> Option<Sewage> {
         warnings,
         notes,
     })
+}
+
+#[cfg(test)]
+mod regression_tests {
+    use super::*;
+    use crate::domain::fixtures::FixtureKind;
+
+    #[test]
+    fn duplicate_room_names_and_multiple_toilets_all_receive_drains_and_valid_main_capacity() {
+        let mut project = Project::default();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(3.0, 3.0), "Banheiro")
+            .unwrap();
+        project
+            .add_room(Point::new(5.0, 0.0), Point::new(8.0, 3.0), "Banheiro")
+            .unwrap();
+        let (tw, td) = FixtureKind::Toilet.default_size();
+        // Two toilets in the first "Banheiro", one in the second "Banheiro".
+        project
+            .add_fixture(FixtureKind::Toilet, Point::new(0.8, 0.8), tw, td, 0)
+            .unwrap();
+        project
+            .add_fixture(FixtureKind::Toilet, Point::new(2.2, 0.8), tw, td, 0)
+            .unwrap();
+        project
+            .add_fixture(FixtureKind::Toilet, Point::new(6.0, 0.8), tw, td, 0)
+            .unwrap();
+
+        let sewage = sewage(&project).expect("sewage layout should be built");
+        let ci_count = sewage
+            .devices
+            .iter()
+            .filter(|d| d.kind == DeviceKind::InspectionBox)
+            .count();
+        assert!(
+            ci_count >= 2,
+            "two distinct rooms named 'Banheiro' must not merge into one inspection box (got {ci_count})"
+        );
+        // Every toilet point must be an endpoint of at least one drain pipe.
+        let points = plumbing_points(&project);
+        let toilet_pts: Vec<Point> = points
+            .points
+            .iter()
+            .filter(|p| p.fixture == FixtureKind::Toilet && p.kind == PointKind::Drain)
+            .map(|p| p.at)
+            .collect();
+        assert_eq!(toilet_pts.len(), 3);
+        for pt in toilet_pts {
+            let connected = sewage.drains.iter().any(|d| {
+                d.path.first().is_some_and(|p| p.distance(pt) < 1e-4)
+                    || d.path.last().is_some_and(|p| p.distance(pt) < 1e-4)
+            });
+            assert!(connected, "toilet drain at {pt:?} was not connected");
+        }
+        assert!(sewage.main_capacity_uhc >= sewage.total_uhc);
+        assert!(sewage.main_capacity_uhc > 0.0);
+    }
 }
