@@ -687,7 +687,12 @@ pub fn photovoltaic_report(project: &Project) -> PhotovoltaicReport {
     };
 
     // ANEEL REN 1000 / Lei 14.300 availability cost (kWh/month).
-    let supply = schedule.supply;
+    // When no circuits exist yet, `schedule.supply` stays `Supply::Auto`;
+    // honor the explicit `project.electrical.supply` choice in that case.
+    let supply = match schedule.supply {
+        Supply::Auto => project.electrical.supply,
+        resolved => resolved,
+    };
     let availability_cost_kwh = match supply {
         Supply::Three => 100.0,
         Supply::Two => 50.0,
@@ -798,7 +803,13 @@ pub fn photovoltaic_report(project: &Project) -> PhotovoltaicReport {
         let v_ll = if general_v < 170.0 { 220.0 } else { 380.0 };
         (inverter_kw * 1000.0 / (3.0_f64.sqrt() * v_ll), true)
     } else {
-        let v_ac = if general_v < 170.0 { 220.0 } else { general_v };
+        // On a 127/220 V network, a single-phase (1F+N) service only has
+        // phase-to-neutral voltage (127 V); only two-phase (2F+N) provides 220 V.
+        let v_ac = match supply {
+            Supply::Single => general_v,
+            _ if general_v < 170.0 => 220.0,
+            _ => general_v,
+        };
         (inverter_kw * 1000.0 / v_ac, false)
     };
     let ac_breaker_a = BREAKERS
@@ -1124,7 +1135,11 @@ pub fn photovoltaic_sheet_svg(project: &Project) -> String {
             format!(
                 "{} kWp ({} módulos de {:.0} Wp)",
                 decimal(r.installed_kwp, 2),
-                r.placements.len().max(r.modules_required),
+                if r.modules_placed > 0 {
+                    r.modules_placed
+                } else {
+                    r.modules_required
+                },
                 r.settings.module_wp
             ),
         ),
@@ -1445,5 +1460,36 @@ mod tests {
         );
         // Plan marks are generated for placed panels.
         assert!(!proj.pv_plan_marks().is_empty());
+    }
+
+    #[test]
+    fn single_phase_127v_pv_inverter_sizes_ac_current_and_breaker_at_127v() {
+        let mut proj = Project::default();
+        proj.electrical.voltage_v = 127.0;
+        proj.electrical.supply = Supply::Single;
+        proj.electrical.pv.enabled = true;
+        proj.electrical.pv.monthly_consumption_kwh = Some(350.0);
+
+        let r_single = proj.photovoltaic_report();
+        let expected_i = r_single.inverter_kw * 1000.0 / 127.0;
+        assert!(
+            (r_single.ac_current_a - expected_i).abs() < 0.05,
+            "expected I_ac={expected_i:.2} A at 127 V, got {:.2} A",
+            r_single.ac_current_a
+        );
+        assert!(
+            r_single.ac_breaker_a.unwrap() >= expected_i * 1.15 - 1e-6,
+            "breaker {:?} A undersized for 127 V current {expected_i:.2} A",
+            r_single.ac_breaker_a
+        );
+
+        proj.electrical.supply = Supply::Two;
+        let r_two = proj.photovoltaic_report();
+        assert!(
+            r_single.ac_current_a > r_two.ac_current_a * 1.6,
+            "single-phase 127 V current ({}) should be ~1.73x two-phase 220 V current ({})",
+            r_single.ac_current_a,
+            r_two.ac_current_a
+        );
     }
 }
