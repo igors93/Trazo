@@ -384,12 +384,14 @@ fn layout_edges(
             flags.extend(winder);
             flags.extend(vec![false; f2]);
             if *balanced {
-                // Taper the steps next to the turn: inner spacing grows from
-                // the winders' narrow end back to the full going, the walking
+                // Taper the interior steps next to the turn without ever moving
+                // the stair's start riser (`params[0]`) or final top riser
+                // (`params[params.len() - 1]`): inner spacing grows from the
+                // winders' narrow end back to the full going while the walking
                 // line keeps the going.
                 let narrow = r_i * turn / total_winders.max(1) as f64;
                 let ratio = w / walk.max(0.05);
-                let b1 = f1.min(2);
+                let b1 = f1.saturating_sub(1).min(2);
                 let mut cursor = turn_in;
                 for m in 1..=b1 {
                     let index = f1 - m;
@@ -400,17 +402,21 @@ fn layout_edges(
                     params[index] = (cursor.max(0.0), out.clamp(0.0, co[1]));
                     flags[index] = true;
                 }
-                let b2 = f2.min(2);
+                let b2 = f2.saturating_sub(1).min(2);
                 let mut cursor = start_in;
                 let first2 = f1 + total_winders + 1;
+                let last_outer = *co.last().unwrap_or(&start_out);
                 for m in 1..=b2 {
                     let index = first2 + m - 1;
                     let spacing = narrow + (p - narrow) * m as f64 / (b2 + 1) as f64;
                     cursor += spacing;
                     let u = start_in + m as f64 * p;
                     let out = start_out + (u - start_in) + (u - cursor) * (ratio - 1.0);
-                    if index < params.len() {
-                        params[index] = (cursor.min(*ci.last().unwrap_or(&cursor)), out);
+                    if index < params.len().saturating_sub(1) {
+                        params[index] = (
+                            cursor.min(*ci.last().unwrap_or(&cursor)),
+                            out.clamp(start_out, last_outer),
+                        );
                         if index - 1 < flags.len() {
                             flags[index - 1] = true;
                         }
@@ -529,7 +535,15 @@ impl CirculationElement {
                 Err(e) => return Some(Err(e)),
             };
             let (ci, co) = (cumulative(&inner), cumulative(&outer));
-            let width = width_m.max(0.6);
+            let walk_point = |p_narrow: Point, p_wide: Point| -> Point {
+                let dir = p_wide.minus(p_narrow);
+                let len = dir.length();
+                if len <= 1e-9 {
+                    p_narrow
+                } else {
+                    p_narrow.translated(dir.scaled(walk.min(len) / len))
+                }
+            };
             for i in 0..params.len().saturating_sub(1) {
                 let (a_in, a_out) = params[i];
                 let (b_in, b_out) = params[i + 1];
@@ -537,12 +551,26 @@ impl CirculationElement {
                 let mut back = between(&outer, &co, a_out, b_out.max(a_out));
                 back.reverse();
                 polygon.extend(back);
-                let narrow = (b_in - a_in).max(0.0);
-                let wide = (b_out - a_out).max(0.0);
+                let edge_in = (b_in - a_in).max(0.0);
+                let edge_out = (b_out - a_out).max(0.0);
+                let (narrow, wide, inner_is_narrow) = if edge_in <= edge_out {
+                    (edge_in, edge_out, true)
+                } else {
+                    (edge_out, edge_in, false)
+                };
+                let ai = point_at(&inner, &ci, a_in);
+                let ao = point_at(&outer, &co, a_out);
+                let bi = point_at(&inner, &ci, b_in);
+                let bo = point_at(&outer, &co, b_out);
+                let (wa, wb) = if inner_is_narrow {
+                    (walk_point(ai, ao), walk_point(bi, bo))
+                } else {
+                    (walk_point(ao, ai), walk_point(bo, bi))
+                };
                 plan.treads.push(Tread {
                     polygon,
                     z_top: base + (i + 1) as f64 * riser,
-                    walk_going_m: narrow + (wide - narrow) * (walk / width),
+                    walk_going_m: wa.distance(wb),
                     narrow_m: narrow,
                     wide_m: wide,
                     winder: flags.get(i).copied().unwrap_or(false),
