@@ -191,13 +191,20 @@ pub fn ramp_findings(project: &Project, element: &CirculationElement) -> Vec<Cod
         });
     }
 
-    // Tiered slope_by_rise (e.g. NBR 9050 Tabela 4) or global slope_max
+    // Tiered slope_by_rise (e.g. NBR 9050 Tabela 4) or global slope_max.
+    // When rise exceeds all tiers (e.g. > 1500 mm), keep the strictest (last)
+    // tier limit instead of relaxing back to the loosest `slope_max`.
     let mut tier_limit = None;
     for &[tier_rise, tier_slope] in &rules.slope_by_rise {
         if rise_mm <= tier_rise + EPS {
             tier_limit = Some((tier_rise, tier_slope));
             break;
         }
+    }
+    if tier_limit.is_none()
+        && let Some(&[tier_rise, tier_slope]) = rules.slope_by_rise.last()
+    {
+        tier_limit = Some((tier_rise, tier_slope));
     }
     if let Some((tier_rise, max_slope)) = tier_limit {
         if slope_pct > max_slope + 0.01 {
@@ -313,11 +320,11 @@ pub fn door_findings(project: &Project, opening: &Opening) -> Vec<CodeFinding> {
             .iter()
             .filter(|r| r.wall_ids.contains(&opening.wall_id))
             .any(|r| {
-                let lower = r.display_name().to_ascii_lowercase();
+                let lower = r.display_name().to_lowercase();
                 rules
                     .exempt
                     .iter()
-                    .any(|ex| !ex.is_empty() && lower.contains(&ex.to_ascii_lowercase()))
+                    .any(|ex| !ex.is_empty() && lower.contains(&ex.to_lowercase()))
             });
         if exempt_match {
             return out;
@@ -422,11 +429,11 @@ pub fn room_findings(project: &Project, room: &Room) -> Vec<CodeFinding> {
         return Vec::new();
     }
 
-    let name_lower = room.display_name().to_ascii_lowercase();
+    let name_lower = room.display_name().to_lowercase();
     let Some(rule_kind) = rules.kinds.iter().find(|rk| {
         rk.names
             .iter()
-            .any(|kw| !kw.is_empty() && name_lower.contains(&kw.to_ascii_lowercase()))
+            .any(|kw| !kw.is_empty() && name_lower.contains(&kw.to_lowercase()))
     }) else {
         return Vec::new();
     };
@@ -712,4 +719,45 @@ fn narrower_side(ring: &[Point]) -> f64 {
         max_v = max_v.max(v);
     }
     (max_u - min_u).min(max_v - min_v).max(0.0)
+}
+
+#[cfg(test)]
+mod regression_tests {
+    use super::*;
+    use crate::domain::codes::SiteClimate;
+
+    #[test]
+    fn uppercase_accented_portuguese_names_and_tall_ramps_are_checked_accurately() {
+        // Uppercase accented city preset must match.
+        assert!(SiteClimate::find_preset("SÃO PAULO").is_some());
+
+        let mut project = Project::default();
+        project.codes.apply_preset("brasil").unwrap();
+        // Tiny windowless "SUÍTE" must still match bedroom rules (not skipped by to_ascii_lowercase).
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(2.0, 1.5), "SUÍTE")
+            .unwrap();
+        let suite_findings = room_findings(&project, &project.rooms[0]);
+        assert!(
+            !suite_findings.is_empty(),
+            "uppercase accented 'SUÍTE' must trigger building code checks"
+        );
+
+        // Ramp with rise 1.60 m (> 1500 mm) at 7.0% slope must fail the strictest tier (5.0%),
+        // not relax back to 8.333%.
+        let ramp_id = project
+            .add_ramp(Point::new(0.0, 4.0), 1.20, 22.86, 1.60)
+            .unwrap();
+        let ramp = project
+            .circulations
+            .iter()
+            .find(|c| c.id == ramp_id)
+            .unwrap();
+        let rf = ramp_findings(&project, ramp);
+        assert!(
+            rf.iter()
+                .any(|f| f.rule == "slope_by_rise" && (f.limit - 5.0).abs() < 0.01),
+            "expected slope_by_rise finding with 5.0% limit, got {rf:?}"
+        );
+    }
 }

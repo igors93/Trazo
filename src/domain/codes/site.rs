@@ -194,14 +194,14 @@ impl SiteClimate {
 
     /// Look up a bundled Brazilian city preset by `id` or city name (case-insensitive).
     pub fn find_preset(query: &str) -> Option<&'static SitePreset> {
-        let q = query.trim().to_ascii_lowercase();
+        let q = query.trim().to_lowercase();
         if q.is_empty() {
             return None;
         }
         builtin_site_presets().iter().find(|p| {
-            p.id.to_ascii_lowercase() == q
-                || p.city.to_ascii_lowercase() == q
-                || p.display_name().to_ascii_lowercase() == q
+            p.id.to_lowercase() == q
+                || p.city.to_lowercase() == q
+                || p.display_name().to_lowercase() == q
         })
     }
 

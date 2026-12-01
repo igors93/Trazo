@@ -518,7 +518,7 @@ fn opening_rw_db(opening: &crate::domain::model::Opening, glazing: GlazingAcoust
 }
 
 fn is_bedroom_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
+    let lower = name.to_lowercase();
     ["quarto", "dormitório", "dormitorio", "suíte", "suite"]
         .iter()
         .any(|kw| lower.contains(kw))

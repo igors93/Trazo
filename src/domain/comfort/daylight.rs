@@ -157,7 +157,7 @@ pub fn window_type_key(wt: WindowType) -> &'static str {
 }
 
 fn is_open_balcony_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
+    let lower = name.to_lowercase();
     [
         "varanda", "sacada", "terraço", "terraco", "alpendre", "garagem", "quintal",
     ]
@@ -292,7 +292,7 @@ pub fn room_window_areas_for_code(project: &Project, room: &Room, rules: &RoomRu
 /// Reference Brazilian municipal / NBR 15575 minimums `(category_label, light_min, vent_min)`
 /// when the active architectural code (`generic`) does not define room rules.
 fn fallback_room_requirements(room_name: &str) -> (&'static str, f64, f64) {
-    let lower = room_name.to_ascii_lowercase();
+    let lower = room_name.to_lowercase();
     if lower.contains("lavabo") {
         return ("Lavabo (ref. COE-BR)", 0.0, 0.04);
     }
@@ -343,7 +343,7 @@ pub fn daylight_ventilation_report(project: &Project) -> DaylightVentilationRepo
 
     for room in &project.rooms {
         let name = room.display_name().to_owned();
-        let name_lower = name.to_ascii_lowercase();
+        let name_lower = name.to_lowercase();
         let area_m2 = project
             .room_usable_area(room)
             .or_else(|| project.room_area(room))
@@ -352,7 +352,7 @@ pub fn daylight_ventilation_report(project: &Project) -> DaylightVentilationRepo
         let matched_rule = rules.kinds.iter().find(|rk| {
             rk.names
                 .iter()
-                .any(|kw| !kw.is_empty() && name_lower.contains(&kw.to_ascii_lowercase()))
+                .any(|kw| !kw.is_empty() && name_lower.contains(&kw.to_lowercase()))
         });
 
         let (category_label, light_min, vent_min, from_active_code, rule_source) = if let Some(rk) =
