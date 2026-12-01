@@ -263,12 +263,21 @@ fn rasterize_pdf_page(pdf_path: &Path, page: u32) -> Result<Vec<u8>, String> {
     Err("Não foi possível converter a página do PDF em imagem. Instale Poppler (pdftoppm), Ghostscript ou exporte a página como PNG/JPG.".to_owned())
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn strip_windows_verbatim_prefix(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = path.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        path.to_owned()
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn rasterize_pdf_winrt(pdf_path: &Path, page: u32, out_png: &Path) -> Result<Vec<u8>, String> {
     let abs_pdf = fs::canonicalize(pdf_path).unwrap_or_else(|_| pdf_path.to_path_buf());
-    let esc = |s: &str| s.replace('\'', "''");
-    let pdf_str = esc(abs_pdf.to_string_lossy().trim_start_matches(r"\\?\"));
-    let out_str = esc(&out_png.to_string_lossy());
+    let pdf_str = strip_windows_verbatim_prefix(&abs_pdf.to_string_lossy());
     let zero_based = page.saturating_sub(1);
     let script = format!(
         "Add-Type -AssemblyName System.Runtime.WindowsRuntime\n\
@@ -280,7 +289,7 @@ fn rasterize_pdf_winrt(pdf_path: &Path, page: u32, out_png: &Path) -> Result<Vec
          $null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType=WindowsRuntime]\n\
          $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType=WindowsRuntime]\n\
          $null = [Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType=WindowsRuntime]\n\
-         $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('{pdf_str}')) ([Windows.Storage.StorageFile])\n\
+         $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:TRAZO_PDF_PATH)) ([Windows.Storage.StorageFile])\n\
          $pdf = Await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])\n\
          $idx = [Math]::Min({zero_based}, [int]$pdf.PageCount - 1)\n\
          $pg = $pdf.GetPage([uint32]$idx)\n\
@@ -293,10 +302,12 @@ fn rasterize_pdf_winrt(pdf_path: &Path, page: u32, out_png: &Path) -> Result<Vec
          $null = Await ($reader.LoadAsync($size)) ([uint32])\n\
          $bytes = New-Object byte[] $size\n\
          $reader.ReadBytes($bytes)\n\
-         [System.IO.File]::WriteAllBytes('{out_str}', $bytes)\n"
+         [System.IO.File]::WriteAllBytes($env:TRAZO_OUT_PNG, $bytes)\n"
     );
     let output = Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .env("TRAZO_PDF_PATH", &pdf_str)
+        .env("TRAZO_OUT_PNG", out_png)
         .output()
         .map_err(|e| e.to_string())?;
     if !output.status.success() {
@@ -308,6 +319,22 @@ fn rasterize_pdf_winrt(pdf_path: &Path, page: u32, out_png: &Path) -> Result<Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strip_windows_verbatim_prefix_preserves_unc_shares() {
+        assert_eq!(
+            strip_windows_verbatim_prefix(r"\\?\UNC\server\share\planta.pdf"),
+            r"\\server\share\planta.pdf"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(r"\\?\C:\Users\Joao\planta.pdf"),
+            r"C:\Users\Joao\planta.pdf"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(r"C:\plain\path.pdf"),
+            r"C:\plain\path.pdf"
+        );
+    }
 
     #[test]
     fn decodes_png_and_round_trips_embedded_base64() {

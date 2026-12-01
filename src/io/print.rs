@@ -242,11 +242,79 @@ pub fn list_printers() -> Vec<String> {
 /// physical millimetres without shrink-to-fit.
 // Only the Windows print path calls it; the tests use it on every platform.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+/// Escapes a string for PowerShell single-quoted literals, including Unicode
+/// curly single quotes (`‘`, `’`, `‚`, `‛`) that PowerShell's tokenizer treats
+/// as string delimiters, and strips line breaks / NUL bytes.
+#[allow(dead_code)]
+fn escape_ps_single_quoted(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}' => {
+                out.push(ch);
+                out.push(ch);
+            }
+            '\0' | '\r' | '\n' => out.push(' '),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+#[allow(dead_code)]
 pub fn windows_print_script(
     image_path: &Path,
     sheet_mm: (f64, f64),
     options: &PrintOptions,
     document_name: &str,
+) -> String {
+    let img_esc = escape_ps_single_quoted(&image_path.to_string_lossy());
+    let doc_esc = escape_ps_single_quoted(document_name);
+    let printer_line = match options.printer.as_deref().map(str::trim) {
+        Some(name) if !name.is_empty() => {
+            format!(
+                "$doc.PrinterSettings.PrinterName = '{}'\n",
+                escape_ps_single_quoted(name)
+            )
+        }
+        _ => String::new(),
+    };
+    build_windows_print_script(
+        sheet_mm,
+        options,
+        &format!("'{img_esc}'"),
+        &format!("'{doc_esc}'"),
+        &printer_line,
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn windows_print_script_from_env(sheet_mm: (f64, f64), options: &PrintOptions) -> String {
+    let printer_line = if options
+        .printer
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|name| !name.is_empty())
+    {
+        "$doc.PrinterSettings.PrinterName = $env:TRAZO_PRINT_PRINTER\n"
+    } else {
+        ""
+    };
+    build_windows_print_script(
+        sheet_mm,
+        options,
+        "$env:TRAZO_PRINT_IMAGE",
+        "$env:TRAZO_PRINT_DOC_NAME",
+        printer_line,
+    )
+}
+
+fn build_windows_print_script(
+    sheet_mm: (f64, f64),
+    options: &PrintOptions,
+    image_expr: &str,
+    doc_expr: &str,
+    printer_line: &str,
 ) -> String {
     let (w_hi, h_hi) = sheet_hundredths_of_inch(sheet_mm.0, sheet_mm.1);
     let landscape = sheet_mm.0 > sheet_mm.1;
@@ -255,16 +323,7 @@ pub fn windows_print_script(
     } else {
         (w_hi, h_hi)
     };
-    let esc = |s: &str| s.replace('\'', "''");
-    let img_esc = esc(&image_path.to_string_lossy());
-    let doc_esc = esc(document_name);
     let copies = options.copies.clamp(1, 99);
-    let printer_line = match options.printer.as_deref().map(str::trim) {
-        Some(name) if !name.is_empty() => {
-            format!("$doc.PrinterSettings.PrinterName = '{}'\n", esc(name))
-        }
-        _ => String::new(),
-    };
     let dispatch = if options.use_system_dialog {
         "$dlg = New-Object System.Windows.Forms.PrintDialog\n\
          $dlg.Document = $doc\n\
@@ -283,9 +342,9 @@ pub fn windows_print_script(
     format!(
         "Add-Type -AssemblyName System.Drawing\n\
          Add-Type -AssemblyName System.Windows.Forms\n\
-         $img = [System.Drawing.Image]::FromFile('{img_esc}')\n\
+         $img = [System.Drawing.Image]::FromFile({image_expr})\n\
          $doc = New-Object System.Drawing.Printing.PrintDocument\n\
-         $doc.DocumentName = '{doc_esc}'\n\
+         $doc.DocumentName = {doc_expr}\n\
          $doc.OriginAtMargins = $false\n\
          $doc.PrinterSettings.Copies = {copies}\n\
          {printer_line}\
@@ -342,21 +401,30 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
 
     #[cfg(target_os = "windows")]
     {
-        let script = windows_print_script(&png_path, sheet_mm, options, &doc_name);
+        let script = windows_print_script_from_env(sheet_mm, options);
         let script_path = png_path.with_extension("ps1");
-        // Prefix UTF-8 BOM so Windows PowerShell 5.1 decodes accented paths,
-        // printer names and document titles as UTF-8 instead of ANSI.
+        // Prefix UTF-8 BOM so Windows PowerShell 5.1 decodes the script as UTF-8,
+        // and pass dynamic paths/names via environment variables so untrusted
+        // strings can never break out of PowerShell quoting.
         fs::write(&script_path, format!("\u{feff}{script}"))
             .map_err(|error| format!("Não foi possível criar script de impressão: {error}"))?;
-        let output = Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-STA",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                &script_path.to_string_lossy(),
-            ])
+        let mut cmd = Command::new("powershell");
+        cmd.args([
+            "-NoProfile",
+            "-STA",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            &script_path.to_string_lossy(),
+        ])
+        .env("TRAZO_PRINT_IMAGE", &png_path)
+        .env("TRAZO_PRINT_DOC_NAME", &doc_name);
+        if let Some(printer) = options.printer.as_deref().map(str::trim)
+            && !printer.is_empty()
+        {
+            cmd.env("TRAZO_PRINT_PRINTER", printer);
+        }
+        let output = cmd
             .output()
             .map_err(|error| format!("Não foi possível abrir o diálogo de impressão: {error}"))?;
         let _ = fs::remove_file(&script_path);
@@ -489,5 +557,14 @@ mod tests {
         assert!(lp.contains(&"fit-to-page=false".to_owned()));
         assert!(lp.contains(&"scaling=100".to_owned()));
         assert!(lp.contains(&"HP DesignJet".to_owned()));
+
+        // Unicode curly quotes (PowerShell single-quote delimiters) must be escaped.
+        let tricky = windows_print_script(
+            Path::new(r"C:\Temp\prancha.png"),
+            (420.0, 297.0),
+            &opts,
+            "Casa d’Água; ‘test’\nline2",
+        );
+        assert!(tricky.contains("Casa d’’Água; ‘‘test’’ line2"));
     }
 }
