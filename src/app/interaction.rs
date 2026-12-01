@@ -660,24 +660,32 @@ impl FloorPlanApp {
         };
         // The active plan view's VV and filters, and HH/HI (T-14).
         let shown = self.apply_screen_hiding(shown);
-        canvas::paint(
-            &painter,
-            view,
-            &shown,
-            PaintOptions {
-                selection: if focused { None } else { self.selection },
-                extra_selection: if focused { &[] } else { &self.selection_extra },
-                pending: if focused { &[] } else { &boxed },
-                hover: if focused { None } else { hover },
-                preview,
-                show_grid: self.show_grid,
-                ghost: if focused { None } else { ghost },
-                dimensions: self.show_dimensions,
-                wall_reference: self.wall_reference,
-                underlay_textures: &underlay_textures,
-                linked_dimensions: if focused { &[] } else { &linked_dimensions },
-            },
-        );
+        let paint_opts = PaintOptions {
+            selection: if focused { None } else { self.selection },
+            extra_selection: if focused { &[] } else { &self.selection_extra },
+            pending: if focused { &[] } else { &boxed },
+            hover: if focused { None } else { hover },
+            preview,
+            show_grid: self.show_grid,
+            ghost: if focused { None } else { ghost },
+            dimensions: self.show_dimensions,
+            wall_reference: self.wall_reference,
+            underlay_textures: &underlay_textures,
+            linked_dimensions: if focused { &[] } else { &linked_dimensions },
+        };
+        let used_retained = !self.thin_lines
+            && self.retained_canvas.paint_static_layer(
+                &painter,
+                view,
+                &shown,
+                paint_opts,
+                ui.ctx().pixels_per_point(),
+            );
+        if used_retained {
+            canvas::paint_dynamic_overlays(&painter, view, &shown, paint_opts);
+        } else {
+            canvas::paint(&painter, view, &shown, paint_opts);
+        }
         drop(shown);
         if let Some(first) = thin_from {
             super::listening_dimensions::thin_shapes_since(ui.ctx(), painter.layer_id(), first);

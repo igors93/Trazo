@@ -298,7 +298,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
 
 ### FASE 5 — Aceleração de Canvas 2D, Cortes Escaláveis e Motor 3D Nativo (`wgpu`) (`#85`, `#62`)
 
-- [ ] **T-31 · Aceleração do Canvas 2D na GPU (Triângulos Retidos `wgpu` + *Sharp Zoom*)** *(Tamanho: L · Atende `#62`)*
+- [x] **T-31 · Aceleração do Canvas 2D na GPU (Triângulos Retidos `wgpu` + *Sharp Zoom*)** *(Tamanho: L · Atende `#62`)*
   - **Ref. BIMCraft:** `crates/ui-egui/src/{retained.rs, retained.wgsl, motion.rs, view_worker.rs}`.
   - **O que implementar:**
     - Tesselar a planta uma vez em worker thread (com `rayon`) e manter os triângulos em buffers `wgpu` via `PaintCallback`: frames ociosos caem para `< 0,5 ms`, pan vira apenas deslocamento de uniform (`~0,05 ms`) e hover/seleção reescrevem apenas o intervalo de vértices do elemento afetado.

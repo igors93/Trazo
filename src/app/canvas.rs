@@ -24,11 +24,14 @@ mod drawings;
 mod fixtures;
 mod labels;
 mod markups;
+pub(crate) mod motion;
 mod notes;
 pub mod overlay;
 mod plumbing;
 mod preview;
+pub(crate) mod retained;
 mod sim_overlay;
+pub(crate) mod view_worker;
 mod views;
 mod walls;
 
@@ -724,6 +727,84 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
         paint_preview(painter, view, project, preview, wall_reference, &occupied);
     }
     if let Some(ghost) = &ghost {
+        paint_fixture(painter, view, ghost, FixtureTone::Ghost);
+    }
+}
+
+/// Paints the dynamic/text/overlay layers on top of the GPU-retained static plan
+/// layer (`retained.rs`, T-31): shadows, drawings, structure/electrical/plumbing
+/// overlays, dimensions, room/wall labels, notes, views, previews and ghosts.
+pub fn paint_dynamic_overlays(
+    painter: &Painter,
+    view: ViewTransform,
+    project: &Project,
+    options: PaintOptions<'_>,
+) {
+    let marks = Marks {
+        selection: options.selection,
+        extra: options.extra_selection,
+        hover: options.hover,
+        pending: options.pending,
+    };
+
+    paint_floor_underlay(painter, view, project);
+    paint_trace(painter, view, project);
+    comfort::paint_solar_shadows(painter, view, project);
+
+    if project.category_visible(crate::domain::layers::LayerCategory::Structure) {
+        labels::paint_structure(painter, view, project);
+        sim_overlay::paint_simulation_overlay(painter, view, project);
+    }
+    if project.category_visible(crate::domain::layers::LayerCategory::Electrical) {
+        labels::paint_conduits(painter, view, project);
+        labels::paint_electrical_tags(painter, view, project);
+    }
+    plumbing::paint_plumbing(painter, view, project);
+    drawings::paint_drawings(painter, view, project, marks);
+
+    let mut occupied: Vec<Rect> = Vec::new();
+    let show_dims = options.dimensions
+        && project.category_visible(crate::domain::layers::LayerCategory::Dimensions);
+    if show_dims {
+        occupied.extend(paint_dimensions(painter, view, project));
+        paint_associative_dimensions(painter, view, project, options.linked_dimensions);
+    }
+    if project.category_visible(crate::domain::layers::LayerCategory::Rooms) {
+        paint_room_labels(painter, view, project, &mut occupied);
+        comfort::paint_daylight_ratios(painter, view, project, &mut occupied);
+    }
+    if show_dims && project.category_visible(crate::domain::layers::LayerCategory::Openings) {
+        paint_frame_tags(painter, view, project, &mut occupied);
+    }
+    if project.category_visible(crate::domain::layers::LayerCategory::Walls) {
+        paint_wall_labels(painter, view, project, options.selection, &mut occupied);
+    }
+    if project.category_visible(crate::domain::layers::LayerCategory::Annotations) {
+        paint_notes(painter, view, project);
+        paint_views(painter, view, project);
+    }
+    paint_circulations(painter, view, project);
+    paint_terrain_label(painter, view, project, &mut occupied);
+    comfort::paint_solar_badge(painter, view, project);
+
+    if project.walls.is_empty()
+        && project.rooms.is_empty()
+        && project.terrain.is_none()
+        && options.preview.is_none()
+    {
+        paint_empty_state(painter, view.rect);
+    }
+    if let Some(preview) = options.preview {
+        paint_preview(
+            painter,
+            view,
+            project,
+            preview,
+            options.wall_reference,
+            &occupied,
+        );
+    }
+    if let Some(ghost) = &options.ghost {
         paint_fixture(painter, view, ghost, FixtureTone::Ghost);
     }
 }

@@ -436,6 +436,10 @@ pub struct FloorPlanApp {
     show_command_palette: bool,
     command_palette_query: String,
     command_palette_selected: usize,
+    /// WGPU render state from eframe for retained 2D GPU canvas and native 3D (T-31, T-33).
+    wgpu_render_state: Option<eframe::egui_wgpu::RenderState>,
+    /// Retained GPU 2D plan triangles + Sharp Zoom cache (T-31).
+    retained_canvas: canvas::retained::RetainedPlanCache,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -460,7 +464,7 @@ impl eframe::App for FloorPlanApp {
         self.save_recovery_if_pending();
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self) {
         // Closes the public tunnel and revokes its secret token with the app.
         self.tunnel = None;
         self.tunnel_token.clear();

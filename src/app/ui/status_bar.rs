@@ -64,6 +64,24 @@ Clique para ver como conectar uma IA."
 
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
+                if self.retained_canvas.is_gpu_ready() {
+                    let st = self.retained_canvas.stats();
+                    let label = if self.retained_canvas.busy() {
+                        "GPU 2D…"
+                    } else {
+                        "GPU 2D"
+                    };
+                    let tip_txt = format!(
+                        "Canvas 2D acelerado na GPU (wgpu + Sharp Zoom)\n{} triângulos retidos ({} vértices)\nÚltima tesselação: {:.1} ms · Retints in-place: {}",
+                        st.cached_triangles,
+                        st.cached_vertices,
+                        st.last_build_ms,
+                        st.retint_updates
+                    );
+                    let resp = ui.label(RichText::new(label).size(11.0).color(MUTED));
+                    let _ = tip(resp, &tip_txt);
+                    divider(ui);
+                }
                 if let Some(busy) = self.background.busy_label() {
                     ui.label(RichText::new(busy).size(12.0).color(ACCENT_TEXT));
                     divider(ui);

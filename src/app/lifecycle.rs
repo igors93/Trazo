@@ -252,6 +252,8 @@ impl FloorPlanApp {
             show_command_palette: false,
             command_palette_query: String::new(),
             command_palette_selected: 0,
+            wgpu_render_state: None,
+            retained_canvas: super::canvas::retained::RetainedPlanCache::default(),
         };
         if restored {
             app.restore_tab_drafts();
@@ -268,6 +270,17 @@ impl FloorPlanApp {
             app.start_update_check(context);
         }
         app
+    }
+
+    /// Connects eframe's `wgpu` device/queue to the retained 2D GPU canvas (T-31)
+    /// and future native 3D renderer (T-33).
+    pub fn attach_wgpu(
+        &mut self,
+        render_state: eframe::egui_wgpu::RenderState,
+        context: &egui::Context,
+    ) {
+        self.retained_canvas.attach_wgpu(&render_state, context);
+        self.wgpu_render_state = Some(render_state);
     }
 
     pub(crate) fn start_update_check(&mut self, context: &egui::Context) {

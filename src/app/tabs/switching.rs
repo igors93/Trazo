@@ -50,6 +50,7 @@ impl FloorPlanApp {
 
         self.put_view_tab(next_view);
         self.active_tab = index;
+        self.retained_canvas.invalidate();
         self.align_active_floor_to_tab();
         self.revalidate_selection();
 

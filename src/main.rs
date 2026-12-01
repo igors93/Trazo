@@ -59,16 +59,21 @@ fn main() -> eframe::Result {
             .with_maximized(true),
         ..Default::default()
     };
-    options.glow_options.vsync = app::pacing::driver_vsync_requested();
+    if !app::pacing::driver_vsync_requested() {
+        options.wgpu_options.surface.present_mode = eframe::wgpu::PresentMode::AutoNoVsync;
+    }
 
     eframe::run_native(
         "Trazo",
         options,
         Box::new(move |context| {
-            let app = match initial_file {
+            let mut app = match initial_file {
                 Some(path) => app::FloorPlanApp::new_with_file(&context.egui_ctx, Some(path)),
                 None => app::FloorPlanApp::new(&context.egui_ctx),
             };
+            if let Some(render_state) = context.wgpu_render_state.clone() {
+                app.attach_wgpu(render_state, &context.egui_ctx);
+            }
             Ok(Box::new(app))
         }),
     )
