@@ -137,7 +137,8 @@ impl FloorPlanApp {
             false,
             false,
         ) ^ (self.view3d.filter as u64).wrapping_mul(0x9E37_79B9)
-            ^ (self.project.views.face_paints.len() as u64).wrapping_mul(0x517C_C1B7);
+            ^ crate::domain::view3d::hash_face_paints(&self.project.views.face_paints)
+                .wrapping_mul(0x517C_C1B7);
         if fp != self.view3d.last_project_fp {
             self.view3d.last_project_fp = fp;
             self.view3d

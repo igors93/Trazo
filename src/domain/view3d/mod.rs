@@ -701,6 +701,32 @@ pub enum FragmentKey {
     Terrain,
 }
 
+/// Base `plane_id` offset assigned to instanced 3D objects (columns, fixtures,
+/// curtain mullions, conduits). Shared between mesh construction, BVH picking,
+/// and per-face paint matching.
+pub const INSTANCE_PLANE_ID_BASE: u32 = 1_000_000;
+/// Number of `plane_id` slots reserved per 3D instance.
+pub const INSTANCE_PLANE_ID_STRIDE: u32 = 8;
+
+/// Computes a stable content hash over `paints` (keys, texture kinds, RGBA,
+/// tile sizes, and custom image payloads) for incremental 3D cache invalidation.
+pub fn hash_face_paints(paints: &[textures::FacePaint]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    paints.len().hash(&mut h);
+    for p in paints {
+        p.key.element_key.hash(&mut h);
+        p.key.plane_id.hash(&mut h);
+        p.material.texture.hash(&mut h);
+        for c in p.material.base_rgba {
+            c.to_bits().hash(&mut h);
+        }
+        p.material.tile_size_m.to_bits().hash(&mut h);
+        p.material.image_base64.hash(&mut h);
+    }
+    h.finish()
+}
+
 /// Cached per-element mesh fragment supporting incremental scene updates.
 #[derive(Clone, Debug)]
 pub struct SceneFragment {
@@ -711,6 +737,7 @@ pub struct SceneFragment {
     pub opaque_indices: Vec<u32>,
     pub translucent_verts: Vec<Vertex3D>,
     pub translucent_indices: Vec<u32>,
+    pub(crate) painted: bool,
 }
 
 /// Telemetry for the built 3D scene.
@@ -737,6 +764,7 @@ pub struct Scene3D {
     pub bvh: Bvh3D,
     pub stats: SceneStats3D,
     pub revision: u64,
+    paint_fp: u64,
 }
 
 impl Scene3D {
@@ -759,6 +787,13 @@ impl Scene3D {
         self.filter = filter;
         if filter_changed {
             self.fragments.clear();
+        }
+        let next_paint_fp = hash_face_paints(&project.views.face_paints);
+        if self.paint_fp != next_paint_fp {
+            // Evict only previously painted fragments so unpainting, undoing, or
+            // replacing a material cleanly restores base vertex colors.
+            self.fragments.retain(|_, frag| !frag.painted);
+            self.paint_fp = next_paint_fp;
         }
         let (reused, rebuilt) = build::sync_scene(self, project, filter);
         self.apply_face_paints(&project.views.face_paints);
@@ -838,6 +873,7 @@ impl Scene3D {
                         None => mat.base_rgba,
                     };
                     v.material_id = mat.texture.gpu_material_id();
+                    frag.painted = true;
                 }
             }
         }
@@ -851,7 +887,7 @@ impl Scene3D {
                 .find(|p| {
                     p.key.element_key == el_key
                         && p.key.plane_id >= inst.plane_id_offset
-                        && p.key.plane_id < inst.plane_id_offset + 8
+                        && p.key.plane_id < inst.plane_id_offset + INSTANCE_PLANE_ID_STRIDE
                 })
                 .map(|p| &p.material)
             {
@@ -969,5 +1005,97 @@ impl Scene3D {
             }
         }
         lines
+    }
+}
+
+#[cfg(test)]
+mod face_paint_tests {
+    use super::*;
+    use crate::domain::{fixtures::FixtureKind, geometry::Point};
+
+    #[test]
+    fn unpainting_restores_base_colors_and_instance_picking_matches_face_paint() {
+        let mut project = Project::default();
+        let wall_id = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+            .unwrap();
+        let col_id = project
+            .add_fixture(FixtureKind::Column, Point::new(2.0, 2.0), 0.30, 0.30, 0)
+            .unwrap();
+
+        let mut scene = Scene3D::build(&project, DisciplineFilter3D::All);
+        let wall_key = FragmentKey::Wall(0, wall_id);
+        let orig_v = scene.fragments[&wall_key].opaque_verts[0];
+        let plane_id = orig_v.plane_id;
+
+        // Paint the wall blue, then verify vertex color changed.
+        let blue = textures::MaterialPaintSpec {
+            name: "Azul".to_owned(),
+            texture: textures::TextureKind::Flat,
+            base_rgba: [0.1, 0.2, 0.9, 1.0],
+            tile_size_m: 1.0,
+            image_base64: None,
+        };
+        let red = textures::MaterialPaintSpec {
+            name: "Vermelho".to_owned(),
+            texture: textures::TextureKind::Flat,
+            base_rgba: [0.9, 0.1, 0.1, 1.0],
+            tile_size_m: 1.0,
+            image_base64: None,
+        };
+        project.views.face_paints.push(textures::FacePaint {
+            key: textures::FacePaintKey {
+                element_key: textures::element_paint_key(Element::Wall(wall_id)),
+                plane_id,
+            },
+            material: blue.clone(),
+        });
+        let fp_blue = hash_face_paints(&project.views.face_paints);
+        scene.update_incremental(&project, DisciplineFilter3D::All);
+        assert_eq!(
+            scene.fragments[&wall_key].opaque_verts[0].color,
+            blue.base_rgba
+        );
+
+        // Replacing paint with same vec len changes hash and updates color.
+        project.views.face_paints[0].material = red.clone();
+        let fp_red = hash_face_paints(&project.views.face_paints);
+        assert_ne!(fp_blue, fp_red);
+        scene.update_incremental(&project, DisciplineFilter3D::All);
+        assert_eq!(
+            scene.fragments[&wall_key].opaque_verts[0].color,
+            red.base_rgba
+        );
+
+        // Clearing paint (unpaint / undo) must restore the exact original color.
+        project.views.face_paints.clear();
+        scene.update_incremental(&project, DisciplineFilter3D::All);
+        assert_eq!(
+            scene.fragments[&wall_key].opaque_verts[0].color,
+            orig_v.color
+        );
+
+        // Picking the instanced column returns a plane_id accepted by apply_face_paints.
+        let col_pos = Vec3::from_plan(Point::new(2.0, 2.0), 1.0);
+        let ray = Ray3 {
+            origin: Vec3::new(2.0, col_pos.y - 3.0, 1.0),
+            dir: Vec3::new(0.0, 1.0, 0.0),
+        };
+        let hit = scene.pick_ray(ray, None).expect("column should be hit");
+        assert_eq!(hit.element, Some(Element::Fixture(col_id)));
+        project.views.face_paints.push(textures::FacePaint {
+            key: textures::FacePaintKey {
+                element_key: textures::element_paint_key(Element::Fixture(col_id)),
+                plane_id: hit.plane_id,
+            },
+            material: blue.clone(),
+        });
+        scene.update_incremental(&project, DisciplineFilter3D::All);
+        let col_idx = scene
+            .instance_meta
+            .iter()
+            .position(|m| m.element == Some(Element::Fixture(col_id)))
+            .unwrap();
+        assert_eq!(scene.instances[col_idx].color, blue.base_rgba);
     }
 }

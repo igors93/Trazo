@@ -218,7 +218,8 @@ impl Bvh3D {
                                     point: hit_pt,
                                     normal,
                                     distance: t,
-                                    plane_id: (idx as u32 + 1) * 16,
+                                    plane_id: super::INSTANCE_PLANE_ID_BASE
+                                        + idx as u32 * super::INSTANCE_PLANE_ID_STRIDE,
                                 });
                             }
                         }

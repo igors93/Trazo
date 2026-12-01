@@ -701,7 +701,7 @@ fn push_box_instance(
         col2: mat.cols[2],
         col3: mat.cols[3],
         color,
-        plane_id_offset: 1_000_000 + idx * 8,
+        plane_id_offset: super::INSTANCE_PLANE_ID_BASE + idx * super::INSTANCE_PLANE_ID_STRIDE,
         material_id,
         _pad: [0, 0],
     });
@@ -876,6 +876,7 @@ impl MeshBuilder {
             opaque_indices: self.opaque_indices,
             translucent_verts: self.translucent_verts,
             translucent_indices: self.translucent_indices,
+            painted: false,
         }
     }
 }
