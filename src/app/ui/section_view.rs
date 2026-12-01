@@ -116,9 +116,24 @@ impl FloorPlanApp {
                     }
                 });
 
-                // Contextual inline editor when an opening is selected in the section.
+                // Contextual inline editor when an opening is selected in the section
+                // (searches both the active floor and inactive storeys).
                 if let Some(Selection::Opening(op_id)) = self.selection
-                    && let Some(op) = self.project.openings.iter().find(|o| o.id == op_id).cloned()
+                    && let Some(op) = self
+                        .project
+                        .openings
+                        .iter()
+                        .find(|o| o.id == op_id)
+                        .or_else(|| {
+                            let active_id = self.project.floors.active_floor_id;
+                            self.project
+                                .floors
+                                .levels
+                                .iter()
+                                .filter(|lvl| Some(lvl.id) != active_id)
+                                .find_map(|lvl| lvl.data.openings.iter().find(|o| o.id == op_id))
+                        })
+                        .cloned()
                     && let Some(work) = self.section_view.current()
                 {
                     let u_dir = work.u_dir;
@@ -301,11 +316,47 @@ impl FloorPlanApp {
 
                         if prim.closed && screen_pts.len() >= 3 {
                             if let Some(f) = fill {
-                                clipped.add(Shape::convex_polygon(
-                                    screen_pts.clone(),
-                                    f,
-                                    Stroke::NONE,
-                                ));
+                                if screen_pts.len() > 4 || prim.kind == SectionPrimKind::TerrainCut
+                                {
+                                    // Terrain cuts and arbitrary multi-vertex shapes can be concave;
+                                    // ear-clip triangulate so valleys are never bridged across.
+                                    let poly: Vec<crate::domain::geometry::Point> = screen_pts
+                                        .iter()
+                                        .map(|p| {
+                                            crate::domain::geometry::Point::new(
+                                                f64::from(p.x),
+                                                f64::from(p.y),
+                                            )
+                                        })
+                                        .collect();
+                                    let tris = crate::domain::geometry::triangulate_polygon(&poly);
+                                    if !tris.is_empty() {
+                                        let mut mesh = egui::Mesh::default();
+                                        for tri in tris {
+                                            let base = mesh.vertices.len() as u32;
+                                            for pt in tri {
+                                                mesh.colored_vertex(
+                                                    Pos2::new(pt.x as f32, pt.y as f32),
+                                                    f,
+                                                );
+                                            }
+                                            mesh.add_triangle(base, base + 1, base + 2);
+                                        }
+                                        clipped.add(Shape::mesh(mesh));
+                                    } else {
+                                        clipped.add(Shape::convex_polygon(
+                                            screen_pts.clone(),
+                                            f,
+                                            Stroke::NONE,
+                                        ));
+                                    }
+                                } else {
+                                    clipped.add(Shape::convex_polygon(
+                                        screen_pts.clone(),
+                                        f,
+                                        Stroke::NONE,
+                                    ));
+                                }
                             }
                             if stroke != Stroke::NONE {
                                 if prim.dashed {
@@ -467,32 +518,36 @@ impl FloorPlanApp {
                 edit.u_dir,
             ) {
                 Ok(()) => {
-                    self.record_change(prev);
-                    self.message = "Abertura ajustada diretamente no corte.".to_owned();
+                    if self.record_change(prev) {
+                        self.message = "Abertura ajustada diretamente no corte.".to_owned();
+                    }
                 }
                 Err(err) => self.message = err,
             }
         }
         if let Some((u1, z1, u2, z2)) = pending_detail_line {
             let prev = self.project.clone();
-            if self
-                .project
-                .add_section_detail_line(target, u1, z1, u2, z2)
-                .is_ok()
-            {
-                self.record_change(prev);
-                self.message = "Linha de detalhe adicionada ao corte.".to_owned();
+            match self.project.add_section_detail_line(target, u1, z1, u2, z2) {
+                Ok(_) => {
+                    if self.record_change(prev) {
+                        self.message = "Linha de detalhe adicionada ao corte.".to_owned();
+                    }
+                }
+                Err(err) => self.message = err,
             }
         }
         if let Some((u, z1, z2)) = pending_level_dim {
             let prev = self.project.clone();
-            if self
+            match self
                 .project
                 .add_section_level_dim(target, u, z1, z2, String::new())
-                .is_ok()
             {
-                self.record_change(prev);
-                self.message = "Cota vertical adicionada ao corte.".to_owned();
+                Ok(_) => {
+                    if self.record_change(prev) {
+                        self.message = "Cota vertical adicionada ao corte.".to_owned();
+                    }
+                }
+                Err(err) => self.message = err,
             }
         }
     }
