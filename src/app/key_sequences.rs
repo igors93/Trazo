@@ -17,7 +17,7 @@ use crate::domain::model::OpeningKind;
 const SEQUENCE_WINDOW: f64 = 0.7;
 
 /// The default codes and the commands they run.
-pub(super) const DEFAULT_KEYMAP: [(&str, &str); 21] = [
+pub(super) const DEFAULT_KEYMAP: [(&str, &str); 25] = [
     ("WA", "parede"),
     ("DR", "porta"),
     ("WN", "janela"),
@@ -39,6 +39,10 @@ pub(super) const DEFAULT_KEYMAP: [(&str, &str); 21] = [
     ("DP", "duplicar_vista"),
     ("RP", "detalhe_repetido"),
     ("CM", "paleta"),
+    ("BX", "section_box"),
+    ("PT", "pintar_face_3d"),
+    ("FY", "voo_3d"),
+    ("TD", "vista_3d_vinculada"),
 ];
 
 /// What a command does, for the shortcuts dialog.
@@ -65,6 +69,10 @@ pub(super) fn command_label(command: &str) -> &'static str {
         "duplicar_vista" => "Duplicar vista",
         "detalhe_repetido" => "Detalhe repetido na linha",
         "paleta" => "Paleta de comandos",
+        "section_box" => "Section Box 3D (BX)",
+        "pintar_face_3d" => "Pintar face 3D (PT)",
+        "voo_3d" => "Fly Mode 3D (FY)",
+        "vista_3d_vinculada" => "Vista 3D vinculada 2D+3D (TD)",
         _ => "?",
     }
 }
@@ -192,6 +200,54 @@ impl FloorPlanApp {
             "duplicar_vista" => self.duplicate_active_view(),
             "detalhe_repetido" => self.repeating_detail_from_selection(),
             "paleta" => self.open_command_palette(),
+            "section_box" => {
+                if !self.view3d.open && !self.view3d.linked_split {
+                    self.view3d.open = true;
+                    self.sync_3d_scene();
+                }
+                self.view3d.section_box.enabled = !self.view3d.section_box.enabled;
+                self.message = if self.view3d.section_box.enabled {
+                    "Section Box 3D (BX) ativado.".to_owned()
+                } else {
+                    "Section Box 3D (BX) desativado.".to_owned()
+                };
+            }
+            "pintar_face_3d" => {
+                if !self.view3d.open && !self.view3d.linked_split {
+                    self.view3d.open = true;
+                    self.sync_3d_scene();
+                }
+                self.view3d.paint_mode = !self.view3d.paint_mode;
+                self.message = if self.view3d.paint_mode {
+                    "Pintar Face 3D (PT) ativado: clique numa face 3D para revestir.".to_owned()
+                } else {
+                    "Pintar Face 3D (PT) desativado.".to_owned()
+                };
+            }
+            "voo_3d" => {
+                if !self.view3d.open && !self.view3d.linked_split {
+                    self.view3d.open = true;
+                    self.sync_3d_scene();
+                }
+                self.view3d.fly.toggle(&mut self.view3d.camera);
+                self.message = if self.view3d.fly.active {
+                    "Fly Mode 3D (FY) ativado: WASD/QE + arraste para olhar + roda velocidade."
+                        .to_owned()
+                } else {
+                    "Fly Mode 3D (FY) desativado.".to_owned()
+                };
+            }
+            "vista_3d_vinculada" => {
+                self.view3d.linked_split = !self.view3d.linked_split;
+                if self.view3d.linked_split {
+                    self.view3d.open = true;
+                    self.sync_3d_scene();
+                    self.message =
+                        "Vista 3D Vinculada (TD) ativada lado a lado com a planta 2D.".to_owned();
+                } else {
+                    self.message = "Vista 3D Vinculada (TD) desativada.".to_owned();
+                }
+            }
             _ => self.message = format!("Comando desconhecido: {command}."),
         }
     }

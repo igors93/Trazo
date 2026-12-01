@@ -337,8 +337,80 @@ impl FloorPlanApp {
                     )))
                 })
             }
+            "navegacao" => {
+                self.sync_3d_scene();
+                if let Some(v) = args.get("vinculado_3d").and_then(Value::as_bool) {
+                    self.view3d.linked_split = v;
+                    if v {
+                        self.view3d.open = true;
+                    }
+                }
+                if let Some(f) = args.get("fly_mode").and_then(Value::as_bool)
+                    && self.view3d.fly.active != f
+                {
+                    self.view3d.fly.toggle(&mut self.view3d.camera);
+                }
+                if let Some(spd) = number(args, "velocidade_mps")? {
+                    self.view3d.fly.speed_mps = (spd as f32).clamp(0.5, 20.0);
+                }
+                if let Some(axis_raw) = text(args, "alinhar_eixo") {
+                    let dir = match axis_raw.trim().to_uppercase().as_str() {
+                        "+X" | "X" | "LESTE" => Some(Vec3::new(1.0, 0.0, 0.0)),
+                        "-X" | "OESTE" => Some(Vec3::new(-1.0, 0.0, 0.0)),
+                        "+Y" | "Y" | "NORTE" => Some(Vec3::Y),
+                        "-Y" | "SUL" => Some(Vec3::new(0.0, -1.0, 0.0)),
+                        "+Z" | "Z" | "TOPO" => Some(Vec3::Z),
+                        "-Z" | "BASE" => Some(Vec3::new(0.0, 0.0, -1.0)),
+                        "ISO" | "ISOMETRICA" => Some(Vec3::new(0.62, -0.62, 0.48).normalized()),
+                        _ => None,
+                    };
+                    if let Some(dir) = dir {
+                        crate::app::view3d::triad::apply_triad_action(
+                            crate::app::view3d::triad::TriadAction::SnapView(dir),
+                            &mut self.view3d.camera,
+                            &mut self.view3d.work_plane,
+                            self.view3d.scene.bounds,
+                        );
+                    }
+                }
+                if let Some(wp_raw) = text(args, "plano_trabalho") {
+                    let wp = match wp_raw.trim().to_uppercase().as_str() {
+                        "XY" => Some(crate::domain::view3d::WorkPlaneAxis::XY),
+                        "XZ" => Some(crate::domain::view3d::WorkPlaneAxis::XZ),
+                        "YZ" => Some(crate::domain::view3d::WorkPlaneAxis::YZ),
+                        "OCULTAR" | "OFF" => {
+                            self.view3d.work_plane.visible = false;
+                            None
+                        }
+                        _ => None,
+                    };
+                    if let Some(axis) = wp {
+                        crate::app::view3d::triad::apply_triad_action(
+                            crate::app::view3d::triad::TriadAction::SetWorkPlane(axis),
+                            &mut self.view3d.camera,
+                            &mut self.view3d.work_plane,
+                            self.view3d.scene.bounds,
+                        );
+                    }
+                }
+                Ok(ToolOutput::ok(format!(
+                    "Navegação 3D: vinculado={}, fly_mode={} ({:.1} m/s), plano_trabalho={:?} (visivel={}).",
+                    self.view3d.linked_split,
+                    self.view3d.fly.active,
+                    self.view3d.fly.speed_mps,
+                    self.view3d.work_plane.axis,
+                    self.view3d.work_plane.visible,
+                ))
+                .with_structured(json!({
+                    "vinculado_3d": self.view3d.linked_split,
+                    "fly_mode": self.view3d.fly.active,
+                    "velocidade_mps": (self.view3d.fly.speed_mps * 10.0).round() / 10.0,
+                    "plano_trabalho": format!("{:?}", self.view3d.work_plane.axis),
+                    "plano_visivel": self.view3d.work_plane.visible,
+                })))
+            }
             _ => Err(
-                "Informe 'acao': consultar, abrir, fechar, selecionar_raio, renderizar_png, salvar_camera, listar_cameras, exportar_camera_pdf, configurar_visual, section_box ou pintar_face."
+                "Informe 'acao': consultar, abrir, fechar, selecionar_raio, renderizar_png, salvar_camera, listar_cameras, exportar_camera_pdf, configurar_visual, section_box, pintar_face ou navegacao."
                     .to_owned(),
             ),
         }
@@ -448,5 +520,40 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(app.project.views.face_paints.len(), 1);
+    }
+
+    #[test]
+    fn mcp_vista_3d_t35_navigation_fly_linked_triad_and_shortcuts() {
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        app.project = SampleProject::CasaTerrea.build();
+
+        let nav = app
+            .tool_view_3d(&json!({
+                "acao": "navegacao",
+                "vinculado_3d": true,
+                "fly_mode": true,
+                "velocidade_mps": 6.5,
+                "alinhar_eixo": "+Z",
+                "plano_trabalho": "XZ"
+            }))
+            .unwrap();
+        let data = nav.structured.unwrap();
+        assert_eq!(data["vinculado_3d"], true);
+        assert_eq!(data["fly_mode"], true);
+        assert_eq!(data["velocidade_mps"], 6.5);
+        assert_eq!(data["plano_trabalho"], "XZ");
+        assert_eq!(data["plano_visivel"], true);
+        assert!(app.view3d.linked_split);
+        assert!(app.view3d.fly.active);
+
+        // Exercise two-letter 3D shortcuts (`BX`, `PT`, `FY`, `TD`).
+        app.run_key_command("section_box");
+        assert!(app.view3d.section_box.enabled);
+        app.run_key_command("pintar_face_3d");
+        assert!(app.view3d.paint_mode);
+        app.run_key_command("voo_3d");
+        assert!(!app.view3d.fly.active);
+        app.run_key_command("vista_3d_vinculada");
+        assert!(!app.view3d.linked_split);
     }
 }

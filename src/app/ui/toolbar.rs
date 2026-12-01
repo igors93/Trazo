@@ -584,19 +584,82 @@ impl FloorPlanApp {
 
     fn view_tab(&mut self, ui: &mut Ui) {
         ribbon_panel(ui, "3D", |ui| {
-            let active = self.view3d.open;
+            let active = self.view3d.open && !self.view3d.linked_split;
             if tip(
                 ribbon_button(ui, Icon::Plan, "Vista 3D", active, false),
                 "Abrir vista 3D nativa acelerada na GPU (wgpu 5-pass + seleção BVH)",
             )
             .clicked()
             {
+                self.view3d.linked_split = false;
                 self.view3d.open = !self.view3d.open;
                 if self.view3d.open {
                     self.sync_3d_scene();
                 }
             }
+            if tip(
+                ribbon_button(
+                    ui,
+                    Icon::SplitView,
+                    "3D Vinculado",
+                    self.view3d.linked_split,
+                    false,
+                ),
+                "Planta 2D + Vista 3D lado a lado ao vivo (atalho TD)",
+            )
+            .clicked()
+            {
+                self.view3d.linked_split = !self.view3d.linked_split;
+                if self.view3d.linked_split {
+                    self.view3d.open = true;
+                    self.sync_3d_scene();
+                }
+            }
+            ribbon_stack(ui, |ui| {
+                if tip(
+                    ribbon_small(ui, Icon::Search, "Fly Mode (FY)", self.view3d.fly.active),
+                    "Caminhar em primeira pessoa pelo projeto em 3D (WASD/QE + roda velocidade)",
+                )
+                .clicked()
+                {
+                    if !self.view3d.open && !self.view3d.linked_split {
+                        self.view3d.open = true;
+                        self.sync_3d_scene();
+                    }
+                    self.view3d.fly.toggle(&mut self.view3d.camera);
+                }
+                if tip(
+                    ribbon_small(
+                        ui,
+                        Icon::SectionView,
+                        "Section Box (BX)",
+                        self.view3d.section_box.enabled,
+                    ),
+                    "Ativar/desativar caixa de corte 3D de 6 faces com hachura",
+                )
+                .clicked()
+                {
+                    if !self.view3d.open && !self.view3d.linked_split {
+                        self.view3d.open = true;
+                        self.sync_3d_scene();
+                    }
+                    self.view3d.section_box.enabled = !self.view3d.section_box.enabled;
+                }
+                if tip(
+                    ribbon_small(ui, Icon::Layers, "Pintar Face (PT)", self.view3d.paint_mode),
+                    "Revestir faces individuais em 3D com materiais e texturas reais",
+                )
+                .clicked()
+                {
+                    if !self.view3d.open && !self.view3d.linked_split {
+                        self.view3d.open = true;
+                        self.sync_3d_scene();
+                    }
+                    self.view3d.paint_mode = !self.view3d.paint_mode;
+                }
+            });
         });
+        vertical_divider(ui, RIBBON_PANEL_HEIGHT);
         ribbon_panel(ui, "Navegar", |ui| {
             if tip(
                 ribbon_button(ui, Icon::ZoomFit, "Enquadrar", false, false),

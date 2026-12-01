@@ -397,7 +397,15 @@ impl Camera3D {
         }
         let center = bounds.center();
         let radius = bounds.radius().max(3.0);
-        let dist = radius * 2.35;
+        let dist = match projection {
+            Projection3D::Perspective { fov_deg, .. } => {
+                let half_fov = (fov_deg.clamp(15.0, 100.0).to_radians() * 0.5)
+                    .sin()
+                    .max(0.15);
+                (radius / half_fov) * 1.15
+            }
+            Projection3D::Axonometric => radius * 2.35,
+        };
         let dir = Vec3::new(0.62, -0.62, 0.48).normalized();
         Self {
             eye: center.add(dir.scale(dist)),

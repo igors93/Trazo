@@ -31,6 +31,10 @@ svg2pdf = "0.13"
 # Several SVG pages in one PDF (the pre-sizing report); the version svg2pdf uses.
 pdf-writer = "0.12"
 
+# Optional 3Dconnexion SpaceMouse 6-DOF HID input on Windows (pure Rust, MIT, zero unsafe).
+[target.'cfg(windows)'.dependencies]
+hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
+
 [dev-dependencies]
 egui_kittest = "0.37"
 proptest = "1"

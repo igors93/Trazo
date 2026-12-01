@@ -28,10 +28,99 @@ enum TabAction {
 }
 
 impl FloorPlanApp {
-    /// The plan area: one tab strip + canvas, or two resizable side-by-side
-    /// panes each with its own tab strip and canvas controls.
+    /// The plan area: one tab strip + canvas, Linked 2D + 3D side-by-side
+    /// (`TD`, T-35), or two resizable side-by-side plan panes.
     pub(super) fn plan_area(&mut self, ui: &mut Ui) {
         let full = ui.available_rect_before_wrap();
+
+        if self.view3d.linked_split {
+            let width = full.width().max(1.0);
+            let min_pane = (width * 0.22).min(220.0);
+            let min_x = full.left() + min_pane;
+            let max_x = (full.right() - min_pane).max(min_x);
+            let middle = (full.left() + width * self.split_ratio())
+                .clamp(min_x, max_x)
+                .round();
+
+            let left_strip =
+                Rect::from_min_max(full.min, Pos2::new(middle - 1.0, full.top() + STRIP));
+            let left_body = Rect::from_min_max(
+                Pos2::new(full.left(), left_strip.bottom()),
+                Pos2::new(middle - 1.0, full.bottom()),
+            );
+            let right_strip = Rect::from_min_max(
+                Pos2::new(middle + 1.0, full.top()),
+                Pos2::new(full.right(), full.top() + STRIP),
+            );
+            let right_body =
+                Rect::from_min_max(Pos2::new(middle + 1.0, right_strip.bottom()), full.max);
+
+            self.view3d.last_plan_rect = Some(left_body);
+
+            let action = ui
+                .scope_builder(egui::UiBuilder::new().max_rect(left_strip), |ui| {
+                    self.render_tab_strip(ui, None, false)
+                })
+                .inner;
+            self.apply_tab_action(action);
+
+            ui.scope_builder(egui::UiBuilder::new().max_rect(left_body), |ui| {
+                self.canvas(ui)
+            });
+
+            // Right pane header strip for the live linked 3D viewport.
+            ui.painter().rect_filled(right_strip, 0.0, BAND);
+            ui.painter().line_segment(
+                [right_strip.left_bottom(), right_strip.right_bottom()],
+                Stroke::new(1.0, BORDER),
+            );
+            let mut close_linked = false;
+            ui.scope_builder(
+                egui::UiBuilder::new().max_rect(right_strip.shrink2(vec2(8.0, 3.0))),
+                |ui| {
+                    ui.horizontal_centered(|ui| {
+                        ui.label(
+                            egui::RichText::new("Vista 3D Vinculada (ao vivo)")
+                                .font(strong(12.0))
+                                .color(ACCENT_TEXT),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .small_button("×")
+                                .on_hover_text("Fechar vista 3D vinculada (TD)")
+                                .clicked()
+                            {
+                                close_linked = true;
+                            }
+                            if ui
+                                .small_button("Destacar janela")
+                                .on_hover_text("Mover Vista 3D para janela flutuante")
+                                .clicked()
+                            {
+                                self.view3d.linked_split = false;
+                                self.view3d.open = true;
+                            }
+                        });
+                    });
+                },
+            );
+            if close_linked {
+                self.view3d.linked_split = false;
+                self.view3d.open = false;
+            } else {
+                ui.painter().rect_filled(right_body, 0.0, PANEL);
+                ui.scope_builder(
+                    egui::UiBuilder::new().max_rect(right_body.shrink(4.0)),
+                    |ui| {
+                        self.show_view3d_contents(ui);
+                    },
+                );
+            }
+
+            self.paint_split_divider(ui, full, middle);
+            return;
+        }
+
         let side = self
             .split_tab
             .filter(|index| *index != self.active_tab() && self.tab_view(*index).is_some());
@@ -40,6 +129,7 @@ impl FloorPlanApp {
             None => {
                 let strip = Rect::from_min_size(full.min, vec2(full.width(), STRIP));
                 let body = Rect::from_min_max(Pos2::new(full.left(), strip.bottom()), full.max);
+                self.view3d.last_plan_rect = Some(body);
                 let action = ui
                     .scope_builder(egui::UiBuilder::new().max_rect(strip), |ui| {
                         self.render_tab_strip(ui, None, true)

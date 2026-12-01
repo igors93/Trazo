@@ -330,7 +330,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Estilos visuais (*Shaded*, *Hidden Line*, *Wireframe*, *Consistent Colors*), silhuetas, **Ambient Shadows (SSAO)** e **Texturas reais** (procedurais em código — tijolo, bloco, madeira, telha, concreto, piso — ou PNG/JPEG com tamanho real em metros) + ferramenta **`Paint` (`PT`)** para revestir faces individuais.
   - **Critério de pronto:** o usuário consegue cortar a casa ao meio com o Section Box mostrando estrutura + alvenaria + telhado, salvar câmeras internas/externas e inseri-las na prancha PDF.
 
-- [ ] **T-35 · Navegação 3D Profissional: Órbita Inteligente, Fly Mode, Tríade Interativa, Linked 3D e SpaceMouse** *(Tamanho: S)*
+- [x] **T-35 · Navegação 3D Profissional: Órbita Inteligente, Fly Mode, Tríade Interativa, Linked 3D e SpaceMouse** *(Tamanho: S)*
   - **Ref. BIMCraft:** `crates/ui-egui/src/{orbit.rs, fly.rs, triad.rs, spacemouse.rs}`.
   - **O que implementar:**
     - Órbita centrada no ponto sob o cursor ou na seleção, seleção por caixa (window/crossing) em 3D, **Fly Mode (`FY`)** estilo FPS (`WASD`/`QE` + roda controla velocidade), **Tríade de Eixos X/Y/Z** clicável no canto (com `Alt+clique` definindo plano de trabalho), **Vista 3D Vinculada** ao recorte da planta (lado a lado) e suporte opcional a **3Dconnexion SpaceMouse** (`hidapi`, Windows).

@@ -2237,7 +2237,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 98);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 99);
     }
 }
 
