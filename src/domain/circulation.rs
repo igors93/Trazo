@@ -342,8 +342,11 @@ impl CirculationElement {
                 }
             }
             StairShape::LShaped => {
-                let first = treads / 2;
-                let second = treads - first;
+                // The corner landing consumes one riser transition, so the two
+                // flights share the remaining `treads - 1` horizontal treads.
+                let flight_treads = treads.saturating_sub(1);
+                let first = flight_treads / 2;
+                let second = flight_treads - first;
                 for i in 0..first {
                     push_rect(
                         &mut out,
@@ -377,8 +380,9 @@ impl CirculationElement {
                 }
             }
             StairShape::UShaped => {
-                let first = treads / 2;
-                let second = treads - first;
+                let flight_treads = treads.saturating_sub(1);
+                let first = flight_treads / 2;
+                let second = flight_treads - first;
                 let gap = 0.15;
                 for i in 0..first {
                     push_rect(
@@ -595,8 +599,9 @@ impl CirculationElement {
                         geom.label_pos = self.to_world(Point::new(len * 0.5, -0.25));
                     }
                     StairShape::LShaped => {
-                        let first = treads / 2;
-                        let second = treads - first;
+                        let flight_treads = treads.saturating_sub(1);
+                        let first = flight_treads / 2;
+                        let second = flight_treads - first;
                         let l1 = first as f64 * p;
                         add_flight(&mut geom, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, first, self.railing);
                         // Corner landing
@@ -614,8 +619,9 @@ impl CirculationElement {
                         geom.label_pos = self.to_world(Point::new(l1 * 0.5, -0.25));
                     }
                     StairShape::UShaped => {
-                        let first = treads / 2;
-                        let second = treads - first;
+                        let flight_treads = treads.saturating_sub(1);
+                        let first = flight_treads / 2;
+                        let second = flight_treads - first;
                         let l1 = first as f64 * p;
                         let gap = 0.15;
                         add_flight(&mut geom, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, first, self.railing);
@@ -955,5 +961,28 @@ mod tests {
         assert_eq!(loaded.circulations.len(), 6);
         assert!(project.remove_circulation(s1));
         assert_eq!(project.circulations.len(), 5);
+    }
+
+    #[test]
+    fn l_and_u_stairs_place_top_tread_one_riser_below_upper_floor() {
+        let mut project = Project::default();
+        let l_id = project
+            .add_stair(Point::new(0.0, 0.0), StairShape::LShaped, 1.20, 2.80, 0.28)
+            .unwrap();
+        let u_id = project
+            .add_stair(Point::new(5.0, 0.0), StairShape::UShaped, 1.20, 2.80, 0.28)
+            .unwrap();
+        for id in [l_id, u_id] {
+            let stair = project.circulations.iter().find(|c| c.id == id).unwrap();
+            let steps = stair.stair_step_polygons();
+            // 16 risers -> 15 horizontal step surfaces (including intermediate landing),
+            // highest surface at 15 * 0.175 = 2.625 m (one riser below 2.80 m).
+            assert_eq!(steps.len(), 15);
+            let top_z = steps.last().unwrap().1;
+            assert!(
+                (top_z - 2.625).abs() < 1e-6,
+                "expected top tread at 2.625 m, got {top_z}"
+            );
+        }
     }
 }

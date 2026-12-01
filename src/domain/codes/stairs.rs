@@ -198,11 +198,21 @@ pub fn stair_headroom(
         .active_floor()
         .map(|f| f.ceiling_height_m)
         .unwrap_or(project.wall_height);
+    let has_upper_level = project.floors.levels.len() > 1 || !project.structure.slabs.is_empty();
     let upper_slab_thickness = project
         .active_floor()
         .map(|f| f.slab_thickness_m)
-        .unwrap_or(0.0);
-    let has_upper_level = project.floors.levels.len() > 1 || !project.structure.slabs.is_empty();
+        .filter(|&t| t > EPS)
+        .or_else(|| {
+            project
+                .structure
+                .slabs
+                .iter()
+                .map(|s| s.thickness_m)
+                .filter(|t| t.is_finite() && *t > EPS)
+                .reduce(f64::max)
+        })
+        .unwrap_or(if has_upper_level { 0.12 } else { 0.0 });
 
     let mut worst_clearance_m: Option<f64> = None;
     let mut worst_obstruction: Option<String> = None;
