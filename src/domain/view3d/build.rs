@@ -707,11 +707,7 @@ fn push_box_instance(
         material_id,
         _pad: [0, 0],
     });
-    scene.instance_meta.push(InstanceMeta3D {
-        element,
-        bounds,
-        center,
-    });
+    scene.instance_meta.push(InstanceMeta3D { element, bounds });
 }
 
 /// Helper building indexed opaque/translucent triangles with flat normals and `plane_id`.

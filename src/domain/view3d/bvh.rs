@@ -364,13 +364,11 @@ mod tests {
         let enclosing = InstanceMeta3D {
             element: Some(Element::Wall(1)),
             bounds: enclosing_bounds,
-            center: enclosing_bounds.center(),
         };
         let target_bounds = Aabb3::new(Vec3::new(5.0, -1.0, -1.0), Vec3::new(7.0, 1.0, 1.0));
         let target = InstanceMeta3D {
             element: Some(Element::Wall(2)),
             bounds: target_bounds,
-            center: target_bounds.center(),
         };
         let instances = vec![enclosing, target];
         let fragments = HashMap::new();

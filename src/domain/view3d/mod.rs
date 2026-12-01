@@ -675,7 +675,6 @@ pub struct Instance3D {
 pub struct InstanceMeta3D {
     pub element: Option<Element>,
     pub bounds: Aabb3,
-    pub center: Vec3,
 }
 
 /// Line vertex for Pass 4 (level lines, axes, wireframe) and Pass 5 (work plane).

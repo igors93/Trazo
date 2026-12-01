@@ -395,13 +395,11 @@ mod tests {
         scene.instance_meta.push(InstanceMeta3D {
             element: Some(shared),
             bounds: b1,
-            center: b1.center(),
         });
         let b2 = Aabb3::new(Vec3::new(4.0, 5.0, 0.0), Vec3::new(5.0, 6.0, 1.0));
         scene.instance_meta.push(InstanceMeta3D {
             element: Some(shared),
             bounds: b2,
-            center: b2.center(),
         });
         // Element 2: extends behind the camera at y = -2..4.
         let straddling = Element::Wall(100);
@@ -409,7 +407,6 @@ mod tests {
         scene.instance_meta.push(InstanceMeta3D {
             element: Some(straddling),
             bounds: b3,
-            center: b3.center(),
         });
         // Element 3: entirely inside x = -0.5..0.5, y = 5..6, z = 0..1.
         let small = Element::Wall(101);
@@ -417,7 +414,6 @@ mod tests {
         scene.instance_meta.push(InstanceMeta3D {
             element: Some(small),
             bounds: b4,
-            center: b4.center(),
         });
 
         let cam = Camera3D {
