@@ -14,6 +14,7 @@ use crate::{
 
 /// Cached runtime state of a single attached external reference.
 pub struct LoadedXref {
+    pub path: String,
     pub project: Project,
     pub modified: Option<SystemTime>,
     pub file_len: u64,
@@ -81,6 +82,7 @@ impl XrefManager {
                 self.entries.insert(
                     xref.id,
                     LoadedXref {
+                        path: xref.path.clone(),
                         project,
                         modified,
                         file_len,
@@ -91,12 +93,23 @@ impl XrefManager {
                 true
             }
             Err(err) => {
+                // Keep the previous valid geometry only when the same file still
+                // exists on disk (e.g. a transient sharing/save error); if the
+                // file was deleted or re-pathed, clear stale geometry. Always
+                // reset the cached stamp so subsequent polls retry cleanly.
+                let preserved = self
+                    .entries
+                    .get(&xref.id)
+                    .filter(|prev| prev.path == xref.path && path.exists())
+                    .map(|prev| prev.project.clone())
+                    .unwrap_or_default();
                 self.entries.insert(
                     xref.id,
                     LoadedXref {
-                        project: Project::default(),
-                        modified,
-                        file_len,
+                        path: xref.path.clone(),
+                        project: preserved,
+                        modified: None,
+                        file_len: 0,
                         error: Some(err),
                         reload_count: prev_count,
                     },
@@ -131,13 +144,22 @@ impl XrefManager {
             }
             let path = Path::new(&xref.path);
             let Some((modified, file_len)) = Self::read_file_stamp(path) else {
+                let needs_error_update = self
+                    .entries
+                    .get(&xref.id)
+                    .is_some_and(|entry| entry.error.is_none() || entry.path != xref.path);
+                if force || needs_error_update {
+                    self.reload_one(xref);
+                }
                 continue;
             };
-            let changed = self
-                .entries
-                .get(&xref.id)
-                .is_some_and(|entry| entry.modified != modified || entry.file_len != file_len);
-            if changed && self.reload_one(xref) {
+            let stamp_or_path_changed = self.entries.get(&xref.id).is_some_and(|entry| {
+                entry.path != xref.path
+                    || entry.error.is_some()
+                    || entry.modified != modified
+                    || entry.file_len != file_len
+            });
+            if stamp_or_path_changed && self.reload_one(xref) {
                 updated.push(xref.name.clone());
             }
         }
@@ -198,6 +220,52 @@ mod tests {
 
         let _ = fs::remove_file(&trazo_path);
         let _ = fs::remove_file(&dxf_path);
+        let _ = fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn xref_manager_recovers_from_transient_errors_and_detects_deletions() {
+        let dir = std::env::temp_dir().join(format!("trazo-xref-err-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("ref.json");
+
+        let mut ext = Project::default();
+        ext.add_wall(Point::new(0.0, 0.0), Point::new(3.0, 0.0))
+            .unwrap();
+        project_file::save(&ext, &path).unwrap();
+
+        let mut host = Project::default();
+        let id = host.add_xref(
+            "Ref".to_owned(),
+            path.to_string_lossy().into_owned(),
+            Point::ORIGIN,
+        );
+        let mut mgr = XrefManager::default();
+        mgr.sync_live(&host.xrefs, true);
+        assert_eq!(mgr.get(id).unwrap().project.walls.len(), 1);
+        assert!(mgr.get(id).unwrap().error.is_none());
+
+        // Transient corrupt write: surfaces error without wiping valid geometry.
+        fs::write(&path, "{broken").unwrap();
+        mgr.sync_live(&host.xrefs, true);
+        assert!(mgr.get(id).unwrap().error.is_some());
+        assert_eq!(mgr.get(id).unwrap().project.walls.len(), 1);
+
+        // Once valid file returns, sync_live recovers cleanly instead of latching the error.
+        ext.add_wall(Point::new(3.0, 0.0), Point::new(3.0, 2.0))
+            .unwrap();
+        project_file::save(&ext, &path).unwrap();
+        let updated = mgr.sync_live(&host.xrefs, true);
+        assert_eq!(updated, vec!["Ref".to_owned()]);
+        assert!(mgr.get(id).unwrap().error.is_none());
+        assert_eq!(mgr.get(id).unwrap().project.walls.len(), 2);
+
+        // Deleting the file on disk clears stale geometry and reports an error.
+        fs::remove_file(&path).unwrap();
+        mgr.sync_live(&host.xrefs, true);
+        assert!(mgr.get(id).unwrap().error.is_some());
+        assert!(mgr.get(id).unwrap().project.walls.is_empty());
+
         let _ = fs::remove_dir(&dir);
     }
 }
