@@ -260,10 +260,15 @@ pub fn scaled_sheet_svg_for_view(
 ) -> String {
     let base = project_on_floor(project, view.floor_id);
     let mut themed_base = match base.graphics.active_view {
-        Some(active) => base
-            .for_plan_view(active)
-            .unwrap_or_else(|| base.into_owned()),
-        None => base.into_owned(),
+        Some(active)
+            if base.graphics.view(active).is_none_or(|pv| {
+                pv.floor_id.is_none() || pv.floor_id == base.floors.active_floor_id
+            }) =>
+        {
+            base.for_plan_view(active)
+                .unwrap_or_else(|| base.into_owned())
+        }
+        _ => base.into_owned(),
     };
     let multi_floor = themed_base.floors.levels.len() > 1;
     let floor_suffix = if multi_floor {
@@ -2430,6 +2435,39 @@ mod tests {
             "expected A3 MediaBox ~({expected_w:.2}, {expected_h:.2}), got ({}, {})",
             nums[2],
             nums[3]
+        );
+    }
+
+    #[test]
+    fn scaled_sheet_svg_for_view_keeps_requested_floor_when_active_plan_view_targets_another_floor()
+    {
+        let mut project = Project::default();
+        let ground = project.ensure_default_floor();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(5.0, 4.0), "Sala Terreo")
+            .unwrap();
+        let upper = project.add_floor("Superior", false, false);
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(5.0, 4.0), "Suite Superior")
+            .unwrap();
+        project.switch_floor(ground).unwrap();
+
+        let pv_id = project
+            .graphics
+            .add_view("Planta Térreo", Some(ground), DrawingScale::S1_50)
+            .unwrap();
+        project.graphics.active_view = Some(pv_id);
+
+        let mut upper_view = ExportView::for_discipline(&project, Discipline::All);
+        upper_view.floor_id = Some(upper);
+        let svg = scaled_sheet_svg_for_view(&project, &upper_view, None);
+        assert!(
+            svg.contains("Superior"),
+            "title block should reference Superior floor"
+        );
+        assert!(
+            svg.contains("Suite Superior"),
+            "export should render Upper floor rooms instead of being hijacked by Ground plan view"
         );
     }
 }
