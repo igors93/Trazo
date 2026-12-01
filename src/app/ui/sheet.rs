@@ -151,7 +151,7 @@ impl FloorPlanApp {
                     .inner_margin(Margin::same(12))
                     .show(ui, |ui| {
                         ui.label(
-                            RichText::new("Escala exata de impressão")
+                            RichText::new("Escala desejada")
                                 .font(strong(13.0))
                                 .color(TEXT),
                         );
@@ -196,19 +196,19 @@ impl FloorPlanApp {
                             let (status, color) = if fits {
                                 (
                                     format!(
-                                        "A planta ({:.1} × {:.1} m) cabe na folha {} em escala {}.",
+                                        "Planta de {:.1} × {:.1} m na folha {}. A escala desejada é {}.",
                                         plan_w,
                                         plan_h,
                                         self.project.sheet.size.short_name(),
                                         self.project.sheet.scale.label()
                                     )
                                     .replace('.', ","),
-                                    SUCCESS,
+                                    TEXT_2,
                                 )
                             } else {
                                 (
                                     format!(
-                                        "Atenção: a planta excede a folha {} em {}. Use uma folha maior ou clique em Melhor escala.",
+                                        "A planta excede o espaço da folha {} em {}. A exportação ajusta a escala automaticamente.",
                                         self.project.sheet.size.short_name(),
                                         self.project.sheet.scale.label()
                                     ),
@@ -217,6 +217,11 @@ impl FloorPlanApp {
                             };
                             ui.label(RichText::new(status).size(12.0).color(color));
                         }
+                        ui.label(
+                            RichText::new("A escala efetiva aparece no carimbo da prancha.")
+                                .size(12.0)
+                                .color(TEXT_2),
+                        );
                     });
 
                 ui.add_space(10.0);

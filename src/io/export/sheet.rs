@@ -6,6 +6,9 @@
 
 use std::{fmt::Write as _, fs, path::Path};
 
+mod tables;
+pub(super) mod text;
+
 use super::{
     CONTRAST_VEIL_OPACITY, ExportView, escaped, fixture_in_discipline_overlay, project_on_floor,
 };
@@ -17,10 +20,18 @@ use crate::domain::{
     fixtures::{Fixture, SymbolShape, Weight},
     geometry::Point,
     hatch::{HatchPattern, hatch_segments_in_polygon},
+    label_layout::Area,
     layers::LayerCategory,
     model::{OpeningKind, Project},
     notes::{NoteKind, TechnicalSymbol},
+    schedules::ScheduleTable,
+    sheet::DrawingScale,
+    sheet_set::SheetItem,
 };
+
+#[path = "sheet_layout.rs"]
+mod layout_fit;
+use layout_fit::PaperRect;
 
 fn write_dimension_tick(
     svg: &mut String,
@@ -178,6 +189,8 @@ fn write_sheet_discipline_overlay(
     discipline: Discipline,
     pt: &dyn Fn(Point) -> (f64, f64),
     mm_per_m: f64,
+    conduit_space: super::conduits::SheetConduitSpace,
+    labels: &mut text::PlanLabels,
 ) {
     let _ = writeln!(
         svg,
@@ -220,12 +233,14 @@ fn write_sheet_discipline_overlay(
         }
         Discipline::Electrical => {
             if project.category_visible(LayerCategory::Electrical) {
-                super::conduits::write_conduits(
+                super::conduits::write_sheet_conduits(
                     svg,
                     project,
                     pt,
                     mm_per_m,
                     (0.25, 0.15, (mm_per_m * 0.11).clamp(1.3, 2.2)),
+                    conduit_space,
+                    labels,
                 );
             }
         }
@@ -244,20 +259,28 @@ fn write_sheet_discipline_overlay(
     svg.push_str("</g>\n");
 }
 
-/// Renders the project onto its configured physical sheet (`A4`–`A0` or custom)
-/// at the exact configured scale (`1:25`–`1:200`), returning physical-mm SVG.
+/// Renders the project onto its configured physical sheet (`A4`–`A0` or custom).
+/// The SVG uses physical millimetres and records the scale that fits the plan.
 pub fn scaled_sheet_svg(project: &Project) -> String {
-    scaled_sheet_svg_with_overlay(project, None)
+    scaled_sheet_svg_with_overlay(project, None, None).drawing
 }
 
-/// Renders one view/tab onto the project's configured physical sheet at exact
-/// scale, matching the tab's discipline (with faded architectural reference
+/// Renders one view/tab onto the project's configured physical sheet, matching
+/// the tab's discipline (with faded architectural reference
 /// underlay for specialized disciplines), floor, hidden layers and pagination.
 pub fn scaled_sheet_svg_for_view(
     project: &Project,
     view: &ExportView,
     sheet_page: Option<(usize, usize)>,
 ) -> String {
+    render_sheet_view(project, view, sheet_page).drawing
+}
+
+fn render_sheet_view(
+    project: &Project,
+    view: &ExportView,
+    sheet_page: Option<(usize, usize)>,
+) -> RenderedSheet {
     let base = project_on_floor(project, view.floor_id);
     let mut themed_base = match base.graphics.active_view {
         Some(active)
@@ -294,32 +317,21 @@ pub fn scaled_sheet_svg_for_view(
     if view.discipline.focus().is_some() {
         let underlay = themed_base.for_underlay(view.discipline, &view.hidden_layers);
         let overlay = themed_base.for_view(view.discipline, &view.hidden_layers);
-        scaled_sheet_svg_with_overlay(&underlay, Some((&overlay, view.discipline)))
+        scaled_sheet_svg_with_overlay(&underlay, Some((&overlay, view.discipline)), None)
     } else {
         let shown = themed_base.for_view(view.discipline, &view.hidden_layers);
-        scaled_sheet_svg_with_overlay(&shown, None)
+        scaled_sheet_svg_with_overlay(&shown, None, None)
     }
 }
 
 fn scaled_sheet_svg_with_overlay(
     project: &Project,
     focused_overlay: Option<(&Project, Discipline)>,
-) -> String {
+    revision_item: Option<&SheetItem>,
+) -> RenderedSheet {
     let layout = &project.sheet;
-    // Pens follow the scale through the pen table and object styles (T-13).
-    let scaled_style = project
-        .graphics
-        .scaled_doc_style(&project.doc_style, layout.scale);
-    let doc_style = &scaled_style;
-    let wall_color = doc_style.wall_color();
-    let opening_color = doc_style.opening_color();
-    let dim_color = doc_style.dimension_color();
-    let room_fill = doc_style.room_fill();
-    let font_family = escaped(&doc_style.font_family);
     let (sheet_w, sheet_h) = layout.sheet_mm();
     let (frame_x, frame_y, frame_w, frame_h) = layout.printable_rect_mm();
-    let mm_per_m = layout.scale.mm_per_meter();
-
     let bounds_source = focused_overlay.map_or(project, |(overlay, _)| overlay);
     // A cropped view (a dependent view's part) fits and shows its crop (T-15).
     let crop = project
@@ -329,19 +341,63 @@ fn scaled_sheet_svg_with_overlay(
         .and_then(|rendering| rendering.crop);
     let (min, max) = match crop {
         Some([low, high]) => (low, high),
-        None => super::markups::bounds(bounds_source)
-            .or_else(|| super::markups::bounds(project))
-            .unwrap_or((Point::new(0.0, 0.0), Point::new(8.0, 6.0))),
+        None => layout_fit::sheet_bounds(project, focused_overlay.map(|(view, _)| view)),
     };
     let plan_w_m = (max.x - min.x).max(0.5);
     let plan_h_m = (max.y - min.y).max(0.5);
-    let plan_w_mm = plan_w_m * mm_per_m;
-    let plan_h_mm = plan_h_m * mm_per_m;
+    let frame = PaperRect {
+        left: frame_x,
+        top: frame_y,
+        width: frame_w,
+        height: frame_h,
+    };
+    let wire_legend = bounds_source.category_visible(LayerCategory::Electrical)
+        && !bounds_source.conduits.is_empty();
+    let footer = layout_fit::footer_reserve_mm(layout, frame_h, wire_legend, revision_item);
+    let dimensions = project.category_visible(LayerCategory::Dimensions)
+        && (building_dimensions(project).is_some() || !project.dimensions.is_empty());
+    let plan_rect = layout_fit::plan_rect(
+        frame,
+        footer,
+        project.schedules.include_on_sheet,
+        layout.title_block.show_north,
+        dimensions,
+        plan_w_m,
+        plan_h_m,
+    );
+    let PaperRect {
+        left: plan_left,
+        top: plan_top,
+        width: plan_width,
+        height: plan_height,
+    } = plan_rect;
+    let geometry = plan_rect.geometry_rect(dimensions);
+    let required = 1000.0 * (plan_w_m / geometry.width).max(plan_h_m / geometry.height);
+    let denominator = layout_fit::export_scale_denominator(layout.scale, required);
+    let mm_per_m = 1000.0 / denominator;
+    let effective_scale = if denominator == layout.scale.denominator() {
+        layout.scale
+    } else {
+        DrawingScale::Custom { denominator }
+    };
+    let scale_label = if denominator > effective_scale.denominator() {
+        format!("1:{denominator:.0}")
+    } else {
+        effective_scale.label()
+    };
+    let requested_label = layout.scale.label();
+    let origin_x = geometry.left + (geometry.width - plan_w_m * mm_per_m) * 0.5;
+    let origin_y = geometry.top + (geometry.height - plan_h_m * mm_per_m) * 0.5;
 
-    let (_, draw_area_h) = layout.drawing_area_mm();
-    let plan_cropped = !layout.scale.fits(plan_w_m, plan_h_m, frame_w, draw_area_h);
-    let origin_x = frame_x + (frame_w - plan_w_mm) * 0.5;
-    let origin_y = frame_y + (draw_area_h - plan_h_mm) * 0.5;
+    let scaled_style = project
+        .graphics
+        .scaled_doc_style(&project.doc_style, effective_scale);
+    let doc_style = &scaled_style;
+    let wall_color = doc_style.wall_color();
+    let opening_color = doc_style.opening_color();
+    let dim_color = doc_style.dimension_color();
+    let room_fill = doc_style.room_fill();
+    let font_family = escaped(&doc_style.font_family);
 
     let pt = |p: Point| -> (f64, f64) {
         (
@@ -350,11 +406,37 @@ fn scaled_sheet_svg_with_overlay(
         )
     };
 
+    let sheet_label_geometry = project
+        .label_obstacles()
+        .into_iter()
+        .map(|(a, b)| Area::from_corners(pt(a), pt(b)))
+        .collect();
+
+    let plan_content = Area::from_corners(pt(min), pt(max));
+    let conduit_space = super::conduits::SheetConduitSpace {
+        bounds: if crop.is_some() {
+            plan_content
+        } else {
+            Area::from_corners(
+                (plan_rect.left, plan_rect.top),
+                (
+                    plan_rect.left + plan_rect.width,
+                    plan_rect.top + plan_rect.height,
+                ),
+            )
+        },
+        content: crop.is_none().then_some(Area::from_corners(
+            (plan_content.min_x - 7.0, plan_content.min_y - 7.0),
+            (plan_content.max_x + 7.0, plan_content.max_y + 7.0),
+        )),
+    };
+    let mut sheet_labels = text::PlanLabels::new(conduit_space.bounds, sheet_label_geometry);
+
     let mut svg = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-         <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{sheet_w:.2}mm\" height=\"{sheet_h:.2}mm\" viewBox=\"0 0 {sheet_w:.2} {sheet_h:.2}\">\n\
+         <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{sheet_w:.2}mm\" height=\"{sheet_h:.2}mm\" viewBox=\"0 0 {sheet_w:.2} {sheet_h:.2}\" data-escala-solicitada=\"{requested_label}\" data-escala-efetiva=\"{scale_label}\">\n\
          <rect width=\"{sheet_w:.2}\" height=\"{sheet_h:.2}\" fill=\"#ffffff\"/>\n\
-         <defs><clipPath id=\"sheet-viewport\"><rect x=\"{frame_x:.2}\" y=\"{frame_y:.2}\" width=\"{frame_w:.2}\" height=\"{frame_h:.2}\"/></clipPath></defs>\n"
+         <defs><clipPath id=\"sheet-viewport\"><rect x=\"{plan_left:.2}\" y=\"{plan_top:.2}\" width=\"{plan_width:.2}\" height=\"{plan_height:.2}\"/></clipPath></defs>\n"
     );
 
     // Outer sheet cut guide and ABNT drawing margin frame.
@@ -968,12 +1050,14 @@ fn scaled_sheet_svg_with_overlay(
     let electrical_start = svg.len();
     // Conduits and their wiring.
     if project.category_visible(LayerCategory::Electrical) {
-        super::conduits::write_conduits(
+        super::conduits::write_sheet_conduits(
             &mut svg,
             project,
             &pt,
             mm_per_m,
             (0.25, 0.15, (mm_per_m * 0.11).clamp(1.3, 2.2)),
+            conduit_space,
+            &mut sheet_labels,
         );
     }
 
@@ -1338,6 +1422,12 @@ fn scaled_sheet_svg_with_overlay(
     );
 
     let dimensions_start = svg.len();
+    let dim_text = text::Style {
+        size: 2.3,
+        color: &wall_color,
+        font: &font_family,
+        bold: false,
+    };
     // Building dimension chains & associative dimensions.
     if project.category_visible(LayerCategory::Dimensions) {
         if let Some(dims) = building_dimensions(project) {
@@ -1362,15 +1452,12 @@ fn scaled_sheet_svg_with_overlay(
                 }
                 for (pair, span) in stations.windows(2).zip(xs.windows(2)) {
                     let val = doc_style.format_length(pair[1] - pair[0]);
-                    if span[1] - span[0] >= 4.0 {
-                        let _ = writeln!(
-                            svg,
-                            "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"{font_family}\" font-size=\"2.3\" fill=\"{wall_color}\" text-anchor=\"middle\">{}</text>",
-                            (span[0] + span[1]) * 0.5,
-                            row - 0.8,
-                            escaped(&val)
-                        );
-                    }
+                    sheet_labels.write_centered(
+                        &mut svg,
+                        ((span[0] + span[1]) * 0.5, row - 0.8),
+                        &val,
+                        dim_text,
+                    );
                 }
             }
             for (col, stations) in [
@@ -1393,14 +1480,12 @@ fn scaled_sheet_svg_with_overlay(
                 }
                 for (pair, span) in stations.windows(2).zip(ys.windows(2)) {
                     let val = doc_style.format_length(pair[1] - pair[0]);
-                    if span[1] - span[0] >= 4.0 {
-                        let (x, y) = (col - 0.9, (span[0] + span[1]) * 0.5);
-                        let _ = writeln!(
-                            svg,
-                            "<text x=\"{x:.2}\" y=\"{y:.2}\" transform=\"rotate(-90 {x:.2} {y:.2})\" font-family=\"{font_family}\" font-size=\"2.3\" fill=\"{wall_color}\" text-anchor=\"middle\">{}</text>",
-                            escaped(&val)
-                        );
-                    }
+                    sheet_labels.write_vertical(
+                        &mut svg,
+                        (col - 0.9, (span[0] + span[1]) * 0.5),
+                        &val,
+                        dim_text,
+                    );
                 }
             }
         }
@@ -1423,11 +1508,24 @@ fn scaled_sheet_svg_with_overlay(
                     let (x2, y2) = pt(*dim_p2);
                     let _ = writeln!(
                         svg,
-                        "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"#3b4e63\" stroke-width=\"0.15\"/><text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.3\" fill=\"#1d2836\" text-anchor=\"middle\">{}</text>",
-                        (x1 + x2) * 0.5,
-                        (y1 + y2) * 0.5 - 0.8,
-                        escaped(label)
+                        "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"#3b4e63\" stroke-width=\"0.15\"/>"
                     );
+                    let center = ((x1 + x2) * 0.5, (y1 + y2) * 0.5);
+                    if (y2 - y1).abs() > 1.5 * (x2 - x1).abs() {
+                        sheet_labels.write_vertical(
+                            &mut svg,
+                            (center.0 - 0.8, center.1),
+                            label,
+                            dim_text,
+                        );
+                    } else {
+                        sheet_labels.write_centered(
+                            &mut svg,
+                            (center.0, center.1 - 0.8),
+                            label,
+                            dim_text,
+                        );
+                    }
                 }
                 ResolvedDimension::Angular {
                     vertex,
@@ -1454,9 +1552,9 @@ fn scaled_sheet_svg_with_overlay(
                     let (mx, my) = pt(mid);
                     let _ = writeln!(
                         svg,
-                        "<polyline points=\"{pts}\" fill=\"none\" stroke=\"#3b4e63\" stroke-width=\"0.15\"/><text x=\"{mx:.2}\" y=\"{my:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.3\" fill=\"#1d2836\" text-anchor=\"middle\">{}</text>",
-                        escaped(label)
+                        "<polyline points=\"{pts}\" fill=\"none\" stroke=\"#3b4e63\" stroke-width=\"0.15\"/>"
                     );
+                    sheet_labels.write_centered(&mut svg, (mx, my), label, dim_text);
                 }
             }
         }
@@ -1470,80 +1568,89 @@ fn scaled_sheet_svg_with_overlay(
         crate::domain::graphics::StyleCategory::Dimensions,
     );
 
-    // Room labels.
-    if project.category_visible(LayerCategory::Rooms) {
-        let daylight = if project.comfort.daylight.show_ratios_on_plan {
-            Some(crate::domain::comfort::daylight::daylight_ventilation_report(project))
-        } else {
-            None
-        };
-        for room in &project.rooms {
-            if let Some((anchor, _, _)) = project.room_label_anchor(room) {
-                let (cx, cy) = pt(anchor);
-                let area = project
-                    .room_area(room)
-                    .map(|a| format!("{a:.2} m²").replace('.', ","))
-                    .unwrap_or_default();
-                let _ = writeln!(
-                    svg,
-                    "<text x=\"{cx:.2}\" y=\"{cy:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.8\" font-weight=\"700\" fill=\"#1d2836\" text-anchor=\"middle\">{}</text>\n\
-                     <text x=\"{cx:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.2\" fill=\"#3b4e63\" text-anchor=\"middle\">{}</text>",
-                    escaped(room.display_name()),
-                    cy + 3.2,
-                    escaped(&area)
-                );
-                if let Some(ref dl) = daylight
-                    && let Some(rdl) = dl.rooms.iter().find(|r| r.room_id == room.id)
-                {
-                    let color = match rdl.overall {
-                        crate::domain::verdict::Light::Green => "#1b5e20",
-                        crate::domain::verdict::Light::Yellow => "#b45309",
-                        crate::domain::verdict::Light::Red => "#b71c1c",
-                    };
-                    let _ = writeln!(
-                        svg,
-                        "<text x=\"{cx:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.8\" font-weight=\"600\" fill=\"{color}\" text-anchor=\"middle\">{}</text>",
-                        cy + 5.8,
-                        escaped(&rdl.plan_badge_text())
-                    );
-                }
-            }
+    // The electrical room schedule supplies context without adding another
+    // layer of text to the circuit symbols.
+    let electrical_room_schedule = focused_overlay
+        .is_some_and(|(_, discipline)| discipline == Discipline::Electrical)
+        && project.schedules.include_on_sheet
+        && project.schedules.show_rooms_schedule;
+    if project.category_visible(LayerCategory::Rooms) && !electrical_room_schedule {
+        let labels = super::labels::write_sheet_room_labels(
+            &mut svg,
+            project,
+            focused_overlay.map_or(project, |(overlay, _)| overlay),
+            &pt,
+            conduit_space.bounds,
+            mm_per_m,
+            sheet_labels.occupied(),
+        );
+        sheet_labels.reserve(labels.occupied);
+        for (anchor, name) in labels.unplaced {
+            sheet_labels.write(
+                &mut svg,
+                anchor,
+                Some(anchor),
+                &name,
+                text::Style {
+                    size: 2.2,
+                    color: "#1d2836",
+                    font: "Arial, sans-serif",
+                    bold: true,
+                },
+            );
         }
     }
 
     // Notes & symbols.
     if project.category_visible(LayerCategory::Annotations) {
+        let note_style = text::Style {
+            font: &font_family,
+            size: 2.5,
+            color: &wall_color,
+            bold: false,
+        };
         for note in &project.notes {
-            let (x, y) = pt(note.position);
-            let txt = escaped(&project.note_text(note));
+            let anchor = pt(note.position);
+            if crop.is_some() && !sheet_labels.contains(anchor) {
+                continue;
+            }
+            let txt = project.note_text(note);
             match note.kind {
                 NoteKind::Text | NoteKind::Note => {
-                    let _ = writeln!(
-                        svg,
-                        "<text x=\"{x:.2}\" y=\"{y:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.5\" fill=\"#1d2836\">{txt}</text>"
-                    );
+                    sheet_labels.write(&mut svg, anchor, None, &txt, note_style)
                 }
                 NoteKind::Callout { target } => {
-                    let (tx, ty) = pt(target);
-                    let _ = writeln!(
-                        svg,
-                        "<line x1=\"{x:.2}\" y1=\"{y:.2}\" x2=\"{tx:.2}\" y2=\"{ty:.2}\" stroke=\"#2878d2\" stroke-width=\"0.20\"/><text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.4\" fill=\"#1d2836\">{txt}</text>",
-                        x + 1.0,
-                        y - 0.8
-                    );
+                    sheet_labels.write(&mut svg, anchor, Some(pt(target)), &txt, note_style);
                 }
                 NoteKind::Symbol(TechnicalSymbol::LevelMark { .. }) => {
+                    let (x, y) = anchor;
                     let _ = writeln!(
                         svg,
-                        "<circle cx=\"{x:.2}\" cy=\"{y:.2}\" r=\"1.6\" fill=\"#ffffff\" stroke=\"#1d2836\" stroke-width=\"0.22\"/><text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.2\" font-weight=\"700\" fill=\"#1d2836\">{txt}</text>",
-                        x + 2.4,
-                        y + 0.8
+                        "<circle cx=\"{x:.2}\" cy=\"{y:.2}\" r=\"1.6\" fill=\"#ffffff\" stroke=\"#1d2836\" stroke-width=\"0.22\"/>"
+                    );
+                    sheet_labels.reserve([Area::centered(anchor, (3.2, 3.2))]);
+                    sheet_labels.write(
+                        &mut svg,
+                        (x + 2.4, y + 0.8),
+                        None,
+                        &txt,
+                        text::Style {
+                            size: 2.2,
+                            bold: true,
+                            ..note_style
+                        },
                     );
                 }
                 NoteKind::Symbol(_) => {
-                    let _ = writeln!(
-                        svg,
-                        "<text x=\"{x:.2}\" y=\"{y:.2}\" font-family=\"{font_family}\" font-size=\"2.3\" font-weight=\"700\" fill=\"{wall_color}\">{txt}</text>"
+                    sheet_labels.write(
+                        &mut svg,
+                        anchor,
+                        None,
+                        &txt,
+                        text::Style {
+                            bold: true,
+                            ..note_style
+                        },
                     );
                 }
             }
@@ -1561,7 +1668,12 @@ fn scaled_sheet_svg_with_overlay(
                 y2 + 0.7
             );
         }
-        for detail in &project.views.details {
+        for detail in project
+            .views
+            .details
+            .iter()
+            .filter(|detail| detail.show_in_plan)
+        {
             let (cx, cy) = pt(detail.center);
             let r = detail.radius * mm_per_m;
             // The tag follows the sheet that shows the detail (T-15).
@@ -1579,11 +1691,16 @@ fn scaled_sheet_svg_with_overlay(
                     "<circle cx=\"{cx:.2}\" cy=\"{cy:.2}\" r=\"{r:.2}\" fill=\"none\" stroke=\"{wall_color}\" stroke-width=\"0.28\" stroke-dasharray=\"2.2 1.2\"/>"
                 )
             };
-            let _ = writeln!(
-                svg,
-                "{outline}<text x=\"{cx:.2}\" y=\"{:.2}\" font-family=\"{font_family}\" font-size=\"2.2\" font-weight=\"700\" fill=\"{wall_color}\" text-anchor=\"middle\">{}</text>",
-                cy - r - 1.2,
-                escaped(&tag)
+            svg.push_str(&outline);
+            sheet_labels.write_centered(
+                &mut svg,
+                (cx, cy - r - 1.2),
+                &tag,
+                text::Style {
+                    size: 2.2,
+                    bold: true,
+                    ..note_style
+                },
             );
         }
     }
@@ -1593,15 +1710,23 @@ fn scaled_sheet_svg_with_overlay(
             svg,
             "<rect x=\"{frame_x:.2}\" y=\"{frame_y:.2}\" width=\"{frame_w:.2}\" height=\"{frame_h:.2}\" fill=\"#ffffff\" fill-opacity=\"{CONTRAST_VEIL_OPACITY:.2}\" data-contrast-veil=\"true\"/>"
         );
-        write_sheet_discipline_overlay(&mut svg, overlay_project, discipline, &pt, mm_per_m);
+        write_sheet_discipline_overlay(
+            &mut svg,
+            overlay_project,
+            discipline,
+            &pt,
+            mm_per_m,
+            conduit_space,
+            &mut sheet_labels,
+        );
     }
 
+    super::markups::write(&mut svg, bounds_source, pt, 3.0);
     if crop.is_some() {
         svg.push_str("</g>\n");
     }
     svg.push_str("</g>\n");
 
-    super::markups::write(&mut svg, bounds_source, pt, 3.0);
     let tb = &layout.title_block;
     if tb.show_title_block {
         write_title_block(
@@ -1611,7 +1736,7 @@ fn scaled_sheet_svg_with_overlay(
             frame_y,
             frame_w,
             frame_h,
-            &layout.scale.label(),
+            &scale_label,
             layout.size.short_name(),
         );
     } else {
@@ -1622,7 +1747,7 @@ fn scaled_sheet_svg_with_overlay(
             frame_y + frame_h - 4.0,
             escaped(&project.name),
             escaped(layout.size.short_name()),
-            escaped(&layout.scale.label())
+            escaped(&scale_label)
         );
     }
     if tb.show_legend {
@@ -1652,129 +1777,128 @@ fn scaled_sheet_svg_with_overlay(
     if tb.show_scale_bar {
         write_scale_bar(&mut svg, frame_x + 4.0, frame_y + frame_h - 8.0, mm_per_m);
     }
-    if project.schedules.include_on_sheet {
-        write_schedules_on_sheet(&mut svg, project, frame_x, frame_y, frame_w, frame_h);
+    let mut overflow = if project.schedules.include_on_sheet {
+        let table_width = layout_fit::schedule_width_mm(frame_w);
+        tables::write(
+            &mut svg,
+            crate::domain::schedules::active_schedules(project, &project.schedules),
+            PaperRect {
+                left: frame_x + frame_w - table_width - 3.0,
+                top: frame_y + 26.0,
+                width: table_width,
+                height: (frame_h - footer - 29.0).max(0.0),
+            },
+            false,
+        )
+    } else {
+        Vec::new()
+    };
+    if !sheet_labels.deferred().is_empty() {
+        overflow.push(ScheduleTable {
+            title: "Rótulos complementares da planta".to_owned(),
+            headers: vec!["Texto".to_owned()],
+            rows: sheet_labels
+                .deferred()
+                .iter()
+                .map(|value| vec![value.clone()])
+                .collect(),
+            footer: None,
+        });
     }
-    if plan_cropped {
-        let suggested =
-            crate::domain::sheet::DrawingScale::best_fit(plan_w_m, plan_h_m, frame_w, draw_area_h);
-        let suggestion = if suggested.fits(plan_w_m, plan_h_m, frame_w, draw_area_h) {
-            format!("use folha maior ou escala {}", suggested.label())
-        } else {
-            "use uma folha maior".to_owned()
+    if !overflow.is_empty() {
+        let message = "Quadros complementares no anexo do PDF";
+        let style = text::Style {
+            font: &font_family,
+            size: 1.9,
+            color: "#3b4e63",
+            bold: false,
         };
-        let msg = format!(
-            "AVISO: planta recortada na folha {} em {} ({suggestion}).",
-            layout.size.short_name(),
-            layout.scale.label()
-        );
-        let box_w = (frame_w - 28.0).clamp(60.0, 155.0);
-        let bx = frame_x + 3.0;
-        let by = frame_y + 3.0;
-        let _ = writeln!(
-            svg,
-            "<g id=\"aviso-recorte\" data-cropped=\"true\">\n\
-             <rect x=\"{bx:.2}\" y=\"{by:.2}\" width=\"{box_w:.2}\" height=\"6.5\" rx=\"1.0\" fill=\"#fff3cd\" stroke=\"#b45309\" stroke-width=\"0.35\"/>\n\
-             <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"{font_family}\" font-size=\"2.4\" font-weight=\"700\" fill=\"#92400e\">{}</text>\n\
-             </g>",
-            bx + 2.5,
-            by + 4.2,
-            escaped(&msg)
+        style.fitted(message, (frame_w - 180.0).max(30.0)).write(
+            &mut svg,
+            (frame_x + 4.0, frame_y + frame_h - 1.4),
+            message,
         );
     }
-    svg.push_str("</svg>");
-    svg
+    svg.push_str("</svg>\n");
+    RenderedSheet {
+        drawing: svg,
+        supplements: overflow,
+        frame,
+        paper: (sheet_w, sheet_h),
+        title: layout.title_block.drawing_title.clone(),
+    }
 }
 
-fn write_schedules_on_sheet(
-    svg: &mut String,
-    project: &Project,
-    frame_x: f64,
-    frame_y: f64,
-    frame_w: f64,
-    frame_h: f64,
-) {
-    let tables = crate::domain::schedules::active_schedules(project, &project.schedules);
-    if tables.is_empty() {
-        return;
-    }
-    let table_w = 88.0_f64.min(frame_w * 0.42);
-    let x = frame_x + frame_w - table_w - 3.0;
-    let title_block_h = if project.sheet.title_block.show_title_block {
-        44.0_f64.min(frame_h * 0.35) + 4.0
-    } else {
-        12.0
-    };
-    let max_bottom = frame_y + frame_h - title_block_h;
-    let mut cursor_y = frame_y + 26.0;
-    let row_h = 3.8;
+struct RenderedSheet {
+    drawing: String,
+    supplements: Vec<ScheduleTable>,
+    frame: PaperRect,
+    paper: (f64, f64),
+    title: String,
+}
 
-    let _ = writeln!(svg, "<g id=\"quadros\">");
-    for table in &tables {
-        let total_rows = 2 + table.rows.len() + usize::from(table.footer.is_some());
-        let h = total_rows as f64 * row_h + 1.5;
-        if cursor_y + h > max_bottom {
-            break;
+impl RenderedSheet {
+    fn into_pages(self) -> Vec<String> {
+        let Self {
+            drawing,
+            mut supplements,
+            mut frame,
+            paper: (mut w, mut h),
+            title,
+        } = self;
+        let mut pages = vec![drawing];
+        if frame.width < 80.0 || frame.height < 70.0 {
+            // A tiny custom drawing frame cannot carry a readable table.
+            // The PDF supplement has its own paper size.
+            (w, h) = (210.0, 297.0);
+            frame = PaperRect {
+                left: 10.0,
+                top: 10.0,
+                width: 190.0,
+                height: 277.0,
+            };
         }
-        let cols = table.headers.len().max(1);
-        let col_w = table_w / cols as f64;
-        let _ = writeln!(
-            svg,
-            "<rect x=\"{x:.2}\" y=\"{cursor_y:.2}\" width=\"{table_w:.2}\" height=\"{h:.2}\" fill=\"#ffffff\" stroke=\"#1d2836\" stroke-width=\"0.24\"/>\n\
-             <rect x=\"{x:.2}\" y=\"{cursor_y:.2}\" width=\"{table_w:.2}\" height=\"{row_h:.2}\" fill=\"#edf2f7\" stroke=\"#1d2836\" stroke-width=\"0.20\"/>\n\
-             <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.1\" font-weight=\"700\" fill=\"#1d2836\">{}</text>",
-            x + 1.8,
-            cursor_y + 2.8,
-            escaped(&table.title)
-        );
-        let mut y = cursor_y + row_h;
-        // Headers
-        for (i, header) in table.headers.iter().enumerate() {
-            let _ = writeln!(
-                svg,
-                "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.7\" font-weight=\"700\" fill=\"#3b4e63\">{}</text>",
-                x + 1.5 + i as f64 * col_w,
-                y + 2.7,
-                escaped(header)
+        while !supplements.is_empty() {
+            let (x, y, fw, fh) = (frame.left, frame.top, frame.width, frame.height);
+            let mut page = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w:.2}mm\" height=\"{h:.2}mm\" viewBox=\"0 0 {w:.2} {h:.2}\">\n<rect width=\"{w:.2}\" height=\"{h:.2}\" fill=\"white\"/><rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{fw:.2}\" height=\"{fh:.2}\" fill=\"none\" stroke=\"#1d2836\" stroke-width=\"0.3\"/>"
             );
-        }
-        y += row_h;
-        let _ = writeln!(
-            svg,
-            "<line x1=\"{x:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"#b8c4d0\" stroke-width=\"0.16\"/>",
-            x + table_w
-        );
-        for row in &table.rows {
-            for (i, cell) in row.iter().enumerate() {
-                let _ = writeln!(
-                    svg,
-                    "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.65\" fill=\"#1d2836\">{}</text>",
-                    x + 1.5 + i as f64 * col_w,
-                    y + 2.7,
-                    escaped(cell)
-                );
-            }
-            y += row_h;
-        }
-        if let Some(footer) = &table.footer {
-            let _ = writeln!(
-                svg,
-                "<line x1=\"{x:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"#1d2836\" stroke-width=\"0.18\"/>",
-                x + table_w
+            let heading = format!("{} · Quadros complementares · {}", title, pages.len());
+            let style = text::Style {
+                font: "Arial, sans-serif",
+                size: 3.0,
+                color: "#1d2836",
+                bold: true,
+            };
+            style
+                .fitted(&heading, fw - 8.0)
+                .write(&mut page, (x + 4.0, y + 7.0), &heading);
+            supplements = tables::write(
+                &mut page,
+                supplements,
+                PaperRect {
+                    left: x + 4.0,
+                    top: y + 12.0,
+                    width: fw - 8.0,
+                    height: fh - 16.0,
+                },
+                true,
             );
-            for (i, cell) in footer.iter().enumerate() {
-                let _ = writeln!(
-                    svg,
-                    "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.7\" font-weight=\"700\" fill=\"#1d2836\">{}</text>",
-                    x + 1.5 + i as f64 * col_w,
-                    y + 2.7,
-                    escaped(cell)
-                );
-            }
+            page.push_str("</svg>\n");
+            pages.push(page);
         }
-        cursor_y += h + 3.0;
+        pages
     }
-    svg.push_str("</g>\n");
+}
+
+fn write_pdf_pages(pages: Vec<String>, path: &Path) -> Result<usize, String> {
+    if let [page] = pages.as_slice() {
+        super::write_single_svg_pdf(page, path)?;
+    } else {
+        let pdf = crate::io::report::pages_to_pdf(&pages)?;
+        fs::write(path, pdf).map_err(|error| error.to_string())?;
+    }
+    Ok(pages.len())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1799,19 +1923,16 @@ pub(crate) fn write_title_block(
         svg,
         "<rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{h:.2}\" fill=\"#ffffff\" stroke=\"#1d2836\" stroke-width=\"0.45\"/>"
     );
-    // Horizontal dividers.
+    let factor = h / 44.0;
+    let at = |dy: f64| y + dy * factor;
     for dy in [12.0, 22.0, 32.0] {
-        if dy < h {
-            let _ = writeln!(
-                svg,
-                "<line x1=\"{x:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"#1d2836\" stroke-width=\"0.22\"/>",
-                y + dy,
-                x + w,
-                y + dy
-            );
-        }
+        let cy = at(dy);
+        let _ = writeln!(
+            svg,
+            "<line x1=\"{x:.2}\" y1=\"{cy:.2}\" x2=\"{:.2}\" y2=\"{cy:.2}\" stroke=\"#1d2836\" stroke-width=\"0.22\"/>",
+            x + w
+        );
     }
-    // Vertical dividers on lower rows (scale / date / sheet / rev).
     let col1 = x + w * 0.50;
     let col2 = x + w * 0.72;
     let col3 = x + w * 0.86;
@@ -1819,147 +1940,116 @@ pub(crate) fn write_title_block(
         let _ = writeln!(
             svg,
             "<line x1=\"{cx:.2}\" y1=\"{:.2}\" x2=\"{cx:.2}\" y2=\"{:.2}\" stroke=\"#1d2836\" stroke-width=\"0.22\"/>",
-            y + 22.0,
+            at(22.0),
             y + h
         );
     }
 
-    let drawing_title = if tb.drawing_title.trim().is_empty() {
-        "Planta Baixa"
-    } else {
-        tb.drawing_title.trim()
+    let fallback = |value: &str, default: &str| {
+        let value = value.trim();
+        if value.is_empty() {
+            default.to_owned()
+        } else {
+            value.to_owned()
+        }
     };
-    let client = if tb.client.trim().is_empty() {
-        "—"
-    } else {
-        tb.client.trim()
-    };
-    let author = if tb.author.trim().is_empty() {
-        "—"
-    } else {
-        tb.author.trim()
-    };
-    let reg = if tb.registration.trim().is_empty() {
-        ""
-    } else {
-        tb.registration.trim()
-    };
-    let author_line = if reg.is_empty() {
-        author.to_owned()
-    } else {
-        format!("{author} · {reg}")
-    };
-    let date = if tb.date.trim().is_empty() {
-        "—"
-    } else {
-        tb.date.trim()
-    };
-    let sheet_num = if tb.sheet_number.trim().is_empty() {
-        "01/01"
-    } else {
-        tb.sheet_number.trim()
-    };
-    let rev = if tb.revision.trim().is_empty() {
-        "R00"
-    } else {
-        tb.revision.trim()
-    };
+    let title = fallback(&tb.drawing_title, "Planta Baixa");
+    let mut client = fallback(&tb.client, "—");
+    if !tb.address.trim().is_empty() {
+        client.push_str(&format!(" · {}", tb.address.trim()));
+    }
+    if !tb.permit_number.trim().is_empty() {
+        client.push_str(&format!(" · Proc. {}", tb.permit_number.trim()));
+    }
+    let mut author = fallback(&tb.author, "—");
+    if !tb.registration.trim().is_empty() {
+        author.push_str(&format!(" · {}", tb.registration.trim()));
+    }
+    let date = fallback(&tb.date, "—");
+    let sheet_num = fallback(&tb.sheet_number, "01/01");
+    let rev = fallback(&tb.revision, "R00");
 
-    let _ = writeln!(
-        svg,
-        "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" fill=\"#627489\">PROJETO</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"4.0\" font-weight=\"700\" fill=\"#1d2836\">{}</text>",
-        x + 2.5,
-        y + 3.5,
-        x + 2.5,
-        y + 9.2,
-        escaped(&project.name)
-    );
-    let _ = writeln!(
-        svg,
-        "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" fill=\"#627489\">DESENHO / CONTEÚDO</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"3.0\" font-weight=\"700\" fill=\"#1d2836\">{}</text>",
-        x + 2.5,
-        y + 15.2,
-        x + 2.5,
-        y + 19.8,
-        escaped(drawing_title)
-    );
-    let _ = writeln!(
-        svg,
-        "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.9\" fill=\"#627489\">CLIENTE / ENDEREÇO</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.4\" fill=\"#1d2836\">{}</text>",
-        x + 2.5,
-        y + 25.0,
-        x + 2.5,
-        y + 29.5,
-        escaped(&{
-            let mut line = if tb.address.trim().is_empty() {
-                client.to_owned()
-            } else {
-                format!("{client} · {}", tb.address.trim())
-            };
-            // The city hall's process number (T-17).
-            if !tb.permit_number.trim().is_empty() {
-                line.push_str(&format!(" · Proc. {}", tb.permit_number.trim()));
-            }
-            line
-        })
-    );
-    let _ = writeln!(
-        svg,
-        "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.9\" fill=\"#627489\">RESPONSÁVEL TÉCNICO</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.4\" fill=\"#1d2836\">{}</text>",
-        x + 2.5,
-        y + 35.0,
-        x + 2.5,
-        y + 40.0,
-        escaped(&author_line)
-    );
-    let _ = writeln!(
-        svg,
-        "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.9\" fill=\"#627489\">ESCALA</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"3.0\" font-weight=\"700\" fill=\"#1d2836\">{}</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.9\" fill=\"#627489\">FORMATO</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.8\" fill=\"#1d2836\">{}</text>",
-        col1 + 2.0,
-        y + 25.0,
-        col1 + 2.0,
-        y + 29.8,
-        escaped(scale_label),
-        col1 + 2.0,
-        y + 35.0,
-        col1 + 2.0,
-        y + 40.0,
-        escaped(paper_name)
-    );
-    let _ = writeln!(
-        svg,
-        "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.9\" fill=\"#627489\">DATA</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.4\" fill=\"#1d2836\">{}</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.9\" fill=\"#627489\">REVISÃO</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.6\" font-weight=\"700\" fill=\"#1d2836\">{}</text>",
-        col2 + 2.0,
-        y + 25.0,
-        col2 + 2.0,
-        y + 29.8,
-        escaped(date),
-        col2 + 2.0,
-        y + 35.0,
-        col2 + 2.0,
-        y + 40.0,
-        escaped(rev)
-    );
-    let _ = writeln!(
-        svg,
-        "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.9\" fill=\"#627489\">PRANCHA</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"4.2\" font-weight=\"700\" fill=\"#1d2836\">{}</text>",
-        col3 + 2.0,
-        y + 26.0,
-        col3 + 2.0,
-        y + 37.0,
-        escaped(sheet_num)
-    );
+    let caption = text::Style {
+        font: "Arial, sans-serif",
+        size: 1.9 * factor,
+        color: "#627489",
+        bold: false,
+    };
+    let value_style = text::Style {
+        font: "Arial, sans-serif",
+        size: 2.4 * factor,
+        color: "#1d2836",
+        bold: false,
+    };
+    for (left, right, caption_y, value_y, key, value, size, bold) in [
+        (
+            x,
+            x + w,
+            3.5,
+            9.2,
+            "PROJETO",
+            project.name.as_str(),
+            4.0,
+            true,
+        ),
+        (
+            x,
+            x + w,
+            15.2,
+            19.8,
+            "DESENHO / CONTEÚDO",
+            title.as_str(),
+            3.0,
+            true,
+        ),
+        (
+            x,
+            col1,
+            25.0,
+            29.5,
+            "CLIENTE / ENDEREÇO",
+            client.as_str(),
+            2.4,
+            false,
+        ),
+        (
+            x,
+            col1,
+            35.0,
+            40.0,
+            "RESPONSÁVEL TÉCNICO",
+            author.as_str(),
+            2.4,
+            false,
+        ),
+        (col1, col2, 25.0, 29.8, "ESCALA", scale_label, 3.0, true),
+        (col1, col2, 35.0, 40.0, "FORMATO", paper_name, 2.8, false),
+        (col2, col3, 25.0, 29.8, "DATA", date.as_str(), 2.4, false),
+        (col2, col3, 35.0, 40.0, "REVISÃO", rev.as_str(), 2.6, true),
+        (
+            col3,
+            x + w,
+            26.0,
+            37.0,
+            "PRANCHA",
+            sheet_num.as_str(),
+            4.2,
+            true,
+        ),
+    ] {
+        let width = (right - left - 5.0).max(1.0);
+        caption
+            .fitted(key, width)
+            .write(svg, (left + 2.5, at(caption_y)), key);
+        text::Style {
+            size: size * factor,
+            bold,
+            ..value_style
+        }
+        .fitted(value, width)
+        .write(svg, (left + 2.5, at(value_y)), value);
+    }
+
     svg.push_str("</g>\n");
 }
 
@@ -2053,8 +2143,11 @@ pub fn export_scaled_svg_for_view(
 
 pub fn export_scaled_pdf(project: &Project, path: &Path) -> Result<(), String> {
     project.sheet.validate()?;
-    let markup = scaled_sheet_svg(project);
-    super::write_single_svg_pdf(&markup, path)
+    write_pdf_pages(
+        scaled_sheet_svg_with_overlay(project, None, None).into_pages(),
+        path,
+    )
+    .map(|_| ())
 }
 
 pub fn export_scaled_pdf_for_view(
@@ -2063,8 +2156,7 @@ pub fn export_scaled_pdf_for_view(
     path: &Path,
 ) -> Result<(), String> {
     project.sheet.validate()?;
-    let markup = scaled_sheet_svg_for_view(project, view, None);
-    super::write_single_svg_pdf(&markup, path)
+    write_pdf_pages(render_sheet_view(project, view, None).into_pages(), path).map(|_| ())
 }
 
 /// Exports multiple open tabs/views of `project` onto separate scaled ABNT
@@ -2079,19 +2171,16 @@ pub fn export_scaled_pdf_views(
     if views.is_empty() {
         return Err("Nenhuma aba disponível para exportar pranchas em PDF.".to_owned());
     }
-    if views.len() == 1 {
-        export_scaled_pdf_for_view(project, &views[0], path)?;
-        return Ok(1);
-    }
     let total = views.len();
     let pages: Vec<String> = views
         .iter()
         .enumerate()
-        .map(|(index, view)| scaled_sheet_svg_for_view(project, view, Some((index + 1, total))))
+        .flat_map(|(index, view)| {
+            let number = (total > 1).then_some((index + 1, total));
+            render_sheet_view(project, view, number).into_pages()
+        })
         .collect();
-    let pdf = crate::io::report::pages_to_pdf(&pages)?;
-    fs::write(path, pdf).map_err(|error| error.to_string())?;
-    Ok(pages.len())
+    write_pdf_pages(pages, path)
 }
 
 /// Renders a specific sheet from a `SheetSet`, applying its own layout,
@@ -2101,6 +2190,10 @@ pub fn scaled_sheet_item_svg(
     project: &Project,
     item: &crate::domain::sheet_set::SheetItem,
 ) -> String {
+    render_sheet_item(project, item).drawing
+}
+
+fn render_sheet_item(project: &Project, item: &SheetItem) -> RenderedSheet {
     let mut effective = item.clone();
     let current_red = crate::domain::sheet_set::red_checks(project);
     effective.status = item.effective_status(&current_red);
@@ -2134,23 +2227,23 @@ pub fn scaled_sheet_item_svg(
     };
     themed.sheet.title_block.drawing_title =
         format!("{} · {} ({})", item.code, title, item.status.label());
-    let mut svg = if item.discipline.focus().is_some() {
+    let mut rendered = if item.discipline.focus().is_some() {
         let underlay = themed.for_underlay(item.discipline, &[]);
         let overlay = themed.for_view(item.discipline, &[]);
-        scaled_sheet_svg_with_overlay(&underlay, Some((&overlay, item.discipline)))
+        scaled_sheet_svg_with_overlay(&underlay, Some((&overlay, item.discipline)), Some(item))
     } else {
         let shown = themed.for_view(item.discipline, &[]);
-        scaled_sheet_svg_with_overlay(&shown, None)
+        scaled_sheet_svg_with_overlay(&shown, None, Some(item))
     };
     if !item.revisions.is_empty()
-        && let Some(end_idx) = svg.rfind("</svg>")
+        && let Some(end_idx) = rendered.drawing.rfind("</svg>")
     {
         let (frame_x, frame_y, frame_w, frame_h) = themed.sheet.printable_rect_mm();
         let mut rev_block = String::new();
         write_revision_table(&mut rev_block, item, frame_x, frame_y, frame_w, frame_h);
-        svg.insert_str(end_idx, &rev_block);
+        rendered.drawing.insert_str(end_idx, &rev_block);
     }
-    svg
+    rendered
 }
 
 fn write_revision_table(
@@ -2163,81 +2256,77 @@ fn write_revision_table(
 ) {
     let w = 175.0_f64.min(frame_w);
     let tb_h = if item.layout.title_block.show_title_block {
-        44.0_f64.min(frame_h * 0.35)
+        layout_fit::sheet_title_height(frame_h)
     } else {
         8.0
     };
     let row_h = 3.6;
     let visible_revs: Vec<_> = item.revisions.iter().rev().take(4).collect();
-    let table_h =
-        (visible_revs.len() + 2 + usize::from(item.release_review.is_some())) as f64 * row_h + 1.0;
+    let table_h = layout_fit::revision_table_height(item);
     let x = frame_x + frame_w - w;
     let y = (frame_y + frame_h - tb_h - table_h - 1.5).max(frame_y + 2.0);
 
-    let _ = writeln!(svg, "<g id=\"quadro-revisoes\">");
     let _ = writeln!(
         svg,
-        "<rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{table_h:.2}\" fill=\"#ffffff\" stroke=\"#1d2836\" stroke-width=\"0.24\"/>\n\
-         <rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{row_h:.2}\" fill=\"#edf2f7\" stroke=\"#1d2836\" stroke-width=\"0.20\"/>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" font-weight=\"700\" fill=\"#1d2836\">CONTROLE DE REVISÕES — {} ({})</text>",
-        x + 2.0,
-        y + 2.6,
-        escaped(&item.code),
-        escaped(item.status.label())
+        "<g id=\"quadro-revisoes\">\n<rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{table_h:.2}\" fill=\"#ffffff\" stroke=\"#1d2836\" stroke-width=\"0.24\"/>\n<rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{row_h:.2}\" fill=\"#edf2f7\" stroke=\"#1d2836\" stroke-width=\"0.20\"/>"
     );
+    let heading = format!(
+        "CONTROLE DE REVISÕES — {} ({})",
+        item.code,
+        item.status.label()
+    );
+    let body = text::Style {
+        font: "Arial, sans-serif",
+        size: 1.7,
+        color: "#1d2836",
+        bold: false,
+    };
+    let heading_style = text::Style {
+        size: 2.0,
+        bold: true,
+        ..body
+    };
+    heading_style
+        .fitted(&heading, w - 4.0)
+        .write(svg, (x + 2.0, y + 2.6), &heading);
     let mut cy = y + row_h;
-    let _ = writeln!(
-        svg,
-        "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.7\" font-weight=\"700\" fill=\"#3b4e63\">REV</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.7\" font-weight=\"700\" fill=\"#3b4e63\">DATA</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.7\" font-weight=\"700\" fill=\"#3b4e63\">RESP.</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.7\" font-weight=\"700\" fill=\"#3b4e63\">DESCRIÇÃO</text>",
-        x + 2.0,
+    let fields = [0.0, 0.08, 0.22, 0.43, 1.0];
+    let mut write_row = |values: [&str; 4], baseline: f64, style: text::Style<'_>| {
+        for (index, value) in values.into_iter().enumerate() {
+            let left = x + fields[index] * w + 2.0;
+            let width = w * (fields[index + 1] - fields[index]) - 3.0;
+            style
+                .fitted(value, width)
+                .write(svg, (left, baseline), value);
+        }
+    };
+    write_row(
+        ["REV", "DATA", "RESP.", "DESCRIÇÃO"],
         cy + 2.5,
-        x + 16.0,
-        cy + 2.5,
-        x + 40.0,
-        cy + 2.5,
-        x + 76.0,
-        cy + 2.5
+        text::Style {
+            color: "#3b4e63",
+            bold: true,
+            ..body
+        },
     );
     cy += row_h;
     for rev in visible_revs {
-        let _ = writeln!(
-            svg,
-            "<line x1=\"{x:.2}\" y1=\"{cy:.2}\" x2=\"{:.2}\" y2=\"{cy:.2}\" stroke=\"#cbd5e1\" stroke-width=\"0.14\"/>\n\
-             <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.7\" font-weight=\"700\" fill=\"#1d2836\">{}</text>\n\
-             <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.7\" fill=\"#1d2836\">{}</text>\n\
-             <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.7\" fill=\"#1d2836\">{}</text>\n\
-             <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.7\" fill=\"#1d2836\">{}</text>",
-            x + w,
-            x + 2.0,
-            cy + 2.5,
-            escaped(&rev.code),
-            x + 16.0,
-            cy + 2.5,
-            escaped(&rev.date),
-            x + 40.0,
-            cy + 2.5,
-            escaped(&rev.author),
-            x + 76.0,
-            cy + 2.5,
-            escaped(&rev.description)
+        write_row(
+            [&rev.code, &rev.date, &rev.author, &rev.description],
+            cy + 2.4,
+            body,
         );
         cy += row_h;
     }
-    if item.status == crate::domain::sheet_set::SheetStatus::LiberadoObra
-        && let Some(review) = &item.release_review
-    {
-        let _ = writeln!(
-            svg,
-            "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.8\" fill=\"#1d2836\">VERMELHOS REVISADOS: {} · {} · {}</text>",
-            x + 2.0,
-            cy + 2.5,
-            escaped(&review.reviewer),
-            escaped(&review.registration),
-            escaped(&review.date)
+    if let Some(review) = &item.release_review {
+        let note = format!(
+            "VERMELHOS REVISADOS: {} · {} · {}",
+            review.reviewer, review.registration, review.date
         );
+        let style = text::Style { size: 1.8, ..body };
+        style
+            .fitted(&note, w - 4.0)
+            .write(svg, (x + 2.0, cy + 2.4), &note);
     }
     svg.push_str("</g>\n");
 }
@@ -2257,8 +2346,7 @@ pub fn export_sheet_item_pdf(
     path: &Path,
 ) -> Result<(), String> {
     item.layout.validate()?;
-    let markup = scaled_sheet_item_svg(project, item);
-    super::write_single_svg_pdf(&markup, path)
+    write_pdf_pages(render_sheet_item(project, item).into_pages(), path).map(|_| ())
 }
 
 #[cfg(test)]
@@ -2293,6 +2381,61 @@ mod tests {
         assert!(markup.contains("id=\"quadros\""));
         assert!(markup.contains("Quadro de Áreas"));
         assert!(markup.contains("01/01"));
+    }
+
+    #[test]
+    fn hidden_detail_is_available_for_a_standalone_export() {
+        let mut project = Project::default();
+        project.set_terrain(Point::ORIGIN, Point::new(12.0, 16.0));
+        let id = project
+            .add_detail_callout(
+                "DET-M01",
+                Point::new(4.0, 4.0),
+                2.0,
+                DrawingScale::S1_25,
+                None,
+            )
+            .unwrap();
+        assert!(scaled_sheet_svg(&project).contains("DET-M01"));
+        project.views.details[0].show_in_plan = false;
+
+        assert!(!scaled_sheet_svg(&project).contains("DET-M01"));
+        let detail = project
+            .views
+            .details
+            .iter()
+            .find(|detail| detail.id == id)
+            .unwrap();
+        assert!(crate::domain::views::detail_svg(&project, detail).contains("DET-M01"));
+    }
+
+    #[test]
+    fn pdf_appendix_keeps_all_overflow_rows_on_additional_sheets() {
+        let rows = (1..=100).map(|n| vec![format!("Texto {n:03}")]).collect();
+        let pages = RenderedSheet {
+            drawing: "Planta".to_owned(),
+            supplements: vec![ScheduleTable {
+                title: "Anotações".to_owned(),
+                headers: vec!["Texto".to_owned()],
+                rows,
+                footer: None,
+            }],
+            frame: PaperRect {
+                left: 38.0,
+                top: 38.0,
+                width: 24.0,
+                height: 24.0,
+            },
+            paper: (100.0, 100.0),
+            title: "PR-01".to_owned(),
+        }
+        .into_pages();
+        assert!(pages.len() > 2);
+        assert!(pages[1].contains("width=\"210.00mm\" height=\"297.00mm\""));
+        for n in 1..=100 {
+            let value = format!(">Texto {n:03}</text>");
+            assert_eq!(pages.iter().filter(|page| page.contains(&value)).count(), 1);
+        }
     }
 
     #[test]
@@ -2342,7 +2485,7 @@ mod tests {
     }
 
     #[test]
-    fn cropped_sheet_includes_warning_banner_and_fitting_sheet_omits_it() {
+    fn oversized_plan_reduces_scale_and_preserves_requested_scale_when_it_fits() {
         let mut project = Project::default();
         project.sheet = SheetLayout::standard(PaperSize::A4, Orientation::Portrait);
         project.sheet.scale = DrawingScale::S1_25;
@@ -2350,16 +2493,58 @@ mod tests {
         project
             .add_room(Point::new(0.0, 0.0), Point::new(10.0, 8.0), "Salão")
             .unwrap();
-        let cropped = scaled_sheet_svg(&project);
-        assert!(cropped.contains("id=\"aviso-recorte\""));
-        assert!(cropped.contains("data-cropped=\"true\""));
-        assert!(cropped.contains("AVISO: planta recortada"));
+        let adjusted = scaled_sheet_svg(&project);
+        assert!(adjusted.contains("data-escala-solicitada=\"1:25\""));
+        assert!(adjusted.contains("data-escala-efetiva=\"1:150\""));
+        assert!(adjusted.contains(">1:150</text>"));
+        assert!(!adjusted.contains("id=\"aviso-recorte\""));
 
         // At 1:100 on A3 landscape (420 × 297 mm) it fits comfortably.
         project.sheet = SheetLayout::standard(PaperSize::A3, Orientation::Landscape);
         project.sheet.scale = DrawingScale::S1_100;
         let fitting = scaled_sheet_svg(&project);
-        assert!(!fitting.contains("id=\"aviso-recorte\""));
+        assert!(fitting.contains("data-escala-efetiva=\"1:100\""));
+    }
+
+    #[test]
+    fn long_lot_uses_drawing_area_clear_of_schedules_and_revision_table() {
+        use crate::domain::sheet_set::SheetContent;
+
+        let mut project = Project::default();
+        project.sheet.scale = DrawingScale::S1_200;
+        project.set_terrain(Point::ORIGIN, Point::new(10.0, 50.0));
+        project
+            .sheet_set
+            .add_sheet("Implantação", SheetContent::FloorPlan, &project.sheet);
+        let item = &project.sheet_set.sheets[0];
+        let markup = scaled_sheet_item_svg(&project, item);
+        let viewport = markup
+            .split_once("<clipPath id=\"sheet-viewport\"><rect")
+            .unwrap()
+            .1
+            .split_once("/>")
+            .unwrap()
+            .0;
+        let attribute = |name| {
+            viewport
+                .split_once(&format!("{name}=\""))
+                .unwrap()
+                .1
+                .split_once('"')
+                .unwrap()
+                .0
+                .parse::<f64>()
+                .unwrap()
+        };
+        let (frame_x, frame_y, frame_w, frame_h) = project.sheet.printable_rect_mm();
+        let schedules_left = frame_x + frame_w - layout_fit::schedule_width_mm(frame_w) - 3.0;
+        let revision_top = frame_y + frame_h
+            - layout_fit::sheet_title_height(frame_h)
+            - layout_fit::revision_table_height(item)
+            - 1.5;
+        assert!(attribute("x") + attribute("width") < schedules_left);
+        assert!(attribute("y") + attribute("height") < revision_top);
+        assert!(markup.contains("data-escala-efetiva=\"1:250\""));
     }
 
     #[test]

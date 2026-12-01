@@ -61,7 +61,12 @@ pub(super) fn paint_views(painter: &Painter, view: ViewTransform, project: &Proj
         }
     }
 
-    for detail in &project.views.details {
+    for detail in project
+        .views
+        .details
+        .iter()
+        .filter(|detail| detail.show_in_plan)
+    {
         let c = view.to_screen(detail.center);
         let r = (detail.radius as f32 * view.scale).max(16.0);
         let steps = 36;

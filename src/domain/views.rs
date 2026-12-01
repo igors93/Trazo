@@ -116,6 +116,13 @@ pub struct DetailCallout {
     /// A square callout (side twice the radius) instead of a circle (T-15).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rectangle: bool,
+    /// Whether the referenced detail is marked on the plan.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub show_in_plan: bool,
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 fn default_detail_scale() -> DrawingScale {
@@ -403,6 +410,7 @@ impl Project {
             scale,
             target_sheet: normalize_ref(target_sheet),
             rectangle: false,
+            show_in_plan: true,
         });
         Ok(id)
     }

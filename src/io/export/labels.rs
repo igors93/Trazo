@@ -72,6 +72,222 @@ fn estimated_text_width(value: &str, font_size: f64) -> f64 {
         + 2.0
 }
 
+/// Conservative advance for the Arial/sans-serif text on physical sheets.
+/// Millimetre padding for a particular label is added by its caller.
+pub(super) fn sheet_text_width(value: &str, font_size: f64) -> f64 {
+    let width: f64 = value
+        .chars()
+        .map(|ch| match ch {
+            ' ' | '\t' => 0.34,
+            'i' | 'l' | 'I' | 'j' | '!' | '\'' | '|' | ':' | ';' | '.' | ',' => 0.37,
+            'w' | 'm' | 'W' | 'M' | '@' | '%' | '—' => 1.04,
+            '0'..='9' => 0.61,
+            'a'..='z' => 0.66,
+            'A'..='Z' => 0.82,
+            _ if ch.is_ascii() => 0.72,
+            _ => 1.12,
+        })
+        .sum();
+    width * font_size
+}
+
+fn wrap_sheet_label(value: &str, width: f64, font: f64) -> Option<Vec<String>> {
+    let mut lines = vec![String::new()];
+    for word in value.split_whitespace() {
+        let word_width = sheet_text_width(word, font);
+        if word_width > width {
+            return None;
+        }
+        let current = lines.last_mut()?;
+        if current.is_empty() {
+            current.push_str(word);
+        } else if sheet_text_width(current, font) + word_width + font * 0.34 <= width {
+            current.push(' ');
+            current.push_str(word);
+        } else if lines.len() < 3 {
+            lines.push(word.to_owned());
+        } else {
+            return None;
+        }
+    }
+    lines.first().filter(|line| !line.is_empty())?;
+    Some(lines)
+}
+
+struct SheetRoomLabel {
+    space: Area,
+    name: Vec<String>,
+    font: f64,
+    details: Vec<(String, &'static str)>,
+}
+
+fn place_sheet_room_label(
+    name: &str,
+    inner: Area,
+    details: &[(String, &'static str)],
+    obstacles: &[Area],
+) -> Option<SheetRoomLabel> {
+    const PAD_X: f64 = 0.6;
+    const PAD_Y: f64 = 0.4;
+    const FONTS: [f64; 4] = [2.75, 2.45, 2.15, 1.85];
+    let inner_width = inner.width() - 2.0 * PAD_X;
+    let local: Vec<_> = obstacles
+        .iter()
+        .filter(|area| inner.intersects(area, 0.6))
+        .collect();
+    let blocked = |box_at: Area| local.iter().any(|area| box_at.intersects(area, 0.55));
+    for font in FONTS {
+        let full_width = sheet_text_width(name, font);
+        for wrap_width in [inner_width, inner_width.min(full_width * 0.65)] {
+            let Some(lines) = wrap_sheet_label(name, wrap_width, font) else {
+                continue;
+            };
+            let name_w = lines.iter().fold(0.0_f64, |width, line| {
+                width.max(sheet_text_width(line, font))
+            });
+            for detail_count in (0..=details.len()).rev() {
+                let show = &details[..detail_count];
+                let detail_width = show.iter().fold(0.0_f64, |width, (line, _)| {
+                    width.max(sheet_text_width(line, font * 0.78))
+                });
+                let width = name_w.max(detail_width) + 2.0 * PAD_X;
+                let height = font * (lines.len() as f64 * 1.22 + show.len() as f64) + 2.0 * PAD_Y;
+                if width > inner.width() || height > inner.height() {
+                    continue;
+                }
+                if let Some(center) = label_spot(inner, (width, height), &blocked) {
+                    return Some(SheetRoomLabel {
+                        space: Area::centered(center, (width, height)),
+                        name: lines,
+                        font,
+                        details: show.to_vec(),
+                    });
+                }
+            }
+        }
+    }
+    None
+}
+
+#[derive(Default)]
+pub(super) struct SheetRoomLabels {
+    pub(super) occupied: Vec<Area>,
+    pub(super) unplaced: Vec<((f64, f64), String)>,
+}
+
+/// Write room labels without crossing walls, door swings, furniture or an
+/// earlier label. The existing room schedule retains full names and areas
+/// for rooms that have no free space at a legible size.
+pub(super) fn write_sheet_room_labels(
+    svg: &mut String,
+    project: &Project,
+    obstacle_source: &Project,
+    point: &impl Fn(Point) -> (f64, f64),
+    paper: Area,
+    mm_per_m: f64,
+    reserved: &[Area],
+) -> SheetRoomLabels {
+    let mut occupied: Vec<Area> = obstacle_source
+        .label_obstacles()
+        .into_iter()
+        .map(|(low, high)| Area::from_corners(point(low), point(high)))
+        .collect();
+    occupied.extend_from_slice(reserved);
+    let mut labels = SheetRoomLabels::default();
+    let daylight = project
+        .comfort
+        .daylight
+        .show_ratios_on_plan
+        .then(|| crate::domain::comfort::daylight::daylight_ventilation_report(project));
+    let has_schedule = project.schedules.include_on_sheet && project.schedules.show_rooms_schedule;
+    for room in &project.rooms {
+        let Some((anchor, width, height)) = project.room_label_anchor(room) else {
+            continue;
+        };
+        let half = Point::new(width / 2.0, height / 2.0);
+        let room_box =
+            Area::from_corners(point(anchor.minus(half)), point(anchor.translated(half)));
+        if !room_box.intersects(&paper, 0.0) {
+            continue;
+        }
+        let thickness = project
+            .walls
+            .iter()
+            .filter(|wall| room.wall_ids.contains(&wall.id))
+            .map(|wall| wall.thickness())
+            .fold(project.masonry.thickness(), f64::max);
+        let wall_clearance = (thickness * mm_per_m * 0.5 + 0.3).max(0.6);
+        let inner = Area {
+            min_x: (room_box.min_x + wall_clearance).max(paper.min_x),
+            min_y: (room_box.min_y + wall_clearance).max(paper.min_y),
+            max_x: (room_box.max_x - wall_clearance).min(paper.max_x),
+            max_y: (room_box.max_y - wall_clearance).min(paper.max_y),
+        };
+        let mut details = Vec::new();
+        if let Some(row) = daylight
+            .as_ref()
+            .and_then(|report| report.rooms.iter().find(|r| r.room_id == room.id))
+        {
+            let color = match row.overall {
+                crate::domain::verdict::Light::Green => "#1b5e20",
+                crate::domain::verdict::Light::Yellow => "#b45309",
+                crate::domain::verdict::Light::Red => "#b71c1c",
+            };
+            details.push((row.plan_badge_text(), color));
+        }
+        if !has_schedule && let Some(area) = project.room_area(room) {
+            details.push((format!("{area:.2} m²").replace('.', ","), "#3b4e63"));
+        }
+        let name = room.display_name();
+        let Some(label) = place_sheet_room_label(name, inner, &details, &occupied) else {
+            if !has_schedule {
+                let anchor = point(anchor);
+                let anchor = (
+                    anchor.0.clamp(paper.min_x, paper.max_x),
+                    anchor.1.clamp(paper.min_y, paper.max_y),
+                );
+                labels.unplaced.push((anchor, name.to_owned()));
+            }
+            continue;
+        };
+        let x = label.space.center().0;
+        let mut y = label.space.min_y + 0.4 + label.font;
+        let Area {
+            min_x,
+            min_y,
+            max_x,
+            max_y,
+        } = label.space;
+        let _ = writeln!(
+            svg,
+            "<g data-room-label=\"{}\" data-label-bounds=\"{min_x:.2},{min_y:.2},{max_x:.2},{max_y:.2}\" font-family=\"Arial, sans-serif\" text-anchor=\"middle\">",
+            room.id
+        );
+        for line in &label.name {
+            let _ = writeln!(
+                svg,
+                "<text x=\"{x:.2}\" y=\"{y:.2}\" font-size=\"{:.2}\" font-weight=\"700\" fill=\"#1d2836\">{}</text>",
+                label.font,
+                escaped(line)
+            );
+            y += label.font * 1.22;
+        }
+        for (line, color) in &label.details {
+            let _ = writeln!(
+                svg,
+                "<text x=\"{x:.2}\" y=\"{y:.2}\" font-size=\"{:.2}\" fill=\"{color}\">{}</text>",
+                label.font * 0.78,
+                escaped(line)
+            );
+            y += label.font;
+        }
+        svg.push_str("</g>\n");
+        occupied.push(label.space);
+        labels.occupied.push(label.space);
+    }
+    labels
+}
+
 pub(super) fn fit_export_text(
     value: &str,
     max_width: f64,
@@ -375,5 +591,42 @@ pub(super) fn write_wall_labels(
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod sheet_tests {
+    use super::*;
+
+    #[test]
+    fn a_narrow_room_label_wraps_below_a_reserved_box() {
+        let room = Area::from_corners((0.0, 0.0), (25.0, 26.0));
+        let reserved = Area::from_corners((0.0, 0.0), (25.0, 15.0));
+        let name = "Banheiro Gourmet M";
+        let label = place_sheet_room_label(name, room, &[], &[reserved]).unwrap();
+        assert!(label.name.len() > 1);
+        assert_eq!(label.name.join(" "), name);
+        assert!(!label.space.intersects(&reserved, 0.55));
+        assert!(label.space.min_x >= room.min_x && label.space.max_x <= room.max_x);
+        assert!(label.space.min_y >= room.min_y && label.space.max_y <= room.max_y);
+    }
+
+    #[test]
+    fn a_blocked_room_without_a_schedule_supplies_its_full_name_to_the_callouts() {
+        let mut project = Project::default();
+        let name = "Banheiro Gourmet F";
+        project
+            .add_room(Point::ORIGIN, Point::new(2.5, 2.5), name)
+            .unwrap();
+        project.schedules.show_rooms_schedule = false;
+        let point = |p: Point| (p.x * 10.0, p.y * 10.0);
+        let paper = Area::from_corners((0.0, 0.0), (100.0, 100.0));
+        let object = Area::from_corners((0.0, 0.0), (25.0, 25.0));
+        let mut svg = String::new();
+        let labels =
+            write_sheet_room_labels(&mut svg, &project, &project, &point, paper, 10.0, &[object]);
+        assert!(labels.occupied.is_empty());
+        assert_eq!(labels.unplaced, [((12.5, 12.5), name.to_owned())]);
+        assert!(svg.is_empty());
     }
 }

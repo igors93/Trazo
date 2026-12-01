@@ -165,6 +165,9 @@ impl FloorPlanApp {
                     };
                 }
             } else if let Some(d) = p.views.details.iter_mut().find(|d| d.id == id) {
+                if let Some(show) = args.get("exibir_na_planta").and_then(Value::as_bool) {
+                    d.show_in_plan = show;
+                }
                 if let Some(v) = label {
                     d.label = v;
                 }

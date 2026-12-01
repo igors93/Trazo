@@ -1229,7 +1229,12 @@ fn document_with_options(
                 y2 + 3.5
             );
         }
-        for detail in &project.views.details {
+        for detail in project
+            .views
+            .details
+            .iter()
+            .filter(|detail| detail.show_in_plan)
+        {
             let (cx, cy) = point(detail.center);
             let r = detail.radius * pixels_per_meter;
             let tag = match &detail.target_sheet {

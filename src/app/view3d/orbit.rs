@@ -1,7 +1,7 @@
 //! Smart 3D orbit (pivoting on the 3D point under the cursor or current
 //! selection) and 3D Window/Crossing box selection (T-35).
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use eframe::egui::{Pos2, Rect};
 
@@ -119,19 +119,64 @@ pub(crate) fn selection_bounds_3d(scene: &Scene3D, selected: &[Element]) -> Opti
     bounds.is_valid().then_some(bounds)
 }
 
+fn clip_aabb_to_section_box(aabb: Aabb3, sb: SectionBox3D) -> Option<Aabb3> {
+    if !aabb.is_valid() {
+        return None;
+    }
+    if !sb.enabled {
+        return Some(aabb);
+    }
+    let min = Vec3::new(
+        aabb.min.x.max(sb.min.x),
+        aabb.min.y.max(sb.min.y),
+        aabb.min.z.max(sb.min.z),
+    );
+    let max = Vec3::new(
+        aabb.max.x.min(sb.max.x),
+        aabb.max.y.min(sb.max.y),
+        aabb.max.z.min(sb.max.z),
+    );
+    (min.x <= max.x && min.y <= max.y && min.z <= max.z).then_some(Aabb3 { min, max })
+}
+
 /// Selects all elements in `scene` matching `box_sel` (Window = fully inside
-/// projected screen rect; Crossing = screen bounding box intersects selection rect).
+/// projected screen rect; Crossing = screen bounding box intersects selection rect),
+/// respecting the active `section_box` and grouping multi-fragment/instance elements
+/// into a single combined AABB before testing Window containment.
 pub(crate) fn elements_in_box_3d(
     scene: &Scene3D,
     camera: &Camera3D,
     viewport: Rect,
     box_sel: BoxSelect3D,
+    section_box: SectionBox3D,
 ) -> Vec<Element> {
     let sel_rect = box_sel.rect();
     let crossing = box_sel.is_crossing();
     let w = viewport.width().max(1.0);
     let h = viewport.height().max(1.0);
     let vp = camera.view_proj(w / h);
+
+    let project_clip = |clip: [f32; 4]| -> Pos2 {
+        let inv = 1.0 / clip[3];
+        let sx = viewport.left() + (clip[0] * inv * 0.5 + 0.5) * w;
+        let sy = viewport.top() + (0.5 - clip[1] * inv * 0.5) * h;
+        Pos2::new(sx, sy)
+    };
+
+    const EDGES: [(usize, usize); 12] = [
+        (0, 1),
+        (2, 3),
+        (4, 5),
+        (6, 7),
+        (0, 2),
+        (1, 3),
+        (4, 6),
+        (5, 7),
+        (0, 4),
+        (1, 5),
+        (2, 6),
+        (3, 7),
+    ];
 
     let project_aabb = |aabb: Aabb3| -> Option<Rect> {
         let corners = [
@@ -144,31 +189,110 @@ pub(crate) fn elements_in_box_3d(
             Vec3::new(aabb.min.x, aabb.max.y, aabb.max.z),
             Vec3::new(aabb.max.x, aabb.max.y, aabb.max.z),
         ];
+        let clips = corners.map(|c| vp.mul_vec4([c.x, c.y, c.z, 1.0]));
+
+        if !crossing {
+            // Window mode requires the entire element to lie in front of the
+            // near plane and inside the clip depth range [0, w].
+            let mut smin = Pos2::new(f32::INFINITY, f32::INFINITY);
+            let mut smax = Pos2::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
+            for clip in clips {
+                if clip[3] <= 1e-4 || clip[2] < 0.0 || clip[2] > clip[3] {
+                    return None;
+                }
+                let p = project_clip(clip);
+                smin.x = smin.x.min(p.x);
+                smin.y = smin.y.min(p.y);
+                smax.x = smax.x.max(p.x);
+                smax.y = smax.y.max(p.y);
+            }
+            return Some(Rect::from_min_max(smin, smax));
+        }
+
+        // Crossing mode: clip each AABB edge against the near (z >= 0) and far
+        // (z <= w) clip planes so elements straddling the near plane project
+        // accurately without behind-camera inversion.
         let mut smin = Pos2::new(f32::INFINITY, f32::INFINITY);
         let mut smax = Pos2::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
-        let mut any_front = false;
-        for c in corners {
-            let clip = vp.mul_vec4([c.x, c.y, c.z, 1.0]);
-            if clip[3] <= 1e-4 {
+        let mut any = false;
+        let lerp_clip = |a: [f32; 4], b: [f32; 4], t: f32| {
+            [
+                a[0] + (b[0] - a[0]) * t,
+                a[1] + (b[1] - a[1]) * t,
+                a[2] + (b[2] - a[2]) * t,
+                a[3] + (b[3] - a[3]) * t,
+            ]
+        };
+        for (ia, ib) in EDGES {
+            let mut a = clips[ia];
+            let mut b = clips[ib];
+            // Clip against near plane: z >= 0.
+            let da = a[2];
+            let db = b[2];
+            if da < 0.0 && db < 0.0 {
                 continue;
             }
-            any_front = true;
-            let inv = 1.0 / clip[3];
-            let sx = viewport.left() + (clip[0] * inv * 0.5 + 0.5) * w;
-            let sy = viewport.top() + (0.5 - clip[1] * inv * 0.5) * h;
-            smin.x = smin.x.min(sx);
-            smin.y = smin.y.min(sy);
-            smax.x = smax.x.max(sx);
-            smax.y = smax.y.max(sy);
+            if da < 0.0 {
+                let t = da / (da - db);
+                a = lerp_clip(a, b, t);
+            } else if db < 0.0 {
+                let t = da / (da - db);
+                b = lerp_clip(a, b, t);
+            }
+            // Clip against far plane: w - z >= 0.
+            let fa = a[3] - a[2];
+            let fb = b[3] - b[2];
+            if fa < 0.0 && fb < 0.0 {
+                continue;
+            }
+            if fa < 0.0 {
+                let t = fa / (fa - fb);
+                a = lerp_clip(a, b, t);
+            } else if fb < 0.0 {
+                let t = fa / (fa - fb);
+                b = lerp_clip(a, b, t);
+            }
+            for pt in [a, b] {
+                if pt[3] <= 1e-4 {
+                    continue;
+                }
+                any = true;
+                let p = project_clip(pt);
+                smin.x = smin.x.min(p.x);
+                smin.y = smin.y.min(p.y);
+                smax.x = smax.x.max(p.x);
+                smax.y = smax.y.max(p.y);
+            }
         }
-        any_front.then(|| Rect::from_min_max(smin, smax))
+        any.then(|| Rect::from_min_max(smin, smax))
     };
 
-    let mut picked = HashSet::new();
-    let mut check = |el: Option<Element>, aabb: Aabb3| {
-        let Some(el) = el else { return };
+    let mut element_bounds: HashMap<Element, Aabb3> = HashMap::new();
+    for frag in scene.fragments.values() {
+        if let Some(el) = frag.element
+            && let Some(clipped) = clip_aabb_to_section_box(frag.bounds, section_box)
+        {
+            element_bounds
+                .entry(el)
+                .and_modify(|b| b.expand_aabb(clipped))
+                .or_insert(clipped);
+        }
+    }
+    for meta in &scene.instance_meta {
+        if let Some(el) = meta.element
+            && let Some(clipped) = clip_aabb_to_section_box(meta.bounds, section_box)
+        {
+            element_bounds
+                .entry(el)
+                .and_modify(|b| b.expand_aabb(clipped))
+                .or_insert(clipped);
+        }
+    }
+
+    let mut picked = Vec::new();
+    for (el, aabb) in element_bounds {
         let Some(srect) = project_aabb(aabb) else {
-            return;
+            continue;
         };
         let hit = if crossing {
             sel_rect.intersects(srect)
@@ -176,17 +300,10 @@ pub(crate) fn elements_in_box_3d(
             sel_rect.contains_rect(srect)
         };
         if hit {
-            picked.insert(el);
+            picked.push(el);
         }
-    };
-
-    for frag in scene.fragments.values() {
-        check(frag.element, frag.bounds);
     }
-    for meta in &scene.instance_meta {
-        check(meta.element, meta.bounds);
-    }
-    picked.into_iter().collect()
+    picked
 }
 
 #[cfg(test)]
@@ -224,7 +341,7 @@ mod tests {
             end: Pos2::new(800.0, 600.0),
         };
         assert!(!win.is_crossing());
-        let found = elements_in_box_3d(&scene, &cam, vp, win);
+        let found = elements_in_box_3d(&scene, &cam, vp, win, SectionBox3D::default());
         assert!(found.contains(&Element::Wall(w1)));
         assert!(found.contains(&Element::Wall(w2)));
 
@@ -265,5 +382,85 @@ mod tests {
             );
             assert!((cam.eye.length() - 12.0).abs() < 1e-2);
         }
+    }
+
+    #[test]
+    fn box_select_respects_section_box_behind_camera_and_unified_element_bounds() {
+        use crate::domain::view3d::{InstanceMeta3D, Projection3D};
+
+        let mut scene = Scene3D::default();
+        // Element 1: two widely separated instances belonging to the same Element.
+        let shared = Element::Wall(99);
+        let b1 = Aabb3::new(Vec3::new(-0.5, 5.0, 0.0), Vec3::new(0.5, 6.0, 1.0));
+        scene.instance_meta.push(InstanceMeta3D {
+            element: Some(shared),
+            bounds: b1,
+            center: b1.center(),
+        });
+        let b2 = Aabb3::new(Vec3::new(4.0, 5.0, 0.0), Vec3::new(5.0, 6.0, 1.0));
+        scene.instance_meta.push(InstanceMeta3D {
+            element: Some(shared),
+            bounds: b2,
+            center: b2.center(),
+        });
+        // Element 2: extends behind the camera at y = -2..4.
+        let straddling = Element::Wall(100);
+        let b3 = Aabb3::new(Vec3::new(-0.2, -2.0, 0.0), Vec3::new(0.2, 4.0, 1.0));
+        scene.instance_meta.push(InstanceMeta3D {
+            element: Some(straddling),
+            bounds: b3,
+            center: b3.center(),
+        });
+        // Element 3: entirely inside x = -0.5..0.5, y = 5..6, z = 0..1.
+        let small = Element::Wall(101);
+        let b4 = Aabb3::new(Vec3::new(-0.5, 5.0, 0.0), Vec3::new(0.5, 6.0, 1.0));
+        scene.instance_meta.push(InstanceMeta3D {
+            element: Some(small),
+            bounds: b4,
+            center: b4.center(),
+        });
+
+        let cam = Camera3D {
+            eye: Vec3::new(0.0, 0.0, 0.5),
+            target: Vec3::new(0.0, 6.0, 0.5),
+            projection: Projection3D::default(),
+            ..Default::default()
+        };
+        let vp = Rect::from_min_size(Pos2::ZERO, eframe::egui::vec2(800.0, 600.0));
+
+        // Window covering center third only (contains x=-0.5..0.5 at y=5..6, NOT x=4..5).
+        let center_win = BoxSelect3D {
+            start: Pos2::new(260.0, 150.0),
+            end: Pos2::new(540.0, 450.0),
+        };
+        let win_hits = elements_in_box_3d(&scene, &cam, vp, center_win, SectionBox3D::default());
+        assert!(win_hits.contains(&small));
+        assert!(
+            !win_hits.contains(&shared),
+            "multi-part element must not match Window when second part is outside rect"
+        );
+        assert!(
+            !win_hits.contains(&straddling),
+            "element extending behind camera must not match Window"
+        );
+
+        // Crossing mode over the same center region DOES pick `shared`.
+        let center_cross = BoxSelect3D {
+            start: Pos2::new(540.0, 450.0),
+            end: Pos2::new(260.0, 150.0),
+        };
+        let cross_hits =
+            elements_in_box_3d(&scene, &cam, vp, center_cross, SectionBox3D::default());
+        assert!(cross_hits.contains(&shared));
+
+        // Active section box excluding y >= 4 hides `small` from box selection.
+        let sb = SectionBox3D {
+            enabled: true,
+            min: Vec3::new(-10.0, -10.0, -10.0),
+            max: Vec3::new(10.0, 3.0, 10.0),
+            sync_with_plan: false,
+        };
+        let sb_hits = elements_in_box_3d(&scene, &cam, vp, center_win, sb);
+        assert!(!sb_hits.contains(&small));
     }
 }

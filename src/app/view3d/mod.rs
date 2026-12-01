@@ -627,6 +627,7 @@ impl FloorPlanApp {
                             &self.view3d.camera,
                             rect,
                             bs,
+                            self.view3d.section_box,
                         );
                         picked.retain(|el| self.selection_allowed_in_discipline(*el));
                         if shift_down {

@@ -1945,6 +1945,7 @@ fn catalogue() -> Vec<Tool> {
                 "raio_m": number("Para adicionar_detalhe: raio da chamada em metros (0,25 a 10,0; padrão 1,0)."),
                 "escala": string("Para adicionar_detalhe: escala (1:10, 1:20, 1:25...)."),
                 "retangular": boolean("Para adicionar_detalhe: chamada quadrada em vez de circular."),
+                "exibir_na_planta": boolean("Para editar detalhe: mostra ou oculta a chamada na planta mantendo o detalhe disponível."),
                 "prancha_ref": string("Opcional: código da prancha de destino (ex.: PR-02)."),
                 "formato": { "type": "string", "enum": ["svg", "pdf"], "description": "Para exportar: svg (padrão) ou pdf." },
                 "caminho": string("Para exportar: caminho opcional do arquivo."),

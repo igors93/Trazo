@@ -413,19 +413,20 @@ mod tests {
         assert_eq!((dw_no_tb, dh_no_tb), (265.0, 182.0));
         assert!(DrawingScale::S1_50.fits(10.0, 7.8, dw_no_tb, dh_no_tb));
 
-        // End-to-end screen == paper: choosing best_fit over drawing_area_mm()
-        // guarantees the exported SVG emits no crop warning banner (#aviso-recorte).
+        // Export reduces a scale that would crop the drawing and records the
+        // effective scale. One that fits remains unchanged.
         let mut project = Project::default();
         project.set_terrain(Point::new(0.0, 0.0), Point::new(10.0, 7.8));
         project.sheet = SheetLayout::standard(PaperSize::A4, Orientation::Landscape);
         project.sheet.scale = DrawingScale::S1_50;
-        let cropped_svg = scaled_sheet_svg(&project);
-        assert!(cropped_svg.contains("id=\"aviso-recorte\""));
+        let adjusted_svg = scaled_sheet_svg(&project);
+        assert!(adjusted_svg.contains("data-escala-solicitada=\"1:50\""));
+        assert!(adjusted_svg.contains("data-escala-efetiva=\"1:75\""));
 
         let (min, max) = project.bounds().unwrap();
         let (draw_w, draw_h) = project.sheet.drawing_area_mm();
         project.sheet.scale = DrawingScale::best_fit(max.x - min.x, max.y - min.y, draw_w, draw_h);
         let fitted_svg = scaled_sheet_svg(&project);
-        assert!(!fitted_svg.contains("id=\"aviso-recorte\""));
+        assert!(fitted_svg.contains("data-escala-efetiva=\"1:75\""));
     }
 }

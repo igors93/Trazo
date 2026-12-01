@@ -327,6 +327,7 @@ impl FloorPlanApp {
                                                 .then(|| trimmed.to_owned());
                                             changed = true;
                                         }
+                                        changed |= ui.checkbox(&mut det.show_in_plan, "Na planta").changed();
                                         if ui.small_button("SVG").clicked() {
                                             export_request =
                                                 Some((ViewExportTarget::Detail(id), false));

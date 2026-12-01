@@ -400,15 +400,20 @@ impl FloorPlanApp {
 
     /// The detail callout whose tag is under `position`.
     pub(super) fn detail_tag_at(&self, view: ViewTransform, position: egui::Pos2) -> Option<u64> {
-        self.project.views.details.iter().find_map(|detail| {
-            let centre = view.to_screen(detail.center);
-            let r = (detail.radius as f32 * view.scale).max(16.0);
-            let tag = self.project.detail_tag(detail);
-            let width = tag.chars().count() as f32 * 6.6 + 10.0;
-            Rect::from_center_size(centre + egui::vec2(0.0, -r - 10.0), egui::vec2(width, 16.0))
-                .contains(position)
-                .then_some(detail.id)
-        })
+        self.project
+            .views
+            .details
+            .iter()
+            .filter(|detail| detail.show_in_plan)
+            .find_map(|detail| {
+                let centre = view.to_screen(detail.center);
+                let r = (detail.radius as f32 * view.scale).max(16.0);
+                let tag = self.project.detail_tag(detail);
+                let width = tag.chars().count() as f32 * 6.6 + 10.0;
+                Rect::from_center_size(centre + egui::vec2(0.0, -r - 10.0), egui::vec2(width, 16.0))
+                    .contains(position)
+                    .then_some(detail.id)
+            })
     }
 
     /// Opens the views with the detail that was clicked.

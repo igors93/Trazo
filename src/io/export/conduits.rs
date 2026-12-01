@@ -5,10 +5,17 @@
 use std::fmt::Write as _;
 
 use crate::domain::conduits::{Conductor, PlanMark};
+use crate::domain::electrical::DeviceRole;
 use crate::domain::geometry::Point;
+use crate::domain::label_layout::Area;
 use crate::domain::model::Project;
+use crate::domain::verdict::Light;
 
-use super::{ELECTRICAL_INK, STRUCTURE_INK, escaped};
+use super::{
+    ELECTRICAL_INK, STRUCTURE_INK, escaped,
+    labels::sheet_text_width,
+    sheet::text::{PlanLabels, Style},
+};
 
 /// Writes the conduit marks. `point` maps plan metres to SVG units, and
 /// `unit` is how many SVG units one metre takes; `heavy`, `thin` and
@@ -67,6 +74,192 @@ pub(super) fn write_conduits(
             "aterramento-bep",
         );
     }
+}
+
+/// Paper-space constraints for electrical labels. An intentional view crop
+/// only supplies `bounds`, since its printable area cannot carry a sidebar.
+#[derive(Clone, Copy)]
+pub(super) struct SheetConduitSpace {
+    pub(super) bounds: Area,
+    pub(super) content: Option<Area>,
+}
+
+/// The screen positions are spaced in model metres, so they need a second
+/// layout pass in physical millimetres for small drawing scales.
+pub(super) fn write_sheet_conduits(
+    svg: &mut String,
+    project: &Project,
+    point: &dyn Fn(Point) -> (f64, f64),
+    unit: f64,
+    widths: (f64, f64, f64),
+    space: SheetConduitSpace,
+    labels: &mut PlanLabels,
+) {
+    let lighting_visible = project.electrical.lighting.show_plan_overlay
+        && project
+            .electrical_devices()
+            .any(|device| device.kind.role() == Some(DeviceRole::Lighting));
+    let table = lighting_visible
+        .then(|| write_illuminance_table(svg, project, space))
+        .flatten();
+    let conduit_marks = project.cached_conduit_marks();
+    let pv_marks = project.pv_plan_marks();
+    let earth_marks = project.earthing_plan_marks();
+    let lux_marks = if lighting_visible && table.is_none() {
+        project.lighting_plan_marks()
+    } else {
+        Vec::new()
+    };
+    let sources: [(&[PlanMark], &str, &str); 4] = [
+        (&conduit_marks, ELECTRICAL_INK, "eletrodutos"),
+        (&pv_marks, "#1565c0", "arranjo-fotovoltaico"),
+        (&earth_marks, "#2e7d32", "aterramento-bep"),
+        (&lux_marks, "#b46e0a", "iluminancia-lux"),
+    ];
+    let fixtures = project
+        .fixtures
+        .iter()
+        .filter(|fixture| {
+            fixture.kind.is_electrical()
+                && project.category_visible(Project::fixture_category(fixture))
+        })
+        .map(|fixture| {
+            let (low, high) = fixture.visual_bounds();
+            Area::from_corners(point(low), point(high))
+        });
+    labels.reserve(fixtures.chain(table));
+    for (marks, ink, group) in sources {
+        if marks.is_empty() {
+            continue;
+        }
+        write_marks(
+            svg,
+            marks
+                .iter()
+                .filter(|mark| !matches!(mark, PlanMark::Text { .. })),
+            point,
+            unit,
+            widths,
+            ink,
+            group,
+        );
+    }
+    for (marks, ink, group) in sources {
+        if marks.is_empty() {
+            continue;
+        }
+        let _ = writeln!(svg, "<g id=\"{group}-rotulos\">");
+        let font = widths.2.max(1.5);
+        for mark in marks {
+            let PlanMark::Text { anchor, text } = mark else {
+                continue;
+            };
+            let (x, y) = point(*anchor);
+            // An anchor outside a deliberate view crop belongs to another
+            // part of the plan. Do not bring its tag back inside the crop.
+            if space.content.is_none()
+                && !contains(space.bounds, Area::centered((x, y), (0.0, 0.0)))
+            {
+                continue;
+            }
+            labels.write_centered(
+                svg,
+                (x, y),
+                text,
+                Style {
+                    font: "Arial, sans-serif",
+                    size: font,
+                    color: ink,
+                    bold: false,
+                },
+            );
+        }
+        svg.push_str("</g>\n");
+    }
+}
+
+fn contains(container: Area, contents: Area) -> bool {
+    contents.min_x >= container.min_x
+        && contents.min_y >= container.min_y
+        && contents.max_x <= container.max_x
+        && contents.max_y <= container.max_y
+}
+
+fn write_illuminance_table(
+    svg: &mut String,
+    project: &Project,
+    space: SheetConduitSpace,
+) -> Option<Area> {
+    let content = space.content?;
+    let sheet = space.bounds;
+    // A separate table is optional only when the unused side of the view is
+    // wide enough. Otherwise the same readings are placed by their anchors.
+    let gap = 5.0;
+    let left = content.min_x - sheet.min_x - gap;
+    let right = sheet.max_x - content.max_x - gap;
+    let width = left.max(right).min(95.0);
+    if width < 70.0 {
+        return None;
+    }
+    let report = project.lighting_report();
+    let height = 10.0 + 4.0 * report.rooms.len() as f64;
+    if report.rooms.is_empty() || height + 2.0 > sheet.height() {
+        return None;
+    }
+    let font = 1.9;
+    let name_width = width - 35.0;
+    if report
+        .rooms
+        .iter()
+        .any(|room| sheet_text_width(&room.room_name, font) > name_width)
+    {
+        return None;
+    }
+    let x = if right >= left {
+        sheet.max_x - width
+    } else {
+        sheet.min_x
+    };
+    let y = sheet.min_y + 1.0;
+    let end = x + width;
+    let area = Area::from_corners((x, y), (end, y + height));
+    let _ = writeln!(
+        svg,
+        "<g id=\"quadro-iluminancia\" font-family=\"Arial, sans-serif\" fill=\"#1d2836\">\
+         <rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{width:.2}\" height=\"{height:.2}\" fill=\"#ffffff\" stroke=\"#1d2836\" stroke-width=\"0.24\"/>\
+         <rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{width:.2}\" height=\"5\" fill=\"#edf2f7\"/>\
+         <text x=\"{:.2}\" y=\"{:.2}\" font-size=\"2.2\" font-weight=\"700\">Iluminância por ambiente</text>\
+         <text x=\"{:.2}\" y=\"{:.2}\" font-size=\"1.7\" text-anchor=\"end\">Calculado (lx)</text>\
+         <text x=\"{:.2}\" y=\"{:.2}\" font-size=\"1.7\" text-anchor=\"end\">Meta (lx)</text>",
+        x + 2.0,
+        y + 3.5,
+        end - 17.0,
+        y + 8.2,
+        end - 2.0,
+        y + 8.2,
+    );
+    for (index, room) in report.rooms.iter().enumerate() {
+        let baseline = y + 13.0 + index as f64 * 4.0;
+        let color = if room.light == Light::Red {
+            "#9b5d08"
+        } else {
+            "#1d2836"
+        };
+        let _ = writeln!(
+            svg,
+            "<text x=\"{:.2}\" y=\"{baseline:.2}\" font-size=\"{font:.2}\">{}</text>\
+             <text x=\"{:.2}\" y=\"{baseline:.2}\" font-size=\"{font:.2}\" text-anchor=\"end\" fill=\"{color}\">{:.0}</text>\
+             <text x=\"{:.2}\" y=\"{baseline:.2}\" font-size=\"{font:.2}\" text-anchor=\"end\">{:.0}</text>",
+            x + 2.0,
+            escaped(&room.room_name),
+            end - 17.0,
+            room.calculated_lux,
+            end - 2.0,
+            room.target_lux,
+        );
+    }
+    svg.push_str("</g>\n");
+    Some(area)
 }
 
 /// Writes structural plan marks filtered by `scope` (`All`, `Superstructure`
@@ -337,9 +530,9 @@ pub(super) fn write_structure(
 }
 
 /// Writes plan marks in one colour, inside a group named `group`.
-fn write_marks(
+fn write_marks<'a>(
     svg: &mut String,
-    marks: &[PlanMark],
+    marks: impl IntoIterator<Item = &'a PlanMark>,
     point: &dyn Fn(Point) -> (f64, f64),
     unit: f64,
     (heavy, thin, font): (f64, f64, f64),
@@ -463,4 +656,45 @@ pub(super) fn write_wire_legend(svg: &mut String, project: &Project, x: f64, y: 
         );
     }
     svg.push_str("</g>\n");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lux_readings_get_a_separate_table_only_when_it_fits_beside_the_plan() {
+        let mut project = Project::default();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(5.0, 4.0), "Sala & Estudo")
+            .expect("a room with valid dimensions");
+        let bounds = Area::from_corners((0.0, 0.0), (200.0, 160.0));
+        let content = Area::from_corners((5.0, 5.0), (108.0, 155.0));
+        let mut svg = String::new();
+        let table = write_illuminance_table(
+            &mut svg,
+            &project,
+            SheetConduitSpace {
+                bounds,
+                content: Some(content),
+            },
+        )
+        .expect("sidebar is large enough");
+        assert!(contains(bounds, table));
+        assert!(!table.intersects(&content, 4.9));
+        assert!(svg.contains("Sala &amp; Estudo"));
+        assert!(svg.contains("Calculado (lx)"));
+        assert!(svg.contains("Meta (lx)"));
+        assert!(
+            write_illuminance_table(
+                &mut svg,
+                &project,
+                SheetConduitSpace {
+                    bounds,
+                    content: Some(Area::from_corners((50.0, 0.0), (150.0, 160.0))),
+                },
+            )
+            .is_none()
+        );
+    }
 }

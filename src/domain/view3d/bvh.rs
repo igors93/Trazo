@@ -206,12 +206,26 @@ impl Bvh3D {
                             let Some(meta) = instances.get(idx) else {
                                 continue;
                             };
-                            if let Some((t, normal)) = ray_aabb_hit_normal(ray, meta.bounds, best_t)
-                            {
-                                let hit_pt = ray.origin.add(ray.dir.scale(t));
-                                if section_box.is_some_and(|sb| !sb.contains_point(hit_pt)) {
+                            let bounds = if let Some(sb) = section_box.filter(|s| s.enabled) {
+                                let min = Vec3::new(
+                                    meta.bounds.min.x.max(sb.min.x),
+                                    meta.bounds.min.y.max(sb.min.y),
+                                    meta.bounds.min.z.max(sb.min.z),
+                                );
+                                let max = Vec3::new(
+                                    meta.bounds.max.x.min(sb.max.x),
+                                    meta.bounds.max.y.min(sb.max.y),
+                                    meta.bounds.max.z.min(sb.max.z),
+                                );
+                                if min.x > max.x || min.y > max.y || min.z > max.z {
                                     continue;
                                 }
+                                Aabb3 { min, max }
+                            } else {
+                                meta.bounds
+                            };
+                            if let Some((t, normal)) = ray_instance_aabb_hit(ray, bounds, best_t) {
+                                let hit_pt = ray.origin.add(ray.dir.scale(t));
                                 best_t = t;
                                 best = Some(PickHit3D {
                                     element: meta.element,
@@ -234,14 +248,44 @@ impl Bvh3D {
     }
 }
 
-/// Slab-method ray-AABB intersection returning entry distance `t >= 0` when `< max_t`.
+/// Slab-method ray-AABB intersection for BVH node culling.
+/// Returns `Some(t)` with `t >= 0` (`t = 0` when the ray origin starts inside
+/// `aabb`) whenever the ray overlaps `aabb` before `max_t`.
 pub fn ray_aabb_hit(ray: Ray3, aabb: Aabb3, max_t: f32) -> Option<f32> {
-    ray_aabb_hit_normal(ray, aabb, max_t).map(|(t, _)| t)
-}
-
-fn ray_aabb_hit_normal(ray: Ray3, aabb: Aabb3, max_t: f32) -> Option<(f32, Vec3)> {
     let mut tmin = 0.0f32;
     let mut tmax = max_t;
+    let origins = [ray.origin.x, ray.origin.y, ray.origin.z];
+    let dirs = [ray.dir.x, ray.dir.y, ray.dir.z];
+    let mins = [aabb.min.x, aabb.min.y, aabb.min.z];
+    let maxs = [aabb.max.x, aabb.max.y, aabb.max.z];
+    for axis in 0..3 {
+        if dirs[axis].abs() < 1e-7 {
+            if origins[axis] < mins[axis] || origins[axis] > maxs[axis] {
+                return None;
+            }
+        } else {
+            let inv = 1.0 / dirs[axis];
+            let mut t1 = (mins[axis] - origins[axis]) * inv;
+            let mut t2 = (maxs[axis] - origins[axis]) * inv;
+            if t1 > t2 {
+                std::mem::swap(&mut t1, &mut t2);
+            }
+            tmin = tmin.max(t1);
+            tmax = tmax.min(t2);
+            if tmin > tmax {
+                return None;
+            }
+        }
+    }
+    Some(tmin)
+}
+
+/// Strict front-surface slab hit for solid instance AABBs.
+/// Requires an actual entry distance `1e-4 < t_entry < max_t` so rays starting
+/// inside an instance AABB never return `t = 0.0` and lock out picking ahead.
+fn ray_instance_aabb_hit(ray: Ray3, aabb: Aabb3, max_t: f32) -> Option<(f32, Vec3)> {
+    let mut tmin = f32::NEG_INFINITY;
+    let mut tmax = f32::INFINITY;
     let mut hit_axis = 0usize;
     let mut hit_sign = -1.0f32;
 
@@ -275,6 +319,9 @@ fn ray_aabb_hit_normal(ray: Ray3, aabb: Aabb3, max_t: f32) -> Option<(f32, Vec3)
             }
         }
     }
+    if tmin <= 1e-4 || tmin >= max_t || tmax <= 1e-4 {
+        return None;
+    }
     let normal = match hit_axis {
         0 => Vec3::new(hit_sign, 0.0, 0.0),
         1 => Vec3::new(0.0, hit_sign, 0.0),
@@ -305,4 +352,52 @@ pub fn ray_triangle_hit(ray: Ray3, v0: Vec3, v1: Vec3, v2: Vec3, max_t: f32) -> 
     }
     let t = f * e2.dot(q);
     if t > 1e-4 && t < max_t { Some(t) } else { None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pick_ray_inside_instance_aabb_hits_target_ahead_and_respects_section_box() {
+        let enclosing_bounds = Aabb3::new(Vec3::new(-2.0, -2.0, -2.0), Vec3::new(2.0, 2.0, 2.0));
+        let enclosing = InstanceMeta3D {
+            element: Some(Element::Wall(1)),
+            bounds: enclosing_bounds,
+            center: enclosing_bounds.center(),
+        };
+        let target_bounds = Aabb3::new(Vec3::new(5.0, -1.0, -1.0), Vec3::new(7.0, 1.0, 1.0));
+        let target = InstanceMeta3D {
+            element: Some(Element::Wall(2)),
+            bounds: target_bounds,
+            center: target_bounds.center(),
+        };
+        let instances = vec![enclosing, target];
+        let fragments = HashMap::new();
+        let bvh = Bvh3D::build(&fragments, &instances);
+
+        let ray = Ray3 {
+            origin: Vec3::new(0.0, 0.0, 0.0),
+            dir: Vec3::new(1.0, 0.0, 0.0),
+        };
+        let hit = bvh
+            .pick_ray(ray, &fragments, &instances, None)
+            .expect("ray starting inside enclosing AABB must still hit target ahead");
+        assert_eq!(hit.element, Some(Element::Wall(2)));
+        assert!((hit.distance - 5.0).abs() < 1e-4);
+
+        // Section box slicing off the front half of `target` (x < 6) must still allow
+        // picking the visible remainder starting at x = 6.
+        let sb = SectionBox3D {
+            enabled: true,
+            min: Vec3::new(6.0, -5.0, -5.0),
+            max: Vec3::new(10.0, 5.0, 5.0),
+            sync_with_plan: false,
+        };
+        let clipped_hit = bvh
+            .pick_ray(ray, &fragments, &instances, Some(sb))
+            .expect("ray must pick clipped portion of instance inside section box");
+        assert_eq!(clipped_hit.element, Some(Element::Wall(2)));
+        assert!((clipped_hit.distance - 6.0).abs() < 1e-4);
+    }
 }

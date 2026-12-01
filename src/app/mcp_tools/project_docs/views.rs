@@ -73,6 +73,7 @@ impl FloorPlanApp {
                             "raio_m": round2(d.radius),
                             "escala": d.scale.label(),
                             "prancha_ref": d.target_sheet,
+                            "exibir_na_planta": d.show_in_plan,
                         })
                     })
                     .collect();
