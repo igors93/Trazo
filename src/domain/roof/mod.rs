@@ -316,18 +316,34 @@ impl Roof {
         if !self.on_edge(p, tolerance) {
             return None;
         }
+        if self.style == RoofStyle::Hip {
+            let d_from_first = if self.along_x() {
+                p.y - self.min.y
+            } else {
+                p.x - self.min.x
+            };
+            return Some(d_from_first < self.run_m() / 2.0);
+        }
         Some(self.distance_from_high(p) < self.run_m() / 2.0)
     }
 
     /// Whether `p` lies on the high or low edge (within `tolerance`) and
     /// within the eaves.
     fn on_edge(&self, p: Point, tolerance: f64) -> bool {
-        let d = match self.high_side {
-            RoofSide::West | RoofSide::East => {
+        let d = if self.style == RoofStyle::Hip {
+            if self.along_x() {
+                (p.y - self.min.y).abs().min((p.y - self.max.y).abs())
+            } else {
                 (p.x - self.min.x).abs().min((p.x - self.max.x).abs())
             }
-            RoofSide::North | RoofSide::South => {
-                (p.y - self.min.y).abs().min((p.y - self.max.y).abs())
+        } else {
+            match self.high_side {
+                RoofSide::West | RoofSide::East => {
+                    (p.x - self.min.x).abs().min((p.x - self.max.x).abs())
+                }
+                RoofSide::North | RoofSide::South => {
+                    (p.y - self.min.y).abs().min((p.y - self.max.y).abs())
+                }
             }
         };
         let along = self.along(p);
@@ -404,5 +420,29 @@ impl Roof {
             return Err("O espaçamento dos caibros deve ficar entre 0,3 e 1 m.".to_owned());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod hip_edge_tests {
+    use super::*;
+
+    #[test]
+    fn hip_roof_edge_of_matches_long_bearing_eaves_regardless_of_high_side() {
+        // 12x8 m hip roof with default high_side = West: along_x() is true,
+        // so bearing eaves are y = 0 (first/high=true) and y = 8 (second/high=false).
+        let mut roof = Roof::new(
+            Point::new(0.0, 0.0),
+            Point::new(12.0, 8.0),
+            RoofSide::West,
+            4.5,
+            2.8,
+        );
+        roof.style = RoofStyle::Hip;
+
+        assert_eq!(roof.edge_of(Point::new(6.0, 0.0), 0.1), Some(true));
+        assert_eq!(roof.edge_of(Point::new(6.0, 8.0), 0.1), Some(false));
+        assert_eq!(roof.edge_of(Point::new(0.0, 4.0), 0.1), None);
+        assert_eq!(roof.edge_of(Point::new(12.0, 4.0), 0.1), None);
     }
 }
