@@ -363,7 +363,7 @@ impl egui_wgpu::CallbackTrait for RetainedDrawCallback {
             1.0,
         );
         pass.set_bind_group(0, &self.mesh.bind_group, &[]);
-        let zooming = (self.k - 1.0).abs() > 1e-4;
+        let zooming = (self.k - 1.0).abs() > MOTION_ZOOM_THRESHOLD;
         match &self.mesh.motion_buffers {
             Some((mv, mi, count)) if zooming => {
                 pass.set_pipeline(&self.pipeline.motion_pipeline);
@@ -379,6 +379,15 @@ impl egui_wgpu::CallbackTrait for RetainedDrawCallback {
             }
         }
     }
+}
+
+/// Relative scale delta above which Sharp Zoom switches to `motion_pipeline`.
+/// Strictly coarser than `scale_bucket` resolution (~0.05%) so small zoom steps
+/// can never lock onto the un-AA'd motion pipeline without triggering a rebuild.
+const MOTION_ZOOM_THRESHOLD: f32 = 5e-3;
+
+fn scale_bucket(scale: f32) -> u32 {
+    ((scale.max(0.01).ln() + 10.0) * 2000.0).round() as u32
 }
 
 /// Computes `(k, moved)` mapping coordinates baked in `baked` to `current`
@@ -531,9 +540,15 @@ fn retint_color(base: Color32, tint: Color32) -> Color32 {
         return base;
     }
     let [tr, tg, tb, _] = tint.to_array();
-    // Blend 65% toward accent/hover tint while keeping original alpha & contrast.
-    let blend = |b: u8, t: u8| -> u8 { ((u16::from(b) * 35 + u16::from(t) * 65) / 100) as u8 };
-    Color32::from_rgba_premultiplied(blend(br, tr), blend(bg, tg), blend(bb, tb), ba)
+    // `base` is premultiplied (egui::Color32). Premultiply `tint` by `ba / 255`
+    // before blending so semi-transparent fills stay valid premultiplied colors
+    // (`r, g, b <= a`) instead of overflowing into additive glow.
+    let ptr = (u16::from(tr) * u16::from(ba) + 127) / 255;
+    let ptg = (u16::from(tg) * u16::from(ba) + 127) / 255;
+    let ptb = (u16::from(tb) * u16::from(ba) + 127) / 255;
+    let blend =
+        |b: u8, pt: u16| -> u8 { ((u16::from(b) * 35 + pt * 65) / 100).min(u16::from(ba)) as u8 };
+    Color32::from_rgba_premultiplied(blend(br, ptr), blend(bg, ptg), blend(bb, ptb), ba)
 }
 
 /// Runtime telemetry for the retained 2D GPU cache.
@@ -786,41 +801,54 @@ impl RetainedPlanCache {
             return false;
         }
 
-        // 1. Adopt completed worker mesh if available.
+        // 1. Adopt completed worker mesh if available (including clearing stale
+        //    GPU buffers when all geometry was deleted and the fresh mesh is empty).
         if let Some(worker) = &self.worker
             && let Some(fresh) = worker.take()
-            && let Some(gpu) = GpuPlanMesh::upload(&pipeline, &fresh)
         {
             self.stats.full_rebuilds += 1;
-            self.stats.cached_vertices = fresh.exact.vertices.len();
-            self.stats.cached_triangles = fresh.exact.indices.len() / 3;
             self.stats.last_build_ms = fresh.build_ms;
-            self.gpu_mesh = Some(Arc::new(gpu));
-            self.built = Some(fresh);
             self.highlighted.clear();
+            if let Some(gpu) = GpuPlanMesh::upload(&pipeline, &fresh) {
+                self.stats.cached_vertices = fresh.exact.vertices.len();
+                self.stats.cached_triangles = fresh.exact.indices.len() / 3;
+                self.gpu_mesh = Some(Arc::new(gpu));
+                self.built = Some(fresh);
+            } else {
+                self.stats.cached_vertices = 0;
+                self.stats.cached_triangles = 0;
+                self.gpu_mesh = None;
+                self.built = None;
+            }
         }
 
         let fp = Self::fingerprint(project, options.show_grid, options.dimensions);
-        let scale_bucket = (view.scale * 10.0).round() as u32;
+        let scale_b = scale_bucket(view.scale);
         let ppp_bucket = (pixels_per_point * 100.0).round() as u32;
-        let key = (fp, scale_bucket, ppp_bucket);
+        let key = (fp, scale_b, ppp_bucket);
 
-        // 2. If no GPU mesh exists yet, build synchronously on first frame so
-        //    there is zero blank flash; subsequent edits/zooms run in the worker.
-        if self.gpu_mesh.is_none() {
+        // 2. If no GPU mesh exists yet (and we haven't already built empty for `key`),
+        //    build synchronously on first frame so there is zero blank flash;
+        //    subsequent edits/zooms run in the worker.
+        if self.gpu_mesh.is_none() && self.requested_key != Some(key) {
             let shapes =
                 collect_static_plan_shapes(project, view, options.show_grid, options.dimensions);
-            if let Some(fresh) = tessellate_tagged_shapes(&shapes, view, pixels_per_point, None)
-                && let Some(gpu) = GpuPlanMesh::upload(&pipeline, &fresh)
-            {
+            self.requested_key = Some(key);
+            if let Some(fresh) = tessellate_tagged_shapes(&shapes, view, pixels_per_point, None) {
                 self.stats.full_rebuilds += 1;
-                self.stats.cached_vertices = fresh.exact.vertices.len();
-                self.stats.cached_triangles = fresh.exact.indices.len() / 3;
                 self.stats.last_build_ms = fresh.build_ms;
-                self.gpu_mesh = Some(Arc::new(gpu));
-                self.built = Some(fresh);
-                self.requested_key = Some(key);
                 self.highlighted.clear();
+                if let Some(gpu) = GpuPlanMesh::upload(&pipeline, &fresh) {
+                    self.stats.cached_vertices = fresh.exact.vertices.len();
+                    self.stats.cached_triangles = fresh.exact.indices.len() / 3;
+                    self.gpu_mesh = Some(Arc::new(gpu));
+                    self.built = Some(fresh);
+                } else {
+                    self.stats.cached_vertices = 0;
+                    self.stats.cached_triangles = 0;
+                    self.gpu_mesh = None;
+                    self.built = None;
+                }
             }
         } else if self.requested_key != Some(key) {
             // Queue non-blocking background rebuild while keeping the current
@@ -834,8 +862,16 @@ impl RetainedPlanCache {
                     show_grid: options.show_grid,
                     dimensions: options.dimensions,
                 });
-                let _ = worker.start();
+                if matches!(worker.start(), Ok(false)) {
+                    painter.ctx().request_repaint();
+                }
             }
+        } else if let Some(worker) = &self.worker
+            && matches!(worker.start(), Ok(false))
+        {
+            // Retry starting a previously deferred pending job when the shared
+            // pool channel was temporarily full.
+            painter.ctx().request_repaint();
         }
 
         // 3. Apply in-place GPU vertex retinting for selection/hover.
@@ -1215,5 +1251,29 @@ mod tests {
         let after_color = cache.built.as_ref().unwrap().exact.vertices[span_start].color;
         assert_eq!(after_color, base_color);
         assert_eq!(cache.stats().full_rebuilds, 0);
+    }
+
+    #[test]
+    fn retint_preserves_premultiplied_alpha_and_scale_bucket_avoids_motion_lockin() {
+        // Semi-transparent fill tinted with opaque selection blue must never exceed alpha.
+        let semi = Color32::from_rgba_unmultiplied(180, 200, 220, 32);
+        let tinted = retint_color(semi, theme::SELECTION);
+        let [r, g, b, a] = tinted.to_array();
+        assert_eq!(a, 32);
+        assert!(
+            r <= a && g <= a && b <= a,
+            "premultiplied RGB ({r},{g},{b}) must not exceed alpha {a}"
+        );
+
+        // Any zoom step large enough to enter motion_pipeline (> MOTION_ZOOM_THRESHOLD)
+        // must land in a distinct scale_bucket and therefore trigger an exact rebuild.
+        for base_scale in [0.5_f32, 5.0, 25.0, 50.0, 250.0] {
+            let zoomed = base_scale * (1.0 + MOTION_ZOOM_THRESHOLD * 1.1);
+            assert_ne!(
+                scale_bucket(base_scale),
+                scale_bucket(zoomed),
+                "scale {base_scale} -> {zoomed} would stick on motion_pipeline"
+            );
+        }
     }
 }

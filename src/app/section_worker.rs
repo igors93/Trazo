@@ -152,8 +152,14 @@ impl SectionViewState {
                     target,
                     key,
                 });
-                let _ = worker.start();
+                if matches!(worker.start(), Ok(false)) {
+                    ctx.request_repaint();
+                }
             }
+        } else if let Some(worker) = &self.worker
+            && matches!(worker.start(), Ok(false))
+        {
+            ctx.request_repaint();
         }
         self.current.as_deref()
     }

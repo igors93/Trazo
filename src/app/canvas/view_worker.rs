@@ -4,6 +4,7 @@
 //! pending input and one completed result. Superseded generations cancel the old
 //! work cooperatively and never overwrite newer frames.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak, mpsc};
 
@@ -49,7 +50,10 @@ impl Pool {
                                 Err(_) => return,
                             };
                             match task {
-                                Ok(task) => task(),
+                                Ok(task) => {
+                                    // Never let a single task panic kill a shared pool worker thread.
+                                    let _ = catch_unwind(AssertUnwindSafe(task));
+                                }
                                 Err(_) => return,
                             }
                         }
@@ -145,23 +149,27 @@ impl<I: Send + 'static, O: Send + 'static> Latest<I, O> {
         self.state.lock().ok()?.ready.take()
     }
 
-    pub(crate) fn start(&self) -> Result<(), String> {
+    /// Starts running pending work on the shared pool.
+    /// Returns `Ok(true)` when work is running or nothing is pending, and
+    /// `Ok(false)` when the pool channel was transiently full (callers should
+    /// retry on the next frame instead of stranding the pending request).
+    pub(crate) fn start(&self) -> Result<bool, String> {
         let mut state = self
             .state
             .lock()
             .map_err(|_| "Estado do worker de vista indisponível.".to_owned())?;
         if state.running || state.pending.is_none() {
-            return Ok(());
+            return Ok(true);
         }
         let pool = Pool::shared()?;
         state.running = true;
         let weak = Arc::downgrade(&self.state);
         let wake = Arc::clone(&self.wake);
         match pool.send.try_send(Box::new(move || Self::run(weak, wake))) {
-            Ok(()) => Ok(()),
+            Ok(()) => Ok(true),
             Err(mpsc::TrySendError::Full(_)) => {
                 state.running = false;
-                Ok(())
+                Ok(false)
             }
             Err(mpsc::TrySendError::Disconnected(_)) => {
                 state.running = false;
@@ -171,47 +179,87 @@ impl<I: Send + 'static, O: Send + 'static> Latest<I, O> {
     }
 
     fn run(weak: Weak<Mutex<State<I, O>>>, wake: Arc<dyn Fn() + Send + Sync>) {
+        struct RunGuard<I, O> {
+            state: Arc<Mutex<State<I, O>>>,
+            render: Option<RenderFn<I, O>>,
+        }
+        impl<I, O> Drop for RunGuard<I, O> {
+            fn drop(&mut self) {
+                let mut s = self
+                    .state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if let Some(render) = self.render.take() {
+                    s.render = Some(render);
+                }
+                s.running = false;
+            }
+        }
+
         let Some(state) = weak.upgrade() else {
             return;
         };
-        let Some(mut render) = (match state.lock() {
-            Ok(mut s) => s.render.take(),
-            Err(_) => return,
-        }) else {
+        let render = {
+            let mut s = state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            s.render.take()
+        };
+        let Some(render) = render else {
+            let mut s = state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            s.running = false;
             return;
+        };
+        // Restores `render` and clears `running` even if a job panics mid-flight.
+        let mut guard = RunGuard {
+            state: Arc::clone(&state),
+            render: Some(render),
         };
 
         loop {
-            let next = match state.lock() {
-                Ok(mut s) => match s.pending.take() {
-                    Some(req) => Some(req),
-                    None => {
-                        s.render = Some(render);
-                        s.running = false;
-                        return;
-                    }
-                },
-                Err(_) => return,
+            let next = {
+                let mut s = guard
+                    .state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                s.pending.take()
             };
-
             let Some(req) = next else {
                 return;
             };
             if req.token.cancelled() {
                 continue;
             }
-            let out = render(req.input, &req.token);
+            let Some(render_fn) = guard.render.as_mut() else {
+                return;
+            };
+            let outcome = catch_unwind(AssertUnwindSafe(|| render_fn(req.input, &req.token)));
             if req.token.cancelled() {
                 continue;
             }
             let mut should_wake = false;
-            if let Ok(mut s) = state.lock() {
+            {
+                let mut s = guard
+                    .state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if s.current.same(&req.token) {
-                    s.ready = out;
-                    should_wake = s.ready.is_some();
+                    match outcome {
+                        Ok(out) => {
+                            s.ready = out;
+                            should_wake = s.ready.is_some();
+                        }
+                        Err(_) => {
+                            s.ready = None;
+                            s.error = Some(
+                                "Erro interno ao atualizar vista em segundo plano.".to_owned(),
+                            );
+                            should_wake = true;
+                        }
+                    }
                 }
-            } else {
-                return;
             }
             if should_wake {
                 wake();
@@ -262,5 +310,47 @@ mod tests {
         }
         assert_eq!(got, Some(30));
         assert!(woke.load(Ordering::Relaxed) >= 1);
+    }
+
+    #[test]
+    fn latest_recovers_render_closure_and_running_flag_after_panic() {
+        let woke = Arc::new(AtomicUsize::new(0));
+        let woke_clone = Arc::clone(&woke);
+        let worker = Latest::new(
+            |n: u32, _cancel: &Cancel| {
+                if n == 1 {
+                    panic!("simulated worker panic");
+                }
+                Some(n * 100)
+            },
+            move || {
+                woke_clone.fetch_add(1, Ordering::Relaxed);
+            },
+        );
+
+        worker.request(1);
+        assert!(worker.start().unwrap());
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while worker.busy() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            !worker.busy(),
+            "worker must clear running flag after a panic"
+        );
+
+        // Subsequent job must still succeed using the restored render closure.
+        worker.request(4);
+        assert!(worker.start().unwrap());
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut got = None;
+        while Instant::now() < deadline {
+            if let Some(v) = worker.take() {
+                got = Some(v);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(got, Some(400));
     }
 }

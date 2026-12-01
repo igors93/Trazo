@@ -122,8 +122,12 @@ fn motion_cover(in: MotionOutput) -> f32 {
 @fragment
 fn fs_motion_linear_framebuffer(in: MotionOutput) -> @location(0) vec4<f32> {
     var c = in.color * motion_cover(in);
+    if c.a <= 0.0001 {
+        discard;
+    }
     if r_locals.dithering == 1u {
-        c = vec4<f32>(dither_interleaved(c.rgb, 256.0, in.position), c.a);
+        let dithered = clamp(dither_interleaved(c.rgb, 256.0, in.position), vec3<f32>(0.0), vec3<f32>(c.a));
+        c = vec4<f32>(dithered, c.a);
     }
     return vec4<f32>(linear_from_gamma_rgb(c.rgb), c.a);
 }
@@ -131,8 +135,12 @@ fn fs_motion_linear_framebuffer(in: MotionOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_motion_gamma_framebuffer(in: MotionOutput) -> @location(0) vec4<f32> {
     var c = in.color * motion_cover(in);
+    if c.a <= 0.0001 {
+        discard;
+    }
     if r_locals.dithering == 1u {
-        c = vec4<f32>(dither_interleaved(c.rgb, 256.0, in.position), c.a);
+        let dithered = clamp(dither_interleaved(c.rgb, 256.0, in.position), vec3<f32>(0.0), vec3<f32>(c.a));
+        c = vec4<f32>(dithered, c.a);
     }
     return c;
 }
