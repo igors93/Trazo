@@ -66,6 +66,7 @@ pub mod roof;
 pub mod room_separators;
 pub mod samples;
 pub mod schedules;
+pub mod section_engine;
 pub mod setbacks;
 pub mod shafts;
 pub mod shape_editing;

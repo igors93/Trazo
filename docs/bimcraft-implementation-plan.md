@@ -305,7 +305,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
     - Implementar o shader de ***Sharp Zoom*** (`motion.rs`): durante zoom contínuo, expandir segmentos no vertex shader com espessura constante em pixels e anti-aliasing analítico de 1 px (eliminando o borramento de zoom em plantas densas).
   - **Critério de pronto:** pan e zoom em planta de 500 paredes mantêm 60 fps constantes sem borramento.
 
-- [ ] **T-32 · Motor de Cortes e Elevações Escaláveis (`SectionWork` + Occlusion Culling + Workers)** *(Tamanho: M)*
+- [x] **T-32 · Motor de Cortes e Elevações Escaláveis (`SectionWork` + Occlusion Culling + Workers)** *(Tamanho: M)*
   - **Ref. BIMCraft:** `crates/core/src/render.rs` (`SectionWork`, `SectionOverlay`), `ui-egui/src/section_worker.rs`.
   - **O que implementar:**
     - Evoluir `src/domain/views.rs` para usar `SectionWork` compartilhável entre vistas/pranchas, volume culling (descarta o que está fora do corte/`far_clip`/crop), occlusion culling em tiles 8×8 px para linhas ocultas atrás de paredes/lajes e `Retint` in-place para hover/seleção em cortes.

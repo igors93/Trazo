@@ -254,6 +254,7 @@ impl FloorPlanApp {
             command_palette_selected: 0,
             wgpu_render_state: None,
             retained_canvas: super::canvas::retained::RetainedPlanCache::default(),
+            section_view: super::section_worker::SectionViewState::default(),
         };
         if restored {
             app.restore_tab_drafts();

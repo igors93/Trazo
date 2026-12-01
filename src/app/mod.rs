@@ -14,6 +14,7 @@ mod mcp_tools;
 pub(crate) mod pacing;
 mod plan_sync;
 mod properties;
+mod section_worker;
 mod selection;
 mod selection_rules;
 mod shortcuts;
@@ -440,6 +441,8 @@ pub struct FloorPlanApp {
     wgpu_render_state: Option<eframe::egui_wgpu::RenderState>,
     /// Retained GPU 2D plan triangles + Sharp Zoom cache (T-31).
     retained_canvas: canvas::retained::RetainedPlanCache,
+    /// Interactive multi-storey section/elevation viewer & background worker (T-32).
+    section_view: section_worker::SectionViewState,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

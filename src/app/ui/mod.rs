@@ -52,6 +52,7 @@ mod roof;
 mod safety;
 mod schedules;
 pub(in crate::app) use schedules::SchedulesDraft;
+mod section_view;
 mod selection;
 mod sheet;
 mod sheet_set;
@@ -206,6 +207,7 @@ impl FloorPlanApp {
         self.compare_dialog(&context);
         self.codes_dialog(&context);
         self.comfort_dialog(&context);
+        self.section_viewer_window(&context);
     }
 
     fn show_ribbon_panel(&mut self, ui: &mut Ui) -> egui::InnerResponse<()> {

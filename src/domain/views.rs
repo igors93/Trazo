@@ -26,6 +26,18 @@ pub struct SectionLine {
     /// Optional target sheet code (e.g. `"PR-02"` or `"02/03"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_sheet: Option<String>,
+    /// Optional far clipping depth in metres behind the cut line (T-32).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub far_clip_m: Option<f64>,
+    /// Optional crop box in section `(u, z)` metres (T-32).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<super::section_engine::SectionCrop>,
+    /// Whether lines behind nearer walls/slabs are rendered dashed (T-32).
+    #[serde(default = "default_true")]
+    pub show_hidden_lines: bool,
+    /// Detail lines and vertical dimensions authored directly in section space (T-32).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<super::section_engine::SectionAnnotation>,
 }
 
 fn default_true() -> bool {
@@ -75,6 +87,18 @@ pub struct ElevationView {
     pub side: ElevationSide,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_sheet: Option<String>,
+    /// Optional far clipping depth in metres (T-32).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub far_clip_m: Option<f64>,
+    /// Optional crop box in elevation `(u, z)` metres (T-32).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<super::section_engine::SectionCrop>,
+    /// Whether occluded background edges are drawn dashed (T-32).
+    #[serde(default)]
+    pub show_hidden_lines: bool,
+    /// Annotations authored inside the elevation view (T-32).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<super::section_engine::SectionAnnotation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -153,6 +177,10 @@ impl Project {
             end: end.rounded(),
             look_left,
             target_sheet: normalize_ref(target_sheet),
+            far_clip_m: None,
+            crop: None,
+            show_hidden_lines: true,
+            annotations: Vec::new(),
         });
         Ok(id)
     }
@@ -189,6 +217,10 @@ impl Project {
             label: side.label().to_owned(),
             side,
             target_sheet: normalize_ref(target_sheet),
+            far_clip_m: None,
+            crop: None,
+            show_hidden_lines: false,
+            annotations: Vec::new(),
         });
         id
     }

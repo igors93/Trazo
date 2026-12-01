@@ -124,6 +124,11 @@ impl FloorPlanApp {
                                             sec.look_left = !sec.look_left;
                                             changed = true;
                                         }
+                                        if ui.small_button("Abrir").clicked() {
+                                            self.section_view.open(
+                                                crate::domain::section_engine::SectionTarget::Section(id),
+                                            );
+                                        }
                                         if ui.small_button("SVG").clicked() {
                                             export_request =
                                                 Some((ViewExportTarget::Section(id), false));
@@ -203,6 +208,11 @@ impl FloorPlanApp {
                                             elev.target_sheet = (!trimmed.is_empty())
                                                 .then(|| trimmed.to_owned());
                                             changed = true;
+                                        }
+                                        if ui.small_button("Abrir").clicked() {
+                                            self.section_view.open(
+                                                crate::domain::section_engine::SectionTarget::Elevation(id),
+                                            );
                                         }
                                         if ui.small_button("SVG").clicked() {
                                             export_request =

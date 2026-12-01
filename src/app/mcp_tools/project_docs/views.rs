@@ -236,8 +236,107 @@ impl FloorPlanApp {
                     "caminho": path.display().to_string(),
                 })))
             }
+            "section_work" | "inspecionar_corte" => {
+                let id = element_id(args, "id")?;
+                let work = if let Some(s) = self.project.views.sections.iter().find(|s| s.id == id)
+                {
+                    crate::domain::section_engine::SectionWork::build_section(&self.project, s, None)
+                } else if let Some(e) = self.project.views.elevations.iter().find(|e| e.id == id) {
+                    crate::domain::section_engine::SectionWork::build_elevation(
+                        &self.project,
+                        e,
+                        None,
+                    )
+                } else {
+                    return Err("Corte ou fachada não encontrado.".to_owned());
+                }
+                .ok_or("Falha ao construir SectionWork.")?;
+                let levels: Vec<Value> = work
+                    .levels
+                    .iter()
+                    .map(|l| {
+                        json!({
+                            "pavimento": l.floor_name,
+                            "nivel_m": round2(l.elevation_m),
+                            "topo_m": round2(l.top_m),
+                        })
+                    })
+                    .collect();
+                Ok(ToolOutput::ok(format!(
+                    "{}: {} pavimento(s), {} primitiva(s) ({} culled volume, {} oclusão, {} ocultas) em {:.1} ms.",
+                    work.title,
+                    work.stats.storeys_processed,
+                    work.stats.primitives_total,
+                    work.stats.culled_by_volume,
+                    work.stats.culled_by_occlusion,
+                    work.stats.hidden_edges,
+                    work.stats.build_ms,
+                ))
+                .with_structured(json!({
+                    "id": id,
+                    "titulo": work.title,
+                    "pavimentos": levels,
+                    "far_clip_m": work.far_clip_m,
+                    "mostrar_ocultas": work.show_hidden_lines,
+                    "estatisticas": {
+                        "pavimentos": work.stats.storeys_processed,
+                        "primitivas": work.stats.primitives_total,
+                        "culled_volume": work.stats.culled_by_volume,
+                        "culled_oclusao": work.stats.culled_by_occlusion,
+                        "linhas_ocultas": work.stats.hidden_edges,
+                        "tempo_ms": round2(work.stats.build_ms),
+                    }
+                })))
+            }
+            "configurar_corte" => {
+                let id = element_id(args, "id")?;
+                let far_clip = number(args, "far_clip_m")?;
+                let show_hidden = args.get("mostrar_ocultas").and_then(Value::as_bool);
+                self.apply_change(None, |project| {
+                    if let Some(s) = project.views.sections.iter_mut().find(|s| s.id == id) {
+                        if args.get("far_clip_m").is_some() {
+                            s.far_clip_m = far_clip.filter(|v| *v > 0.0);
+                        }
+                        if let Some(h) = show_hidden {
+                            s.show_hidden_lines = h;
+                        }
+                        return Ok(Change::new(format!("Corte {} configurado.", s.label)));
+                    }
+                    if let Some(e) = project.views.elevations.iter_mut().find(|e| e.id == id) {
+                        if args.get("far_clip_m").is_some() {
+                            e.far_clip_m = far_clip.filter(|v| *v > 0.0);
+                        }
+                        if let Some(h) = show_hidden {
+                            e.show_hidden_lines = h;
+                        }
+                        return Ok(Change::new(format!("{} configurada.", e.label)));
+                    }
+                    Err("Corte ou fachada não encontrado.".to_owned())
+                })
+            }
+            "editar_abertura_no_corte" => {
+                let id = element_id(args, "id")?;
+                let opening_id = element_id(args, "abertura_id")?;
+                let delta_u = number(args, "delta_u_m")?.unwrap_or(0.0);
+                let sill = number(args, "peitoril_m")?;
+                let height = number(args, "altura_m")?;
+                let u_dir = if let Some(s) = self.project.views.sections.iter().find(|s| s.id == id)
+                {
+                    let d = s.end.minus(s.start);
+                    let len = d.length().max(1e-6);
+                    crate::domain::geometry::Point::new(d.x / len, d.y / len)
+                } else {
+                    crate::domain::geometry::Point::new(1.0, 0.0)
+                };
+                self.apply_change(None, |project| {
+                    project.edit_opening_in_section(opening_id, delta_u, sill, height, u_dir)?;
+                    Ok(Change::new(format!(
+                        "Abertura {opening_id} editada na vista técnica {id}."
+                    )))
+                })
+            }
             _ => Err(
-                "Informe 'acao': listar, adicionar_corte, adicionar_corte_padrao, adicionar_fachada, adicionar_detalhe, remover ou exportar."
+                "Informe 'acao': listar, adicionar_corte, adicionar_corte_padrao, adicionar_fachada, adicionar_detalhe, remover, exportar, section_work, configurar_corte ou editar_abertura_no_corte."
                     .to_owned(),
             ),
         }
