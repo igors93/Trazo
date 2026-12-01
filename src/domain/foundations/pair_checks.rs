@@ -56,6 +56,8 @@ pub struct BalanceBeamResult {
     pub column_load_kn: f64,
     pub reaction_kn: f64,
     pub relief_kn: f64,
+    /// Cumulative uplift relief `ΣΔP` across all balance beams sharing this anchor column.
+    pub total_anchor_relief_kn: f64,
     pub anchor_load_kn: f64,
     /// Global overturning safety factor of the pair (`N₂ / ΔP ≥ 1.5`, NBR 6122).
     pub pair_overturning_fs: f64,
@@ -82,9 +84,10 @@ pub struct BalanceBeamResult {
 }
 
 impl BalanceBeamResult {
-    /// The interior column lifts when the relief exceeds its axial load (`FS < 1.0`).
+    /// The interior column lifts when the cumulative relief on the anchor
+    /// exceeds its axial load (`ΣΔP > N₂`, i.e. `FS < 1.0`).
     pub fn uplift(&self) -> bool {
-        self.anchor_load_kn - self.relief_kn < -1e-9
+        self.anchor_load_kn - self.total_anchor_relief_kn < -1e-9
     }
 
     /// NBR 6122 pair overturning check (`FS = N₂ / ΔP ≥ 1.5`).
@@ -263,6 +266,7 @@ impl Project {
                 column_load_kn: p1_load,
                 reaction_kn: reaction,
                 relief_kn: relief,
+                total_anchor_relief_kn: total_anchor_relief,
                 anchor_load_kn: n2_load,
                 pair_overturning_fs,
                 boundary_pressure_kpa,
@@ -281,5 +285,73 @@ impl Project {
             });
         }
         effects
+    }
+}
+
+#[cfg(test)]
+mod uplift_tests {
+    use super::*;
+    use crate::domain::fixtures::FixtureKind;
+    use crate::domain::structure::ColumnPosition;
+
+    #[test]
+    fn shared_anchor_column_detects_cumulative_uplift_across_two_balance_beams() {
+        let mut project = Project::default();
+        // Two boundary columns (P1, P3) anchored into one shared interior column (P2).
+        let p1 = project
+            .add_fixture(FixtureKind::Column, Point::new(0.0, 0.0), 0.20, 0.20, 0)
+            .unwrap();
+        let p2 = project
+            .add_fixture(FixtureKind::Column, Point::new(3.0, 0.0), 0.20, 0.20, 0)
+            .unwrap();
+        let p3 = project
+            .add_fixture(FixtureKind::Column, Point::new(6.0, 0.0), 0.20, 0.20, 0)
+            .unwrap();
+        // Eccentric boundary footings shifted 0.75 m inward toward P2.
+        project
+            .add_fixture(FixtureKind::Footing, Point::new(0.75, 0.0), 1.6, 1.6, 0)
+            .unwrap();
+        project
+            .add_fixture(FixtureKind::Footing, Point::new(3.0, 0.0), 1.2, 1.2, 0)
+            .unwrap();
+        project
+            .add_fixture(FixtureKind::Footing, Point::new(5.25, 0.0), 1.6, 1.6, 0)
+            .unwrap();
+        project.add_balance_beam(p1, p2).unwrap();
+        project.add_balance_beam(p3, p2).unwrap();
+
+        // Each boundary column carries 210 kN with e = 0.75 m, L = 3.0 m -> relief = 70 kN each.
+        // Combined ΣΔP = 140 kN > N2 = 100 kN -> net uplift even though 70 < 100 individually.
+        let make_col = |id, label: &str, load_kn| ColumnResult {
+            id,
+            label: label.to_owned(),
+            width_m: 0.20,
+            depth_m: 0.20,
+            position: ColumnPosition::Edge,
+            load_kn,
+            upper_load_kn: 0.0,
+            area_needed_cm2: 100.0,
+            area_cm2: 400.0,
+            height_m: 3.0,
+            slenderness: 52.0,
+        };
+        let cols = vec![
+            make_col(p1, "P1", 210.0),
+            make_col(p2, "P2", 100.0),
+            make_col(p3, "P3", 210.0),
+        ];
+        let effects = project.balance_effects(&cols, &HashMap::new());
+        assert_eq!(effects.results.len(), 2);
+        for res in &effects.results {
+            assert!(res.relief_kn < res.anchor_load_kn);
+            assert!(res.total_anchor_relief_kn > res.anchor_load_kn);
+            assert!(
+                res.uplift(),
+                "{} must report uplift when cumulative ΣΔP ({:.1} kN) > N2 ({:.1} kN)",
+                res.label,
+                res.total_anchor_relief_kn,
+                res.anchor_load_kn
+            );
+        }
     }
 }

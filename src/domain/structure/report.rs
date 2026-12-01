@@ -1415,10 +1415,18 @@ impl Project {
         }
         for beam in &balance.results {
             if beam.uplift() {
+                let relief_note = if beam.total_anchor_relief_kn > beam.relief_kn + 0.1 {
+                    format!(
+                        "{} kN acumulado ({} kN desta viga)",
+                        decimal(beam.total_anchor_relief_kn, 1),
+                        decimal(beam.relief_kn, 1)
+                    )
+                } else {
+                    format!("{} kN", decimal(beam.relief_kn, 1))
+                };
                 report.warnings.push(format!(
-                    "{}: o alívio de {} kN levanta o pilar {} ({} kN); aumente o peso no apoio interno ou use sapata corrida.",
+                    "{}: o alívio de {relief_note} levanta o pilar {} ({} kN); aumente o peso no apoio interno ou use sapata corrida.",
                     beam.label,
-                    decimal(beam.relief_kn, 1),
                     beam.anchor,
                     decimal(beam.anchor_load_kn, 1)
                 ));
