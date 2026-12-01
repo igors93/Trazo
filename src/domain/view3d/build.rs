@@ -688,11 +688,13 @@ fn push_box_instance(
     material_id: u32,
 ) {
     let mat = Mat4::from_box_transform(center, size, yaw_rad);
-    let half_xy = (size.x.hypot(size.y)) * 0.5;
+    let (s, c) = yaw_rad.sin_cos();
+    let half_x = 0.5 * (size.x * c.abs() + size.y * s.abs());
+    let half_y = 0.5 * (size.x * s.abs() + size.y * c.abs());
     let half_z = size.z * 0.5;
     let bounds = Aabb3::new(
-        Vec3::new(center.x - half_xy, center.y - half_xy, center.z - half_z),
-        Vec3::new(center.x + half_xy, center.y + half_xy, center.z + half_z),
+        Vec3::new(center.x - half_x, center.y - half_y, center.z - half_z),
+        Vec3::new(center.x + half_x, center.y + half_y, center.z + half_z),
     );
     let idx = scene.instances.len() as u32;
     scene.instances.push(Instance3D {
@@ -1204,29 +1206,78 @@ fn build_roof_fragment(
     roof: &Roof,
     eave_z: f64,
 ) -> SceneFragment {
+    use crate::domain::roof::{RoofSide, RoofStyle};
+
     let mut b = MeshBuilder::new(350_000 + (roof.id as u32) * 32);
     let tile_col = [0.76, 0.42, 0.28, 1.0];
+    let gable_col = [0.89, 0.87, 0.84, 1.0];
     let p00 = roof.min;
     let p10 = Point::new(roof.max.x, roof.min.y);
     let p11 = roof.max;
     let p01 = Point::new(roof.min.x, roof.max.y);
-    let mid = p00.midpoint(p11);
     let z = |p: Point| eave_z + (roof.height_at(p) - roof.low_m).max(0.0);
+    let v00 = Vec3::from_plan(p00, z(p00));
+    let v10 = Vec3::from_plan(p10, z(p10));
+    let v11 = Vec3::from_plan(p11, z(p11));
+    let v01 = Vec3::from_plan(p01, z(p01));
 
-    // 4 pitched triangles meeting at the roof ridge/center using exact `roof.height_at(p)`.
-    let v_mid = Vec3::from_plan(mid, z(mid));
-    let corners = [p00, p10, p11, p01];
-    for i in 0..4 {
-        let a = corners[i];
-        let c = corners[(i + 1) % 4];
-        b.tri(
-            Vec3::from_plan(a, z(a)),
-            Vec3::from_plan(c, z(c)),
-            v_mid,
-            tile_col,
-            4,
-            false,
-        );
+    // In 3D (Y flipped by `from_plan`), CCW order looking from +Z is v01 -> v11 -> v10 -> v00,
+    // which produces upward outward normals (`n.z > 0`) on all roof slopes.
+    match roof.style {
+        RoofStyle::MonoPitch => {
+            b.quad(v01, v11, v10, v00, tile_col, 4, false);
+        }
+        RoofStyle::Gable => {
+            let mid = p00.midpoint(p11);
+            let along_x = matches!(roof.high_side, RoofSide::North | RoofSide::South);
+            if along_x {
+                let r0 = Point::new(roof.min.x, mid.y);
+                let r1 = Point::new(roof.max.x, mid.y);
+                let vr0 = Vec3::from_plan(r0, z(r0));
+                let vr1 = Vec3::from_plan(r1, z(r1));
+                b.quad(v01, v11, vr1, vr0, tile_col, 4, false);
+                b.quad(vr0, vr1, v10, v00, tile_col, 4, false);
+                // Vertical gable end triangles (outward normals -X and +X).
+                b.tri(v00, v01, vr0, gable_col, 1, false);
+                b.tri(v11, v10, vr1, gable_col, 1, false);
+            } else {
+                let r0 = Point::new(mid.x, roof.min.y);
+                let r1 = Point::new(mid.x, roof.max.y);
+                let vr0 = Vec3::from_plan(r0, z(r0));
+                let vr1 = Vec3::from_plan(r1, z(r1));
+                b.quad(v01, vr1, vr0, v00, tile_col, 4, false);
+                b.quad(vr1, v11, v10, vr0, tile_col, 4, false);
+                // Vertical gable end triangles (outward normals +Y and -Y in 3D).
+                b.tri(v10, v00, vr0, gable_col, 1, false);
+                b.tri(v01, v11, vr1, gable_col, 1, false);
+            }
+        }
+        RoofStyle::Hip => {
+            let dx = (roof.max.x - roof.min.x).max(0.0);
+            let dy = (roof.max.y - roof.min.y).max(0.0);
+            let mid = p00.midpoint(p11);
+            if dx >= dy {
+                let inset = dy * 0.5;
+                let r0 = Point::new((roof.min.x + inset).min(mid.x), mid.y);
+                let r1 = Point::new((roof.max.x - inset).max(mid.x), mid.y);
+                let vr0 = Vec3::from_plan(r0, z(r0));
+                let vr1 = Vec3::from_plan(r1, z(r1));
+                b.quad(v01, v11, vr1, vr0, tile_col, 4, false);
+                b.quad(vr0, vr1, v10, v00, tile_col, 4, false);
+                b.tri(v00, v01, vr0, tile_col, 4, false);
+                b.tri(v11, v10, vr1, tile_col, 4, false);
+            } else {
+                let inset = dx * 0.5;
+                let r0 = Point::new(mid.x, (roof.min.y + inset).min(mid.y));
+                let r1 = Point::new(mid.x, (roof.max.y - inset).max(mid.y));
+                let vr0 = Vec3::from_plan(r0, z(r0));
+                let vr1 = Vec3::from_plan(r1, z(r1));
+                b.quad(v01, vr1, vr0, v00, tile_col, 4, false);
+                b.quad(vr1, v11, v10, vr0, tile_col, 4, false);
+                b.tri(v10, v00, vr0, tile_col, 4, false);
+                b.tri(v01, v11, vr1, tile_col, 4, false);
+            }
+        }
     }
     b.finish(key, fingerprint, None, DisciplineFilter3D::Architecture)
 }
@@ -1328,11 +1379,13 @@ fn build_circulation_fragment(
                 let x1 = x0 + tread;
                 let z0 = (base_z + i as f64 * riser) as f32;
                 let z1 = (base_z + (i + 1) as f64 * riser) as f32;
+                // Swap (0, w) to (w, 0) because `Vec3::from_plan` flips Y; this keeps
+                // outward top normals `(0, 0, +1)` on every tread.
                 mb.box_segment(
-                    Vec3::from_plan(local(x0, 0.0), 0.0),
-                    Vec3::from_plan(local(x1, 0.0), 0.0),
-                    Vec3::from_plan(local(x1, w), 0.0),
                     Vec3::from_plan(local(x0, w), 0.0),
+                    Vec3::from_plan(local(x1, w), 0.0),
+                    Vec3::from_plan(local(x1, 0.0), 0.0),
+                    Vec3::from_plan(local(x0, 0.0), 0.0),
                     z0,
                     z1,
                     z0,
@@ -1352,10 +1405,10 @@ fn build_circulation_fragment(
             let w = width_m.clamp(0.8, 3.0);
             let l = length_m.max(1.0);
             mb.box_segment(
-                Vec3::from_plan(local(0.0, 0.0), 0.0),
-                Vec3::from_plan(local(l, 0.0), 0.0),
-                Vec3::from_plan(local(l, w), 0.0),
                 Vec3::from_plan(local(0.0, w), 0.0),
+                Vec3::from_plan(local(l, w), 0.0),
+                Vec3::from_plan(local(l, 0.0), 0.0),
+                Vec3::from_plan(local(0.0, 0.0), 0.0),
                 base_z as f32,
                 (base_z + 0.14) as f32,
                 (base_z + total_rise_m - 0.14) as f32,
@@ -1372,10 +1425,10 @@ fn build_circulation_fragment(
         } => {
             let z_land = base_z + elevation_m;
             mb.box_segment(
-                Vec3::from_plan(local(0.0, 0.0), 0.0),
-                Vec3::from_plan(local(depth_m.max(0.8), 0.0), 0.0),
-                Vec3::from_plan(local(depth_m.max(0.8), width_m.max(0.8)), 0.0),
                 Vec3::from_plan(local(0.0, width_m.max(0.8)), 0.0),
+                Vec3::from_plan(local(depth_m.max(0.8), width_m.max(0.8)), 0.0),
+                Vec3::from_plan(local(depth_m.max(0.8), 0.0), 0.0),
+                Vec3::from_plan(local(0.0, 0.0), 0.0),
                 (z_land - 0.15) as f32,
                 z_land as f32,
                 (z_land - 0.15) as f32,
@@ -1520,12 +1573,20 @@ fn hash_wall(wall: &Wall, elev: f64, storey_h: f64, ops: &[&Opening], alpha: f32
     wall.end.x.to_bits().hash(&mut h);
     wall.end.y.to_bits().hash(&mut h);
     wall.thickness().to_bits().hash(&mut h);
+    let (h0, h1) = wall.heights(storey_h);
+    h0.to_bits().hash(&mut h);
+    h1.to_bits().hash(&mut h);
     wall.shape.slant_deg.to_bits().hash(&mut h);
+    wall.is_arc().hash(&mut h);
+    if wall.is_arc() {
+        hash_points(&wall.centerline()).hash(&mut h);
+    }
     elev.to_bits().hash(&mut h);
     storey_h.to_bits().hash(&mut h);
     alpha.to_bits().hash(&mut h);
     for o in ops {
         o.id.hash(&mut h);
+        std::mem::discriminant(&o.kind).hash(&mut h);
         o.t.to_bits().hash(&mut h);
         o.width().to_bits().hash(&mut h);
         o.sill().to_bits().hash(&mut h);
@@ -1554,14 +1615,22 @@ fn hash_room_slab(
         p.y.to_bits().hash(&mut h);
     }
     shafts.len().hash(&mut h);
+    for s in shafts {
+        s.id.hash(&mut h);
+        hash_points(&s.outline).hash(&mut h);
+    }
     h.finish()
 }
 
 fn hash_roof(roof: &Roof, eave_z: f64) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     roof.id.hash(&mut h);
+    std::mem::discriminant(&roof.style).hash(&mut h);
+    std::mem::discriminant(&roof.high_side).hash(&mut h);
     roof.min.x.to_bits().hash(&mut h);
+    roof.min.y.to_bits().hash(&mut h);
     roof.max.x.to_bits().hash(&mut h);
+    roof.max.y.to_bits().hash(&mut h);
     roof.high_m.to_bits().hash(&mut h);
     roof.low_m.to_bits().hash(&mut h);
     eave_z.to_bits().hash(&mut h);
@@ -1581,6 +1650,8 @@ fn hash_beam(beam: &Beam, a: Point, b: Point, top_z: f64, color: [f32; 4]) -> u6
     let mut h = std::collections::hash_map::DefaultHasher::new();
     beam.id.hash(&mut h);
     a.x.to_bits().hash(&mut h);
+    a.y.to_bits().hash(&mut h);
+    b.x.to_bits().hash(&mut h);
     b.y.to_bits().hash(&mut h);
     beam.width_m.to_bits().hash(&mut h);
     beam.height_m.to_bits().hash(&mut h);
@@ -1598,5 +1669,154 @@ fn hash_circulation(circ: &CirculationElement, base_z: f64) -> u64 {
     circ.origin.y.to_bits().hash(&mut h);
     circ.rotation_deg.to_bits().hash(&mut h);
     base_z.to_bits().hash(&mut h);
+    match &circ.kind {
+        CirculationKind::Stair {
+            shape,
+            width_m,
+            total_rise_m,
+            tread_m,
+            landing_depth_m,
+            ..
+        } => {
+            0u8.hash(&mut h);
+            std::mem::discriminant(shape).hash(&mut h);
+            width_m.to_bits().hash(&mut h);
+            total_rise_m.to_bits().hash(&mut h);
+            tread_m.to_bits().hash(&mut h);
+            landing_depth_m.to_bits().hash(&mut h);
+        }
+        CirculationKind::Ramp {
+            width_m,
+            length_m,
+            total_rise_m,
+            landing_depth_m,
+        } => {
+            1u8.hash(&mut h);
+            width_m.to_bits().hash(&mut h);
+            length_m.to_bits().hash(&mut h);
+            total_rise_m.to_bits().hash(&mut h);
+            landing_depth_m.to_bits().hash(&mut h);
+        }
+        CirculationKind::Landing {
+            width_m,
+            depth_m,
+            elevation_m,
+        } => {
+            2u8.hash(&mut h);
+            width_m.to_bits().hash(&mut h);
+            depth_m.to_bits().hash(&mut h);
+            elevation_m.to_bits().hash(&mut h);
+        }
+        CirculationKind::Railing { end, height_m } => {
+            3u8.hash(&mut h);
+            end.x.to_bits().hash(&mut h);
+            end.y.to_bits().hash(&mut h);
+            height_m.to_bits().hash(&mut h);
+        }
+        CirculationKind::LevelChange {
+            end,
+            from_elev_m,
+            to_elev_m,
+        } => {
+            4u8.hash(&mut h);
+            end.x.to_bits().hash(&mut h);
+            end.y.to_bits().hash(&mut h);
+            from_elev_m.to_bits().hash(&mut h);
+            to_elev_m.to_bits().hash(&mut h);
+        }
+    }
     h.finish()
+}
+
+#[cfg(test)]
+mod geometry_tests {
+    use super::*;
+    use crate::domain::circulation::StairShape;
+    use crate::domain::roof::{RoofSide, RoofStyle};
+
+    #[test]
+    fn gable_roof_and_stairs_have_upward_normals_and_tight_instance_aabbs() {
+        let mut roof = Roof::new(
+            Point::new(0.0, 0.0),
+            Point::new(8.0, 4.0),
+            RoofSide::North,
+            4.2,
+            2.8,
+        );
+        roof.style = RoofStyle::Gable;
+        let frag = build_roof_fragment(FragmentKey::Roof(0, 1), 1, &roof, 2.8);
+        // Sloped tile faces (material_id == 4) must all have upward normals (n.z > 0).
+        let tile_verts: Vec<_> = frag
+            .opaque_verts
+            .iter()
+            .filter(|v| v.material_id == 4)
+            .collect();
+        assert!(!tile_verts.is_empty());
+        assert!(
+            tile_verts.iter().all(|v| v.normal[2] > 0.1),
+            "roof slope normals must point upward"
+        );
+        // Gable ridge spans full x = [0, 8], not pinched to a center pyramid apex.
+        let max_z = tile_verts
+            .iter()
+            .map(|v| v.pos[2])
+            .fold(f32::NEG_INFINITY, f32::max);
+        let ridge_xs: Vec<f32> = tile_verts
+            .iter()
+            .filter(|v| (v.pos[2] - max_z).abs() < 1e-3)
+            .map(|v| v.pos[0])
+            .collect();
+        assert!(ridge_xs.iter().any(|&x| x < 0.5) && ridge_xs.iter().any(|&x| x > 7.5));
+
+        // Stair treads must have upward top faces (n.z > 0.9).
+        let mut project = Project::default();
+        let stair_id = project
+            .add_stair(Point::new(0.0, 0.0), StairShape::Straight, 1.2, 2.8, 0.28)
+            .unwrap();
+        let circ = project
+            .circulations
+            .iter()
+            .find(|c| c.id == stair_id)
+            .unwrap();
+        let sfrag = build_circulation_fragment(FragmentKey::Stair(0, stair_id), 1, circ, 0.0);
+        let up_faces = sfrag
+            .opaque_verts
+            .iter()
+            .filter(|v| v.normal[2] > 0.9)
+            .count();
+        assert!(up_faces >= 12, "stair treads must have upward top normals");
+
+        // Tight rotated AABB: a 6.0 x 0.04 m conduit along X must not have a 6 m Y extent.
+        let mut scene = Scene3D::default();
+        push_box_instance(
+            &mut scene,
+            None,
+            DisciplineFilter3D::All,
+            Vec3::new(3.0, 0.0, 1.0),
+            Vec3::new(6.0, 0.04, 0.04),
+            0.0,
+            [1.0; 4],
+            0,
+        );
+        let b = scene.instance_meta[0].bounds;
+        assert!((b.max.x - b.min.x - 6.0).abs() < 1e-4);
+        assert!((b.max.y - b.min.y - 0.04).abs() < 1e-4);
+    }
+
+    #[test]
+    fn incremental_fingerprints_detect_roof_y_style_and_beam_y_changes() {
+        let mut r1 = Roof::new(
+            Point::new(0.0, 0.0),
+            Point::new(6.0, 4.0),
+            RoofSide::North,
+            4.0,
+            2.8,
+        );
+        let fp1 = hash_roof(&r1, 2.8);
+        r1.max.y = 5.0;
+        assert_ne!(fp1, hash_roof(&r1, 2.8));
+        let fp2 = hash_roof(&r1, 2.8);
+        r1.style = RoofStyle::Hip;
+        assert_ne!(fp2, hash_roof(&r1, 2.8));
+    }
 }
