@@ -427,12 +427,19 @@ impl FloorPlanApp {
             }
             "importar_sinapi" => {
                 let content = if let Some(csv) = text(args, "conteudo_csv") {
+                    if csv.len() as u64 > super::paths::MAX_MCP_IMPORT_BYTES {
+                        return Err(format!(
+                            "'conteudo_csv' excede o limite de {} MiB.",
+                            super::paths::MAX_MCP_IMPORT_BYTES / (1024 * 1024)
+                        ));
+                    }
                     csv
                 } else if let Some(raw_path) = text(args, "caminho") {
                     let resolved = super::resolve_path(&raw_path, "csv");
-                    std::fs::read_to_string(&resolved).map_err(|e| {
-                        format!("Não foi possível ler '{}': {e}", resolved.display())
-                    })?
+                    super::paths::read_bounded_string(
+                        &resolved,
+                        super::paths::MAX_MCP_IMPORT_BYTES,
+                    )?
                 } else {
                     return Err(
                         "Informe 'conteudo_csv' ou 'caminho' com a tabela SINAPI (CSV/TSV)."
@@ -712,21 +719,35 @@ impl FloorPlanApp {
                 })))
             }
             "diario_obra" => {
-                if let Some(day) = super::optional_count(args, "dia_referencia")? {
-                    self.project.construction.progress_reference_day = day as u32;
+                // Validate `dia_referencia` and `formato` before mutating project state.
+                let new_ref_day =
+                    match super::optional_count(args, "dia_referencia")? {
+                        Some(day) => Some(u32::try_from(day).map_err(|_| {
+                            "'dia_referencia' excede o limite suportado.".to_owned()
+                        })?),
+                        None => None,
+                    };
+                let export_ext = match text(args, "formato").map(|f| f.to_lowercase()).as_deref() {
+                    Some("csv") => Some("csv"),
+                    Some("svg") => Some("svg"),
+                    Some("pdf") => Some("pdf"),
+                    Some(other) => {
+                        return Err(format!("Formato '{other}' inválido; use csv, svg ou pdf."));
+                    }
+                    None => None,
+                };
+                if let Some(day) = new_ref_day
+                    && day != self.project.construction.progress_reference_day
+                {
+                    self.apply_change(None, |project| {
+                        project.construction.progress_reference_day = day;
+                        Ok(Change::new(format!(
+                            "Dia de referência do diário de obra atualizado para {day}."
+                        )))
+                    })?;
                 }
                 let report = self.project.progress_report();
-                let exported = if let Some(fmt) = text(args, "formato").map(|f| f.to_lowercase()) {
-                    let ext = match fmt.as_str() {
-                        "csv" => "csv",
-                        "svg" => "svg",
-                        "pdf" => "pdf",
-                        other => {
-                            return Err(format!(
-                                "Formato '{other}' inválido; use csv, svg ou pdf."
-                            ));
-                        }
-                    };
+                let exported = if let Some(ext) = export_ext {
                     let path = self.construction_export_path(args, "diario-obra", ext);
                     super::ensure_parent(&path)?;
                     match ext {
@@ -1016,5 +1037,54 @@ mod tests {
         );
         assert!(!rem.is_error, "{}", rem.text);
         assert!(rem.structured.unwrap()["removido"].as_bool().unwrap());
+    }
+
+    #[test]
+    fn diario_obra_validates_before_mutating_is_undoable_and_bounded_reads_reject_oversized() {
+        let mut app = FloorPlanApp::new(&eframe::egui::Context::default());
+        app.project = SampleProject::CasaTerrea.build();
+        app.dirty = false;
+        let orig_day = app.project.construction.progress_reference_day;
+
+        // Invalid format must fail without mutating `progress_reference_day`.
+        let bad_fmt = app.run_mcp_tool(
+            "planejamento_obra",
+            &json!({ "acao": "diario_obra", "dia_referencia": 42, "formato": "xlsx" }),
+        );
+        assert!(bad_fmt.is_error);
+        assert_eq!(app.project.construction.progress_reference_day, orig_day);
+        assert!(!app.dirty);
+
+        // Overflowing `dia_referencia` (> u32::MAX) must error instead of truncating.
+        let overflow = app.run_mcp_tool(
+            "planejamento_obra",
+            &json!({ "acao": "diario_obra", "dia_referencia": 5_000_000_000u64 }),
+        );
+        assert!(overflow.is_error);
+        assert_eq!(app.project.construction.progress_reference_day, orig_day);
+
+        // Valid `dia_referencia` goes through `apply_change` so it marks dirty and is undoable.
+        let ok = app.run_mcp_tool(
+            "planejamento_obra",
+            &json!({ "acao": "diario_obra", "dia_referencia": 25 }),
+        );
+        assert!(!ok.is_error, "{}", ok.text);
+        assert_eq!(app.project.construction.progress_reference_day, 25);
+        assert!(app.dirty);
+        app.undo();
+        assert_eq!(app.project.construction.progress_reference_day, orig_day);
+
+        // Bounded reader rejects files over the limit and accepts files within it.
+        let tmp =
+            std::env::temp_dir().join(format!("trazo-mcp-bounded-test-{}.txt", std::process::id()));
+        std::fs::write(&tmp, vec![b'a'; 128]).unwrap();
+        assert!(super::super::paths::read_bounded_bytes(&tmp, 64).is_err());
+        assert_eq!(
+            super::super::paths::read_bounded_bytes(&tmp, 128)
+                .unwrap()
+                .len(),
+            128
+        );
+        let _ = std::fs::remove_file(&tmp);
     }
 }

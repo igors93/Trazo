@@ -178,7 +178,7 @@ impl FloorPlanApp {
             }
             "abrir_trazof" => {
                 let path = resolve_path(&text(args, "caminho").ok_or("Informe 'caminho' do .trazof.")?, "trazof");
-                let raw = std::fs::read_to_string(&path).map_err(|e| format!("Não li {}: {e}", path.display()))?;
+                let raw = super::paths::read_bounded_string(&path, super::paths::MAX_MCP_IMPORT_BYTES)?;
                 let family = Family::from_trazof(&raw)?;
                 let name = family.name.clone();
                 self.apply_change(None, |project| {

@@ -1,7 +1,49 @@
 //! Where the files an assistant names are written: Trazo's folder in
 //! Documents, the expected extension and names that do not overwrite.
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
+
+/// Maximum size in bytes accepted for caller-supplied MCP import files (CSV, DXF, `.trazof`).
+pub(super) const MAX_MCP_IMPORT_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Reads up to `max_bytes` from `path`, failing cleanly before allocating unbounded memory.
+pub(super) fn read_bounded_bytes(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
+    let file = std::fs::File::open(path)
+        .map_err(|error| format!("Não foi possível ler '{}': {error}", path.display()))?;
+    if let Ok(meta) = file.metadata()
+        && meta.len() > max_bytes
+    {
+        return Err(format!(
+            "Arquivo '{}' excede o limite de {} MiB para importação.",
+            path.display(),
+            max_bytes / (1024 * 1024)
+        ));
+    }
+    let mut buf = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|error| format!("Não foi possível ler '{}': {error}", path.display()))?;
+    if buf.len() as u64 > max_bytes {
+        return Err(format!(
+            "Arquivo '{}' excede o limite de {} MiB para importação.",
+            path.display(),
+            max_bytes / (1024 * 1024)
+        ));
+    }
+    Ok(buf)
+}
+
+/// Reads a UTF-8 text file up to `max_bytes` from `path`.
+pub(super) fn read_bounded_string(path: &Path, max_bytes: u64) -> Result<String, String> {
+    let bytes = read_bounded_bytes(path, max_bytes)?;
+    String::from_utf8(bytes).map_err(|error| {
+        format!(
+            "Arquivo '{}' não está em UTF-8 válido: {error}",
+            path.display()
+        )
+    })
+}
 
 /// Trazo's folder inside the person's Documents (OneDrive's when Windows
 /// keeps Documents there), where files go when no folder is given.
