@@ -367,6 +367,10 @@ impl FloorPlanApp {
             self.message = "Selecione algo primeiro.".to_owned();
             return;
         }
+        if !keep && items.iter().any(|&item| self.selection_is_locked(item)) {
+            self.message = "A camada deste elemento está bloqueada.".to_owned();
+            return;
+        }
         let previous = self.project.clone();
         let result = if keep {
             self.project.copy_elements(&items, transform).map(Some)

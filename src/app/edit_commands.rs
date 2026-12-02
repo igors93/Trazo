@@ -100,6 +100,10 @@ impl FloorPlanApp {
         } else if let Some(Selection::Fixture(id)) = self.selection
             && !self.is_multi_selection()
         {
+            if self.selection_is_locked(Selection::Fixture(id)) {
+                self.message = "A camada deste elemento está bloqueada.".to_owned();
+                return;
+            }
             let previous = self.project.clone();
             match self.project.rotate_fixture(id) {
                 Ok(()) => {
@@ -141,6 +145,10 @@ impl FloorPlanApp {
             self.message = "Selecione uma porta para inverter.".to_owned();
             return;
         };
+        if self.selection_is_locked(Selection::Opening(id)) {
+            self.message = "A camada deste elemento está bloqueada.".to_owned();
+            return;
+        }
         let is_door = self
             .project
             .openings

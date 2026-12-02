@@ -844,3 +844,102 @@ fn opening_trazot_template_creates_untitled_project_and_compressed_trazo_embeds_
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn locked_layers_block_rotate_flip_transform_arrange_join_and_joined_corner_grips() {
+    use crate::domain::{
+        fixtures::FixtureKind,
+        layers::{LayerCategory, LineType},
+        model::{Alignment, OpeningKind},
+        transform::Transform,
+    };
+
+    let mut app = FloorPlanApp::new(&egui::Context::default());
+    let w1 = app
+        .project
+        .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+        .unwrap();
+    let w2 = app
+        .project
+        .add_wall(Point::new(4.0, 0.0), Point::new(8.0, 0.0))
+        .unwrap();
+    let door_id = app.project.add_opening(w1, OpeningKind::Door, 0.5).unwrap();
+    let fix_id = app
+        .project
+        .add_fixture(FixtureKind::Counter, Point::new(2.0, 2.0), 1.2, 0.6, 0)
+        .unwrap();
+
+    // Put `w2` on a locked custom layer; keep `w1` unlocked.
+    let locked_layer = app
+        .project
+        .add_layer("Paredes Existentes", [100, 100, 100], 0.25, LineType::Solid)
+        .unwrap();
+    app.project
+        .layers
+        .iter_mut()
+        .find(|l| l.id == locked_layer)
+        .unwrap()
+        .locked = true;
+    app.project
+        .walls
+        .iter_mut()
+        .find(|w| w.id == w2)
+        .unwrap()
+        .layer_id = Some(locked_layer);
+
+    // Lock the Fixtures and Openings layers.
+    for layer in &mut app.project.layers {
+        if matches!(
+            layer.category,
+            Some(LayerCategory::Fixtures | LayerCategory::Openings)
+        ) {
+            layer.locked = true;
+        }
+    }
+
+    // 1. Rotate fixture on locked layer must be blocked.
+    app.select(Selection::Fixture(fix_id));
+    let before_turns = app.project.fixtures[0].quarter_turns;
+    app.rotate_fixture_or_next();
+    assert_eq!(app.project.fixtures[0].quarter_turns, before_turns);
+
+    // 2. Flip door on locked layer must be blocked.
+    app.select(Selection::Opening(door_id));
+    let before_flip = app.project.openings[0].flip_side;
+    app.flip_selected_door(true, false);
+    assert_eq!(app.project.openings[0].flip_side, before_flip);
+
+    // 3. Transform (in-place) on locked wall must be blocked.
+    app.select(Selection::Wall(w2));
+    let before_w2 = app
+        .project
+        .walls
+        .iter()
+        .find(|w| w.id == w2)
+        .unwrap()
+        .clone();
+    app.transform_selection(&Transform::Translate(Point::new(0.0, 1.0)), false, "Movido");
+    assert_eq!(
+        app.project.walls.iter().find(|w| w.id == w2).unwrap(),
+        &before_w2
+    );
+
+    // 4. Arrange (align) containing a locked wall must be blocked.
+    app.set_selection_set(vec![Selection::Wall(w1), Selection::Wall(w2)]);
+    let before_walls = app.project.walls.clone();
+    app.align_selection(Alignment::Top);
+    assert_eq!(app.project.walls, before_walls);
+
+    // 5. Join containing a locked wall must be blocked.
+    app.join_selection();
+    assert_eq!(app.project.walls.len(), 2);
+
+    // 6. Dragging the shared corner grip (4.0, 0.0) of UNLOCKED wall `w1` must be
+    //    blocked because locked wall `w2` shares that corner.
+    app.select(Selection::Wall(w1));
+    app.begin_item_drag(Point::new(4.0, 0.0));
+    assert!(
+        app.vertex_drag.is_none(),
+        "corner grip shared with locked wall must not start dragging"
+    );
+}

@@ -78,6 +78,10 @@ impl FloorPlanApp {
             self.message = "Selecione algo primeiro.".to_owned();
             return;
         }
+        if items.iter().any(|&item| self.selection_is_locked(item)) {
+            self.message = "A camada deste elemento está bloqueada.".to_owned();
+            return;
+        }
         let previous = self.project.clone();
         match change(&mut self.project, &items) {
             Ok(done) => {
@@ -98,6 +102,10 @@ impl FloorPlanApp {
     /// U: joins the selected walls in line, or the drawings that meet.
     pub(in crate::app) fn join_selection(&mut self) {
         let items = self.selected();
+        if items.iter().any(|&item| self.selection_is_locked(item)) {
+            self.message = "A camada deste elemento está bloqueada.".to_owned();
+            return;
+        }
         let previous = self.project.clone();
         match self.project.join_elements(&items) {
             Ok(joined) => {

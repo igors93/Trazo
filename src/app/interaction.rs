@@ -1118,10 +1118,22 @@ impl FloorPlanApp {
         self.vertex_drag = None;
         self.drag_initial_project = None;
         if !shift && let Some((_, target)) = self.grip_at(point) {
-            if self
+            let locked = self
                 .selection
                 .is_some_and(|sel| self.selection_is_locked(sel))
-            {
+                || match target {
+                    GripTarget::WallCorner(anchor) => self.project.walls.iter().any(|wall| {
+                        (wall
+                            .start
+                            .near(anchor, crate::domain::geometry::JOIN_TOLERANCE)
+                            || wall
+                                .end
+                                .near(anchor, crate::domain::geometry::JOIN_TOLERANCE))
+                            && self.selection_is_locked(Selection::Wall(wall.id))
+                    }),
+                    _ => false,
+                };
+            if locked {
                 self.message = "A camada deste elemento está bloqueada.".to_owned();
                 return;
             }
