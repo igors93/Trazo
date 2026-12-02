@@ -1424,7 +1424,7 @@ fn scaled_sheet_svg_with_overlay(
     let dimensions_start = svg.len();
     let dim_text = text::Style {
         size: 2.3,
-        color: &wall_color,
+        color: wall_color,
         font: &font_family,
         bold: false,
     };
@@ -1606,7 +1606,7 @@ fn scaled_sheet_svg_with_overlay(
         let note_style = text::Style {
             font: &font_family,
             size: 2.5,
-            color: &wall_color,
+            color: wall_color,
             bold: false,
         };
         for note in &project.notes {

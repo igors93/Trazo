@@ -234,6 +234,7 @@ impl FloorPlanApp {
             active_tab: 0,
             active_tab_id: 1,
             active_tab_title: None,
+            tab_rename: None,
             active_tab_floor_id: None,
             active_hidden_layers: Vec::new(),
             active_project_id: 1,

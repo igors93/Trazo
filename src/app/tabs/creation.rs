@@ -3,12 +3,55 @@
 
 use eframe::egui;
 
-use super::{SharedProject, TabPane, ViewTab, base_title_of};
+use super::{SharedProject, TabId, TabPane, TabRename, ViewTab, base_title_of};
 use crate::app::FloorPlanApp;
 use crate::domain::discipline::Discipline;
 use crate::domain::model::Project;
 
 impl FloorPlanApp {
+    pub(crate) fn start_tab_rename(&mut self, index: usize) {
+        if let Some(info) = self.tab_infos().get(index) {
+            self.tab_rename = Some(TabRename {
+                tab_id: info.tab_id,
+                text: info.title.clone(),
+                focus: true,
+            });
+        }
+    }
+
+    /// Changes only this tab's display name, leaving its project and other tabs untouched.
+    /// An empty name restores the automatically generated title.
+    pub(crate) fn rename_tab(&mut self, tab_id: TabId, name: &str) -> Result<(), String> {
+        let index = self
+            .tab_infos()
+            .iter()
+            .position(|info| info.tab_id == tab_id)
+            .ok_or_else(|| "Guia não encontrada.".to_owned())?;
+        let title = name.trim();
+        if title.chars().count() > 80 {
+            return Err("O nome da guia deve ter no máximo 80 caracteres.".to_owned());
+        }
+        let title = (!title.is_empty()).then(|| title.to_owned());
+        let previous = if index == self.active_tab {
+            self.active_tab_title.as_ref()
+        } else {
+            self.tab_view(index)
+                .and_then(|view| view.title_override.as_ref())
+        };
+        if previous == title.as_ref() {
+            return Ok(());
+        }
+        let pid = self.tab_project_id(index).ok_or("Guia não encontrada.")?;
+        self.configure_view_tab(index, None, None, Some(title))?;
+        if pid == self.active_project_id {
+            self.dirty = true;
+        } else if let Some(project) = self.projects.get_mut(&pid) {
+            project.dirty = true;
+        }
+        self.message = "Nome da guia atualizado.".to_owned();
+        Ok(())
+    }
+
     /// Opens a brand-new blank independent project in a new tab on the active pane.
     pub(crate) fn new_tab(&mut self) {
         self.new_tab_in_pane(self.active_pane);

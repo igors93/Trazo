@@ -355,24 +355,24 @@ fn edits_moves_deletes_and_undo() {
 }
 
 #[test]
-fn new_project_respects_unsaved_changes() {
+fn new_project_preserves_unsaved_project_in_its_own_tab() {
     let mut app = app();
     ok(
         &mut app,
         "criar_parede",
         json!({ "x1": 0, "y1": 0, "x2": 3, "y2": 0 }),
     );
-    assert!(run(&mut app, "novo_projeto", json!({})).is_error);
-    assert_eq!(app.project.walls.len(), 1);
-    ok(
-        &mut app,
-        "novo_projeto",
-        json!({ "nome": "Casa nova", "descartar_alteracoes": true }),
-    );
+    let previous_pid = app.active_project_id();
+    ok(&mut app, "novo_projeto", json!({ "nome": "Casa nova" }));
     assert!(app.project.walls.is_empty());
     assert_eq!(app.project.name, "Casa nova");
     assert!(app.dirty);
     assert!(app.recovery_pending);
+    assert_ne!(app.active_project_id(), previous_pid);
+    assert_eq!(app.tab_count(), 2);
+    app.switch_tab(0);
+    assert_eq!(app.project.walls.len(), 1);
+    assert!(app.dirty);
 }
 
 #[test]

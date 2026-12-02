@@ -17,6 +17,7 @@ const STRIP: f32 = 31.0;
 /// What a click in a tab strip asks for, applied after drawing it.
 enum TabAction {
     Switch(usize),
+    Rename(usize),
     Close(usize),
     Reorder(usize, usize),
     New(TabPane),
@@ -483,7 +484,7 @@ impl FloorPlanApp {
                             let response = tip(
                                 response.on_hover_cursor(cursor),
                                 &format!(
-                                    "{}{}{} · arraste para reordenar · clique direito para disciplinas · Ctrl+W fecha",
+                                    "{}{}{} · arraste para reordenar · clique direito para opções · Ctrl+W fecha",
                                     info.title,
                                     if info.linked {
                                         " [visão sincronizada]"
@@ -509,6 +510,11 @@ impl FloorPlanApp {
                             }
                             response.context_menu(|ui| {
                                 use crate::domain::discipline::Discipline;
+                                if menu_item(ui, None, "Renomear guia", "").clicked() {
+                                    action = Some(TabAction::Rename(index));
+                                    ui.close();
+                                }
+                                menu_separator(ui);
                                 submenu(
                                     ui,
                                     Icon::DuplicateTab,
@@ -716,6 +722,7 @@ impl FloorPlanApp {
     fn apply_tab_action(&mut self, action: Option<TabAction>) {
         match action {
             Some(TabAction::Switch(index)) => self.switch_tab(index),
+            Some(TabAction::Rename(index)) => self.start_tab_rename(index),
             Some(TabAction::Close(index)) => self.request_close_tab(index),
             Some(TabAction::Reorder(from, to)) => self.reorder_tab(from, to),
             Some(TabAction::New(pane)) => self.new_tab_in_pane(pane),

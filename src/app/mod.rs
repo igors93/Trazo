@@ -409,6 +409,7 @@ pub struct FloorPlanApp {
     active_tab: usize,
     active_tab_id: tabs::TabId,
     active_tab_title: Option<String>,
+    tab_rename: Option<tabs::TabRename>,
     active_tab_floor_id: Option<u64>,
     active_hidden_layers: Vec<u64>,
     /// Shared project ID of the active tab; all other open projects wait here.

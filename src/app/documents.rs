@@ -150,6 +150,11 @@ impl FloorPlanApp {
     }
 
     pub(super) fn new_project(&mut self) {
+        if !self.active_is_blank() {
+            self.new_tab();
+            self.show_start_page = false;
+            return;
+        }
         self.show_start_page = false;
         recovery::clear();
         self.measurements.clear();

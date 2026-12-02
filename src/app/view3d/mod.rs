@@ -104,6 +104,15 @@ impl View3DState {
         self.last_render_key = 0;
     }
 
+    pub(crate) fn reset_for_project(&mut self) {
+        self.invalidate_scene();
+        self.scene = Scene3D::default();
+        self.cpu_texture = None;
+        self.fitted_once = false;
+        self.orbit_pivot = None;
+        self.box_select = None;
+    }
+
     pub(crate) fn fit_camera(&mut self) {
         self.camera = Camera3D::fit_bounds(self.scene.bounds, self.camera.projection);
         self.section_box = SectionBox3D::from_bounds(self.scene.bounds);

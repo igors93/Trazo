@@ -162,6 +162,13 @@ pub(crate) struct TabInfo {
     pub(crate) linked: bool,
 }
 
+/// Text being edited in the rename-tab dialog, keyed by stable tab ID.
+pub(crate) struct TabRename {
+    pub(crate) tab_id: TabId,
+    pub(crate) text: String,
+    pub(crate) focus: bool,
+}
+
 /// Snapshot of a companion split-view tab ready to paint.
 pub(crate) struct SidePlanView<'a> {
     pub(crate) base_project: Cow<'a, Project>,

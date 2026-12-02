@@ -428,7 +428,6 @@ impl FloorPlanApp {
                 Ok(output)
             }
             "novo_projeto" => {
-                self.check_discard(args)?;
                 self.new_project();
                 if let Some(name) = text(args, "nome")
                     && self.project.name != name
@@ -450,9 +449,6 @@ impl FloorPlanApp {
                     return Err(format!("Arquivo não encontrado: {}", path.display()));
                 }
                 let already_open = self.find_open_project_by_path(&path).is_some();
-                if !already_open && self.active_is_blank() {
-                    self.check_discard(args)?;
-                }
                 match self.open_in_tab(&path) {
                     OpenResult::Success => {
                         let pid = self.active_project_id();
@@ -580,13 +576,6 @@ impl FloorPlanApp {
             output = output.with_structured(data);
         }
         Ok(output)
-    }
-
-    fn check_discard(&self, args: &Value) -> Result<(), String> {
-        if self.dirty && !flag(args, "descartar_alteracoes") {
-            return Err("A planta atual tem alterações não salvas. Salve com salvar_projeto ou repita com descartar_alteracoes = true.".to_owned());
-        }
-        Ok(())
     }
 
     fn find_element(&self, id: u64) -> Result<Selection, String> {

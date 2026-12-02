@@ -32,6 +32,8 @@ impl FloorPlanApp {
                 let parked = self.take_shared_project();
                 self.projects.insert(old_pid, parked);
                 self.put_shared_project(target_project);
+                self.view3d.reset_for_project();
+                self.section_view.close();
                 self.temporary_view = Default::default();
                 self.editing_group = None;
                 self.reveal_hidden = false;

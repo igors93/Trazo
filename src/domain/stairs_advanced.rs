@@ -1108,8 +1108,13 @@ mod tests {
             assert!(t.narrow_m >= 0.15 - 1e-9, "{}", t.narrow_m);
             assert!(t.wide_m > t.narrow_m);
         }
-        for t in plan.treads.iter().filter(|t| !t.winder) {
-            assert!((t.walk_going_m - 0.28).abs() < 1e-9);
+        for (i, t) in plan.treads.iter().enumerate().filter(|(_, t)| !t.winder) {
+            assert!(
+                // The walk line follows a polygonal approximation of the turning arc.
+                (t.walk_going_m - 0.28).abs() < 5e-4,
+                "tread {i}: walk={} m",
+                t.walk_going_m
+            );
         }
         // Treads tile the stair: no two overlap in area beyond the plan.
         let area: f64 = plan

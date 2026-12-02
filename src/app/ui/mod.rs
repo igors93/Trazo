@@ -166,6 +166,7 @@ impl FloorPlanApp {
             });
         self.command_palette(&context);
         self.room_name_dialog(ui);
+        self.rename_tab_dialog(&context);
         self.unsaved_changes_dialog(&context);
         self.help_dialog(&context);
         self.report_problem_dialog(&context);

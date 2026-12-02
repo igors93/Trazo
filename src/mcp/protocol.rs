@@ -2002,26 +2002,24 @@ fn catalogue() -> Vec<Tool> {
         Tool {
             name: "novo_projeto",
             title: "Novo projeto",
-            description: "Começa uma planta vazia. Se houver alterações não salvas, falha a menos que descartar_alteracoes seja true.",
+            description: "Cria uma planta vazia em uma nova aba, preservando os projetos já abertos e suas alterações não salvas.",
             properties: json!({
                 "nome": string("Opcional: nome do novo projeto."),
-                "descartar_alteracoes": boolean("Descarta alterações não salvas da planta atual."),
             }),
             required: &[],
             read_only: false,
-            destructive: true,
+            destructive: false,
         },
         Tool {
             name: "abrir_projeto",
             title: "Abrir projeto",
-            description: "Abre um projeto .trazo ou .json do Trazo. Caminho relativo é procurado em Documentos\\Trazo. Se houver alterações não salvas, falha a menos que descartar_alteracoes seja true.",
+            description: "Abre um projeto .trazo ou .json do Trazo em uma aba própria, preservando os projetos já abertos. Caminho relativo é procurado em Documentos\\Trazo.",
             properties: json!({
                 "caminho": string("Caminho do arquivo .trazo ou .json."),
-                "descartar_alteracoes": boolean("Descarta alterações não salvas da planta atual."),
             }),
             required: &["caminho"],
             read_only: false,
-            destructive: true,
+            destructive: false,
         },
         Tool {
             name: "salvar_projeto",

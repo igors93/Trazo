@@ -190,6 +190,9 @@ impl FloorPlanApp {
             self.show_start_page = false;
             self.active_doc_dialog = DocDialog::None;
         } else if let Some(sample) = chosen_sample {
+            if !self.active_is_blank() {
+                self.new_tab();
+            }
             let prev = self.project.clone();
             self.project = sample.load_embedded();
             self.clear_selection();
@@ -200,6 +203,9 @@ impl FloorPlanApp {
             self.message = format!("Projeto de exemplo carregado: {}", sample.title());
             self.active_doc_dialog = DocDialog::None;
         } else if let Some(template) = chosen {
+            if !self.active_is_blank() {
+                self.new_tab();
+            }
             let prev = self.project.clone();
             self.project = template.build();
             self.clear_selection();

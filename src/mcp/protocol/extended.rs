@@ -97,9 +97,9 @@ pub(super) fn catalogue() -> Vec<Tool> {
         tool(
             "modelos",
             "Modelos e exemplos",
-            "Lista modelos técnicos, exemplos e modelos pessoais. Aplicar inicia projeto sem arquivo associado; exige descartar_alteracoes quando houver alterações não salvas. Salvar cria .trazot sem mudar o arquivo atual. Não participa de executar_lote.",
+            "Lista modelos técnicos, exemplos e modelos pessoais. Aplicar cria um projeto em nova aba sem arquivo associado, preservando os projetos abertos. Salvar cria .trazot sem mudar o arquivo atual. Não participa de executar_lote.",
             json!({
-                "acao":choices(&["listar","aplicar","salvar"]),"id":integer("Id do modelo ou exemplo."),"exemplo":boolean("Usar exemplo em vez de modelo técnico."),"caminho":string("Arquivo .trazot a aplicar ou salvar."),"descartar_alteracoes":boolean("Autoriza substituir projeto com alterações não salvas."),"sobrescrever":boolean("Autoriza substituir arquivo .trazot.")
+                "acao":choices(&["listar","aplicar","salvar"]),"id":integer("Id do modelo ou exemplo."),"exemplo":boolean("Usar exemplo em vez de modelo técnico."),"caminho":string("Arquivo .trazot a aplicar ou salvar."),"sobrescrever":boolean("Autoriza substituir arquivo .trazot.")
             }),
             false,
             true,

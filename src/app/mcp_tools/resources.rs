@@ -364,8 +364,7 @@ impl FloorPlanApp {
         if action != "aplicar" {
             return Err("Ação: listar, aplicar ou salvar.".into());
         }
-        self.check_discard(args)?;
-        let project = if let Some(raw) = text(args, "caminho") {
+        let mut project = if let Some(raw) = text(args, "caminho") {
             crate::io::project_file::load(&resolve_path(&raw, "trazot"))?.0
         } else {
             let index = element_id(args, "id")?
@@ -383,6 +382,9 @@ impl FloorPlanApp {
                     .build()
             }
         };
+        project.guids.project = crate::domain::guid::Guid::new();
+        project.workspace_tabs.clear();
+        self.new_project();
         let before = std::mem::replace(&mut self.project, project);
         self.reset_editing_state();
         self.file_path = None;

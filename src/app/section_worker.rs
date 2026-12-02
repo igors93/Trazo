@@ -22,6 +22,8 @@ struct SectionJob {
     key: (SectionTarget, u64),
 }
 
+type SectionResult = ((SectionTarget, u64), Arc<SectionWork>);
+
 /// Interactive state and background worker for the open section/elevation viewer.
 #[derive(Default)]
 pub(crate) struct SectionViewState {
@@ -31,7 +33,7 @@ pub(crate) struct SectionViewState {
     pub hovered: Option<Element>,
     pub edit_mode: SectionEditTool,
     pub draft_start: Option<[f64; 2]>,
-    worker: Option<Latest<SectionJob, ((SectionTarget, u64), Arc<SectionWork>)>>,
+    worker: Option<Latest<SectionJob, SectionResult>>,
     last_key: Option<(SectionTarget, u64)>,
     current: Option<Arc<SectionWork>>,
 }

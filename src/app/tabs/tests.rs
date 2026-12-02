@@ -45,6 +45,118 @@ fn each_tab_keeps_its_project_history_selection_and_view() {
 }
 
 #[test]
+fn renaming_one_tab_keeps_other_projects_and_linked_tabs_unchanged_and_survives_save() {
+    let context = egui::Context::default();
+    let mut app = FloorPlanApp::new(&context);
+    app.project.name = "Projeto A".to_owned();
+    let first_id = app.tab_infos()[0].tab_id;
+    let linked = app.new_linked_tab(Discipline::Electrical);
+    let linked_id = app.tab_infos()[linked].tab_id;
+    app.new_tab();
+    app.project.name = "Projeto B".to_owned();
+    let other_title = app.tab_infos()[2].title.clone();
+
+    app.rename_tab(first_id, "  Planta principal  ").unwrap();
+    assert_eq!(app.tab_infos()[0].title, "Planta principal");
+    assert_ne!(app.tab_infos()[linked].title, "Planta principal");
+    assert_eq!(app.tab_infos()[2].title, other_title);
+    assert!(!app.dirty, "renaming project A must not dirty project B");
+    assert!(app.projects[&app.tab_project_id(0).unwrap()].dirty);
+
+    app.switch_tab(linked);
+    app.rename_tab(linked_id, "Instalações").unwrap();
+    assert_eq!(app.tab_infos()[0].title, "Planta principal");
+    assert_eq!(app.tab_infos()[linked].title, "Instalações");
+    assert_eq!(app.tab_infos()[2].title, other_title);
+
+    let folder = std::env::temp_dir().join(format!(
+        "trazo-rename-tab-{}-{}",
+        std::process::id(),
+        crate::domain::guid::Guid::new()
+    ));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("renamed.trazo");
+    assert!(app.write_project(path.clone()));
+    let mut reopened = FloorPlanApp::new(&context);
+    assert!(matches!(reopened.open_in_tab(&path), OpenResult::Success));
+    assert_eq!(reopened.tab_infos()[0].title, "Planta principal");
+    assert_eq!(reopened.tab_infos()[1].title, "Instalações");
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn switching_projects_discards_3d_and_section_content_from_previous_project() {
+    use crate::domain::samples::SampleProject;
+    use crate::domain::section_engine::SectionTarget;
+    use crate::domain::view3d::FragmentKey;
+
+    let context = egui::Context::default();
+    let mut app = FloorPlanApp::new(&context);
+    app.project = SampleProject::AreaGourmet.build();
+    assert!(!app.project.structure.roofs.is_empty());
+    app.sync_3d_scene();
+    assert!(
+        app.view3d
+            .scene
+            .fragments
+            .keys()
+            .any(|key| matches!(key, FragmentKey::Roof(..)))
+    );
+    app.section_view.open(SectionTarget::Section(1));
+
+    let mut second = app.project.clone();
+    second.structure.roofs.clear();
+    assert_eq!(
+        crate::app::canvas::retained::RetainedPlanCache::fingerprint(&app.project, false, false),
+        crate::app::canvas::retained::RetainedPlanCache::fingerprint(&second, false, false),
+        "the old 2D fingerprint cannot distinguish these 3D scenes"
+    );
+    app.new_tab();
+    app.project = second;
+    assert!(app.view3d.scene.fragments.is_empty());
+    assert!(app.section_view.active.is_none());
+    app.sync_3d_scene();
+    assert!(
+        !app.view3d
+            .scene
+            .fragments
+            .keys()
+            .any(|key| matches!(key, FragmentKey::Roof(..)))
+    );
+    app.switch_tab(0);
+    app.sync_3d_scene();
+    assert!(
+        app.view3d
+            .scene
+            .fragments
+            .keys()
+            .any(|key| matches!(key, FragmentKey::Roof(..)))
+    );
+}
+
+#[test]
+fn mcp_new_project_does_not_replace_a_project_in_linked_tabs() {
+    let context = egui::Context::default();
+    let mut app = FloorPlanApp::new(&context);
+    app.project.name = "Projeto original".to_owned();
+    wall(&mut app, 0.0);
+    let linked = app.new_linked_tab(Discipline::Electrical);
+    let original_pid = app.active_project_id();
+
+    let result = app.run_mcp_tool("novo_projeto", &serde_json::json!({ "nome": "Novo" }));
+    assert!(!result.is_error, "{}", result.text);
+    assert_ne!(app.active_project_id(), original_pid);
+    assert!(app.project.walls.is_empty());
+    assert_eq!(app.project.name, "Novo");
+    assert_eq!(app.tab_project_id(0), Some(original_pid));
+    assert_eq!(app.tab_project_id(linked), Some(original_pid));
+    assert_eq!(app.project_by_id(original_pid).unwrap().walls.len(), 1);
+    app.switch_tab(linked);
+    assert_eq!(app.project.name, "Projeto original");
+    assert_eq!(app.project.walls.len(), 1);
+}
+
+#[test]
 fn linked_tabs_share_single_project_history_and_live_edits() {
     let context = egui::Context::default();
     let mut app = FloorPlanApp::new(&context);

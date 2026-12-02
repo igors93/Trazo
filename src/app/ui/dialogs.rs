@@ -44,6 +44,64 @@ pub(super) fn dialog_title(ui: &mut Ui, icon: Icon, title: &str, subtitle: &str)
 }
 
 impl FloorPlanApp {
+    pub(super) fn rename_tab_dialog(&mut self, ctx: &egui::Context) {
+        if self.tab_rename.is_none() {
+            return;
+        }
+        let mut confirm = false;
+        let mut cancel = false;
+        let response = egui::Modal::new(egui::Id::unique("rename_tab_dialog"))
+            .frame(dialog_frame())
+            .backdrop_color(backdrop())
+            .show(ctx, |ui| {
+                ui.set_width(360.0);
+                dialog_title(
+                    ui,
+                    Icon::TextNote,
+                    "Renomear guia",
+                    "Nome exibido nesta guia",
+                );
+                let Some(rename) = self.tab_rename.as_mut() else {
+                    return;
+                };
+                let edit = ui.add(
+                    egui::TextEdit::singleline(&mut rename.text)
+                        .hint_text("Deixe vazio para usar o nome automático")
+                        .margin(Margin::symmetric(8, 6))
+                        .desired_width(f32::INFINITY),
+                );
+                if rename.focus {
+                    edit.request_focus();
+                    rename.focus = false;
+                }
+                ui.add_space(8.0);
+                ui.label(RichText::new("Nome vazio restaura o título automático.").color(MUTED));
+                ui.add_space(18.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if primary_button(ui, "Salvar nome").clicked() {
+                        confirm = true;
+                    }
+                    if secondary_button(ui, "Cancelar").clicked() {
+                        cancel = true;
+                    }
+                });
+                if ui.input(|input| input.key_pressed(Key::Escape)) {
+                    cancel = true;
+                } else if ui.input(|input| input.key_pressed(Key::Enter)) {
+                    confirm = true;
+                }
+            });
+        if cancel || response.should_close() {
+            self.tab_rename = None;
+        } else if confirm
+            && let Some(rename) = self.tab_rename.take()
+            && let Err(error) = self.rename_tab(rename.tab_id, &rename.text)
+        {
+            self.message = error;
+            self.tab_rename = Some(rename);
+        }
+    }
+
     pub(super) fn room_name_dialog(&mut self, ui: &Ui) {
         if self.pending_room.is_none() {
             return;

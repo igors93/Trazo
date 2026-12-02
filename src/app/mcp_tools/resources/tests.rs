@@ -229,20 +229,16 @@ fn references_calibration_comparison_and_export_use_real_files() {
 }
 
 #[test]
-fn templates_respect_unsaved_changes_and_every_new_tool_is_discoverable() {
+fn templates_open_independent_projects_and_every_new_tool_is_discoverable() {
     let mut app = app();
     let listing = run(&mut app, "modelos", json!({"acao":"listar"}));
     assert_eq!(listing["modelos"].as_array().unwrap().len(), 4);
     app.dirty = true;
-    assert!(
-        app.run_mcp_tool("modelos", &json!({"acao":"aplicar","id":1}))
-            .is_error
-    );
-    run(
-        &mut app,
-        "modelos",
-        json!({"acao":"aplicar","id":4,"descartar_alteracoes":true}),
-    );
+    let previous_pid = app.active_project_id();
+    run(&mut app, "modelos", json!({"acao":"aplicar","id":4}));
+    assert_ne!(app.active_project_id(), previous_pid);
+    assert!(app.project_by_id(previous_pid).is_some());
+    assert!(app.project_dirty(previous_pid));
     assert!(!app.project.rooms.is_empty());
     assert!(app.file_path.is_none());
     let names = crate::mcp::protocol::tool_names();

@@ -232,7 +232,7 @@ mod tests {
             false,
         );
         assert_eq!(overflow.len(), 1);
-        assert!(overflow[0].rows.len() > 0 && overflow[0].rows.len() < table.rows.len());
+        assert!(!overflow[0].rows.is_empty() && overflow[0].rows.len() < table.rows.len());
         assert_eq!(overflow[0].rows.last(), table.rows.last());
         assert_eq!(overflow[0].footer, table.footer);
         assert!(!svg.contains("Total"));
