@@ -376,15 +376,17 @@ pub(super) fn paint_wall_labels(
             + normal.x.abs() * size.x / 2.0
             + normal.y.abs() * size.y / 2.0
             + 5.0;
+        let is_selected = selection == Some(Selection::Wall(wall.id));
         let mut placed = false;
         for fraction in [0.5, 0.35, 0.65] {
             for side in [1.0, -1.0] {
                 let rect =
                     Rect::from_center_size(a.lerp(b, fraction) + normal * clearance * side, size);
                 if !rect_inside(rect, view.rect)
-                    || room_rects
-                        .iter()
-                        .any(|room| room.expand(2.0).intersects(rect))
+                    || (!is_selected
+                        && room_rects
+                            .iter()
+                            .any(|room| room.expand(2.0).intersects(rect)))
                     || occupied
                         .iter()
                         .any(|other| other.expand(4.0).intersects(rect))

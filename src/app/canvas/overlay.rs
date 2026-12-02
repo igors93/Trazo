@@ -283,6 +283,14 @@ pub fn paint_snap_marker(painter: &Painter, position: Pos2, kind: SnapKind) {
             ];
             painter.add(Shape::convex_polygon(diamond, fill, stroke));
         }
+        SnapKind::Nearest => {
+            // Classic CAD hourglass marker for "Nearest / On Wall".
+            let r = 5.5;
+            painter.line_segment([position + vec2(-r, -r), position + vec2(r, -r)], stroke);
+            painter.line_segment([position + vec2(-r, r), position + vec2(r, r)], stroke);
+            painter.line_segment([position + vec2(-r, -r), position + vec2(r, r)], stroke);
+            painter.line_segment([position + vec2(r, -r), position + vec2(-r, r)], stroke);
+        }
     }
 
     if !matches!(kind, SnapKind::Grid | SnapKind::Endpoint | SnapKind::Face) {

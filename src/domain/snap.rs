@@ -70,6 +70,8 @@ pub enum SnapKind {
     Extension,
     /// A point on the face of a wall (used in measure mode).
     Face,
+    /// A point on the axis of an existing wall (for T-junctions on off-grid or angled walls).
+    Nearest,
     /// A grid intersection.
     Grid,
     /// A magnetic direction from the draft start: a round angle (5°, 15°,
@@ -88,6 +90,7 @@ impl SnapKind {
             SnapKind::Tangent => "Tangente",
             SnapKind::Extension => "Prolongamento",
             SnapKind::Face => "Face",
+            SnapKind::Nearest => "Na parede",
             SnapKind::Grid => "Grade",
             SnapKind::Angle => "Guia",
         }
@@ -101,6 +104,7 @@ impl SnapKind {
             SnapKind::Perpendicular | SnapKind::Tangent => 0.15 * threshold,
             SnapKind::Extension => 0.35 * threshold,
             SnapKind::Face => 0.20 * threshold,
+            SnapKind::Nearest => 0.40 * threshold,
             SnapKind::Grid => threshold,
             SnapKind::Angle => 0.30 * threshold,
         }
@@ -245,32 +249,96 @@ pub fn find_snap(
                 consider(projected, SnapKind::Extension, Some((anchor, projected)));
             }
         }
+        // On-wall nearest snap so partition walls can start or terminate cleanly on
+        // off-grid or angled walls without falling back to the 0.25 m grid.
+        let near_threshold = threshold * 0.65;
+        for wall in &project.walls {
+            if wall.is_arc() {
+                continue;
+            }
+            let (proj, t) = super::geometry::nearest_point_on_segment(cursor, wall.start, wall.end);
+            if t > 0.02 && t < 0.98 && cursor.distance(proj) < near_threshold {
+                consider(proj.rounded(), SnapKind::Nearest, None);
+            }
+        }
     }
 
     if let Some((_, result)) = best {
         return result;
     }
 
-    // Fallback: grid snap, with optional axis alignment (extension) to `start`.
+    // Fallback: grid snap, with optional axis alignment (extension) to `start`
+    // or to nearby wall/room endpoints (smart alignment tracking).
     let mut grid_point = cursor.snapped_to(GRID_METERS);
-    if settings.extension
-        && let Some(from) = start
-    {
-        let mut aligned = false;
-        if (cursor.x - from.x).abs() < threshold {
-            grid_point.x = from.x;
-            aligned = true;
+    if settings.extension {
+        if let Some(from) = start {
+            let mut aligned = false;
+            if (cursor.x - from.x).abs() < threshold {
+                grid_point.x = from.x;
+                aligned = true;
+            }
+            if (cursor.y - from.y).abs() < threshold {
+                grid_point.y = from.y;
+                aligned = true;
+            }
+            if aligned && grid_point.distance(from) > POINT_TOLERANCE {
+                return SnapResult {
+                    point: grid_point,
+                    kind: SnapKind::Extension,
+                    guide: Some((from, grid_point)),
+                };
+            }
         }
-        if (cursor.y - from.y).abs() < threshold {
-            grid_point.y = from.y;
-            aligned = true;
+
+        // Remote X/Y alignment tracking to nearby existing endpoints (within 15 m).
+        let align_tol = threshold * 0.65;
+        let mut best_x: Option<(f64, Point)> = None;
+        let mut best_y: Option<(f64, Point)> = None;
+        for &pt in &endpoints {
+            if pt.distance(cursor) > 15.0 {
+                continue;
+            }
+            let dx = (cursor.x - pt.x).abs();
+            if dx < align_tol
+                && (cursor.y - pt.y).abs() > threshold
+                && best_x.is_none_or(|(d, _)| dx < d)
+            {
+                best_x = Some((dx, pt));
+            }
+            let dy = (cursor.y - pt.y).abs();
+            if dy < align_tol
+                && (cursor.x - pt.x).abs() > threshold
+                && best_y.is_none_or(|(d, _)| dy < d)
+            {
+                best_y = Some((dy, pt));
+            }
         }
-        if aligned && grid_point.distance(from) > POINT_TOLERANCE {
-            return SnapResult {
-                point: grid_point,
-                kind: SnapKind::Extension,
-                guide: Some((from, grid_point)),
-            };
+        match (best_x, best_y) {
+            (Some((_, ax)), Some((_, ay))) => {
+                let pt = Point::new(ax.x, ay.y).rounded();
+                return SnapResult {
+                    point: pt,
+                    kind: SnapKind::Extension,
+                    guide: Some((ax, pt)),
+                };
+            }
+            (Some((_, ax)), None) => {
+                let pt = Point::new(ax.x, grid_point.y).rounded();
+                return SnapResult {
+                    point: pt,
+                    kind: SnapKind::Extension,
+                    guide: Some((ax, pt)),
+                };
+            }
+            (None, Some((_, ay))) => {
+                let pt = Point::new(grid_point.x, ay.y).rounded();
+                return SnapResult {
+                    point: pt,
+                    kind: SnapKind::Extension,
+                    guide: Some((ay, pt)),
+                };
+            }
+            (None, None) => {}
         }
     }
 
@@ -962,5 +1030,39 @@ mod tests {
             angle_guide(&project, &[], start, polar(126.0, 2.0), GUIDE_TOLERANCE_DEG).unwrap();
         assert_eq!(square.kind, GuideKind::Perpendicular);
         assert!((square.angle_deg - 127.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn nearest_on_wall_and_remote_alignment_tracking_work() {
+        let mut project = Project::default();
+        // Diagonal wall from (0, 0) to (4, 3): interior point (1.2, 0.9) is off the 0.25 m grid.
+        assert!(
+            project
+                .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 3.0))
+                .is_some()
+        );
+        let near_hit = find_snap(
+            &project,
+            &[],
+            Point::new(1.22, 0.88),
+            None,
+            0.20,
+            OsnapSettings::default(),
+        );
+        assert_eq!(near_hit.kind, SnapKind::Nearest);
+        assert!(near_hit.point.distance(Point::new(1.2, 0.9)) < 0.03);
+
+        // Remote X alignment tracking to wall endpoint (4, 3) when cursor is at (4.04, 7.0).
+        let align_hit = find_snap(
+            &project,
+            &[],
+            Point::new(4.04, 7.0),
+            None,
+            0.20,
+            OsnapSettings::default(),
+        );
+        assert_eq!(align_hit.kind, SnapKind::Extension);
+        assert!((align_hit.point.x - 4.0).abs() < 1e-6);
+        assert!(align_hit.guide.is_some());
     }
 }
