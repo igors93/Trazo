@@ -359,3 +359,48 @@ fn inactive_split_pane_respects_its_tab_discipline() {
     assert!(!shown.category_visible(LayerCategory::Electrical));
     assert!(!shown.category_visible(LayerCategory::Fixtures));
 }
+
+#[test]
+fn cancelling_multi_project_close_preserves_dirty_state_of_earlier_projects() {
+    let context = egui::Context::default();
+    let mut app = FloorPlanApp::new(&context);
+    // Project A on tab 0 is dirty.
+    wall(&mut app, 0.0);
+    let pid_a = app.active_project_id();
+    // Project B on tab 1 is also dirty.
+    app.new_tab();
+    wall(&mut app, 2.0);
+    let pid_b = app.active_project_id();
+    assert_ne!(pid_a, pid_b);
+    assert!(app.project_dirty(pid_a) && app.project_dirty(pid_b));
+
+    // Close window starts on active tab 1 (Project B).
+    app.request_close(&context);
+    assert_eq!(app.pending_action, Some(PendingAction::CloseApp));
+    assert_eq!(app.active_project_id(), pid_b);
+
+    // User clicks "Descartar" on Project B -> switches to Project A, but must NOT
+    // clear Project B's dirty flag yet!
+    app.discard_changes_and_proceed(&context);
+    assert_eq!(app.pending_action, Some(PendingAction::CloseApp));
+    assert_eq!(app.active_project_id(), pid_a);
+    assert!(
+        app.project_dirty(pid_b),
+        "Project B must stay dirty until the window close actually completes"
+    );
+
+    // User clicks "Cancelar" on Project A -> both projects remain dirty!
+    app.cancel_pending_action();
+    assert_eq!(app.pending_action, None);
+    assert!(app.project_dirty(pid_a));
+    assert!(app.project_dirty(pid_b));
+
+    // When user later closes and discards BOTH projects, both clear so the close completes.
+    app.request_close(&context);
+    assert_eq!(app.pending_action, Some(PendingAction::CloseApp));
+    app.discard_changes_and_proceed(&context);
+    assert_eq!(app.pending_action, Some(PendingAction::CloseApp));
+    app.discard_changes_and_proceed(&context);
+    assert_eq!(app.pending_action, None);
+    assert!(!app.any_tab_dirty());
+}

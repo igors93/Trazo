@@ -428,6 +428,9 @@ pub struct FloorPlanApp {
     /// Shared project ID of the active tab; all other open projects wait here.
     active_project_id: tabs::ProjectId,
     projects: std::collections::HashMap<tabs::ProjectId, tabs::SharedProject>,
+    /// Projects temporarily marked as "discard on close" while stepping through
+    /// multi-project close confirmation. Cleared on cancel so dirty state is never lost.
+    close_discarded_projects: std::collections::HashSet<tabs::ProjectId>,
     next_project_id: tabs::ProjectId,
     next_tab_id: tabs::TabId,
     /// Which side holds the active tab when viewing side by side.

@@ -87,10 +87,11 @@ impl FloorPlanApp {
     }
 
     pub fn request_close(&mut self, ctx: &egui::Context) {
+        self.close_discarded_projects.clear();
         if self.any_tab_dirty() {
             if !self.dirty {
-                // Show the tab that needs saving.
-                let _ = self.next_unsaved_before_closing();
+                // Show the tab that needs saving without clearing recovery drafts.
+                let _ = self.focus_first_unsaved_tab();
             }
             self.pending_action = Some(PendingAction::CloseApp);
         } else {
@@ -105,7 +106,7 @@ impl FloorPlanApp {
             match action {
                 PendingAction::CloseTab => self.close_active_tab(),
                 PendingAction::CloseApp => {
-                    if !self.next_unsaved_before_closing() {
+                    if !self.advance_close_app(false) {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 }
@@ -118,7 +119,7 @@ impl FloorPlanApp {
             match action {
                 PendingAction::CloseTab => self.close_active_tab(),
                 PendingAction::CloseApp => {
-                    if !self.next_unsaved_before_closing() {
+                    if !self.advance_close_app(true) {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 }
@@ -128,6 +129,7 @@ impl FloorPlanApp {
 
     pub fn cancel_pending_action(&mut self) {
         self.pending_action = None;
+        self.close_discarded_projects.clear();
         self.message = "Operação cancelada.".to_owned();
     }
 

@@ -128,15 +128,40 @@ impl FloorPlanApp {
         };
     }
 
-    /// After saving or discarding the active project while closing the window:
-    /// switches to the next distinct dirty project, or lets the window close.
-    pub(crate) fn next_unsaved_before_closing(&mut self) -> bool {
-        self.dirty = false;
-        self.recovery_pending = false;
-        recovery::clear();
+    /// Switches to the first tab holding a project with unsaved changes
+    /// without clearing any dirty flag or recovery draft.
+    pub(crate) fn focus_first_unsaved_tab(&mut self) -> bool {
         let next = (0..self.tabs.len()).find(|&index| {
             self.tab_project_id(index)
-                .is_some_and(|pid| pid != self.active_project_id && self.project_dirty(pid))
+                .is_some_and(|pid| self.project_dirty(pid))
+        });
+        if let Some(index) = next {
+            if index != self.active_tab {
+                self.switch_tab(index);
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Steps through unsaved projects during `PendingAction::CloseApp`.
+    ///
+    /// When `discard_active` is true, records the active project in
+    /// `close_discarded_projects` instead of clearing `self.dirty` immediately,
+    /// so cancelling on a later project preserves every earlier project's dirty
+    /// flag and crash-recovery draft. Dirty flags and recovery files are cleared
+    /// only once every dirty project has been saved or confirmed for discard.
+    pub(crate) fn advance_close_app(&mut self, discard_active: bool) -> bool {
+        if discard_active {
+            self.close_discarded_projects.insert(self.active_project_id);
+        }
+        let next = (0..self.tabs.len()).find(|&index| {
+            self.tab_project_id(index).is_some_and(|pid| {
+                pid != self.active_project_id
+                    && self.project_dirty(pid)
+                    && !self.close_discarded_projects.contains(&pid)
+            })
         });
         match next {
             Some(index) => {
@@ -145,6 +170,13 @@ impl FloorPlanApp {
                 true
             }
             None => {
+                self.dirty = false;
+                self.recovery_pending = false;
+                for shared in self.projects.values_mut() {
+                    shared.dirty = false;
+                }
+                self.close_discarded_projects.clear();
+                recovery::clear();
                 recovery::clear_tabs();
                 false
             }

@@ -248,6 +248,7 @@ impl FloorPlanApp {
             active_hidden_layers: Vec::new(),
             active_project_id: 1,
             projects: std::collections::HashMap::new(),
+            close_discarded_projects: std::collections::HashSet::new(),
             next_project_id: 2,
             next_tab_id: 2,
             active_pane: tabs::TabPane::Left,
