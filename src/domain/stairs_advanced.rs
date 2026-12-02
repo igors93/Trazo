@@ -1211,4 +1211,83 @@ mod tests {
             assert!(sizing.moment_design_knm > 0.0);
         }
     }
+
+    #[test]
+    fn balanced_winder_preserves_end_risers_and_sketch_right_turn_keeps_narrow_smaller_than_wide() {
+        // Short flight before (`turn_after = 2`) or after (`turn_after = 10`) the turn
+        // with balancing enabled must never move `params[0]` or the final top riser.
+        for turn_after in [2usize, 10] {
+            let unbalanced = stair(CirculationLayout::Winder {
+                half_turn: false,
+                winders: Some(3),
+                balanced: false,
+                turn_after: Some(turn_after),
+            })
+            .advanced_stair(&rules())
+            .unwrap()
+            .unwrap();
+            let balanced = stair(CirculationLayout::Winder {
+                half_turn: false,
+                winders: Some(3),
+                balanced: true,
+                turn_after: Some(turn_after),
+            })
+            .advanced_stair(&rules())
+            .unwrap()
+            .unwrap();
+            assert_eq!(balanced.params[0], (0.0, 0.0));
+            assert_eq!(balanced.params[0], unbalanced.params[0]);
+            assert_eq!(balanced.params.last(), unbalanced.params.last());
+        }
+
+        // Corner winder's walk_going_m must reflect the actual walking line distance
+        // rather than linearly interpolating with the rectangular outer corner perimeter.
+        let l_unbalanced = stair(CirculationLayout::Winder {
+            half_turn: false,
+            winders: Some(3),
+            balanced: false,
+            turn_after: None,
+        });
+        let l_plan = l_unbalanced.advanced_stair(&rules()).unwrap().unwrap();
+        let corner_winder = l_plan
+            .treads
+            .iter()
+            .filter(|t| t.winder)
+            .max_by(|a, b| a.wide_m.total_cmp(&b.wide_m))
+            .unwrap();
+        let naive_lerp =
+            corner_winder.narrow_m + (corner_winder.wide_m - corner_winder.narrow_m) * 0.5;
+        assert!(
+            corner_winder.walk_going_m < naive_lerp - 0.05,
+            "walk_going_m={} should not be inflated to naive_lerp={naive_lerp}",
+            corner_winder.walk_going_m
+        );
+
+        // Sketch paths turning both left and right must always report narrow_m <= wide_m.
+        for path in [
+            vec![
+                Point::new(0.0, 0.0),
+                Point::new(3.0, 0.0),
+                Point::new(3.0, 2.0),
+            ],
+            vec![
+                Point::new(0.0, 0.0),
+                Point::new(3.0, 0.0),
+                Point::new(3.0, -2.0),
+            ],
+        ] {
+            let s = stair(CirculationLayout::Sketch { path });
+            let p = s.advanced_stair(&rules()).unwrap().unwrap();
+            assert!(
+                p.treads.iter().all(|t| t.narrow_m <= t.wide_m + 1e-9),
+                "every tread must satisfy narrow_m <= wide_m"
+            );
+            assert!(
+                p.treads
+                    .iter()
+                    .any(|t| t.winder && t.narrow_m < t.wide_m - 0.02),
+                "turn must produce at least one tapered winder tread"
+            );
+        }
+    }
 }
