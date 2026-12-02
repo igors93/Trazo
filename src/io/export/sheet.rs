@@ -2193,7 +2193,121 @@ pub fn scaled_sheet_item_svg(
     render_sheet_item(project, item).drawing
 }
 
+fn extract_svg_viewbox_and_body(raw: &str) -> Option<(String, &str)> {
+    let open_start = raw.find("<svg")?;
+    let open_end = raw[open_start..].find('>')? + open_start;
+    let close_start = raw.rfind("</svg>")?;
+    if close_start <= open_end {
+        return None;
+    }
+    let header = &raw[open_start..open_end];
+    let view_box = header
+        .split_once("viewBox=\"")
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .map(|(vb, _)| vb.to_owned())
+        .unwrap_or_else(|| "0 0 800 500".to_owned());
+    Some((view_box, &raw[open_end + 1..close_start]))
+}
+
+fn render_embedded_view_sheet(
+    themed: &Project,
+    item: &SheetItem,
+    content_kind: &str,
+    embedded_svg: Result<String, String>,
+) -> RenderedSheet {
+    let layout = &themed.sheet;
+    let (sheet_w, sheet_h) = layout.sheet_mm();
+    let (frame_x, frame_y, frame_w, frame_h) = layout.printable_rect_mm();
+    let tb = &layout.title_block;
+    let tb_h = if tb.show_title_block {
+        layout_fit::sheet_title_height(frame_h)
+    } else {
+        8.0
+    };
+    let rev_h = if item.revisions.is_empty() {
+        0.0
+    } else {
+        layout_fit::revision_table_height(item) + 2.5
+    };
+    let draw_x = frame_x + 4.0;
+    let draw_y = frame_y + 4.0;
+    let draw_w = (frame_w - 8.0).max(20.0);
+    let draw_h = (frame_h - tb_h - rev_h - 8.0).max(20.0);
+    let scale_label = layout.scale.label();
+
+    let mut svg = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{sheet_w:.2}mm\" height=\"{sheet_h:.2}mm\" viewBox=\"0 0 {sheet_w:.2} {sheet_h:.2}\" data-escala-solicitada=\"{scale_label}\" data-escala-efetiva=\"{scale_label}\">\n\
+         <rect width=\"{sheet_w:.2}\" height=\"{sheet_h:.2}\" fill=\"#ffffff\"/>\n\
+         <g id=\"prancha-moldura\">\n\
+         <rect x=\"0\" y=\"0\" width=\"{sheet_w:.2}\" height=\"{sheet_h:.2}\" fill=\"none\" stroke=\"#b8c4d0\" stroke-width=\"0.25\"/>\n\
+         <rect x=\"{frame_x:.2}\" y=\"{frame_y:.2}\" width=\"{frame_w:.2}\" height=\"{frame_h:.2}\" fill=\"none\" stroke=\"#1d2836\" stroke-width=\"0.50\"/>\n\
+         </g>\n\
+         <g id=\"vista-prancha\" data-conteudo=\"{content_kind}\">\n"
+    );
+
+    match embedded_svg {
+        Ok(raw) => {
+            if let Some((vb, body)) = extract_svg_viewbox_and_body(&raw) {
+                let _ = writeln!(
+                    svg,
+                    "<svg x=\"{draw_x:.2}\" y=\"{draw_y:.2}\" width=\"{draw_w:.2}\" height=\"{draw_h:.2}\" viewBox=\"{vb}\" preserveAspectRatio=\"xMidYMid meet\">\n{body}\n</svg>"
+                );
+            }
+        }
+        Err(missing_msg) => {
+            let _ = writeln!(
+                svg,
+                "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"3.6\" fill=\"#627489\" text-anchor=\"middle\">{}</text>",
+                draw_x + draw_w * 0.5,
+                draw_y + draw_h * 0.5,
+                escaped(&missing_msg)
+            );
+        }
+    }
+    svg.push_str("</g>\n");
+
+    if tb.show_title_block {
+        write_title_block(
+            &mut svg,
+            themed,
+            frame_x,
+            frame_y,
+            frame_w,
+            frame_h,
+            &scale_label,
+            layout.size.short_name(),
+        );
+    } else {
+        let _ = writeln!(
+            svg,
+            "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"3.0\" font-weight=\"700\" fill=\"#1d2836\">{} · {} · Escala {}</text>",
+            frame_x + 4.0,
+            frame_y + frame_h - 4.0,
+            escaped(&themed.name),
+            escaped(layout.size.short_name()),
+            escaped(&scale_label)
+        );
+    }
+    svg.push_str("</svg>\n");
+
+    RenderedSheet {
+        drawing: svg,
+        supplements: Vec::new(),
+        frame: PaperRect {
+            left: frame_x,
+            top: frame_y,
+            width: frame_w,
+            height: frame_h,
+        },
+        paper: (sheet_w, sheet_h),
+        title: themed.sheet.title_block.drawing_title.clone(),
+    }
+}
+
 fn render_sheet_item(project: &Project, item: &SheetItem) -> RenderedSheet {
+    use crate::domain::sheet_set::SheetContent;
+
     let mut effective = item.clone();
     let current_red = crate::domain::sheet_set::red_checks(project);
     effective.status = item.effective_status(&current_red);
@@ -2207,7 +2321,7 @@ fn render_sheet_item(project: &Project, item: &SheetItem) -> RenderedSheet {
     // underlay used on screen for specialized disciplines. A sheet of a plan
     // view draws that view: its floor, scale, VV, filters and template (T-14).
     let view_id = match item.content {
-        crate::domain::sheet_set::SheetContent::PlanView { id } => Some(id),
+        SheetContent::PlanView { id } => Some(id),
         _ => None,
     };
     let mut themed = view_id
@@ -2227,13 +2341,52 @@ fn render_sheet_item(project: &Project, item: &SheetItem) -> RenderedSheet {
     };
     themed.sheet.title_block.drawing_title =
         format!("{} · {} ({})", item.code, title, item.status.label());
-    let mut rendered = if item.discipline.focus().is_some() {
-        let underlay = themed.for_underlay(item.discipline, &[]);
-        let overlay = themed.for_view(item.discipline, &[]);
-        scaled_sheet_svg_with_overlay(&underlay, Some((&overlay, item.discipline)), Some(item))
-    } else {
-        let shown = themed.for_view(item.discipline, &[]);
-        scaled_sheet_svg_with_overlay(&shown, None, Some(item))
+
+    let mut rendered = match item.content {
+        SheetContent::Section { id } => {
+            let embedded = project
+                .views
+                .sections
+                .iter()
+                .find(|s| s.id == id)
+                .map(|s| crate::domain::views::section_svg(project, s))
+                .ok_or_else(|| format!("Corte #{id} não encontrado no projeto."));
+            render_embedded_view_sheet(&themed, item, "corte", embedded)
+        }
+        SheetContent::Elevation { id } => {
+            let embedded = project
+                .views
+                .elevations
+                .iter()
+                .find(|e| e.id == id)
+                .map(|e| crate::domain::views::elevation_svg(project, e))
+                .ok_or_else(|| format!("Fachada #{id} não encontrada no projeto."));
+            render_embedded_view_sheet(&themed, item, "fachada", embedded)
+        }
+        SheetContent::Detail { id } => {
+            let embedded = project
+                .views
+                .details
+                .iter()
+                .find(|d| d.id == id)
+                .map(|d| crate::domain::views::detail_svg(project, d))
+                .ok_or_else(|| format!("Detalhe #{id} não encontrado no projeto."));
+            render_embedded_view_sheet(&themed, item, "detalhe", embedded)
+        }
+        SheetContent::FloorPlan | SheetContent::PlanView { .. } => {
+            if item.discipline.focus().is_some() {
+                let underlay = themed.for_underlay(item.discipline, &[]);
+                let overlay = themed.for_view(item.discipline, &[]);
+                scaled_sheet_svg_with_overlay(
+                    &underlay,
+                    Some((&overlay, item.discipline)),
+                    Some(item),
+                )
+            } else {
+                let shown = themed.for_view(item.discipline, &[]);
+                scaled_sheet_svg_with_overlay(&shown, None, Some(item))
+            }
+        }
     };
     if !item.revisions.is_empty()
         && let Some(end_idx) = rendered.drawing.rfind("</svg>")
@@ -2654,5 +2807,58 @@ mod tests {
             svg.contains("Suite Superior"),
             "export should render Upper floor rooms instead of being hijacked by Ground plan view"
         );
+    }
+
+    #[test]
+    fn sheet_items_render_actual_section_elevation_and_detail_views_inside_abnt_frame() {
+        use crate::domain::{sheet_set::SheetContent, views::ElevationSide};
+
+        let mut project = Project::default();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(5.0, 4.0), "Sala")
+            .unwrap();
+        let sec_id = project.add_default_section(true).unwrap();
+        let elev_id = project.add_elevation_view(ElevationSide::South, None);
+        let det_id = project
+            .add_detail_callout("D1", Point::new(2.5, 2.0), 1.5, DrawingScale::S1_25, None)
+            .unwrap();
+
+        let base = project.sheet.clone();
+        project
+            .sheet_set
+            .add_sheet("Corte AA", SheetContent::Section { id: sec_id }, &base);
+        project.sheet_set.add_sheet(
+            "Fachada Sul",
+            SheetContent::Elevation { id: elev_id },
+            &base,
+        );
+        project
+            .sheet_set
+            .add_sheet("Detalhe D1", SheetContent::Detail { id: det_id }, &base);
+        project
+            .sheet_set
+            .add_sheet("Corte Removido", SheetContent::Section { id: 999 }, &base);
+
+        let opts = super::super::svg2pdf_options();
+
+        let sec_svg = scaled_sheet_item_svg(&project, &project.sheet_set.sheets[0]);
+        assert!(sec_svg.contains("data-conteudo=\"corte\""));
+        assert!(sec_svg.contains("id=\"prancha-moldura\""));
+        assert!(!sec_svg.contains("id=\"planta-escala\""));
+        assert!(svg2pdf::usvg::Tree::from_str(&sec_svg, &opts).is_ok());
+
+        let elev_svg = scaled_sheet_item_svg(&project, &project.sheet_set.sheets[1]);
+        assert!(elev_svg.contains("data-conteudo=\"fachada\""));
+        assert!(elev_svg.contains("Fachada Sul"));
+        assert!(svg2pdf::usvg::Tree::from_str(&elev_svg, &opts).is_ok());
+
+        let det_svg = scaled_sheet_item_svg(&project, &project.sheet_set.sheets[2]);
+        assert!(det_svg.contains("data-conteudo=\"detalhe\""));
+        assert!(det_svg.contains("D1"));
+        assert!(svg2pdf::usvg::Tree::from_str(&det_svg, &opts).is_ok());
+
+        let missing_svg = scaled_sheet_item_svg(&project, &project.sheet_set.sheets[3]);
+        assert!(missing_svg.contains("Corte #999 não encontrado"));
+        assert!(!missing_svg.contains("id=\"planta-escala\""));
     }
 }
