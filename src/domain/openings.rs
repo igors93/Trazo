@@ -149,8 +149,8 @@ impl Project {
             .iter_mut()
             .find(|o| o.id == id)
             .ok_or_else(|| "Abertura não encontrada.".to_owned())?;
-        if opening.kind != OpeningKind::Door {
-            return Err("Apenas portas aceitam tipologia de porta.".to_owned());
+        if !matches!(opening.kind, OpeningKind::Door | OpeningKind::Gate) {
+            return Err("Apenas portas e portões aceitam tipologia de porta.".to_owned());
         }
         opening.door_type = if door_type == DoorType::Swing {
             None
@@ -323,5 +323,30 @@ mod tests {
                 .effective_window_type(),
             WindowType::MaximAr
         );
+    }
+
+    #[test]
+    fn gate_accepts_door_typology_and_jamb_offset_moves_opening_to_exact_boneca() {
+        let mut project = Project::default();
+        let Some(wall_id) = project.add_wall(Point::new(0.0, 0.0), Point::new(6.0, 0.0)) else {
+            assert!(false, "wall created");
+            return;
+        };
+        let Some(gate_id) = project.add_opening(wall_id, OpeningKind::Gate, 0.5) else {
+            assert!(false, "gate created");
+            return;
+        };
+        assert!(project.set_opening_door_type(gate_id, DoorType::DoubleSwing).is_ok());
+        if let Some(g) = project.openings.iter().find(|o| o.id == gate_id) {
+            assert_eq!(g.effective_door_type(), DoorType::DoubleSwing);
+        }
+
+        // Exact boneca from start: 0.25 m on a 6.0 m wall with a 3.0 m gate -> center at 1.75 m.
+        assert!(project.set_opening_jamb_offset(gate_id, true, 0.25).is_ok());
+        if let Some(g) = project.openings.iter().find(|o| o.id == gate_id) {
+            assert!((g.t * 6.0 - 1.75).abs() < 1e-6);
+        }
+        // Out-of-bounds boneca (> 3.0 m) rejected.
+        assert!(project.set_opening_jamb_offset(gate_id, true, 3.5).is_err());
     }
 }

@@ -194,4 +194,60 @@ mod tests {
         assert_eq!(project.create_rooms_from_enclosed_walls(), 0);
         assert_eq!(project.rooms.len(), 2);
     }
+
+    #[test]
+    fn add_wall_connected_auto_splits_t_and_x_junctions_for_room_detection() {
+        let mut project = Project::default();
+        for (start, end) in [
+            (Point::new(0.0, 0.0), Point::new(8.0, 0.0)),
+            (Point::new(8.0, 0.0), Point::new(8.0, 6.0)),
+            (Point::new(8.0, 6.0), Point::new(0.0, 6.0)),
+            (Point::new(0.0, 6.0), Point::new(0.0, 0.0)),
+        ] {
+            assert!(project.add_wall_connected(start, end).is_some());
+        }
+        // Vertical partition (T-junctions at top & bottom) splits into 2 rooms automatically.
+        assert!(
+            project
+                .add_wall_connected(Point::new(4.0, 0.0), Point::new(4.0, 6.0))
+                .is_some()
+        );
+        assert_eq!(project.detect_enclosed_rooms().len(), 2);
+
+        // Horizontal partition (T-junctions at sides + X-crossing at center) splits into 4 rooms!
+        assert!(
+            project
+                .add_wall_connected(Point::new(0.0, 3.0), Point::new(8.0, 3.0))
+                .is_some()
+        );
+        let rooms = project.detect_enclosed_rooms();
+        assert_eq!(rooms.len(), 4);
+        assert!(rooms.iter().all(|room| (room.area - 12.0).abs() < 1e-6));
+    }
+
+    #[test]
+    fn resize_wall_length_preserves_opening_physical_offset_and_checks_shrink() {
+        let mut project = Project::default();
+        let Some(wall_id) = project.add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0)) else {
+            assert!(false, "wall should be added");
+            return;
+        };
+        // Place a 0.80 m door centered at 1.00 m from start (t = 0.25, left jamb at 0.60 m).
+        let Some(op_id) =
+            project.add_opening_sized(wall_id, crate::domain::model::OpeningKind::Door, 0.25, Some(0.80))
+        else {
+            assert!(false, "door should be added");
+            return;
+        };
+        assert!(project.resize_wall_length(wall_id, 5.0).is_ok());
+        if let Some(op) = project.openings.iter().find(|o| o.id == op_id) {
+            // Center must remain at 1.00 m from start -> t = 0.20 on a 5.0 m wall.
+            assert!((op.t * 5.0 - 1.0).abs() < 1e-4);
+        }
+        // Shrinking the wall below the 0.80 m door width must fail and roll back cleanly.
+        assert!(project.resize_wall_length(wall_id, 0.60).is_err());
+        if let Some(w) = project.walls.iter().find(|w| w.id == wall_id) {
+            assert!((w.length() - 5.0).abs() < 1e-4);
+        }
+    }
 }

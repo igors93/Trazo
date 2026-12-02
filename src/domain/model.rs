@@ -1701,6 +1701,81 @@ impl Project {
         Some(id)
     }
 
+    /// Adds a wall from `start` to `end` and automatically splits existing
+    /// straight walls at T-junctions and X-crossings (when safe with respect to
+    /// existing openings), so enclosed rooms and shared-wall topology update
+    /// seamlessly as the user sketches.
+    pub fn add_wall_connected(&mut self, start: Point, end: Point) -> Option<u64> {
+        let new_id = self.add_wall(start, end)?;
+
+        // 1. T-junctions: split any existing straight wall whose interior holds `start` or `end`.
+        let existing_ids: Vec<u64> = self
+            .walls
+            .iter()
+            .filter(|w| w.id != new_id && !w.is_arc())
+            .map(|w| w.id)
+            .collect();
+        for host_id in existing_ids {
+            for &tip in &[start, end] {
+                let Some(host) = self.walls.iter().find(|w| w.id == host_id) else {
+                    continue;
+                };
+                if host.start.near(tip, JOIN_TOLERANCE) || host.end.near(tip, JOIN_TOLERANCE) {
+                    continue;
+                }
+                let (proj, t) =
+                    super::geometry::nearest_point_on_segment(tip, host.start, host.end);
+                if t > 0.0 && t < 1.0 && proj.distance(tip) <= JOIN_TOLERANCE {
+                    let _ = self.split_wall_at(host_id, proj.rounded());
+                }
+            }
+        }
+
+        // 2. X-crossings: split both existing straight walls and the new wall at interior intersections.
+        let mut new_wall_cuts: Vec<Point> = Vec::new();
+        let candidate_ids: Vec<u64> = self
+            .walls
+            .iter()
+            .filter(|w| w.id != new_id && !w.is_arc())
+            .map(|w| w.id)
+            .collect();
+        for host_id in candidate_ids {
+            let Some(host) = self.walls.iter().find(|w| w.id == host_id) else {
+                continue;
+            };
+            let Some((ix, t, u)) =
+                super::geometry::line_intersection(start, end, host.start, host.end)
+            else {
+                continue;
+            };
+            if t <= 0.0 || t >= 1.0 || u <= 0.0 || u >= 1.0 {
+                continue;
+            }
+            if ix.near(start, 0.15)
+                || ix.near(end, 0.15)
+                || ix.near(host.start, 0.15)
+                || ix.near(host.end, 0.15)
+            {
+                continue;
+            }
+            let ix_r = ix.rounded();
+            if self.split_wall_at(host_id, ix_r).is_some() {
+                new_wall_cuts.push(ix_r);
+            }
+        }
+        if !new_wall_cuts.is_empty() {
+            new_wall_cuts.sort_by(|a, b| start.distance(*a).total_cmp(&start.distance(*b)));
+            let mut active_id = new_id;
+            for cut in new_wall_cuts {
+                if let Some(next_id) = self.split_wall_at(active_id, cut) {
+                    active_id = next_id;
+                }
+            }
+        }
+
+        Some(new_id)
+    }
+
     pub fn split_wall_at(&mut self, wall_id: u64, split_point: Point) -> Option<u64> {
         let wall_idx = self.walls.iter().position(|w| w.id == wall_id)?;
         // Arc walls (T-22) are not cut into straight pieces.
@@ -2448,6 +2523,7 @@ impl Project {
     }
 
     /// Makes a door swing towards the side of its wall where `point` is.
+    #[allow(dead_code)]
     pub fn swing_towards(&mut self, id: u64, point: Point) {
         let Some(wall_id) = self
             .openings
@@ -2612,6 +2688,59 @@ impl Project {
         true
     }
 
+    /// Moves opening `id` so its near jamb sits at `offset_m` from the wall's
+    /// start (`from_start == true`) or end (`from_start == false`), checking
+    /// wall limits and overlaps with sibling openings.
+    pub fn set_opening_jamb_offset(
+        &mut self,
+        id: u64,
+        from_start: bool,
+        offset_m: f64,
+    ) -> Result<(), String> {
+        if !offset_m.is_finite() || offset_m < 0.0 {
+            return Err("A distância da boneca não pode ser negativa.".to_owned());
+        }
+        let op_idx = self
+            .openings
+            .iter()
+            .position(|o| o.id == id)
+            .ok_or("Abertura não encontrada.")?;
+        let opening = self.openings[op_idx].clone();
+        let wall = self
+            .walls
+            .iter()
+            .find(|w| w.id == opening.wall_id)
+            .ok_or("Parede da abertura não encontrada.")?;
+        let wall_len = wall.length();
+        let half_w = opening.width() * 0.5;
+        let max_offset = wall_len - opening.width();
+        let tol = super::geometry::POINT_TOLERANCE;
+        if max_offset < -tol || offset_m > max_offset + tol {
+            return Err(format!(
+                "A distância máxima para esta parede é {}.",
+                super::geometry::format_meters(max_offset.max(0.0))
+            ));
+        }
+        let clamped_off = offset_m.clamp(0.0, max_offset.max(0.0));
+        let center_dist = if from_start {
+            clamped_off + half_w
+        } else {
+            wall_len - clamped_off - half_w
+        };
+        let new_t = (center_dist / wall_len.max(1e-6)).clamp(0.0, 1.0);
+        for other in &self.openings {
+            if other.wall_id == opening.wall_id && other.id != id {
+                let dist_along = (other.t - new_t).abs() * wall_len;
+                let min_dist = (opening.width() + other.width()) * 0.5 + 0.05;
+                if dist_along + tol < min_dist {
+                    return Err("A nova posição sobrepõe outra abertura nesta parede.".to_owned());
+                }
+            }
+        }
+        self.openings[op_idx].t = new_t;
+        Ok(())
+    }
+
     pub fn resize_wall_length(&mut self, id: u64, new_length: f64) -> Result<(), String> {
         if !new_length.is_finite() || new_length < 0.25 || new_length > 1000.0 {
             return Err("O comprimento deve estar entre 0,25 m e 1.000 m.".to_owned());
@@ -2636,25 +2765,70 @@ impl Project {
         let new_end = Point::new(
             old_start.x + dir.x * new_length,
             old_start.y + dir.y * new_length,
-        );
+        )
+        .rounded();
 
-        if !self.point_inside_buildable_limit(new_end)
-            || !self.point_inside_buildable_limit(old_start.lerp(new_end, 0.5))
-        {
-            return Err("O novo comprimento ultrapassa o limite de implantação.".to_owned());
-        }
+        let mut tx = self.clone();
+        let end_join_allowed = !tx.walls[wall_idx].join_disallowed(false);
+        let mut affected_walls = vec![id];
+        let mut resized_walls = vec![(id, old_length, false, true)];
 
-        self.walls[wall_idx].end = new_end;
-        for other in &mut self.walls {
-            if other.id != id {
-                if other.start.near(old_end, JOIN_TOLERANCE) {
+        tx.walls[wall_idx].end = new_end;
+        if end_join_allowed {
+            for other in &mut tx.walls {
+                if other.id == id {
+                    continue;
+                }
+                let start_joined =
+                    other.start.near(old_end, JOIN_TOLERANCE) && !other.join_disallowed(true);
+                let end_joined =
+                    other.end.near(old_end, JOIN_TOLERANCE) && !other.join_disallowed(false);
+                if !start_joined && !end_joined {
+                    continue;
+                }
+                let other_old_len = other.length();
+                if start_joined {
                     other.start = new_end;
                 }
-                if other.end.near(old_end, JOIN_TOLERANCE) {
+                if end_joined {
                     other.end = new_end;
+                }
+                if other.length() < 0.25 - super::geometry::POINT_TOLERANCE {
+                    return Err(
+                        "Alterar o comprimento reduziria uma parede ligada para menos de 0,25 m."
+                            .to_owned(),
+                    );
+                }
+                affected_walls.push(other.id);
+                if start_joined != end_joined {
+                    resized_walls.push((other.id, other_old_len, start_joined, end_joined));
                 }
             }
         }
+
+        for (wall_id, prev_len, start_moved, end_moved) in resized_walls {
+            let Some(wall) = tx.walls.iter().find(|w| w.id == wall_id) else {
+                continue;
+            };
+            let next_len = wall.length();
+            if next_len <= super::geometry::POINT_TOLERANCE {
+                continue;
+            }
+            for op in tx.openings.iter_mut().filter(|o| o.wall_id == wall_id) {
+                if !start_moved && end_moved {
+                    op.t = (op.t * prev_len) / next_len;
+                } else if start_moved && !end_moved {
+                    op.t = 1.0 - ((1.0 - op.t) * prev_len) / next_len;
+                }
+            }
+        }
+
+        tx.revalidate_openings_on_walls(&affected_walls)?;
+        tx.validate_affected_rooms(&affected_walls)?;
+        if !tx.content_inside_buildable_limit() {
+            return Err("O novo comprimento ultrapassa o limite de implantação.".to_owned());
+        }
+        *self = tx;
         Ok(())
     }
 
