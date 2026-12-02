@@ -1408,7 +1408,7 @@ pub fn png_preview_for_view(
         .map_err(|error| error.to_string())
 }
 
-fn write_single_svg_pdf(markup: &str, path: &Path) -> Result<(), String> {
+pub(crate) fn write_single_svg_pdf(markup: &str, path: &Path) -> Result<(), String> {
     let options = svg2pdf_options();
     let tree =
         svg2pdf::usvg::Tree::from_str(markup, &options).map_err(|error| error.to_string())?;

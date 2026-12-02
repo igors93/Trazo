@@ -9,7 +9,38 @@ use std::{
 
 use resvg::{tiny_skia, usvg};
 
-use crate::{domain::model::Project, io::export::sheet};
+use crate::{
+    domain::{discipline::Discipline, model::Project},
+    io::{
+        export::{self, ExportView, sheet},
+        print_tiling::{self, TilePlan, TileSettings},
+    },
+};
+
+/// Which sheet(s) should be previewed, printed or exported from the Print dialog.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum PrintTarget {
+    /// One or more architectural/engineering disciplines (e.g. only Electrical,
+    /// only Foundations, or a custom bundle).
+    Disciplines(Vec<Discipline>),
+    /// Specific sheets from `project.sheet_set.sheets` identified by their IDs.
+    SheetSet(Vec<u64>),
+}
+
+impl Default for PrintTarget {
+    fn default() -> Self {
+        Self::Disciplines(vec![Discipline::All])
+    }
+}
+
+/// Which storey(s) are included when printing by discipline.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum PrintFloorScope {
+    #[default]
+    Active,
+    Floor(u64),
+    AllFloors,
+}
 
 /// User-selected options for exact-scale printing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +52,12 @@ pub struct PrintOptions {
     pub printer: Option<String>,
     /// When true, show the operating system's native print dialog before printing.
     pub use_system_dialog: bool,
+    /// Selected discipline(s) or SheetSet items to print.
+    pub target: PrintTarget,
+    /// Floor selection when printing by discipline.
+    pub floor_scope: PrintFloorScope,
+    /// Optional 1:1 poster/puzzle tiling for printing large sheets on A4/A3 printers.
+    pub tiling: TileSettings,
 }
 
 impl Default for PrintOptions {
@@ -31,12 +68,36 @@ impl Default for PrintOptions {
             monochrome: false,
             printer: None,
             use_system_dialog: true,
+            target: PrintTarget::default(),
+            floor_scope: PrintFloorScope::Active,
+            tiling: TileSettings::default(),
         }
     }
 }
 
-/// Rasterized preview of the exact-scale technical sheet for display inside the
-/// Print dialog.
+/// One full-size technical sheet before optional A4/A3 poster tiling.
+#[derive(Clone, Debug)]
+pub struct SourceSheet {
+    pub title: String,
+    pub svg: String,
+    pub sheet_mm: (f64, f64),
+    pub paper_label: String,
+    pub scale_label: String,
+    pub mm_per_meter: f64,
+    pub fits: bool,
+}
+
+/// One physical page sent to the printer or PDF (either a full sheet or a 1:1 tile).
+#[derive(Clone, Debug)]
+pub struct PrintPage {
+    pub svg: String,
+    pub paper_mm: (f64, f64),
+    pub label: String,
+    pub tile_code: Option<String>,
+}
+
+/// Rasterized preview of a single sheet (legacy helper kept for compatibility).
+#[cfg_attr(not(test), allow(dead_code))]
 pub struct SheetPreview {
     pub width: usize,
     pub height: usize,
@@ -45,6 +106,27 @@ pub struct SheetPreview {
     pub scale_label: String,
     pub mm_per_meter: f64,
     pub fits: bool,
+}
+
+/// Rich preview for the interactive Print dialog supporting multi-sheet
+/// navigation, live A4/A3 tile grid overlay, and individual tile preview.
+pub struct PrintPreview {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+    pub sheet_title: String,
+    pub sheet_index: usize,
+    pub sheet_count: usize,
+    pub sheet_mm: (f64, f64),
+    pub paper_label: String,
+    pub scale_label: String,
+    pub mm_per_meter: f64,
+    pub fits: bool,
+    pub tile_plan: Option<TilePlan>,
+    pub tile_page_count: usize,
+    pub tile_index: Option<usize>,
+    pub tile_label: Option<String>,
+    pub total_job_pages: usize,
 }
 
 /// Converts physical sheet dimensions in millimetres to hundredths of an inch,
@@ -119,8 +201,177 @@ fn rasterize_svg(markup: &str, width: u32, height: u32) -> Result<tiny_skia::Pix
     Ok(pixmap)
 }
 
-/// Renders an RGBA preview of the project's scaled sheet, ready to upload as an
-/// `egui` texture.
+fn sheet_fits_on_layout(project: &Project, layout: &crate::domain::sheet::SheetLayout) -> bool {
+    if let Some((min, max)) = project.bounds() {
+        let (_, _, pw, ph) = layout.printable_rect_mm();
+        let plan_w = (max.x - min.x).max(0.5);
+        let plan_h = (max.y - min.y).max(0.5);
+        layout.scale.fits(plan_w, plan_h, pw, (ph - 16.0).max(20.0))
+    } else {
+        true
+    }
+}
+
+/// Builds every full-size technical sheet selected by `options` (before optional
+/// A4/A3 poster tiling).
+pub fn build_source_sheets(project: &Project, options: &PrintOptions) -> Vec<SourceSheet> {
+    let themed = themed_project_for_print(project, options.monochrome);
+    match &options.target {
+        PrintTarget::SheetSet(ids) => {
+            let mut out = Vec::new();
+            for item in &themed.sheet_set.sheets {
+                if !ids.contains(&item.id) {
+                    continue;
+                }
+                let svg = sheet::scaled_sheet_item_svg(&themed, item);
+                let title = if item.title.trim().is_empty() {
+                    format!("{} · {}", item.code, item.content.label())
+                } else {
+                    format!("{} · {}", item.code, item.title.trim())
+                };
+                out.push(SourceSheet {
+                    title,
+                    svg,
+                    sheet_mm: item.layout.sheet_mm(),
+                    paper_label: item.layout.size.short_name().to_owned(),
+                    scale_label: item.layout.scale.label(),
+                    mm_per_meter: item.layout.scale.mm_per_meter(),
+                    fits: sheet_fits_on_layout(&themed, &item.layout),
+                });
+            }
+            out
+        }
+        PrintTarget::Disciplines(disciplines) => {
+            if disciplines.is_empty() {
+                return Vec::new();
+            }
+            let floors: Vec<(Option<u64>, Option<String>)> = match options.floor_scope {
+                PrintFloorScope::Active => vec![(
+                    themed.floors.active_floor_id,
+                    themed.active_floor().map(|f| f.name.clone()),
+                )],
+                PrintFloorScope::Floor(id) => {
+                    if let Some(lvl) = themed.floors.levels.iter().find(|f| f.id == id) {
+                        vec![(Some(lvl.id), Some(lvl.name.clone()))]
+                    } else {
+                        vec![(
+                            themed.floors.active_floor_id,
+                            themed.active_floor().map(|f| f.name.clone()),
+                        )]
+                    }
+                }
+                PrintFloorScope::AllFloors => {
+                    if themed.floors.levels.is_empty() {
+                        vec![(None, None)]
+                    } else {
+                        let mut levels: Vec<_> = themed.floors.levels.iter().collect();
+                        levels.sort_by(|a, b| a.elevation_m.total_cmp(&b.elevation_m));
+                        levels
+                            .into_iter()
+                            .map(|lvl| (Some(lvl.id), Some(lvl.name.clone())))
+                            .collect()
+                    }
+                }
+            };
+            let multi_floor = floors.len() > 1;
+            let total = floors.len() * disciplines.len();
+            let mut out = Vec::with_capacity(total);
+            let mut idx = 0usize;
+            for (floor_id, floor_name) in &floors {
+                let on_floor = export::project_on_floor(&themed, *floor_id);
+                let fits = sheet_fits_on_layout(&on_floor, &themed.sheet);
+                for &disc in disciplines {
+                    idx += 1;
+                    let mut view = ExportView::for_discipline(&themed, disc);
+                    view.floor_id = *floor_id;
+                    let number = (total > 1).then_some((idx, total));
+                    let svg = sheet::scaled_sheet_svg_for_view(&themed, &view, number);
+                    let title = match floor_name {
+                        Some(name) if multi_floor => format!("{} ({name})", disc.label()),
+                        _ => disc.label().to_owned(),
+                    };
+                    out.push(SourceSheet {
+                        title,
+                        svg,
+                        sheet_mm: themed.sheet.sheet_mm(),
+                        paper_label: themed.sheet.size.short_name().to_owned(),
+                        scale_label: themed.sheet.scale.label(),
+                        mm_per_meter: themed.sheet.scale.mm_per_meter(),
+                        fits,
+                    });
+                }
+            }
+            out
+        }
+    }
+}
+
+/// Builds every physical page to send to the printer or PDF, applying 1:1
+/// A4/A3 poster tiling when enabled in `options.tiling`.
+pub fn build_print_pages(
+    project: &Project,
+    options: &PrintOptions,
+) -> Result<Vec<PrintPage>, String> {
+    let sources = build_source_sheets(project, options);
+    if sources.is_empty() {
+        return Err("Selecione ao menos uma prancha ou disciplina para imprimir.".to_owned());
+    }
+    let mut pages = Vec::new();
+    for src in sources {
+        if options.tiling.enabled {
+            for tiled in print_tiling::tile_sheet_svg(
+                &src.svg,
+                src.sheet_mm,
+                &src.title,
+                &src.scale_label,
+                &src.paper_label,
+                options.tiling,
+            ) {
+                pages.push(PrintPage {
+                    svg: tiled.svg,
+                    paper_mm: tiled.paper_mm,
+                    label: tiled.label,
+                    tile_code: tiled.code,
+                });
+            }
+        } else {
+            pages.push(PrintPage {
+                svg: src.svg,
+                paper_mm: src.sheet_mm,
+                label: src.title,
+                tile_code: None,
+            });
+        }
+    }
+    Ok(pages)
+}
+
+fn write_print_pages_pdf(pages: &[PrintPage], path: &Path) -> Result<usize, String> {
+    if let [single] = pages {
+        export::write_single_svg_pdf(&single.svg, path)?;
+        Ok(1)
+    } else {
+        let svgs: Vec<String> = pages.iter().map(|p| p.svg.clone()).collect();
+        let bytes = crate::io::report::pages_to_pdf(&svgs)?;
+        fs::write(path, bytes).map_err(|error| error.to_string())?;
+        Ok(pages.len())
+    }
+}
+
+/// Exports the exact print job (selected disciplines/sheets, monochrome option,
+/// and 1:1 A4/A3 poster tiling if enabled) into a vector PDF at `path`.
+pub fn export_print_pdf(
+    project: &Project,
+    options: &PrintOptions,
+    path: &Path,
+) -> Result<usize, String> {
+    project.sheet.validate()?;
+    let pages = build_print_pages(project, options)?;
+    write_print_pages_pdf(&pages, path)
+}
+
+/// Renders an RGBA preview of the project's scaled sheet (single-sheet legacy helper).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn render_sheet_preview(
     project: &Project,
     monochrome: bool,
@@ -130,31 +381,8 @@ pub fn render_sheet_preview(
     let (sheet_w, sheet_h) = themed.sheet.sheet_mm();
     let markup = sheet::scaled_sheet_svg(&themed);
     let (w, h) = sheet_pixels_at_dpi(sheet_w, sheet_h, 150, max_side.max(64));
-    let pixmap = rasterize_svg(&markup, w, h)?;
-
-    // Convert premultiplied RGBA from tiny-skia to straight RGBA for egui.
-    let mut rgba = pixmap.data().to_vec();
-    for px in rgba.as_chunks_mut::<4>().0 {
-        let a = px[3];
-        if a > 0 && a < 255 {
-            let af = f32::from(a) / 255.0;
-            px[0] = ((f32::from(px[0]) / af).min(255.0)) as u8;
-            px[1] = ((f32::from(px[1]) / af).min(255.0)) as u8;
-            px[2] = ((f32::from(px[2]) / af).min(255.0)) as u8;
-        }
-    }
-
-    let fits = if let Some((min, max)) = themed.bounds() {
-        let (_, _, pw, ph) = themed.sheet.printable_rect_mm();
-        let plan_w = (max.x - min.x).max(0.5);
-        let plan_h = (max.y - min.y).max(0.5);
-        themed
-            .sheet
-            .scale
-            .fits(plan_w, plan_h, pw, (ph - 16.0).max(20.0))
-    } else {
-        true
-    };
+    let rgba = svg_to_rgba(&markup, w, h)?;
+    let fits = sheet_fits_on_layout(&themed, &themed.sheet);
 
     Ok(SheetPreview {
         width: w as usize,
@@ -167,8 +395,142 @@ pub fn render_sheet_preview(
     })
 }
 
+/// Renders a live preview for the Print dialog: either the selected full sheet
+/// (returning its `TilePlan` so the UI can draw the live A4/A3 cut grid overlay)
+/// or an individual tiled A4/A3 page (`tile_index = Some(i)`).
+pub fn render_print_preview(
+    project: &Project,
+    options: &PrintOptions,
+    sheet_index: usize,
+    tile_index: Option<usize>,
+    max_side: u32,
+) -> Result<PrintPreview, String> {
+    let sources = build_source_sheets(project, options);
+    if sources.is_empty() {
+        return Err("Selecione ao menos uma prancha ou disciplina para visualizar.".to_owned());
+    }
+    let sheet_count = sources.len();
+    let sheet_index = sheet_index.min(sheet_count - 1);
+    let total_job_pages: usize = sources
+        .iter()
+        .map(|s| {
+            if options.tiling.enabled {
+                TilePlan::compute(s.sheet_mm, options.tiling)
+                    .total_pages(options.tiling.include_assembly_map)
+            } else {
+                1
+            }
+        })
+        .sum();
+    let src = &sources[sheet_index];
+    let tile_plan = options
+        .tiling
+        .enabled
+        .then(|| TilePlan::compute(src.sheet_mm, options.tiling));
+    let tile_page_count = tile_plan
+        .as_ref()
+        .map_or(1, |p| p.total_pages(options.tiling.include_assembly_map));
+
+    let (markup, render_mm, resolved_tile_index, tile_label) = match (&tile_plan, tile_index) {
+        (Some(plan), Some(t_idx)) if plan.needs_tiling() => {
+            let pages = print_tiling::tile_sheet_svg(
+                &src.svg,
+                src.sheet_mm,
+                &src.title,
+                &src.scale_label,
+                &src.paper_label,
+                options.tiling,
+            );
+            let idx = t_idx.min(pages.len().saturating_sub(1));
+            let page = &pages[idx];
+            (
+                page.svg.clone(),
+                page.paper_mm,
+                Some(idx),
+                Some(page.label.clone()),
+            )
+        }
+        _ => (src.svg.clone(), src.sheet_mm, None, None),
+    };
+
+    let (w, h) = sheet_pixels_at_dpi(render_mm.0, render_mm.1, 150, max_side.max(64));
+    let rgba = svg_to_rgba(&markup, w, h)?;
+
+    Ok(PrintPreview {
+        width: w as usize,
+        height: h as usize,
+        rgba,
+        sheet_title: src.title.clone(),
+        sheet_index,
+        sheet_count,
+        sheet_mm: src.sheet_mm,
+        paper_label: src.paper_label.clone(),
+        scale_label: src.scale_label.clone(),
+        mm_per_meter: src.mm_per_meter,
+        fits: src.fits,
+        tile_plan,
+        tile_page_count,
+        tile_index: resolved_tile_index,
+        tile_label,
+        total_job_pages,
+    })
+}
+
+/// Prepared temporary files for one print job (one or many physical pages).
+struct PreparedPrintJob {
+    pdf_path: PathBuf,
+    manifest_path: PathBuf,
+    png_paths: Vec<PathBuf>,
+    page_count: usize,
+}
+
+fn prepare_print_job(
+    project: &Project,
+    options: &PrintOptions,
+) -> Result<PreparedPrintJob, String> {
+    let pages = build_print_pages(project, options)?;
+    let dir = std::env::temp_dir().join("trazo-print");
+    fs::create_dir_all(&dir).map_err(|error| {
+        format!("Não foi possível criar pasta temporária de impressão: {error}")
+    })?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let pdf_path = dir.join(format!("prancha-{stamp}.pdf"));
+    let manifest_path = dir.join(format!("prancha-{stamp}.tsv"));
+
+    write_print_pages_pdf(&pages, &pdf_path)?;
+
+    let mut png_paths = Vec::with_capacity(pages.len());
+    let mut manifest = String::new();
+    for (idx, page) in pages.iter().enumerate() {
+        let png_path = dir.join(format!("prancha-{stamp}-p{:03}.png", idx + 1));
+        let (w, h) = sheet_pixels_at_dpi(page.paper_mm.0, page.paper_mm.1, options.dpi, 7200);
+        let pixmap = rasterize_svg(&page.svg, w, h)?;
+        pixmap
+            .save_png(&png_path)
+            .map_err(|error| format!("Não foi possível gerar a imagem de impressão: {error}"))?;
+        let (w_hi, h_hi) = sheet_hundredths_of_inch(page.paper_mm.0, page.paper_mm.1);
+        let landscape = page.paper_mm.0 > page.paper_mm.1;
+        let path_str = png_path.to_string_lossy().replace(['\t', '\r', '\n'], " ");
+        manifest.push_str(&format!("{w_hi}\t{h_hi}\t{landscape}\t{path_str}\n"));
+        png_paths.push(png_path);
+    }
+    fs::write(&manifest_path, manifest)
+        .map_err(|error| format!("Não foi possível criar manifesto de impressão: {error}"))?;
+
+    Ok(PreparedPrintJob {
+        pdf_path,
+        manifest_path,
+        png_paths,
+        page_count: pages.len(),
+    })
+}
+
 /// Writes an exact-scale PNG (at `dpi`) and an exact-scale PDF for printing
-/// into a temporary job folder.
+/// into a temporary job folder (single-sheet helper preserved for compatibility).
+#[allow(dead_code)]
 pub fn prepare_print_files(
     project: &Project,
     options: &PrintOptions,
@@ -286,8 +648,8 @@ pub fn windows_print_script(
     )
 }
 
-#[cfg(target_os = "windows")]
-fn windows_print_script_from_env(sheet_mm: (f64, f64), options: &PrintOptions) -> String {
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn windows_multipage_print_script_from_env(options: &PrintOptions) -> String {
     let printer_line = if options
         .printer
         .as_deref()
@@ -298,12 +660,89 @@ fn windows_print_script_from_env(sheet_mm: (f64, f64), options: &PrintOptions) -
     } else {
         ""
     };
-    build_windows_print_script(
-        sheet_mm,
-        options,
-        "$env:TRAZO_PRINT_IMAGE",
-        "$env:TRAZO_PRINT_DOC_NAME",
-        printer_line,
+    let copies = options.copies.clamp(1, 99);
+    let dispatch = if options.use_system_dialog {
+        "$dlg = New-Object System.Windows.Forms.PrintDialog\n\
+         $dlg.Document = $doc\n\
+         $dlg.UseEXDialog = $true\n\
+         $dlg.AllowSomePages = $true\n\
+         $dlg.PrinterSettings.MinimumPage = 1\n\
+         $dlg.PrinterSettings.MaximumPage = $script:pages.Count\n\
+         $dlg.PrinterSettings.FromPage = 1\n\
+         $dlg.PrinterSettings.ToPage = $script:pages.Count\n\
+         if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {\n\
+             if ($doc.PrinterSettings.PrintRange -eq [System.Drawing.Printing.PrintRange]::SomePages) {\n\
+                 $script:pageIndex = [Math]::Max(0, $doc.PrinterSettings.FromPage - 1)\n\
+                 $script:endIndex = [Math]::Min($script:pages.Count - 1, $doc.PrinterSettings.ToPage - 1)\n\
+             }\n\
+             $doc.Print()\n\
+             Write-Output 'PRINTED'\n\
+         } else {\n\
+             Write-Output 'CANCELLED'\n\
+         }\n"
+    } else {
+        "$doc.Print()\nWrite-Output 'PRINTED'\n"
+    };
+
+    format!(
+        "Add-Type -AssemblyName System.Drawing\n\
+         Add-Type -AssemblyName System.Windows.Forms\n\
+         $lines = [System.IO.File]::ReadAllLines($env:TRAZO_PRINT_MANIFEST, [System.Text.Encoding]::UTF8)\n\
+         $script:pages = @()\n\
+         foreach ($line in $lines) {{\n\
+             if ([string]::IsNullOrWhiteSpace($line)) {{ continue }}\n\
+             $parts = $line.Split([char]9)\n\
+             if ($parts.Length -ge 4) {{\n\
+                 $script:pages += [PSCustomObject]@{{\n\
+                     W = [int]$parts[0]\n\
+                     H = [int]$parts[1]\n\
+                     Landscape = ($parts[2] -eq 'true')\n\
+                     Path = $parts[3]\n\
+                 }}\n\
+             }}\n\
+         }}\n\
+         if ($script:pages.Count -eq 0) {{ throw 'Nenhuma pagina para imprimir.' }}\n\
+         $doc = New-Object System.Drawing.Printing.PrintDocument\n\
+         $doc.DocumentName = $env:TRAZO_PRINT_DOC_NAME\n\
+         $doc.OriginAtMargins = $false\n\
+         $doc.PrinterSettings.Copies = {copies}\n\
+         {printer_line}\
+         $first = $script:pages[0]\n\
+         $firstPaperW = if ($first.Landscape) {{ $first.H }} else {{ $first.W }}\n\
+         $firstPaperH = if ($first.Landscape) {{ $first.W }} else {{ $first.H }}\n\
+         $doc.DefaultPageSettings.Landscape = $first.Landscape\n\
+         $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)\n\
+         $doc.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize('Trazo', $firstPaperW, $firstPaperH)\n\
+         $script:pageIndex = 0\n\
+         $script:endIndex = $script:pages.Count - 1\n\
+         $doc.add_QueryPageSettings({{\n\
+             param($sender, $e)\n\
+             $p = $script:pages[$script:pageIndex]\n\
+             $pw = if ($p.Landscape) {{ $p.H }} else {{ $p.W }}\n\
+             $ph = if ($p.Landscape) {{ $p.W }} else {{ $p.H }}\n\
+             $e.PageSettings.Landscape = $p.Landscape\n\
+             $e.PageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)\n\
+             $e.PageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize('Trazo', $pw, $ph)\n\
+         }})\n\
+         $doc.add_PrintPage({{\n\
+             param($sender, $e)\n\
+             $p = $script:pages[$script:pageIndex]\n\
+             $img = [System.Drawing.Image]::FromFile($p.Path)\n\
+             try {{\n\
+                 $e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic\n\
+                 $rect = New-Object System.Drawing.RectangleF(0, 0, $p.W, $p.H)\n\
+                 $e.Graphics.DrawImage($img, $rect)\n\
+             }} finally {{\n\
+                 $img.Dispose()\n\
+             }}\n\
+             $script:pageIndex++\n\
+             $e.HasMorePages = ($script:pageIndex -le $script:endIndex)\n\
+         }})\n\
+         try {{\n\
+             {dispatch}\
+         }} finally {{\n\
+             $doc.Dispose()\n\
+         }}\n"
     )
 }
 
@@ -386,21 +825,31 @@ pub fn unix_lp_args(pdf_path: &Path, options: &PrintOptions) -> Vec<String> {
     args
 }
 
-/// Sends the exact-scale sheet to the OS print dialog (or directly to the
-/// selected printer). Intended to be called from a background thread so the
-/// editor stays responsive while the system print dialog is open.
+/// Sends the exact-scale sheet(s) (including multi-discipline bundles and 1:1
+/// A4/A3 poster tiles) to the OS print dialog or directly to the selected
+/// printer. Intended to run on a background thread so the UI stays responsive.
 pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<String, String> {
-    let (png_path, pdf_path, sheet_mm) = prepare_print_files(project, options)?;
+    let job = prepare_print_job(project, options)?;
     let doc_name = if project.name.trim().is_empty() {
-        "Trazo - Planta baixa".to_owned()
+        "Trazo - Pranchas em escala".to_owned()
     } else {
         format!("Trazo - {}", project.name.trim())
+    };
+    let summary_pages = if job.page_count == 1 {
+        "1 folha".to_owned()
+    } else {
+        format!("{} folhas", job.page_count)
+    };
+    let tiling_note = if options.tiling.enabled && job.page_count > 1 {
+        format!(" em mosaico {}", options.tiling.paper.short_name())
+    } else {
+        String::new()
     };
 
     #[cfg(target_os = "windows")]
     {
-        let script = windows_print_script_from_env(sheet_mm, options);
-        let script_path = png_path.with_extension("ps1");
+        let script = windows_multipage_print_script_from_env(options);
+        let script_path = job.manifest_path.with_extension("ps1");
         // Prefix UTF-8 BOM so Windows PowerShell 5.1 decodes the script as UTF-8,
         // and pass dynamic paths/names via environment variables so untrusted
         // strings can never break out of PowerShell quoting.
@@ -415,7 +864,7 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
             "-File",
             &script_path.to_string_lossy(),
         ])
-        .env("TRAZO_PRINT_IMAGE", &png_path)
+        .env("TRAZO_PRINT_MANIFEST", &job.manifest_path)
         .env("TRAZO_PRINT_DOC_NAME", &doc_name);
         if let Some(printer) = options.printer.as_deref().map(str::trim)
             && !printer.is_empty()
@@ -426,8 +875,11 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
             .output()
             .map_err(|error| format!("Não foi possível abrir o diálogo de impressão: {error}"))?;
         let _ = fs::remove_file(&script_path);
-        let _ = fs::remove_file(&png_path);
-        let _ = fs::remove_file(&pdf_path);
+        let _ = fs::remove_file(&job.manifest_path);
+        for png in &job.png_paths {
+            let _ = fs::remove_file(png);
+        }
+        let _ = fs::remove_file(&job.pdf_path);
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
             return Err(if stderr.is_empty() {
@@ -441,7 +893,7 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
             Ok("Impressão cancelada.".to_owned())
         } else {
             Ok(format!(
-                "Prancha enviada para impressão em escala exata ({}).",
+                "Impressão enviada ({summary_pages}{tiling_note}) em escala exata ({}).",
                 project.sheet.scale.label()
             ))
         }
@@ -449,7 +901,11 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
 
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (png_path, sheet_mm, doc_name);
+        let _ = doc_name;
+        let _ = fs::remove_file(&job.manifest_path);
+        for png in &job.png_paths {
+            let _ = fs::remove_file(png);
+        }
         if options.use_system_dialog {
             let opener = if cfg!(target_os = "macos") {
                 "open"
@@ -457,17 +913,17 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
                 "xdg-open"
             };
             Command::new(opener)
-                .arg(&pdf_path)
+                .arg(&job.pdf_path)
                 .spawn()
                 .map_err(|error| {
                     format!("Não foi possível abrir o visualizador de impressão: {error}")
                 })?;
             Ok(format!(
-                "Prancha aberta em escala exata ({}) para impressão no sistema.",
+                "Prancha aberta ({summary_pages}{tiling_note}) em escala exata ({}) para impressão no sistema.",
                 project.sheet.scale.label()
             ))
         } else {
-            let args = unix_lp_args(&pdf_path, options);
+            let args = unix_lp_args(&job.pdf_path, options);
             let output = Command::new("lp")
                 .args(&args)
                 .output()
@@ -477,7 +933,7 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
                 return Err(format!("Erro ao imprimir: {stderr}"));
             }
             Ok(format!(
-                "Prancha enviada para impressão em escala exata ({}).",
+                "Impressão enviada ({summary_pages}{tiling_note}) em escala exata ({}).",
                 project.sheet.scale.label()
             ))
         }
@@ -538,6 +994,7 @@ mod tests {
             monochrome: true,
             printer: Some("HP DesignJet".to_owned()),
             use_system_dialog: true,
+            ..Default::default()
         };
         let script = windows_print_script(
             Path::new(r"C:\Temp\prancha.png"),
@@ -564,5 +1021,112 @@ mod tests {
             "Casa d’Água; ‘test’\nline2",
         );
         assert!(tricky.contains("Casa d’’Água; ‘‘test’’ line2"));
+
+        let multi = windows_multipage_print_script_from_env(&opts);
+        assert!(multi.contains("TRAZO_PRINT_MANIFEST"));
+        assert!(multi.contains("add_QueryPageSettings"));
+        assert!(multi.contains("AllowSomePages = $true"));
+        assert!(multi.contains("HasMorePages"));
+        assert!(multi.contains("SomePages"));
+    }
+
+    #[test]
+    fn print_pipeline_supports_single_or_multiple_disciplines_sheet_set_and_a4_tiling() {
+        use crate::domain::sheet_set::SheetContent;
+        use crate::io::print_tiling::{TileOrientation, TilePaper};
+
+        let mut project = Project::default();
+        project.name = "Residência Teste".to_owned();
+        project.sheet = SheetLayout::standard(PaperSize::A2, Orientation::Portrait);
+        project.sheet.scale = DrawingScale::S1_100;
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(6.0, 8.0), "Sala")
+            .unwrap();
+        project.generate_structure();
+        project.generate_electrical_points();
+
+        // 1. Only Electrical discipline sheet.
+        let elec_opts = PrintOptions {
+            target: PrintTarget::Disciplines(vec![Discipline::Electrical]),
+            ..Default::default()
+        };
+        let elec_pages = build_print_pages(&project, &elec_opts).unwrap();
+        assert_eq!(elec_pages.len(), 1);
+        assert!(elec_pages[0].svg.contains("Elétrica") || elec_pages[0].svg.contains("Elétrico"));
+        assert!(elec_pages[0].svg.contains("data-contrast-veil=\"true\""));
+
+        // 2. Electrical + Foundations bundle paginates 01/02 and 02/02.
+        let bundle_opts = PrintOptions {
+            target: PrintTarget::Disciplines(vec![Discipline::Electrical, Discipline::Foundations]),
+            ..Default::default()
+        };
+        let bundle_pages = build_print_pages(&project, &bundle_opts).unwrap();
+        assert_eq!(bundle_pages.len(), 2);
+        assert!(bundle_pages[0].svg.contains("01/02"));
+        assert!(bundle_pages[1].svg.contains("02/02"));
+        assert!(bundle_pages[1].svg.contains("Planta de Fundações"));
+
+        // 3. Foundations A2 Portrait tiled onto A4 sheets with assembly map.
+        let tiled_opts = PrintOptions {
+            target: PrintTarget::Disciplines(vec![Discipline::Foundations]),
+            tiling: TileSettings {
+                enabled: true,
+                paper: TilePaper::A4,
+                orientation: TileOrientation::Auto,
+                margin_mm: 10,
+                overlap_mm: 10,
+                cut_marks: true,
+                show_minimap: true,
+                include_assembly_map: true,
+            },
+            ..Default::default()
+        };
+        let tiled_pages = build_print_pages(&project, &tiled_opts).unwrap();
+        // 1 assembly map + 8 A4 tiles = 9 pages.
+        assert_eq!(tiled_pages.len(), 9);
+
+        let full_prev = render_print_preview(&project, &tiled_opts, 0, None, 320).unwrap();
+        assert!(
+            full_prev
+                .tile_plan
+                .as_ref()
+                .is_some_and(TilePlan::needs_tiling)
+        );
+        assert_eq!(full_prev.total_job_pages, 9);
+        assert!(full_prev.tile_index.is_none());
+
+        let tile_prev = render_print_preview(&project, &tiled_opts, 0, Some(1), 320).unwrap();
+        assert_eq!(tile_prev.tile_index, Some(1));
+        assert!(tile_prev.tile_label.as_deref().unwrap().contains("A1"));
+
+        // Export tiled PDF and confirm multi-page PDF output.
+        let pdf_path = std::env::temp_dir().join(format!(
+            "trazo-tiled-foundations-{}.pdf",
+            std::process::id()
+        ));
+        let exported_pages = export_print_pdf(&project, &tiled_opts, &pdf_path).unwrap();
+        assert_eq!(exported_pages, 9);
+        let bytes = fs::read(&pdf_path).unwrap();
+        let _ = fs::remove_file(&pdf_path);
+        assert!(bytes.starts_with(b"%PDF"));
+        assert!(String::from_utf8_lossy(&bytes).contains("/Count 9"));
+
+        // 4. SheetSet target prints only the selected sheet item(s).
+        let sec_id = project.add_default_section(true).unwrap();
+        let base = project.sheet.clone();
+        let _s1 = project
+            .sheet_set
+            .add_sheet("Planta", SheetContent::FloorPlan, &base);
+        let s2 =
+            project
+                .sheet_set
+                .add_sheet("Corte AA", SheetContent::Section { id: sec_id }, &base);
+        let set_opts = PrintOptions {
+            target: PrintTarget::SheetSet(vec![s2]),
+            ..Default::default()
+        };
+        let set_pages = build_print_pages(&project, &set_opts).unwrap();
+        assert_eq!(set_pages.len(), 1);
+        assert!(set_pages[0].svg.contains("data-conteudo=\"corte\""));
     }
 }
