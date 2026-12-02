@@ -618,3 +618,141 @@ pub(super) fn outline_opening(
         3.0,
     ));
 }
+
+/// Paints a live architectural ghost of an opening being placed on `wall`,
+/// together with left/right *boneca* distance badges to the wall ends.
+pub fn paint_opening_ghost(
+    painter: &Painter,
+    view: ViewTransform,
+    wall: &Wall,
+    opening: &crate::domain::model::Opening,
+    valid: bool,
+) {
+    let a = view.to_screen(wall.start);
+    let b = view.to_screen(wall.end);
+    let screen_length = a.distance(b);
+    if screen_length < 4.0 {
+        return;
+    }
+    let direction = (b - a) / screen_length;
+    let normal = egui::vec2(-direction.y, direction.x);
+    let wall_width = wall_screen_width(view.scale, wall.thickness());
+    let half_wall = wall_width * 0.5;
+    let half = view.pixels(opening.width()) * 0.5;
+    let center = opening.t as f32 * screen_length;
+    let start = a + direction * (center - half);
+    let end = a + direction * (center + half);
+    let color = if valid { theme::ACCENT } else { theme::DANGER };
+    let soft = color.gamma_multiply(0.16);
+
+    // Translucent cutout box across the wall thickness.
+    painter.add(Shape::convex_polygon(
+        vec![
+            start - normal * half_wall,
+            end - normal * half_wall,
+            end + normal * half_wall,
+            start + normal * half_wall,
+        ],
+        if valid { theme::CANVAS } else { soft },
+        Stroke::NONE,
+    ));
+    let jamb_stroke = Stroke::new(1.6, color);
+    for pt in [start, end] {
+        painter.line_segment([pt - normal * half_wall, pt + normal * half_wall], jamb_stroke);
+    }
+
+    let side = if opening.flip_side { -normal } else { normal };
+    let (hinge, along) = if opening.flip_hinge {
+        (end, -direction)
+    } else {
+        (start, direction)
+    };
+    match opening.kind {
+        OpeningKind::Door | OpeningKind::Gate => {
+            use crate::domain::openings::DoorType;
+            let leaf = half * 2.0;
+            match opening.effective_door_type() {
+                DoorType::DoubleSwing => {
+                    for (h, dir_h) in [(start, direction), (end, -direction)] {
+                        painter.line_segment([h, h + side * half], Stroke::new(2.0, color));
+                        let arc: Vec<Pos2> = (0..=14)
+                            .map(|step| {
+                                let theta = std::f32::consts::FRAC_PI_2 * step as f32 / 14.0;
+                                h + dir_h * (theta.sin() * half) + side * (theta.cos() * half)
+                            })
+                            .collect();
+                        painter.extend(Shape::dashed_line(&arc, Stroke::new(1.1, color), 4.0, 3.0));
+                    }
+                }
+                DoorType::Sliding | DoorType::PocketSliding => {
+                    let track_off = side * (half_wall + 3.5);
+                    painter.line_segment([start + track_off, end + track_off], Stroke::new(2.0, color));
+                    painter.line_segment([start, end], Stroke::new(1.0, color.gamma_multiply(0.7)));
+                }
+                _ => {
+                    painter.line_segment([hinge, hinge + side * leaf], Stroke::new(2.0, color));
+                    let arc: Vec<Pos2> = (0..=18)
+                        .map(|step| {
+                            let theta = std::f32::consts::FRAC_PI_2 * step as f32 / 18.0;
+                            hinge + along * (theta.sin() * leaf) + side * (theta.cos() * leaf)
+                        })
+                        .collect();
+                    painter.extend(Shape::dashed_line(&arc, Stroke::new(1.1, color), 4.0, 3.0));
+                }
+            }
+        }
+        OpeningKind::SaloonDoor => {
+            for sign in [1.0_f32, -1.0_f32] {
+                let s = normal * sign;
+                for (h, dir_h) in [(start, direction), (end, -direction)] {
+                    painter.line_segment([h, h + s * half], Stroke::new(1.5, color));
+                    let arc: Vec<Pos2> = (0..=10)
+                        .map(|step| {
+                            let theta = std::f32::consts::FRAC_PI_2 * step as f32 / 10.0;
+                            h + dir_h * (theta.sin() * half) + s * (theta.cos() * half)
+                        })
+                        .collect();
+                    painter.extend(Shape::dashed_line(&arc, Stroke::new(1.0, color), 3.0, 2.5));
+                }
+            }
+        }
+        OpeningKind::Window => {
+            let pane_off = normal * (half_wall * 0.35);
+            painter.line_segment([start + pane_off, end + pane_off], Stroke::new(1.3, color));
+            painter.line_segment([start - pane_off, end - pane_off], Stroke::new(1.3, color));
+        }
+        OpeningKind::Gap => {
+            painter.extend(Shape::dashed_line(&[start, end], Stroke::new(1.3, color), 4.0, 3.0));
+        }
+    }
+
+    // Live left and right corner clearances (bonecas) on the clear side of the wall.
+    let wall_len = wall.length();
+    let left_m = (opening.t * wall_len - opening.width() * 0.5).max(0.0);
+    let right_m = (wall_len - (opening.t * wall_len + opening.width() * 0.5)).max(0.0);
+    let dim_side = if opening.kind.is_door() { -side } else { normal };
+    let dim_off = dim_side * (half_wall + 18.0);
+    let dim_stroke = Stroke::new(1.0, color.gamma_multiply(0.8));
+    let paint_boneca = |p_from: Pos2, p_to: Pos2, dist_m: f64| {
+        if p_from.distance(p_to) < 22.0 {
+            return;
+        }
+        let d1 = p_from + dim_off;
+        let d2 = p_to + dim_off;
+        painter.line_segment([d1, d2], dim_stroke);
+        let text = crate::domain::geometry::format_meters(dist_m);
+        let galley = painter.layout_no_wrap(text, theme::strong(10.5), color);
+        let mid = d1.lerp(d2, 0.5);
+        let pill = egui::Rect::from_center_size(mid, galley.size() + egui::vec2(10.0, 4.0));
+        painter.rect(
+            pill,
+            3.0,
+            Color32::from_rgba_unmultiplied(255, 255, 255, 238),
+            Stroke::new(1.0, color.gamma_multiply(0.6)),
+            egui::StrokeKind::Inside,
+        );
+        painter.galley(pill.center() - galley.size() * 0.5, galley, color);
+    };
+    paint_boneca(a, start, left_m);
+    paint_boneca(end, b, right_m);
+}

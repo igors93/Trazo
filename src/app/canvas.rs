@@ -50,6 +50,7 @@ pub use dimensions::paint_measurement;
 use dimensions::{paint_associative_dimensions, paint_dimensions, paint_frame_tags};
 pub use discipline::{FixtureTone, paint_discipline_overlay, paint_ergonomics_overlay};
 pub use fixtures::paint_fixture;
+pub use walls::paint_opening_ghost;
 pub use markups::{paint_markup, paint_markups};
 use notes::{dash_dot, paint_notes};
 use preview::paint_preview;
@@ -732,7 +733,9 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
 }
 
 /// Paints the dynamic/text/overlay layers on top of the GPU-retained static plan
-/// layer (`retained.rs`, T-31): shadows, drawings, structure/electrical/plumbing
+/// layer (`retained.rs`, T-31): custom grids, setbacks/lots, multilayer wall
+/// assemblies, full architectural door/window & fixture symbols, arc/slanted/curtain
+/// walls, room separators, roofs/shafts/site marks, shadows, drawings, discipline
 /// overlays, dimensions, room/wall labels, notes, views, previews and ghosts.
 pub fn paint_dynamic_overlays(
     painter: &Painter,
@@ -747,9 +750,176 @@ pub fn paint_dynamic_overlays(
         pending: options.pending,
     };
 
+    if options.show_grid && !project.graphics.grid.is_default() {
+        paint_custom_grid(painter, view, &project.graphics.grid);
+    }
+
+    // Terrain subdivided lots and setback lines.
+    if project.category_visible(crate::domain::layers::LayerCategory::Terrain)
+        && let Some(terrain) = &project.terrain
+    {
+        for lot in &project.lots {
+            let mut points: Vec<Pos2> = lot
+                .vertices
+                .iter()
+                .map(|point| view.to_screen(*point))
+                .collect();
+            if let Some(first) = points.first().copied() {
+                points.push(first);
+            }
+            painter.extend(Shape::dashed_line(
+                &points,
+                Stroke::new(1.2, theme::TERRAIN_LINE),
+                7.0,
+                4.0,
+            ));
+        }
+        for (a, b) in terrain.setback_segments(project.setbacks) {
+            painter.extend(Shape::dashed_line(
+                &[view.to_screen(a), view.to_screen(b)],
+                Stroke::new(1.5, theme::WARNING),
+                9.0,
+                5.0,
+            ));
+        }
+    }
+
     paint_floor_underlay(painter, view, project);
     paint_trace(painter, view, project);
     comfort::paint_solar_shadows(painter, view, project);
+
+    // Multilayer wall assemblies & full architectural door/window symbols.
+    if project.category_visible(crate::domain::layers::LayerCategory::Walls) {
+        let base_wall_w = wall_screen_width(view.scale, project.masonry.thickness());
+        let border_px = wall_border_width(base_wall_w);
+        for wall in project
+            .walls
+            .iter()
+            .filter(|w| project.is_wall_drawn_straight(w))
+        {
+            let in_room = |marked: &dyn Fn(Selection) -> bool| {
+                project.rooms.iter().any(|room| {
+                    marked(Selection::Room(room.id)) && room.wall_ids.contains(&wall.id)
+                })
+            };
+            let tone = if marks.selected(Selection::Wall(wall.id))
+                || in_room(&|item| marks.selected(item))
+            {
+                WallTone::Selected
+            } else if marks.hovered(Selection::Wall(wall.id))
+                || in_room(&|item| marks.hovered(item))
+            {
+                WallTone::Hovered
+            } else {
+                WallTone::Normal
+            };
+            if let Some(assembly) = &wall.assembly
+                && tone == WallTone::Normal
+                && assembly.total_thickness() > 1e-6
+            {
+                let width = wall_screen_width(view.scale, wall.thickness());
+                if width >= 6.0 {
+                    let a = view.to_screen(wall.start);
+                    let b = view.to_screen(wall.end);
+                    let direction = (b - a).normalized();
+                    let normal = egui::vec2(-direction.y, direction.x);
+                    for (from, to) in wall_solid_runs(wall, project, view, width) {
+                        paint_wall_assembly_segment(painter, from, to, normal, width, assembly);
+                    }
+                }
+            }
+            paint_wall_openings(painter, view, wall, project, tone, marks, border_px);
+        }
+
+        // Arc wall opening gaps, slanted wall dashed tops, and curtain walls.
+        for wall in project.walls.iter().filter(|w| project.is_wall_visible(w)) {
+            if wall.is_arc() {
+                let length = wall.true_length().max(1e-6);
+                for opening in project.openings.iter().filter(|o| o.wall_id == wall.id) {
+                    let half = opening.width() / length * 0.5;
+                    let gap = wall.band((opening.t - half).max(0.0), (opening.t + half).min(1.0));
+                    for tri in crate::domain::geometry::triangulate_polygon(&gap) {
+                        painter.add(Shape::convex_polygon(
+                            tri.iter().map(|p| view.to_screen(*p)).collect(),
+                            theme::CANVAS,
+                            Stroke::NONE,
+                        ));
+                    }
+                    painter.add(Shape::closed_line(
+                        gap.iter().map(|p| view.to_screen(*p)).collect(),
+                        Stroke::new(1.0, theme::ACCENT),
+                    ));
+                }
+            }
+            if wall.shape.slant_deg.abs() > 0.01 {
+                let offset = wall.slant_offset(wall.mean_height(project.wall_height));
+                if let Some(dir) = wall.end.minus(wall.start).normalized() {
+                    let left = Point::new(-dir.y, dir.x).scaled(offset);
+                    let top: Vec<Pos2> = wall
+                        .centerline()
+                        .iter()
+                        .map(|p| view.to_screen(p.translated(left)))
+                        .collect();
+                    painter.extend(Shape::dashed_line(
+                        &top,
+                        Stroke::new(1.0, theme::TEXT_2),
+                        6.0,
+                        4.0,
+                    ));
+                }
+            }
+            if wall.shape.curtain.is_some()
+                && let Some(layout) = project.curtain_layout(wall.id)
+            {
+                let glass: Vec<Pos2> = wall
+                    .centerline()
+                    .iter()
+                    .map(|p| view.to_screen(*p))
+                    .collect();
+                painter.add(Shape::line(
+                    glass,
+                    Stroke::new(2.0, Color32::from_rgb(90, 160, 210)),
+                ));
+                let length = wall.true_length().max(1e-6);
+                let size = wall
+                    .shape
+                    .curtain
+                    .as_ref()
+                    .map(|spec| view.pixels(spec.mullion_width_m.max(spec.mullion_depth_m)))
+                    .unwrap_or(4.0)
+                    .max(3.0);
+                let tone = if marks.selected(Selection::Wall(wall.id)) {
+                    theme::ACCENT
+                } else {
+                    theme::WALL
+                };
+                let ends = [0.0, length];
+                for at in layout.columns.iter().chain(ends.iter()) {
+                    let centre = view.to_screen(wall.point_at(at / length));
+                    painter.rect_filled(
+                        egui::Rect::from_center_size(centre, Vec2::splat(size)),
+                        0.0,
+                        tone,
+                    );
+                }
+            }
+        }
+    }
+
+    // Full architectural fixture symbols (furniture, plumbing, electrical, structure).
+    for fixture in &project.fixtures {
+        if !project.category_visible(Project::fixture_category(fixture)) {
+            continue;
+        }
+        let tone = if marks.selected(Selection::Fixture(fixture.id)) {
+            FixtureTone::Selected
+        } else if marks.hovered(Selection::Fixture(fixture.id)) {
+            FixtureTone::Hovered
+        } else {
+            FixtureTone::Normal
+        };
+        paint_fixture(painter, view, fixture, tone);
+    }
 
     if project.category_visible(crate::domain::layers::LayerCategory::Structure) {
         labels::paint_structure(painter, view, project);
@@ -761,6 +931,108 @@ pub fn paint_dynamic_overlays(
     }
     plumbing::paint_plumbing(painter, view, project);
     drawings::paint_drawings(painter, view, project, marks);
+
+    // Room separators, roofs, falls, shafts, site marks, parametric families, repeating details & markups.
+    {
+        use crate::domain::roof::MarkStyle;
+        let water = Color32::from_rgb(90, 160, 210);
+        let mut marks_to_draw = Vec::new();
+        let mut slope_labels = Vec::new();
+        if project.category_visible(crate::domain::layers::LayerCategory::Structure) {
+            marks_to_draw.extend(project.skeleton_roof_marks());
+            marks_to_draw.extend(project.shaft_marks());
+            marks_to_draw.extend(project.adaptive_marks());
+            let (shape_marks, labels) = project.shape_edit_marks();
+            marks_to_draw.extend(shape_marks);
+            slope_labels = labels;
+        }
+        if project.category_visible(crate::domain::layers::LayerCategory::Plumbing) {
+            marks_to_draw.extend(project.falls_marks());
+        }
+        if project.category_visible(crate::domain::layers::LayerCategory::Terrain) {
+            marks_to_draw.extend(project.site_marks());
+            for line in &project.property_lines {
+                let mut ring: Vec<Pos2> =
+                    line.vertices.iter().map(|p| view.to_screen(*p)).collect();
+                if let Some(first) = ring.first().copied() {
+                    ring.push(first);
+                }
+                notes::dash_dot(painter, &ring, Stroke::new(1.4, theme::TEXT));
+            }
+        }
+        if project.category_visible(crate::domain::layers::LayerCategory::Drawings) {
+            marks_to_draw.extend(project.mass_marks());
+        }
+        if project.category_visible(crate::domain::layers::LayerCategory::Annotations) {
+            marks_to_draw.extend(project.spot_marks());
+            slope_labels.extend(project.spot_labels());
+        }
+        if project.category_visible(crate::domain::layers::LayerCategory::Fixtures) {
+            marks_to_draw.extend(project.family_marks(crate::domain::families::Detail::Medium));
+        }
+        if project.category_visible(crate::domain::layers::LayerCategory::Rooms) {
+            for separator in &project.room_separators {
+                painter.extend(Shape::dashed_line(
+                    &[
+                        view.to_screen(separator.start),
+                        view.to_screen(separator.end),
+                    ],
+                    Stroke::new(1.0, theme::MUTED),
+                    5.0,
+                    3.0,
+                ));
+            }
+        }
+        for (at, text) in slope_labels {
+            painter.text(
+                view.to_screen(at) + Vec2::new(0.0, -10.0),
+                egui::Align2::CENTER_CENTER,
+                text,
+                theme::strong(9.0),
+                theme::ACCENT,
+            );
+        }
+        for mark in marks_to_draw {
+            let (a, b) = (view.to_screen(mark.a), view.to_screen(mark.b));
+            match mark.style {
+                MarkStyle::Wall => {
+                    painter.extend(Shape::dashed_line(
+                        &[a, b],
+                        Stroke::new(1.0, theme::FAINT),
+                        6.0,
+                        4.0,
+                    ));
+                }
+                MarkStyle::Ridge => {
+                    painter.extend(Shape::dashed_line(
+                        &[a, b],
+                        Stroke::new(1.4, theme::TEXT_2),
+                        10.0,
+                        3.0,
+                    ));
+                }
+                MarkStyle::Eave => {
+                    painter.line_segment([a, b], Stroke::new(1.6, theme::TEXT));
+                }
+                MarkStyle::Valley | MarkStyle::Drain => {
+                    painter.line_segment([a, b], Stroke::new(1.2, water));
+                }
+                MarkStyle::Arrow => {
+                    painter.line_segment([a, b], Stroke::new(1.0, theme::ACCENT));
+                }
+                MarkStyle::Hip | MarkStyle::Rake => {
+                    painter.line_segment([a, b], Stroke::new(1.2, theme::TEXT_2));
+                }
+            }
+        }
+    }
+    let detail_stroke = Stroke::new(1.0, theme::TEXT_2);
+    for detail in &project.repeating_details {
+        for (a, b) in detail.segments() {
+            painter.line_segment([view.to_screen(a), view.to_screen(b)], detail_stroke);
+        }
+    }
+    paint_markups(painter, view, project);
 
     let mut occupied: Vec<Rect> = Vec::new();
     let show_dims = options.dimensions

@@ -648,12 +648,24 @@ impl RetainedPlanCache {
         project.comfort.solar.day.hash(&mut h);
         project.comfort.solar.hour.to_bits().hash(&mut h);
         project.masonry.thickness().to_bits().hash(&mut h);
+        project.graphics.grid.is_default().hash(&mut h);
+        if !project.graphics.grid.is_default() {
+            project.graphics.grid.spacing_m.to_bits().hash(&mut h);
+            project.graphics.grid.step_m().to_bits().hash(&mut h);
+            project.graphics.grid.origin.x.to_bits().hash(&mut h);
+            project.graphics.grid.origin.y.to_bits().hash(&mut h);
+        }
         if let Some(t) = &project.terrain {
             t.id.hash(&mut h);
             t.min.x.to_bits().hash(&mut h);
             t.min.y.to_bits().hash(&mut h);
             t.max.x.to_bits().hash(&mut h);
             t.max.y.to_bits().hash(&mut h);
+            t.vertices.len().hash(&mut h);
+            for v in &t.vertices {
+                v.x.to_bits().hash(&mut h);
+                v.y.to_bits().hash(&mut h);
+            }
         }
         for w in &project.walls {
             w.id.hash(&mut h);
@@ -661,21 +673,39 @@ impl RetainedPlanCache {
             w.start.y.to_bits().hash(&mut h);
             w.end.x.to_bits().hash(&mut h);
             w.end.y.to_bits().hash(&mut h);
+            w.thickness().to_bits().hash(&mut h);
+            w.assembly.is_some().hash(&mut h);
+            w.shape.sagitta_m.to_bits().hash(&mut h);
+            w.shape.curtain.is_some().hash(&mut h);
+            w.layer_id.hash(&mut h);
         }
         for r in &project.rooms {
             r.id.hash(&mut h);
             r.wall_ids.len().hash(&mut h);
+            if let Some(hatch) = r.hatch {
+                (hatch.pattern as u8).hash(&mut h);
+                hatch.color.hash(&mut h);
+                hatch.spacing_m.to_bits().hash(&mut h);
+                hatch.angle_deg.to_bits().hash(&mut h);
+            }
+            if let Some(fill) = &r.fill {
+                fill.pattern.hash(&mut h);
+                fill.color.hash(&mut h);
+                fill.background.hash(&mut h);
+                fill.scale.to_bits().hash(&mut h);
+                fill.angle_deg.to_bits().hash(&mut h);
+            }
         }
         for o in &project.openings {
             o.id.hash(&mut h);
+            o.wall_id.hash(&mut h);
             o.t.to_bits().hash(&mut h);
             o.width().to_bits().hash(&mut h);
-        }
-        for f in &project.fixtures {
-            f.id.hash(&mut h);
-            f.center.x.to_bits().hash(&mut h);
-            f.center.y.to_bits().hash(&mut h);
-            f.quarter_turns.hash(&mut h);
+            (o.kind as u8).hash(&mut h);
+            o.flip_side.hash(&mut h);
+            o.flip_hinge.hash(&mut h);
+            o.door_type.map(|d| d as u8).hash(&mut h);
+            o.window_type.map(|w| w as u8).hash(&mut h);
         }
         h.finish()
     }
@@ -874,12 +904,29 @@ impl RetainedPlanCache {
             painter.ctx().request_repaint();
         }
 
-        // 3. Apply in-place GPU vertex retinting for selection/hover.
+        // 3. Apply in-place GPU vertex retinting for selection/hover (including a
+        //    selected or hovered room's boundary walls to match immediate mode).
         let mut all_selected: Vec<Selection> = options.extra_selection.to_vec();
         if let Some(sel) = options.selection {
             all_selected.push(sel);
         }
-        self.apply_retint(&all_selected, options.hover, options.pending);
+        let selected_room_walls: Vec<Selection> = all_selected
+            .iter()
+            .filter_map(|sel| match sel {
+                Selection::Room(rid) => project.rooms.iter().find(|r| r.id == *rid),
+                _ => None,
+            })
+            .flat_map(|room| room.wall_ids.iter().copied().map(Selection::Wall))
+            .collect();
+        all_selected.extend(selected_room_walls);
+
+        let mut all_pending: Vec<Selection> = options.pending.to_vec();
+        if let Some(Selection::Room(rid)) = options.hover
+            && let Some(room) = project.rooms.iter().find(|r| r.id == rid)
+        {
+            all_pending.extend(room.wall_ids.iter().copied().map(Selection::Wall));
+        }
+        self.apply_retint(&all_selected, options.hover, &all_pending);
 
         let (Some(gpu_mesh), Some(built)) = (&self.gpu_mesh, &self.built) else {
             return false;
@@ -911,8 +958,8 @@ pub(crate) fn collect_static_plan_shapes(
 ) -> Vec<TaggedShape> {
     let mut out = Vec::with_capacity(project.walls.len() * 6 + project.rooms.len() * 4 + 64);
 
-    // 1. Subtle world grid lines when enabled (untagged).
-    if show_grid && view.scale >= 6.0 {
+    // 1. Subtle world grid lines when enabled (untagged; custom grids paint dynamically).
+    if show_grid && project.graphics.grid.is_default() && view.scale >= 6.0 {
         let step = if view.scale < 18.0 {
             5.0
         } else if view.scale < 45.0 {
@@ -922,19 +969,19 @@ pub(crate) fn collect_static_plan_shapes(
         };
         let min_w = view.to_world(view.rect.min);
         let max_w = view.to_world(view.rect.max);
-        let x0 = (min_w.x / step).floor() as i64 - 2;
-        let x1 = (max_w.x / step).ceil() as i64 + 2;
-        let y0 = (min_w.y / step).floor() as i64 - 2;
-        let y1 = (max_w.y / step).ceil() as i64 + 2;
+        let x0 = (min_w.x / step).floor() as i64 - 8;
+        let x1 = (max_w.x / step).ceil() as i64 + 8;
+        let y0 = (min_w.y / step).floor() as i64 - 8;
+        let y1 = (max_w.y / step).ceil() as i64 + 8;
         if (x1 - x0) <= 400 && (y1 - y0) <= 400 {
             let minor = egui::Stroke::new(0.6, theme::GRID_MINOR);
             let major = egui::Stroke::new(0.9, theme::GRID_MAJOR);
             for ix in x0..=x1 {
                 let x = ix as f64 * step;
                 let a =
-                    view.to_screen(crate::domain::geometry::Point::new(x, min_w.y - step * 2.0));
+                    view.to_screen(crate::domain::geometry::Point::new(x, min_w.y - step * 8.0));
                 let b =
-                    view.to_screen(crate::domain::geometry::Point::new(x, max_w.y + step * 2.0));
+                    view.to_screen(crate::domain::geometry::Point::new(x, max_w.y + step * 8.0));
                 let stroke = if ix % 5 == 0 { major } else { minor };
                 out.push(TaggedShape {
                     element: None,
@@ -944,9 +991,9 @@ pub(crate) fn collect_static_plan_shapes(
             for iy in y0..=y1 {
                 let y = iy as f64 * step;
                 let a =
-                    view.to_screen(crate::domain::geometry::Point::new(min_w.x - step * 2.0, y));
+                    view.to_screen(crate::domain::geometry::Point::new(min_w.x - step * 8.0, y));
                 let b =
-                    view.to_screen(crate::domain::geometry::Point::new(max_w.x + step * 2.0, y));
+                    view.to_screen(crate::domain::geometry::Point::new(max_w.x + step * 8.0, y));
                 let stroke = if iy % 5 == 0 { major } else { minor };
                 out.push(TaggedShape {
                     element: None,
@@ -1006,6 +1053,16 @@ pub(crate) fn collect_static_plan_shapes(
                 let [r, g, b] = style.color;
                 let stroke = egui::Stroke::new(0.9, Color32::from_rgba_unmultiplied(r, g, b, 180));
                 for (a, b) in crate::domain::hatch::hatch_segments_in_polygon(&poly, &style) {
+                    out.push(TaggedShape {
+                        element: Some(Selection::Room(room.id)),
+                        shape: Shape::line_segment([view.to_screen(a), view.to_screen(b)], stroke),
+                    });
+                }
+            }
+            if let Some(fill_spec) = &room.fill {
+                let [r, g, b] = fill_spec.color;
+                let stroke = egui::Stroke::new(0.8, Color32::from_rgba_unmultiplied(r, g, b, 190));
+                for (a, b) in project.room_fill_segments(room, &poly) {
                     out.push(TaggedShape {
                         element: Some(Selection::Room(room.id)),
                         shape: Shape::line_segment([view.to_screen(a), view.to_screen(b)], stroke),
@@ -1072,6 +1129,9 @@ pub(crate) fn collect_static_plan_shapes(
                 });
             }
             for wall in &straight_walls {
+                if wall.assembly.is_some() {
+                    continue;
+                }
                 let width = super::wall_screen_width(view.scale, wall.thickness());
                 let inner_w = (width - 2.0 * border_px).max(0.0);
                 if inner_w < 1.0 {
@@ -1079,7 +1139,7 @@ pub(crate) fn collect_static_plan_shapes(
                 }
                 let runs = super::walls::wall_solid_runs(wall, project, view, width);
                 for &(from, to) in &runs {
-                    if let Some(quad) = wall_run_quad(from, to, inner_w) {
+                    if let Some(quad) = wall_core_quad(from, to, inner_w, border_px) {
                         out.push(TaggedShape {
                             element: Some(Selection::Wall(wall.id)),
                             shape: Shape::convex_polygon(
@@ -1113,53 +1173,21 @@ pub(crate) fn collect_static_plan_shapes(
         }
     }
 
-    // 5. Openings (basic line/glass symbols tagged per Opening ID).
-    if project.category_visible(crate::domain::layers::LayerCategory::Walls) {
-        for opening in &project.openings {
-            let Some(wall) = project.walls.iter().find(|w| w.id == opening.wall_id) else {
-                continue;
-            };
-            let len = wall.length().max(1e-6);
-            let dir = wall.end.minus(wall.start).scaled(1.0 / len);
-            let center = wall.start.translated(dir.scaled(len * opening.t));
-            let half = opening.width() * 0.5;
-            let a = view.to_screen(center.translated(dir.scaled(-half)));
-            let b = view.to_screen(center.translated(dir.scaled(half)));
-            let stroke = if opening.kind.is_door() {
-                egui::Stroke::new(1.8, theme::DOOR_ARC)
-            } else {
-                egui::Stroke::new(1.8, theme::WINDOW)
-            };
-            out.push(TaggedShape {
-                element: Some(Selection::Opening(opening.id)),
-                shape: Shape::line_segment([a, b], stroke),
-            });
-        }
-    }
-
-    // 6. Fixtures (bounding rectangles tagged per Fixture ID).
-    for fixture in &project.fixtures {
-        if !project.category_visible(Project::fixture_category(fixture)) {
-            continue;
-        }
-        let (low, high) = fixture.visual_bounds();
-        let rect = Rect::from_two_pos(view.to_screen(low), view.to_screen(high));
-        out.push(TaggedShape {
-            element: Some(Selection::Fixture(fixture.id)),
-            shape: Shape::rect_filled(rect, 0.0, theme::PANEL_ALT),
-        });
-        out.push(TaggedShape {
-            element: Some(Selection::Fixture(fixture.id)),
-            shape: Shape::rect_stroke(
-                rect,
-                0.0,
-                egui::Stroke::new(1.1, theme::TEXT_2),
-                egui::StrokeKind::Inside,
-            ),
-        });
-    }
+    // Openings (full door/window symbols) and Fixtures (full architectural symbols)
+    // render in `paint_dynamic_overlays` so every typology and interactive state
+    // matches immediate-mode rendering with zero visual degradation.
 
     out
+}
+
+fn wall_core_quad(from: Pos2, to: Pos2, inner_width: f32, border: f32) -> Option<Vec<Pos2>> {
+    let d = to - from;
+    let len = d.length();
+    if len <= 2.0 * border + 0.5 || inner_width <= 0.0 {
+        return None;
+    }
+    let dir = d / len;
+    wall_run_quad(from + dir * border, to - dir * border, inner_width)
 }
 
 fn wall_run_quad(from: Pos2, to: Pos2, width: f32) -> Option<Vec<Pos2>> {
