@@ -791,7 +791,7 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32, accent: Co
             pen.accent_line(&[(8.0, 12.5), (11.0, 15.5), (16.5, 9.0)]);
         }
         Icon::Bolt => {
-            // High-voltage electrical bolt decomposed into 2 convex triangles.
+            // High-voltage electrical bolt decomposed into 2 convex quads sharing (11.5, 13.0)–(12.5, 11.0).
             let bolt = [
                 (13.5, 3.0),
                 (5.5, 13.0),
@@ -800,8 +800,14 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32, accent: Co
                 (18.5, 11.0),
                 (12.5, 11.0),
             ];
-            pen.fill(&[(13.5, 3.0), (5.5, 13.0), (12.5, 11.0)], soft);
-            pen.fill(&[(11.5, 13.0), (10.5, 21.0), (18.5, 11.0)], soft);
+            pen.fill(
+                &[(13.5, 3.0), (5.5, 13.0), (11.5, 13.0), (12.5, 11.0)],
+                soft,
+            );
+            pen.fill(
+                &[(12.5, 11.0), (11.5, 13.0), (10.5, 21.0), (18.5, 11.0)],
+                soft,
+            );
             pen.closed(&bolt, acc_s);
         }
         Icon::Eye | Icon::EyeOff => {
