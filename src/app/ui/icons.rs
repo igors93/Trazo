@@ -401,7 +401,6 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32, accent: Co
         }
         Icon::Undo | Icon::Redo => {
             let m = |x: f32| if icon == Icon::Redo { 24.0 - x } else { x };
-            pen.accent_line(&[(m(9.0), 14.0), (m(4.0), 9.0), (m(9.0), 4.0)]);
             let mut path = vec![(m(4.0), 9.0), (m(14.5), 9.0)];
             for i in 0..=12 {
                 let a = -FRAC_PI_2 + PI * i as f32 / 12.0;
@@ -409,6 +408,7 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32, accent: Co
             }
             path.push((m(10.0), 20.0));
             pen.line(&path);
+            pen.accent_line(&[(m(9.0), 14.0), (m(4.0), 9.0), (m(9.0), 4.0)]);
         }
         Icon::New => {
             // A sheet with a folded corner and a centred plus.
