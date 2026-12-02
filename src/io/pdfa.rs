@@ -155,8 +155,14 @@ pub fn pages_to_pdf_a(pages: &[(String, String)], title: &str) -> Result<Vec<u8>
     let mut chunks = Vec::new();
     for (markup, _) in pages {
         let tree = svg2pdf::usvg::Tree::from_str(markup, &options).map_err(|e| e.to_string())?;
-        let (chunk, svg_id) = svg2pdf::to_chunk(&tree, svg2pdf::ConversionOptions::default())
-            .map_err(|e| e.to_string())?;
+        let (chunk, svg_id) = svg2pdf::to_chunk(
+            &tree,
+            svg2pdf::ConversionOptions {
+                pdfa: true,
+                ..Default::default()
+            },
+        )
+        .map_err(|e| e.to_string())?;
         let mut map = HashMap::new();
         let chunk = chunk.renumber(|old| *map.entry(old).or_insert_with(|| alloc.bump()));
         let svg_id = map[&svg_id];
@@ -282,5 +288,16 @@ mod tests {
         assert!(text.contains("/Outlines"));
         assert!(text.contains("/ID"));
         assert!(pages_to_pdf_a(&[], "x").is_err());
+
+        // Real scaled sheet with text and semi-transparent elements also converts in PDF/A mode.
+        let mut project = crate::domain::model::Project::default();
+        let _ = project.add_room(
+            crate::domain::geometry::Point::new(0.0, 0.0),
+            crate::domain::geometry::Point::new(4.0, 3.0),
+            "Sala",
+        );
+        let sheet_svg = crate::io::export::sheet::scaled_sheet_svg(&project);
+        let sheet_pdf = pages_to_pdf_a(&[(sheet_svg, "01/01 Planta".to_owned())], "Casa").unwrap();
+        assert!(sheet_pdf.starts_with(b"%PDF-1.7"));
     }
 }
