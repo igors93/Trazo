@@ -256,9 +256,9 @@ impl TileOccluder {
         };
         let threshold = depth_m - 0.02;
         let mut spans: Vec<(f64, f64)> = Vec::new();
-        for tx in x0..x1 {
+        for column in &self.columns[x0..x1] {
             spans.clear();
-            for &(sz0, sz1, sdepth) in &self.columns[tx] {
+            for &(sz0, sz1, sdepth) in column {
                 if sdepth < threshold && sz1 > zlo && sz0 < zhi {
                     spans.push((sz0, sz1));
                 }
@@ -295,8 +295,8 @@ impl TileOccluder {
         let Some((x0, x1)) = self.inner_columns(u0, u1) else {
             return;
         };
-        for tx in x0..x1 {
-            self.columns[tx].push((zlo, zhi, depth_m));
+        for column in &mut self.columns[x0..x1] {
+            column.push((zlo, zhi, depth_m));
         }
     }
 }

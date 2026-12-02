@@ -237,11 +237,6 @@ pub fn list_printers() -> Vec<String> {
     }
 }
 
-/// Builds the PowerShell script that opens the native Windows `PrintDialog` (or
-/// prints directly) using `System.Drawing.Printing.PrintDocument` at exact 1:1
-/// physical millimetres without shrink-to-fit.
-// Only the Windows print path calls it; the tests use it on every platform.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 /// Escapes a string for PowerShell single-quoted literals, including Unicode
 /// curly single quotes (`‘`, `’`, `‚`, `‛`) that PowerShell's tokenizer treats
 /// as string delimiters, and strips line breaks / NUL bytes.
@@ -261,6 +256,9 @@ fn escape_ps_single_quoted(s: &str) -> String {
     out
 }
 
+/// Builds the PowerShell script that opens the native Windows `PrintDialog` (or
+/// prints directly) using `System.Drawing.Printing.PrintDocument` at exact 1:1
+/// physical millimetres without shrink-to-fit.
 #[allow(dead_code)]
 pub fn windows_print_script(
     image_path: &Path,
