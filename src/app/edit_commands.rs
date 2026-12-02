@@ -117,8 +117,26 @@ impl FloorPlanApp {
     }
 
     /// I / Shift+I: the selected door opens to the other side of its wall
-    /// or turns on the other jamb.
+    /// or turns on the other jamb; when an opening placement tool is active,
+    /// flips the live placement ghost before clicking.
     pub(super) fn flip_selected_door(&mut self, side: bool, hinge: bool) {
+        if let super::Tool::Opening(kind) = self.tool
+            && kind.is_door()
+        {
+            if side {
+                self.opening_tool_flip_side = !self.opening_tool_flip_side;
+            }
+            if hinge {
+                self.opening_tool_flip_hinge = !self.opening_tool_flip_hinge;
+            }
+            self.message = match (side, hinge) {
+                (true, false) => "Lado de abertura invertido para a próxima porta.",
+                (false, true) => "Dobradiça invertida para a próxima porta.",
+                _ => "Abertura invertida para a próxima porta.",
+            }
+            .to_owned();
+            return;
+        }
         let Some(Selection::Opening(id)) = self.selection else {
             self.message = "Selecione uma porta para inverter.".to_owned();
             return;

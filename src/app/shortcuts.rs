@@ -336,6 +336,10 @@ impl FloorPlanApp {
                 self.show_mcp_dialog = false;
                 self.active_doc_dialog = DocDialog::None;
                 self.mcp_feedback = None;
+            } else if self.dimension_edit.take().is_some()
+                || self.temp_dimension_edit.take().is_some()
+            {
+                self.message = "Edição de cota cancelada.".to_owned();
             } else if self.box_select.take().is_some() {
                 self.message = "Seleção por janela cancelada.".to_owned();
             } else if !self.draft_input.is_empty() {

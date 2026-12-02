@@ -221,6 +221,16 @@ pub struct FloorPlanApp {
     snap_enabled: bool,
     osnap: crate::domain::snap::OsnapSettings,
     wall_reference: crate::domain::wall_reference::WallReference,
+    /// Continuous wall chain mode: each new wall starts at the previous wall's end.
+    wall_chain: bool,
+    /// Origin vertex of the active wall chain, so closing a loop finishes cleanly.
+    wall_chain_origin: Option<Point>,
+    /// Pre-placement opening overrides (width, typology, live flip before clicking).
+    opening_tool_width: Option<f64>,
+    opening_tool_door_type: crate::domain::openings::DoorType,
+    opening_tool_window_type: crate::domain::openings::WindowType,
+    opening_tool_flip_side: bool,
+    opening_tool_flip_hinge: bool,
     terrain_width_text: String,
     terrain_height_text: String,
     wall_length_text: String,
@@ -228,6 +238,7 @@ pub struct FloorPlanApp {
     room_width_text: String,
     room_height_text: String,
     opening_width_text: String,
+    opening_offset_text: String,
     message: String,
     ribbon_tab: RibbonTab,
     ribbon_collapsed: bool,
@@ -237,6 +248,8 @@ pub struct FloorPlanApp {
     angle_guides_enabled: bool,
     /// A dimension's value being typed in place (T-12).
     dimension_edit: Option<listening_dimensions::DimensionEdit>,
+    /// An automatic temporary listening dimension being typed in place.
+    temp_dimension_edit: Option<listening_dimensions::TempDimensionEdit>,
     /// Thin lines on screen (`TL`): every line one pixel wide (T-13).
     thin_lines: bool,
     /// What the view graphics dialog is typing (T-13).

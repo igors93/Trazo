@@ -295,13 +295,33 @@ impl FloorPlanApp {
                     );
             }
         }
-        let (middle_down, pointer_delta) =
-            ui.input(|input| (input.pointer.middle_down(), input.pointer.delta()));
-        let panning = middle_down
+        let (middle_down, primary_down_now, space_down, space_pressed, pointer_delta) =
+            ui.input(|input| {
+                (
+                    input.pointer.middle_down(),
+                    input.pointer.primary_down(),
+                    input.key_down(egui::Key::Space),
+                    input.key_pressed(egui::Key::Space),
+                    input.pointer.delta(),
+                )
+            });
+        let space_pan_ready = space_down && !ui.ctx().egui_wants_keyboard_input();
+        let panning = (middle_down || (space_pan_ready && primary_down_now))
             && pointer_free
             && rect.contains(ui.input(|input| input.pointer.hover_pos().unwrap_or_default()));
         if panning {
             self.pan += pointer_delta;
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if space_pan_ready && pointer_free {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        }
+        // Pressing Space while placing a door/window flips swing side live on the ghost.
+        if space_pressed
+            && !primary_down_now
+            && !ui.ctx().egui_wants_keyboard_input()
+            && matches!(self.tool, Tool::Opening(k) if k.is_door())
+        {
+            self.flip_selected_door(true, false);
         }
         let view = ViewTransform {
             rect,
@@ -448,7 +468,7 @@ impl FloorPlanApp {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
 
-        if self.tool == Tool::Move {
+        if self.tool == Tool::Move && !panning && !space_pan_ready {
             let pressed = ui.input(|input| {
                 input.events.iter().find_map(|event| match event {
                     egui::Event::PointerButton {
@@ -461,10 +481,12 @@ impl FloorPlanApp {
                 })
             });
             if let Some((position, shift, alone)) = pressed {
-                // A lit dimension's value opens the field to type it (T-12).
+                // A lit dimension's value or an automatic temporary dimension opens inline editing.
                 let linked = self.linked_dimensions();
                 if !shift && let Some((id, at)) = self.dimension_value_at(view, position, &linked) {
                     self.begin_dimension_edit(id, at);
+                } else if !shift && let Some(temp_dim) = self.temp_dimension_at(view, position) {
+                    self.begin_temp_dimension_edit(temp_dim);
                 } else if !shift && let Some(detail) = self.detail_tag_at(view, position) {
                     self.open_detail(detail);
                 } else {
@@ -528,6 +550,8 @@ impl FloorPlanApp {
         }
 
         if !drag_finished_this_frame
+            && !panning
+            && !space_pan_ready
             && response.clicked_by(PointerButton::Primary)
             && let Some(point) = snapped
         {
@@ -551,7 +575,11 @@ impl FloorPlanApp {
                         self.constrain_click(kind, raw);
                     }
                 }
-                Tool::Opening(kind) => self.add_opening_at(point, kind),
+                Tool::Opening(kind) => {
+                    if let Some(raw) = world {
+                        self.add_opening_at(raw, kind);
+                    }
+                }
                 Tool::Fixture(kind) => {
                     if let Some(raw) = world {
                         self.place_fixture(kind, raw);
@@ -771,6 +799,21 @@ impl FloorPlanApp {
                     || hovered_grip.is_some_and(|(_, hovered)| hovered == target);
                 overlay::paint_vertex_grip(&painter, view.to_screen(pos), active);
             }
+            if !focused {
+                self.paint_temporary_dimensions(&painter, view, pointer);
+            }
+        }
+        // Live opening ghost preview with left/right boneca distances when hovering a wall.
+        if !focused
+            && let Some(kind) = match self.tool {
+                Tool::Opening(kind) => Some(kind),
+                _ => self.opening_drag,
+            }
+            && let Some(cursor) = world
+            && let Some((wall_id, ghost_op, valid)) = self.preview_opening_at(cursor, kind)
+            && let Some(wall) = self.project.walls.iter().find(|w| w.id == wall_id)
+        {
+            canvas::paint_opening_ghost(&painter, view, wall, &ghost_op, valid);
         }
         if self.tool == Tool::RoomPolygon && !self.polygon_draft.is_empty() {
             canvas::paint_polygon_draft(&painter, view, &self.polygon_draft, preview_cursor, false);
@@ -804,6 +847,7 @@ impl FloorPlanApp {
             canvas::paint_draft_ruler(&painter, view, start, end, previous);
         }
         self.dimension_edit_field(ui.ctx(), view);
+        self.temp_dimension_edit_field(ui.ctx(), view);
         let typed_angle = match self.tool {
             Tool::Modify(ModifyKind::Rotate) if !self.draft_input.is_empty() => {
                 super::tools::parse_degrees(&self.draft_input)
@@ -1300,6 +1344,24 @@ impl FloorPlanApp {
                     wall.start.x + if right { offset } else { -offset },
                     step(point.y),
                 );
+            } else if !wall.is_arc()
+                && let Some(dir) = wall.end.minus(wall.start).normalized()
+            {
+                let (proj, _) =
+                    crate::domain::geometry::nearest_point_on_segment(point, wall.start, wall.end);
+                let left_normal = Point::new(-dir.y, dir.x);
+                let sign = if point.minus(proj).dot(left_normal) >= 0.0 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let outward = left_normal.scaled(sign);
+                let along_dist = step(proj.minus(wall.start).dot(dir))
+                    .clamp(0.0, wall.length());
+                let snapped_proj = wall.start.translated(dir.scaled(along_dist));
+                fixture.center = snapped_proj.translated(outward.scaled(offset)).rounded();
+                fixture.quarter_turns = 0;
+                fixture.angle_rad = (-outward.x).atan2(outward.y);
             }
         }
         fixture
@@ -1462,9 +1524,26 @@ impl FloorPlanApp {
         let target_point = if self.snap_enabled {
             match drag.target {
                 GripTarget::DrawingHandle { .. } => raw_point.snapped_to(0.05),
-                GripTarget::WallCorner(_) | GripTarget::TerrainCorner(_) => {
-                    self.snap(raw_point, None)
+                GripTarget::WallCorner(anchor) => {
+                    // Use the stationary opposite endpoint of a wall attached to `anchor`
+                    // so Ortho (F8) and Angle Guides (F9) remain active while stretching.
+                    let reference = self.project.walls.iter().find_map(|w| {
+                        if w.start
+                            .near(anchor, crate::domain::geometry::JOIN_TOLERANCE)
+                        {
+                            Some(w.end)
+                        } else if w
+                            .end
+                            .near(anchor, crate::domain::geometry::JOIN_TOLERANCE)
+                        {
+                            Some(w.start)
+                        } else {
+                            None
+                        }
+                    });
+                    self.snap(raw_point, reference)
                 }
+                GripTarget::TerrainCorner(_) => self.snap(raw_point, None),
             }
         } else {
             raw_point
@@ -1502,15 +1581,11 @@ impl FloorPlanApp {
         }
     }
 
-    /// The point a door or window will be placed at: where it is dropped
-    /// when dragged from the ribbon, or the snapped click with the tool.
-    /// The highlighted wall must be the one that point lands on.
+    /// The point a door or window will be placed at: always uses the smooth world
+    /// pointer so openings project cleanly onto off-grid and angled walls (with 1D
+    /// center/boneca/5 cm snapping along the wall axis).
     fn opening_point(&self, world: Option<Point>, snapped: Option<Point>) -> Option<Point> {
-        if self.opening_drag.is_some() {
-            world
-        } else {
-            snapped
-        }
+        world.or(snapped)
     }
 
     /// Where the ruler lands for the pointer at `point`: on the corners and
@@ -1776,7 +1851,8 @@ mod tests {
         app.set_tool(Tool::Opening(crate::domain::model::OpeningKind::Door));
         let raw = Point::new(1.1, 0.3);
         let snapped = Point::new(1.0, 0.25);
-        assert_eq!(app.opening_point(Some(raw), Some(snapped)), Some(snapped));
+        assert_eq!(app.opening_point(Some(raw), Some(snapped)), Some(raw));
+        assert_eq!(app.opening_point(None, Some(snapped)), Some(snapped));
         app.opening_drag = Some(crate::domain::model::OpeningKind::Door);
         assert_eq!(app.opening_point(Some(raw), Some(snapped)), Some(raw));
     }

@@ -95,6 +95,13 @@ impl FloorPlanApp {
             snap_enabled: preferences.snap_enabled,
             osnap: preferences.osnap,
             wall_reference: preferences.wall_reference,
+            wall_chain: true,
+            wall_chain_origin: None,
+            opening_tool_width: None,
+            opening_tool_door_type: crate::domain::openings::DoorType::Swing,
+            opening_tool_window_type: crate::domain::openings::WindowType::Sliding,
+            opening_tool_flip_side: false,
+            opening_tool_flip_hinge: false,
             terrain_width_text: "5,00".to_owned(),
             terrain_height_text: "10,00".to_owned(),
             wall_length_text: String::new(),
@@ -102,6 +109,7 @@ impl FloorPlanApp {
             room_width_text: String::new(),
             room_height_text: String::new(),
             opening_width_text: String::new(),
+            opening_offset_text: String::new(),
             message: if restored {
                 "Rascunho recuperado. Salve o projeto para mantê-lo.".to_owned()
             } else {
@@ -113,6 +121,7 @@ impl FloorPlanApp {
             ortho_enabled: preferences.ortho_enabled,
             angle_guides_enabled: preferences.angle_guides,
             dimension_edit: None,
+            temp_dimension_edit: None,
             thin_lines: false,
             graphics_draft: Default::default(),
             temporary_view: Default::default(),

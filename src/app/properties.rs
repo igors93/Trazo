@@ -248,6 +248,15 @@ impl FloorPlanApp {
                         .map(|height| format!("{height:.2}").replace('.', ","))
                         .unwrap_or_default();
                     self.opening_sill_text = format!("{:.2}", op.sill()).replace('.', ",");
+                    let wall_len = self
+                        .project
+                        .walls
+                        .iter()
+                        .find(|w| w.id == op.wall_id)
+                        .map(|w| w.length())
+                        .unwrap_or(0.0);
+                    let boneca = (op.t * wall_len - op.width() * 0.5).max(0.0);
+                    self.opening_offset_text = format!("{boneca:.2}").replace('.', ",");
                 }
             }
             Some(Selection::Drawing(id)) => self.sync_drawing_fields(id),
@@ -374,6 +383,31 @@ impl FloorPlanApp {
                     format!("Largura da abertura alterada para {:.2} m.", new_w).replace('.', ",");
             }
             Err(err) => {
+                self.message = err;
+            }
+        }
+    }
+
+    pub fn apply_opening_offset(&mut self, id: u64) {
+        let parse = |value: &str| value.trim().replace(',', ".").parse::<f64>().ok();
+        let Some(new_offset) = parse(&self.opening_offset_text) else {
+            self.message = "Informe uma boneca válida em metros (ex: 0,15).".to_owned();
+            return;
+        };
+        let previous = self.project.clone();
+        match self.project.set_opening_jamb_offset(id, true, new_offset) {
+            Ok(()) => {
+                if self.project != previous && !self.record_change(previous) {
+                    return;
+                }
+                self.sync_inspector_fields();
+                self.message = format!(
+                    "Boneca ajustada para {}.",
+                    crate::domain::geometry::format_meters(new_offset)
+                );
+            }
+            Err(err) => {
+                self.project = previous;
                 self.message = err;
             }
         }

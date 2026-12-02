@@ -1236,26 +1236,48 @@ impl FloorPlanApp {
             });
         }
 
+        let mut offset_submit = false;
+        let left_boneca = (opening.t * wall_length - opening.width() * 0.5).max(0.0);
+        let right_boneca = (wall_length - (opening.t * wall_length + opening.width() * 0.5)).max(0.0);
         section(ui, "opening_position", "Posição", |ui| {
             grid(ui, "opening_position_grid", |ui| {
-                property_label(ui, "Na parede");
-                property_value(ui, &format!("{:.0} %", opening.t * 100.0));
+                property_label(ui, "Boneca (início)");
+                let off_edit = metres_field(ui, &mut self.opening_offset_text);
+                offset_submit =
+                    off_edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                 ui.end_row();
-                property_label(ui, "Do início");
-                property_value(ui, &format_meters(opening.t * wall_length));
+                property_label(ui, "Boneca (fim)");
+                property_value(ui, &format_meters(right_boneca));
+                ui.end_row();
+                property_label(ui, "Centro");
+                property_value(
+                    ui,
+                    &format!(
+                        "{} ({:.0} %)",
+                        format_meters(left_boneca + opening.width() * 0.5),
+                        opening.t * 100.0
+                    ),
+                );
                 ui.end_row();
                 property_label(ui, "Parede");
                 property_value(ui, &format_meters(wall_length));
                 ui.end_row();
             });
+            ui.add_space(4.0);
+            if secondary_button(ui, "Aplicar boneca").clicked() {
+                offset_submit = true;
+            }
             ui.add_space(6.0);
             hint(
                 ui,
                 Icon::Info,
-                "Arraste a abertura com o mouse para deslizá-la ao longo da parede.",
+                "Arraste a abertura ou clique nas cotas temporárias na planta para ajustar as bonecas.",
                 ACCENT,
             );
         });
+        if offset_submit {
+            self.apply_opening_offset(id);
+        }
 
         if opening.kind.is_door() {
             let mut flip = (false, false);

@@ -28,6 +28,7 @@ impl FloorPlanApp {
     pub fn cancel_creation(&mut self) {
         self.markup_state.cancel_draft();
         self.creation_state = CreationState::Idle;
+        self.wall_chain_origin = None;
         self.polygon_draft.clear();
         self.draw_points.clear();
         self.draft_input.clear();
@@ -59,6 +60,11 @@ impl FloorPlanApp {
             self.markup_state.context_elements = self.selected();
         }
         self.commit_item_drag();
+        if matches!(tool, Tool::Opening(_)) && tool != self.tool {
+            self.opening_tool_width = None;
+            self.opening_tool_flip_side = false;
+            self.opening_tool_flip_hinge = false;
+        }
         self.tool = tool;
         self.fixture_preset = None;
         self.cancel_creation();
@@ -168,14 +174,23 @@ impl FloorPlanApp {
                     self.project.masonry.thickness(),
                 );
                 let previous = self.project.clone();
-                if self.project.add_wall(wall_start, wall_end).is_some() {
+                if self
+                    .project
+                    .add_wall_connected(wall_start, wall_end)
+                    .is_some()
+                {
                     if !self.record_change(previous) {
                         return;
                     }
                     self.message = if self.wall_reference
                         == crate::domain::wall_reference::WallReference::Center
                     {
-                        "Parede criada.".to_owned()
+                        if self.wall_chain {
+                            "Parede criada (modo cadeia: clique no próximo ponto ou Esc para encerrar)."
+                                .to_owned()
+                        } else {
+                            "Parede criada.".to_owned()
+                        }
                     } else {
                         format!(
                             "Parede criada ({}).",
@@ -229,32 +244,145 @@ impl FloorPlanApp {
         }
     }
 
+    /// Width used when placing a new opening of `kind` from the canvas tool.
+    pub(super) fn effective_opening_tool_width(&self, kind: OpeningKind) -> f64 {
+        self.opening_tool_width
+            .unwrap_or_else(|| kind.default_width())
+            .clamp(kind.min_width(), kind.max_width())
+    }
+
+    /// Computes a snapped opening ghost `(wall_id, Opening, valid)` on the nearest wall
+    /// for `cursor`, applying center snap, standard 0.10/0.15 m *boneca* corner snap,
+    /// and 0.05 m step snap along the wall axis.
+    pub(super) fn preview_opening_at(
+        &self,
+        cursor: Point,
+        kind: OpeningKind,
+    ) -> Option<(u64, crate::domain::model::Opening, bool)> {
+        let (wall_id, raw_t) = self.project.nearest_wall(cursor, 0.40)?;
+        let wall = self.project.walls.iter().find(|w| w.id == wall_id)?;
+        let len = wall.length();
+        let width = self.effective_opening_tool_width(kind);
+        if len < 0.25 {
+            return None;
+        }
+        let half_w = width * 0.5;
+        let min_center = half_w;
+        let max_center = len - half_w;
+        let mut center_d = raw_t * len;
+        let fits_len = max_center >= min_center - 1e-4;
+        if fits_len {
+            center_d = center_d.clamp(min_center, max_center);
+            if self.snap_enabled {
+                let mid = len * 0.5;
+                if (center_d - mid).abs() <= 0.10 {
+                    center_d = mid;
+                } else if (center_d - (0.10 + half_w)).abs() <= 0.04 {
+                    center_d = 0.10 + half_w;
+                } else if (center_d - (0.15 + half_w)).abs() <= 0.04 {
+                    center_d = 0.15 + half_w;
+                } else if ((len - center_d) - (0.10 + half_w)).abs() <= 0.04 {
+                    center_d = len - (0.10 + half_w);
+                } else if ((len - center_d) - (0.15 + half_w)).abs() <= 0.04 {
+                    center_d = len - (0.15 + half_w);
+                } else {
+                    let left_jamb = ((center_d - half_w) / 0.05).round() * 0.05;
+                    center_d = (left_jamb + half_w).clamp(min_center, max_center);
+                }
+            }
+        }
+        let t = (center_d / len).clamp(0.0, 1.0);
+        let dir = wall.end.minus(wall.start);
+        let cross = dir.x * (cursor.y - wall.start.y) - dir.y * (cursor.x - wall.start.x);
+        let cursor_flip = cross < 0.0;
+        let flip_side = if kind.is_door() {
+            cursor_flip ^ self.opening_tool_flip_side
+        } else {
+            self.opening_tool_flip_side
+        };
+        let mut valid = fits_len;
+        if valid {
+            for other in &self.project.openings {
+                if other.wall_id == wall_id {
+                    let dist_along = (other.t - t).abs() * len;
+                    let min_dist = (width + other.width()) * 0.5 + 0.05;
+                    if dist_along + 1e-4 < min_dist {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+        }
+        let door_type = if matches!(kind, OpeningKind::Door | OpeningKind::Gate)
+            && self.opening_tool_door_type != crate::domain::openings::DoorType::Swing
+        {
+            Some(self.opening_tool_door_type)
+        } else {
+            None
+        };
+        let window_type = if kind == OpeningKind::Window
+            && self.opening_tool_window_type != crate::domain::openings::WindowType::Sliding
+        {
+            Some(self.opening_tool_window_type)
+        } else {
+            None
+        };
+        let ghost = crate::domain::model::Opening {
+            id: 0,
+            wall_id,
+            kind,
+            t,
+            width: Some(width),
+            flip_side,
+            flip_hinge: self.opening_tool_flip_hinge,
+            height: None,
+            sill: None,
+            door_type,
+            window_type,
+        };
+        Some((wall_id, ghost, valid))
+    }
+
     pub(super) fn add_opening_at(&mut self, point: Point, kind: OpeningKind) {
         if !self.discipline.allows_architecture_edit() {
             self.message = self.architecture_edit_blocked_message();
             return;
         }
-        if let Some((wall_id, t)) = self.project.nearest_wall(point, 0.35) {
+        if let Some((wall_id, ghost, _)) = self.preview_opening_at(point, kind) {
             let previous = self.project.clone();
-            if let Some(id) = self.project.add_opening(wall_id, kind, t) {
-                // Doors open towards the side of the wall that was clicked.
-                self.project.swing_towards(id, point);
+            if let Some(id) = self.project.add_opening_sized(
+                wall_id,
+                kind,
+                ghost.t,
+                Some(ghost.width()),
+            ) {
+                if let Some(op) = self.project.openings.iter_mut().find(|o| o.id == id) {
+                    op.flip_side = ghost.flip_side;
+                    op.flip_hinge = ghost.flip_hinge;
+                    op.door_type = ghost.door_type;
+                    op.window_type = ghost.window_type;
+                }
                 if !self.record_change(previous) {
                     return;
                 }
                 self.message = if kind.is_door() {
                     format!(
-                        "{} adicionada, abrindo para o lado clicado. I inverte o lado; Shift+I, a dobradiça.",
-                        kind.label()
+                        "{} adicionada ({}). Espaço/I inverte lado; Shift+I, dobradiça.",
+                        kind.label(),
+                        crate::domain::geometry::format_meters(ghost.width())
                     )
                 } else {
-                    format!("{} adicionada à parede.", kind.label())
+                    format!(
+                        "{} adicionada ({}).",
+                        kind.label(),
+                        crate::domain::geometry::format_meters(ghost.width())
+                    )
                 };
             } else {
                 self.message = "Sem espaço suficiente nesta parede.".to_owned();
             }
         } else {
-            self.message = "Solte o elemento sobre uma parede.".to_owned();
+            self.message = "Clique ou solte o elemento sobre uma parede.".to_owned();
         }
     }
 
@@ -288,7 +416,35 @@ impl FloorPlanApp {
             return;
         }
         match self.tool {
-            Tool::Wall | Tool::Room | Tool::Terrain | Tool::Measure => match self.creation_state {
+            Tool::Wall => match self.creation_state {
+                CreationState::Idle => {
+                    self.creation_state = CreationState::WaitingSecondPoint { start: point };
+                    self.wall_chain_origin = Some(point);
+                    self.message =
+                        "Clique no segundo ponto ou digite a medida (ex.: 3,47 · 3,5<45) e Enter."
+                            .to_owned();
+                }
+                CreationState::WaitingSecondPoint { start } | CreationState::Dragging { start } => {
+                    let prev_walls = self.project.walls.len();
+                    self.complete_creation(start, point);
+                    let closed_loop = self.wall_chain_origin.is_some_and(|origin| {
+                        point.near(origin, crate::domain::geometry::JOIN_TOLERANCE)
+                            && !start.near(origin, crate::domain::geometry::JOIN_TOLERANCE)
+                    });
+                    if self.wall_chain && self.project.walls.len() > prev_walls && !closed_loop {
+                        self.creation_state = CreationState::WaitingSecondPoint { start: point };
+                    } else {
+                        self.creation_state = CreationState::Idle;
+                        self.wall_chain_origin = None;
+                        if closed_loop {
+                            self.message =
+                                "Contorno de paredes fechado. Use Detectar cômodos ou clique para iniciar nova parede."
+                                    .to_owned();
+                        }
+                    }
+                }
+            },
+            Tool::Room | Tool::Terrain | Tool::Measure => match self.creation_state {
                 CreationState::Idle => {
                     self.creation_state = CreationState::WaitingSecondPoint { start: point };
                     self.message =

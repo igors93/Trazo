@@ -176,7 +176,21 @@ impl FloorPlanApp {
 
                                 match tool {
                                     Tool::Terrain => self.terrain_options(ui),
-                                    Tool::Wall | Tool::Room => self.masonry_options(ui),
+                                    Tool::Wall => {
+                                        self.masonry_options(ui);
+                                        divider(ui);
+                                        if toggle_pill(
+                                            ui,
+                                            "Cadeia",
+                                            self.wall_chain,
+                                            "Conecta automaticamente a próxima parede no fim da anterior (Esc encerra)",
+                                        )
+                                        .clicked()
+                                        {
+                                            self.wall_chain = !self.wall_chain;
+                                        }
+                                    }
+                                    Tool::Room => self.masonry_options(ui),
                                     Tool::Draw(kind) => self.draw_options(ui, kind),
                                     Tool::Markup(_) => { ui.label("Marque, comente e acompanhe as pendências da planta."); },
                                     Tool::Modify(kind) => self.modify_options(ui, kind),
@@ -199,19 +213,94 @@ impl FloorPlanApp {
                                         );
                                     }
                                     Tool::Opening(kind) => {
-                                        caption(ui, "Largura padrão");
-                                        chip(ui, &format_meters(kind.default_width()));
-                                        caption(ui, "Limites");
-                                        chip(
-                                            ui,
-                                            &format!(
-                                                "{} – {}",
-                                                format_meters(kind.min_width()),
-                                                format_meters(kind.max_width())
-                                            ),
-                                        );
+                                        let width = self.effective_opening_tool_width(kind);
+                                        caption(ui, "Largura");
+                                        let presets: &[f64] = match kind {
+                                            OpeningKind::Door => &[0.70, 0.80, 0.90, 1.00, 1.20],
+                                            OpeningKind::Window => &[0.60, 1.00, 1.20, 1.50, 2.00],
+                                            OpeningKind::Gate => &[1.00, 2.50, 3.00, 3.50, 4.00],
+                                            OpeningKind::SaloonDoor => &[0.80, 1.00, 1.20, 1.60],
+                                            OpeningKind::Gap => &[0.90, 1.20, 1.60, 2.00, 2.50],
+                                        };
+                                        egui::ComboBox::from_id_salt("opening_tool_width_combo")
+                                            .width(74.0)
+                                            .selected_text(
+                                                RichText::new(format_meters(width)).size(12.0),
+                                            )
+                                            .show_ui(ui, |ui| {
+                                                for &preset in presets {
+                                                    if ui
+                                                        .selectable_label(
+                                                            (width - preset).abs() < 1e-3,
+                                                            format_meters(preset),
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        self.opening_tool_width = Some(preset);
+                                                    }
+                                                }
+                                            });
+                                        if matches!(kind, OpeningKind::Door | OpeningKind::Gate) {
+                                            caption(ui, "Tipo");
+                                            let current = self.opening_tool_door_type;
+                                            egui::ComboBox::from_id_salt("opening_tool_door_type")
+                                                .width(120.0)
+                                                .selected_text(
+                                                    RichText::new(current.short_label()).size(12.0),
+                                                )
+                                                .show_ui(ui, |ui| {
+                                                    for dt in crate::domain::openings::DoorType::ALL
+                                                    {
+                                                        if ui
+                                                            .selectable_label(
+                                                                current == dt,
+                                                                dt.label(),
+                                                            )
+                                                            .clicked()
+                                                        {
+                                                            self.opening_tool_door_type = dt;
+                                                        }
+                                                    }
+                                                });
+                                        } else if kind == OpeningKind::Window {
+                                            caption(ui, "Tipo");
+                                            let current = self.opening_tool_window_type;
+                                            egui::ComboBox::from_id_salt("opening_tool_window_type")
+                                                .width(115.0)
+                                                .selected_text(
+                                                    RichText::new(current.short_label()).size(12.0),
+                                                )
+                                                .show_ui(ui, |ui| {
+                                                    for wt in
+                                                        crate::domain::openings::WindowType::ALL
+                                                    {
+                                                        if ui
+                                                            .selectable_label(
+                                                                current == wt,
+                                                                wt.label(),
+                                                            )
+                                                            .clicked()
+                                                        {
+                                                            self.opening_tool_window_type = wt;
+                                                        }
+                                                    }
+                                                });
+                                        }
+                                        if kind.is_door() {
+                                            if tip(
+                                                secondary_button(ui, "Inverter (Espaço)"),
+                                                "Inverte o lado de abertura da porta antes de clicar (Shift+I troca a dobradiça)",
+                                            )
+                                            .clicked()
+                                            {
+                                                self.flip_selected_door(true, false);
+                                            }
+                                        }
                                         divider(ui);
-                                        caption(ui, "Clique numa parede para inserir.");
+                                        caption(
+                                            ui,
+                                            "Encaixe automático no centro e bonecas (10/15 cm).",
+                                        );
                                     }
                                     Tool::Fixture(kind) => {
                                         let (width, depth) = self.fixture_tool_size(kind);
@@ -302,15 +391,27 @@ impl FloorPlanApp {
                             | Tool::Measure
                             | Tool::Draw(_)
                             | Tool::Modify(_)
-                    ) && toggle_pill(
-                        ui,
-                        "Orto",
-                        self.ortho_enabled,
-                        "Restringe a parede à horizontal ou vertical (F8)",
-                    )
-                    .clicked()
-                    {
-                        self.toggle_ortho();
+                    ) {
+                        if toggle_pill(
+                            ui,
+                            "Guias",
+                            self.angle_guides_enabled,
+                            "Guias magnéticas de ângulo (5°/15°/30°/45°/90°) e régua graduada (F9)",
+                        )
+                        .clicked()
+                        {
+                            self.toggle_angle_guides();
+                        }
+                        if toggle_pill(
+                            ui,
+                            "Orto",
+                            self.ortho_enabled,
+                            "Restringe a parede à horizontal ou vertical (F8)",
+                        )
+                        .clicked()
+                        {
+                            self.toggle_ortho();
+                        }
                     }
                     if self.snap_enabled {
                         let osnap_btn = toggle_pill(
