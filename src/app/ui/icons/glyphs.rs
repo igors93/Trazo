@@ -49,6 +49,49 @@ pub enum Glyph {
     ClearSelection,
 }
 
+#[cfg(test)]
+impl Glyph {
+    pub(super) const ALL: &[Self] = &[
+        Self::Line,
+        Self::Arrow,
+        Self::Polyline,
+        Self::Rectangle,
+        Self::Arc,
+        Self::Circle,
+        Self::Spline,
+        Self::Move,
+        Self::Copy,
+        Self::Cut,
+        Self::Paste,
+        Self::Duplicate,
+        Self::Rotate,
+        Self::RotateCw,
+        Self::RotateCcw,
+        Self::Mirror,
+        Self::MirrorVertical,
+        Self::Offset,
+        Self::Trim,
+        Self::Extend,
+        Self::Split,
+        Self::Join,
+        Self::Group,
+        Self::Ungroup,
+        Self::Repeat,
+        Self::AlignLeft,
+        Self::Distribute,
+        Self::Parallel,
+        Self::Perpendicular,
+        Self::Coincident,
+        Self::FixedDistance,
+        Self::SelectAll,
+        Self::SelectByKind,
+        Self::SelectSimilar,
+        Self::InvertSelection,
+        Self::Filter,
+        Self::ClearSelection,
+    ];
+}
+
 /// Paints `glyph` with `pen`; `soft` fills, `thin` draws details.
 pub(super) fn paint(pen: &Pen, glyph: Glyph, soft: Color32, thin: Stroke) {
     let ink = pen.ink;

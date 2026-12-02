@@ -914,4 +914,99 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn all_icons_and_glyphs_paint_finite_shapes_within_bounds() {
+        let ctx = eframe::egui::Context::default();
+        let mut icons = vec![
+            Icon::Select,
+            Icon::Terrain,
+            Icon::Wall,
+            Icon::Room,
+            Icon::RoomPolygon,
+            Icon::Door,
+            Icon::Window,
+            Icon::Delete,
+            Icon::Undo,
+            Icon::Redo,
+            Icon::New,
+            Icon::Open,
+            Icon::Import,
+            Icon::Save,
+            Icon::Export,
+            Icon::ExportImage,
+            Icon::ExportPdf,
+            Icon::Print,
+            Icon::Table,
+            Icon::Layers,
+            Icon::Floors,
+            Icon::Stairs,
+            Icon::Gate,
+            Icon::TextNote,
+            Icon::SectionView,
+            Icon::CirculationCheck,
+            Icon::Bolt,
+            Icon::Eye,
+            Icon::EyeOff,
+            Icon::Update,
+            Icon::ZoomIn,
+            Icon::ZoomOut,
+            Icon::ZoomFit,
+            Icon::Snap,
+            Icon::Ortho,
+            Icon::Grid,
+            Icon::Center,
+            Icon::Keyboard,
+            Icon::PanelLeft,
+            Icon::PanelRight,
+            Icon::DuplicateTab,
+            Icon::SplitView,
+            Icon::Search,
+            Icon::ChevronDown,
+            Icon::ChevronUp,
+            Icon::ChevronRight,
+            Icon::Plan,
+            Icon::Close,
+            Icon::Info,
+            Icon::Check,
+            Icon::Warning,
+            Icon::Ai,
+            Icon::SaloonDoor,
+            Icon::Gap,
+            Icon::Ruler,
+        ];
+        icons.extend(Glyph::ALL.iter().copied().map(Icon::Glyph));
+        for side in [16.0, 24.0] {
+            for &icon in &icons {
+                let rect = Rect::from_min_size(Pos2::new(20.0, 20.0), vec2(side, side));
+                let mut output = ctx.run_pass(Default::default(), |ctx| {
+                    let painter = ctx.layer_painter(eframe::egui::LayerId::new(
+                        eframe::egui::Order::Middle,
+                        eframe::egui::Id::unique("icon-bounds-test"),
+                    ));
+                    paint(&painter, rect, icon, Color32::BLACK, Color32::BLUE);
+                });
+                output.textures_delta.clear();
+                assert!(!output.shapes.is_empty(), "{icon:?} painted nothing");
+                let allowed = rect.expand(1.0);
+                for shape in output.shapes {
+                    if matches!(shape.shape, Shape::Noop) {
+                        continue;
+                    }
+                    let bounds = shape.shape.visual_bounding_rect();
+                    assert!(
+                        bounds.min.x.is_finite()
+                            && bounds.min.y.is_finite()
+                            && bounds.max.x.is_finite()
+                            && bounds.max.y.is_finite(),
+                        "{icon:?} at {side} px produced non-finite bounds: {bounds:?}"
+                    );
+                    assert!(
+                        allowed.contains_rect(bounds),
+                        "{icon:?} at {side} px exceeds bounds {allowed:?}: {bounds:?}"
+                    );
+                }
+            }
+        }
+    }
 }
