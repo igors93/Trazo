@@ -302,9 +302,14 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32, accent: Co
                 (12.9, 14.2),
                 (18.5, 14.2),
             ];
-            // Split concave cursor head into two convex triangles for clean AA fill.
+            // Split concave cursor at the reflex vertex (12.9, 14.2) so fill never spills across the notch.
             pen.fill(&[(6.0, 3.0), (6.0, 19.0), (10.2, 15.2)], soft);
-            pen.fill(&[(6.0, 3.0), (10.2, 15.2), (18.5, 14.2)], soft);
+            pen.fill(&[(6.0, 3.0), (10.2, 15.2), (12.9, 14.2)], soft);
+            pen.fill(&[(6.0, 3.0), (12.9, 14.2), (18.5, 14.2)], soft);
+            pen.fill(
+                &[(10.2, 15.2), (13.0, 21.0), (15.6, 19.8), (12.9, 14.2)],
+                soft,
+            );
             pen.closed(&arrow, ink_s);
         }
         Icon::Terrain => {
