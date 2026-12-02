@@ -805,9 +805,10 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32, accent: Co
             pen.closed(&bolt, acc_s);
         }
         Icon::Eye | Icon::EyeOff => {
-            // Visibility eye (with diagonal slash when EyeOff).
-            pen.arc(12.0, 17.5, 10.5, -2.35, -0.79, ink_s);
-            pen.arc(12.0, 6.5, 10.5, 0.79, 2.35, ink_s);
+            // Visibility eye (with diagonal slash when EyeOff); upper and lower arcs meet at y = 12.
+            let corner = (5.5_f32 / 10.5).asin();
+            pen.arc(12.0, 17.5, 10.5, -PI + corner, -corner, ink_s);
+            pen.arc(12.0, 6.5, 10.5, corner, PI - corner, ink_s);
             pen.circle(12.0, 12.0, 3.2, acc_s);
             if icon == Icon::EyeOff {
                 pen.accent_line(&[(4.5, 4.5), (19.5, 19.5)]);
