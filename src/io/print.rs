@@ -92,6 +92,7 @@ pub struct SourceSheet {
 pub struct PrintPage {
     pub svg: String,
     pub paper_mm: (f64, f64),
+    #[cfg_attr(not(test), allow(dead_code))]
     pub label: String,
     pub tile_code: Option<String>,
 }
@@ -505,7 +506,22 @@ fn prepare_print_job(
     let mut png_paths = Vec::with_capacity(pages.len());
     let mut manifest = String::new();
     for (idx, page) in pages.iter().enumerate() {
-        let png_path = dir.join(format!("prancha-{stamp}-p{:03}.png", idx + 1));
+        let code_suffix = page
+            .tile_code
+            .as_deref()
+            .map(|code| {
+                let safe: String = code
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                    .collect();
+                if safe.is_empty() {
+                    String::new()
+                } else {
+                    format!("-{safe}")
+                }
+            })
+            .unwrap_or_default();
+        let png_path = dir.join(format!("prancha-{stamp}-p{:03}{code_suffix}.png", idx + 1));
         let (w, h) = sheet_pixels_at_dpi(page.paper_mm.0, page.paper_mm.1, options.dpi, 7200);
         let pixmap = rasterize_svg(&page.svg, w, h)?;
         pixmap
@@ -961,7 +977,9 @@ mod tests {
         assert_eq!(preview.width, 420);
         assert!(preview.height > 280 && preview.height < 310);
         assert_eq!(preview.rgba.len(), preview.width * preview.height * 4);
+        assert_eq!(preview.sheet_mm, (420.0, 297.0));
         assert_eq!(preview.scale_label, "1:50");
+        assert!((preview.mm_per_meter - 20.0).abs() < 1e-6);
         assert!(preview.fits);
         // Must contain both white background pixels and non-white drawn ink.
         assert!(
@@ -1052,6 +1070,8 @@ mod tests {
         };
         let elec_pages = build_print_pages(&project, &elec_opts).unwrap();
         assert_eq!(elec_pages.len(), 1);
+        assert_eq!(elec_pages[0].label, "Elétrica");
+        assert!(elec_pages[0].tile_code.is_none());
         assert!(elec_pages[0].svg.contains("Elétrica") || elec_pages[0].svg.contains("Elétrico"));
         assert!(elec_pages[0].svg.contains("data-contrast-veil=\"true\""));
 
@@ -1084,6 +1104,10 @@ mod tests {
         let tiled_pages = build_print_pages(&project, &tiled_opts).unwrap();
         // 1 assembly map + 8 A4 tiles = 9 pages.
         assert_eq!(tiled_pages.len(), 9);
+        assert!(tiled_pages[0].tile_code.is_none());
+        assert!(tiled_pages[0].label.contains("Guia de montagem"));
+        assert_eq!(tiled_pages[1].tile_code.as_deref(), Some("A1"));
+        assert!(tiled_pages[1].label.contains("Fundações"));
 
         let full_prev = render_print_preview(&project, &tiled_opts, 0, None, 320).unwrap();
         assert!(
