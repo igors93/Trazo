@@ -21,6 +21,23 @@ use crate::{
     mcp::{self, server::ToolCall},
 };
 
+/// Combines the active-tab crash draft (if any) with background-tab drafts so
+/// unsaved background tabs are still offered for recovery even when the active
+/// tab was clean at crash time, without duplicating the promoted first tab.
+pub(super) fn split_recovery_drafts(
+    main: Option<Project>,
+    mut tabs: Vec<Project>,
+) -> (Option<Project>, Vec<Project>) {
+    match main {
+        Some(primary) => (Some(primary), tabs),
+        None if !tabs.is_empty() => {
+            let first = tabs.remove(0);
+            (Some(first), tabs)
+        }
+        None => (None, Vec::new()),
+    }
+}
+
 impl FloorPlanApp {
     pub fn new(context: &egui::Context) -> Self {
         Self::new_with_file(context, None)
@@ -28,18 +45,31 @@ impl FloorPlanApp {
 
     pub fn new_with_file(context: &egui::Context, initial_file: Option<PathBuf>) -> Self {
         theme::apply(context);
-        let recovered = if cfg!(test) || initial_file.is_some() {
-            None
+        let (recovered, recovered_tabs) = if cfg!(test) || initial_file.is_some() {
+            (None, Vec::new())
         } else {
-            recovery::load()
+            split_recovery_drafts(recovery::load(), recovery::load_tabs())
         };
         let show_start_page = !cfg!(test) && initial_file.is_none();
-        let (initial_project, pending_recovery, restored) = if show_start_page {
-            (Project::default(), recovered, false)
-        } else {
-            let has = recovered.is_some();
-            (recovered.unwrap_or_default(), None, has)
-        };
+        let (initial_project, pending_recovery, pending_recovery_tabs, immediate_tabs, restored) =
+            if show_start_page {
+                (
+                    Project::default(),
+                    recovered,
+                    recovered_tabs,
+                    Vec::new(),
+                    false,
+                )
+            } else {
+                let has = recovered.is_some();
+                (
+                    recovered.unwrap_or_default(),
+                    None,
+                    Vec::new(),
+                    recovered_tabs,
+                    has,
+                )
+            };
         let user_templates = if cfg!(test) {
             crate::io::templates::UserTemplates::default()
         } else {
@@ -257,6 +287,7 @@ impl FloorPlanApp {
             sync_report: crate::domain::dependencies::DependencySyncReport::default(),
             show_start_page,
             pending_recovery,
+            pending_recovery_tabs,
             user_templates,
             recent_files,
             thumbnail_cache: std::collections::HashMap::new(),
@@ -269,7 +300,7 @@ impl FloorPlanApp {
             view3d: super::view3d::View3DState::default(),
         };
         if restored {
-            app.restore_tab_drafts();
+            app.restore_tab_projects(immediate_tabs);
         }
         app.sync_masonry_fields();
         // Light mode lowers the undo memory of every project (#164).

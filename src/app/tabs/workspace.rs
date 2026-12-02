@@ -199,9 +199,9 @@ impl FloorPlanApp {
         }
     }
 
-    /// Reopens projects whose drafts survived a crash.
-    pub(crate) fn restore_tab_drafts(&mut self) {
-        for project in recovery::load_tabs() {
+    /// Reopens background-tab projects whose drafts survived a crash.
+    pub(crate) fn restore_tab_projects(&mut self, projects: Vec<Project>) {
+        for project in projects {
             let pid = self.alloc_project_id();
             let tid = self.alloc_tab_id();
             self.projects

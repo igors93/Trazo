@@ -445,6 +445,8 @@ pub struct FloorPlanApp {
     show_start_page: bool,
     /// Pending autosave draft awaiting user choice (*Recuperar / Descartar / Adiar*).
     pending_recovery: Option<Project>,
+    /// Additional unsaved background-tab recovery drafts paired with `pending_recovery`.
+    pending_recovery_tabs: Vec<Project>,
     /// User-registered `.trazot` project templates.
     user_templates: crate::io::templates::UserTemplates,
     /// Recently opened/saved project files shown as cards on the Start Page.

@@ -404,3 +404,49 @@ fn cancelling_multi_project_close_preserves_dirty_state_of_earlier_projects() {
     assert_eq!(app.pending_action, None);
     assert!(!app.any_tab_dirty());
 }
+
+#[test]
+fn background_tab_crash_drafts_recover_even_when_active_tab_was_clean() {
+    let mut tab_a = Project::default();
+    tab_a.name = "Projeto Fundo A".to_owned();
+    let _ = tab_a.add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0));
+    let mut tab_b = Project::default();
+    tab_b.name = "Projeto Fundo B".to_owned();
+    let _ = tab_b.add_wall(Point::new(0.0, 2.0), Point::new(5.0, 2.0));
+
+    // Active tab had no recovery file (`None`), while two background tabs did.
+    let (primary, rest) =
+        crate::app::lifecycle::split_recovery_drafts(None, vec![tab_a.clone(), tab_b.clone()]);
+    assert_eq!(
+        primary.as_ref().map(|p| p.name.as_str()),
+        Some("Projeto Fundo A")
+    );
+    assert_eq!(rest.len(), 1);
+    assert_eq!(rest[0].name, "Projeto Fundo B");
+
+    // Recovering restores Tab A into the active tab and Tab B into a second dirty tab
+    // without duplicating Tab A.
+    let context = egui::Context::default();
+    let mut app = FloorPlanApp::new(&context);
+    app.pending_recovery = primary;
+    app.pending_recovery_tabs = rest;
+    app.recover_pending_draft();
+
+    assert!(app.pending_recovery.is_none());
+    assert!(app.pending_recovery_tabs.is_empty());
+    assert_eq!(app.tab_count(), 2);
+    assert_eq!(app.project.name, "Projeto Fundo A");
+    assert!(app.dirty);
+    app.switch_tab(1);
+    assert_eq!(app.project.name, "Projeto Fundo B");
+    assert!(app.dirty);
+
+    // Deferring recovery clears both primary and extra tab drafts in memory.
+    let (primary2, rest2) =
+        crate::app::lifecycle::split_recovery_drafts(Some(tab_a.clone()), vec![tab_b.clone()]);
+    app.pending_recovery = primary2;
+    app.pending_recovery_tabs = rest2;
+    app.defer_pending_draft();
+    assert!(app.pending_recovery.is_none());
+    assert!(app.pending_recovery_tabs.is_empty());
+}

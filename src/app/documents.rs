@@ -26,6 +26,7 @@ impl FloorPlanApp {
 
     pub(crate) fn recover_pending_draft(&mut self) {
         if let Some(draft) = self.pending_recovery.take() {
+            let extra_tabs = std::mem::take(&mut self.pending_recovery_tabs);
             let before = std::mem::replace(&mut self.project, draft);
             self.note_plan_change(&before, true);
             self.history.clear();
@@ -34,7 +35,7 @@ impl FloorPlanApp {
             self.recovery_pending = false;
             self.show_start_page = false;
             self.fit_view_requested();
-            self.restore_tab_drafts();
+            self.restore_tab_projects(extra_tabs);
             self.sync_inspector_fields();
             self.sync_masonry_fields();
             self.message = "Rascunho recuperado. Salve o projeto para mantê-lo.".to_owned();
@@ -43,6 +44,7 @@ impl FloorPlanApp {
 
     pub(crate) fn discard_pending_draft(&mut self) {
         self.pending_recovery = None;
+        self.pending_recovery_tabs.clear();
         recovery::clear();
         recovery::clear_tabs();
         self.message = "Rascunho automático descartado.".to_owned();
@@ -50,6 +52,7 @@ impl FloorPlanApp {
 
     pub(crate) fn defer_pending_draft(&mut self) {
         self.pending_recovery = None;
+        self.pending_recovery_tabs.clear();
         self.message = "Recuperação adiada; o rascunho permanece salvo em disco.".to_owned();
     }
 
