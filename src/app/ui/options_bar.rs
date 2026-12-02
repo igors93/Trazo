@@ -286,15 +286,14 @@ impl FloorPlanApp {
                                                     }
                                                 });
                                         }
-                                        if kind.is_door() {
-                                            if tip(
+                                        if kind.is_door()
+                                            && tip(
                                                 secondary_button(ui, "Inverter (Espaço)"),
                                                 "Inverte o lado de abertura da porta antes de clicar (Shift+I troca a dobradiça)",
                                             )
                                             .clicked()
-                                            {
-                                                self.flip_selected_door(true, false);
-                                            }
+                                        {
+                                            self.flip_selected_door(true, false);
                                         }
                                         divider(ui);
                                         caption(

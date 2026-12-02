@@ -228,17 +228,18 @@ mod tests {
     #[test]
     fn resize_wall_length_preserves_opening_physical_offset_and_checks_shrink() {
         let mut project = Project::default();
-        let Some(wall_id) = project.add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0)) else {
-            assert!(false, "wall should be added");
-            return;
-        };
+        let wall_id = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+            .expect("wall should be added");
         // Place a 0.80 m door centered at 1.00 m from start (t = 0.25, left jamb at 0.60 m).
-        let Some(op_id) =
-            project.add_opening_sized(wall_id, crate::domain::model::OpeningKind::Door, 0.25, Some(0.80))
-        else {
-            assert!(false, "door should be added");
-            return;
-        };
+        let op_id = project
+            .add_opening_sized(
+                wall_id,
+                crate::domain::model::OpeningKind::Door,
+                0.25,
+                Some(0.80),
+            )
+            .expect("door should be added");
         assert!(project.resize_wall_length(wall_id, 5.0).is_ok());
         if let Some(op) = project.openings.iter().find(|o| o.id == op_id) {
             // Center must remain at 1.00 m from start -> t = 0.20 on a 5.0 m wall.

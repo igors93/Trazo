@@ -658,7 +658,10 @@ pub fn paint_opening_ghost(
     ));
     let jamb_stroke = Stroke::new(1.6, color);
     for pt in [start, end] {
-        painter.line_segment([pt - normal * half_wall, pt + normal * half_wall], jamb_stroke);
+        painter.line_segment(
+            [pt - normal * half_wall, pt + normal * half_wall],
+            jamb_stroke,
+        );
     }
 
     let side = if opening.flip_side { -normal } else { normal };
@@ -686,7 +689,10 @@ pub fn paint_opening_ghost(
                 }
                 DoorType::Sliding | DoorType::PocketSliding => {
                     let track_off = side * (half_wall + 3.5);
-                    painter.line_segment([start + track_off, end + track_off], Stroke::new(2.0, color));
+                    painter.line_segment(
+                        [start + track_off, end + track_off],
+                        Stroke::new(2.0, color),
+                    );
                     painter.line_segment([start, end], Stroke::new(1.0, color.gamma_multiply(0.7)));
                 }
                 _ => {
@@ -722,7 +728,12 @@ pub fn paint_opening_ghost(
             painter.line_segment([start - pane_off, end - pane_off], Stroke::new(1.3, color));
         }
         OpeningKind::Gap => {
-            painter.extend(Shape::dashed_line(&[start, end], Stroke::new(1.3, color), 4.0, 3.0));
+            painter.extend(Shape::dashed_line(
+                &[start, end],
+                Stroke::new(1.3, color),
+                4.0,
+                3.0,
+            ));
         }
     }
 
@@ -730,7 +741,11 @@ pub fn paint_opening_ghost(
     let wall_len = wall.length();
     let left_m = (opening.t * wall_len - opening.width() * 0.5).max(0.0);
     let right_m = (wall_len - (opening.t * wall_len + opening.width() * 0.5)).max(0.0);
-    let dim_side = if opening.kind.is_door() { -side } else { normal };
+    let dim_side = if opening.kind.is_door() {
+        -side
+    } else {
+        normal
+    };
     let dim_off = dim_side * (half_wall + 18.0);
     let dim_stroke = Stroke::new(1.0, color.gamma_multiply(0.8));
     let paint_boneca = |p_from: Pos2, p_to: Pos2, dist_m: f64| {

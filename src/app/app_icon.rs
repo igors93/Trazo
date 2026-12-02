@@ -153,49 +153,60 @@ mod tests {
         let sizes = [16u32, 20, 24, 32, 40, 48, 64, 128, 256];
         let mut pngs = Vec::with_capacity(sizes.len());
         for size in sizes {
-            let Ok(png) = png_bytes(size) else {
-                assert!(false, "failed to encode {size}px PNG");
-                return;
-            };
+            let png = png_bytes(size).expect("failed to encode PNG");
             pngs.push((size, png));
         }
-        let Ok(ico) = pack_ico(&pngs) else {
-            assert!(false, "failed to pack ICO");
-            return;
-        };
+        let ico = pack_ico(&pngs).expect("failed to pack ICO");
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("installer/trazo.ico");
         let write_res = std::fs::write(&path, &ico);
-        assert!(write_res.is_ok(), "failed to write {}: {write_res:?}", path.display());
+        assert!(
+            write_res.is_ok(),
+            "failed to write {}: {write_res:?}",
+            path.display()
+        );
     }
 
     #[test]
     fn exe_icon_has_every_shell_size() {
         let ico: &[u8] = include_bytes!("../../installer/trazo.ico");
         let u16_at = |i: usize| u16::from_le_bytes([ico[i], ico[i + 1]]) as usize;
-        let u32_at = |i: usize| {
-            u32::from_le_bytes([ico[i], ico[i + 1], ico[i + 2], ico[i + 3]]) as usize
-        };
+        let u32_at =
+            |i: usize| u32::from_le_bytes([ico[i], ico[i + 1], ico[i + 2], ico[i + 3]]) as usize;
         assert_eq!((u16_at(0), u16_at(2)), (0, 1), "ICONDIR header, type 1");
         let count = u16_at(4);
         let mut sizes = Vec::with_capacity(count);
         for i in 0..count {
             let entry = 6 + i * 16;
-            let w = if ico[entry] == 0 { 256 } else { usize::from(ico[entry]) };
-            let h = if ico[entry + 1] == 0 { 256 } else { usize::from(ico[entry + 1]) };
+            let w = if ico[entry] == 0 {
+                256
+            } else {
+                usize::from(ico[entry])
+            };
+            let h = if ico[entry + 1] == 0 {
+                256
+            } else {
+                usize::from(ico[entry + 1])
+            };
             assert_eq!(w, h);
             let (len, off) = (u32_at(entry + 8), u32_at(entry + 12));
             let Some(data) = ico.get(off..off + len) else {
                 assert!(off + len <= ico.len(), "icon entry {w}px out of bounds");
                 return;
             };
-            assert!(data.starts_with(b"\x89PNG\r\n\x1a\n"), "{w}px entry is not a PNG");
+            assert!(
+                data.starts_with(b"\x89PNG\r\n\x1a\n"),
+                "{w}px entry is not a PNG"
+            );
             let pw = u32::from_be_bytes([data[16], data[17], data[18], data[19]]) as usize;
             let ph = u32::from_be_bytes([data[20], data[21], data[22], data[23]]) as usize;
             assert_eq!((pw, ph), (w, h), "{w}px entry holds a {pw}x{ph} PNG");
             sizes.push(w);
         }
         for want in [16, 20, 24, 32, 40, 48, 64, 128, 256] {
-            assert!(sizes.contains(&want), "trazo.ico lacks {want}px (has {sizes:?})");
+            assert!(
+                sizes.contains(&want),
+                "trazo.ico lacks {want}px (has {sizes:?})"
+            );
         }
     }
 }

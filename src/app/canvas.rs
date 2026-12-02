@@ -50,11 +50,11 @@ pub use dimensions::paint_measurement;
 use dimensions::{paint_associative_dimensions, paint_dimensions, paint_frame_tags};
 pub use discipline::{FixtureTone, paint_discipline_overlay, paint_ergonomics_overlay};
 pub use fixtures::paint_fixture;
-pub use walls::paint_opening_ghost;
 pub use markups::{paint_markup, paint_markups};
 use notes::{dash_dot, paint_notes};
 use preview::paint_preview;
 use views::paint_views;
+pub use walls::paint_opening_ghost;
 use walls::{
     WallTone, paint_wall_assembly_segment, paint_wall_openings, wall_core_run, wall_run,
     wall_solid_runs,

@@ -350,12 +350,10 @@ impl FloorPlanApp {
         }
         if let Some((wall_id, ghost, _)) = self.preview_opening_at(point, kind) {
             let previous = self.project.clone();
-            if let Some(id) = self.project.add_opening_sized(
-                wall_id,
-                kind,
-                ghost.t,
-                Some(ghost.width()),
-            ) {
+            if let Some(id) =
+                self.project
+                    .add_opening_sized(wall_id, kind, ghost.t, Some(ghost.width()))
+            {
                 if let Some(op) = self.project.openings.iter_mut().find(|o| o.id == id) {
                     op.flip_side = ghost.flip_side;
                     op.flip_hinge = ghost.flip_hinge;

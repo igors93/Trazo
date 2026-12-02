@@ -441,7 +441,8 @@ impl FloorPlanApp {
                 Stroke::new(if hovered { 1.4 } else { 1.0 }, border),
                 StrokeKind::Inside,
             );
-            let galley = painter.layout_no_wrap(dim.label(), theme::strong(11.0), theme::ACCENT_TEXT);
+            let galley =
+                painter.layout_no_wrap(dim.label(), theme::strong(11.0), theme::ACCENT_TEXT);
             painter.galley(
                 pill.center() - galley.size() * 0.5,
                 galley,
@@ -470,8 +471,7 @@ impl FloorPlanApp {
             at: dim.anchor(),
             focused: false,
         });
-        self.message =
-            "Digite a nova medida em metros e tecle Enter (Esc cancela).".to_owned();
+        self.message = "Digite a nova medida em metros e tecle Enter (Esc cancela).".to_owned();
     }
 
     /// Renders the inline numeric input over a clicked temporary dimension pill.
@@ -714,29 +714,18 @@ mod tests {
     fn automatic_temporary_dimensions_move_opening_boneca_and_parallel_wall() {
         let ctx = eframe::egui::Context::default();
         let mut app = crate::app::FloorPlanApp::new(&ctx);
-        let Some(w1) = app
+        let w1 = app
             .project
             .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
-        else {
-            assert!(false, "w1 created");
-            return;
-        };
-        let Some(w2) = app
+            .expect("w1 created");
+        let w2 = app
             .project
             .add_wall(Point::new(0.0, 3.0), Point::new(4.0, 3.0))
-        else {
-            assert!(false, "w2 created");
-            return;
-        };
-        let Some(door) = app.project.add_opening_sized(
-            w1,
-            crate::domain::model::OpeningKind::Door,
-            0.5,
-            Some(0.80),
-        ) else {
-            assert!(false, "door created");
-            return;
-        };
+            .expect("w2 created");
+        let door = app
+            .project
+            .add_opening_sized(w1, crate::domain::model::OpeningKind::Door, 0.5, Some(0.80))
+            .expect("door created");
 
         // Selecting the door produces left and right boneca temporary dimensions.
         app.set_selection(Some(super::Selection::Opening(door)));

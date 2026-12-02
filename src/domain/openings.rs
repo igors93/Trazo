@@ -328,15 +328,17 @@ mod tests {
     #[test]
     fn gate_accepts_door_typology_and_jamb_offset_moves_opening_to_exact_boneca() {
         let mut project = Project::default();
-        let Some(wall_id) = project.add_wall(Point::new(0.0, 0.0), Point::new(6.0, 0.0)) else {
-            assert!(false, "wall created");
-            return;
-        };
-        let Some(gate_id) = project.add_opening(wall_id, OpeningKind::Gate, 0.5) else {
-            assert!(false, "gate created");
-            return;
-        };
-        assert!(project.set_opening_door_type(gate_id, DoorType::DoubleSwing).is_ok());
+        let wall_id = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(6.0, 0.0))
+            .expect("wall created");
+        let gate_id = project
+            .add_opening(wall_id, OpeningKind::Gate, 0.5)
+            .expect("gate created");
+        assert!(
+            project
+                .set_opening_door_type(gate_id, DoorType::DoubleSwing)
+                .is_ok()
+        );
         if let Some(g) = project.openings.iter().find(|o| o.id == gate_id) {
             assert_eq!(g.effective_door_type(), DoorType::DoubleSwing);
         }

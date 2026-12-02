@@ -1356,8 +1356,7 @@ impl FloorPlanApp {
                     -1.0
                 };
                 let outward = left_normal.scaled(sign);
-                let along_dist = step(proj.minus(wall.start).dot(dir))
-                    .clamp(0.0, wall.length());
+                let along_dist = step(proj.minus(wall.start).dot(dir)).clamp(0.0, wall.length());
                 let snapped_proj = wall.start.translated(dir.scaled(along_dist));
                 fixture.center = snapped_proj.translated(outward.scaled(offset)).rounded();
                 fixture.quarter_turns = 0;
@@ -1532,10 +1531,7 @@ impl FloorPlanApp {
                             .near(anchor, crate::domain::geometry::JOIN_TOLERANCE)
                         {
                             Some(w.end)
-                        } else if w
-                            .end
-                            .near(anchor, crate::domain::geometry::JOIN_TOLERANCE)
-                        {
+                        } else if w.end.near(anchor, crate::domain::geometry::JOIN_TOLERANCE) {
                             Some(w.start)
                         } else {
                             None

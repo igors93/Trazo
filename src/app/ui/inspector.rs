@@ -1238,13 +1238,13 @@ impl FloorPlanApp {
 
         let mut offset_submit = false;
         let left_boneca = (opening.t * wall_length - opening.width() * 0.5).max(0.0);
-        let right_boneca = (wall_length - (opening.t * wall_length + opening.width() * 0.5)).max(0.0);
+        let right_boneca =
+            (wall_length - (opening.t * wall_length + opening.width() * 0.5)).max(0.0);
         section(ui, "opening_position", "Posição", |ui| {
             grid(ui, "opening_position_grid", |ui| {
                 property_label(ui, "Boneca (início)");
                 let off_edit = metres_field(ui, &mut self.opening_offset_text);
-                offset_submit =
-                    off_edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                offset_submit = off_edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                 ui.end_row();
                 property_label(ui, "Boneca (fim)");
                 property_value(ui, &format_meters(right_boneca));
