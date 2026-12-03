@@ -3148,6 +3148,22 @@ impl Project {
                 max = Point::new(max.x.max(b.x), max.y.max(b.y));
             }
         }
+
+        // Texts, the north arrow and other symbols placed off the lot (the
+        // street name in front of it) must not be cut off the export.
+        if self.category_visible(super::layers::LayerCategory::Annotations) {
+            const PAD: f64 = 0.5;
+            for note in &self.notes {
+                let mut points = vec![note.position];
+                if let super::notes::NoteKind::Callout { target } = note.kind {
+                    points.push(target);
+                }
+                for p in points.into_iter().filter(|p| p.is_finite()) {
+                    min = Point::new(min.x.min(p.x - PAD), min.y.min(p.y - PAD));
+                    max = Point::new(max.x.max(p.x + PAD), max.y.max(p.y + PAD));
+                }
+            }
+        }
         Some((min, max))
     }
 }
@@ -3156,6 +3172,23 @@ impl Project {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn framing_includes_texts_placed_off_the_lot() {
+        let mut project = Project::default();
+        project.set_terrain(Point::new(0.0, 0.0), Point::new(10.0, 20.0));
+        let (_, before) = project.bounds().unwrap();
+        project
+            .add_note(
+                Point::new(5.0, 21.0),
+                "RUA",
+                super::super::notes::NoteKind::Text,
+            )
+            .unwrap();
+        let (min, max) = project.bounds().unwrap();
+        assert!(max.y >= 21.5 && max.y > before.y, "{max:?}");
+        assert!(min.x <= 0.0 && min.y <= 0.0);
+    }
 
     #[test]
     fn loaded_ids_include_notes_and_inactive_floor_contents() {
