@@ -349,19 +349,29 @@ impl FloorPlanApp {
     }
 
     pub(super) fn print_dialog(&mut self, ctx: &egui::Context) {
-        if let Some(rx) = &self.print_state.job_receiver
-            && let Ok(result) = rx.try_recv()
-        {
-            self.print_state.job_receiver = None;
-            match result {
-                Ok(msg) => {
+        if let Some(rx) = &self.print_state.job_receiver {
+            match rx.try_recv() {
+                Ok(result) => {
+                    self.print_state.job_receiver = None;
+                    match result {
+                        Ok(msg) => {
+                            self.message = msg.clone();
+                            self.print_state.status = Some((true, msg));
+                        }
+                        Err(err) => {
+                            self.message = err.clone();
+                            self.print_state.status = Some((false, err));
+                        }
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.print_state.job_receiver = None;
+                    let msg =
+                        "O processo de impressão foi interrompido inesperadamente.".to_owned();
                     self.message = msg.clone();
-                    self.print_state.status = Some((true, msg));
+                    self.print_state.status = Some((false, msg));
                 }
-                Err(err) => {
-                    self.message = err.clone();
-                    self.print_state.status = Some((false, err));
-                }
+                Err(mpsc::TryRecvError::Empty) => {}
             }
         }
 

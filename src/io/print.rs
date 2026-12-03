@@ -71,7 +71,7 @@ impl Default for PrintOptions {
             dpi: 300,
             monochrome: false,
             printer: None,
-            use_system_dialog: true,
+            use_system_dialog: false,
             target: PrintTarget::default(),
             floor_scope: PrintFloorScope::Active,
             tiling: TileSettings::default(),
@@ -686,12 +686,15 @@ pub fn list_printers() -> Vec<String> {
     }
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let output = Command::new("powershell")
+            .creation_flags(CREATE_NO_WINDOW)
             .args([
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                "Get-Printer | Select-Object -ExpandProperty Name",
+                "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Drawing; [System.Drawing.Printing.PrinterSettings]::InstalledPrinters",
             ])
             .output();
         match output {
@@ -782,31 +785,72 @@ pub(crate) fn windows_multipage_print_script_from_env(options: &PrintOptions) ->
     };
     let copies = options.copies.clamp(1, 99);
     let dispatch = if options.use_system_dialog {
-        "$dlg = New-Object System.Windows.Forms.PrintDialog\n\
-         $dlg.Document = $doc\n\
-         $dlg.UseEXDialog = $true\n\
-         $dlg.AllowSomePages = $true\n\
-         $dlg.PrinterSettings.MinimumPage = 1\n\
-         $dlg.PrinterSettings.MaximumPage = $script:pages.Count\n\
-         $dlg.PrinterSettings.FromPage = 1\n\
-         $dlg.PrinterSettings.ToPage = $script:pages.Count\n\
-         if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {\n\
-             if ($doc.PrinterSettings.PrintRange -eq [System.Drawing.Printing.PrintRange]::SomePages) {\n\
-                 $script:pageIndex = [Math]::Max(0, $doc.PrinterSettings.FromPage - 1)\n\
-                 $script:endIndex = [Math]::Min($script:pages.Count - 1, $doc.PrinterSettings.ToPage - 1)\n\
+        "$owner = New-Object System.Windows.Forms.Form\n\
+         $owner.TopMost = $true\n\
+         $owner.ShowInTaskbar = $false\n\
+         $owner.Opacity = 0\n\
+         $owner.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None\n\
+         $owner.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen\n\
+         $owner.Size = New-Object System.Drawing.Size(1, 1)\n\
+         try {\n\
+             $owner.Show()\n\
+             $owner.Activate()\n\
+             $dlg = New-Object System.Windows.Forms.PrintDialog\n\
+             $dlg.Document = $doc\n\
+             $dlg.UseEXDialog = $true\n\
+             $dlg.AllowSomePages = $true\n\
+             $dlg.PrinterSettings.MinimumPage = 1\n\
+             $dlg.PrinterSettings.MaximumPage = $script:pages.Count\n\
+             $dlg.PrinterSettings.FromPage = 1\n\
+             $dlg.PrinterSettings.ToPage = $script:pages.Count\n\
+             if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {\n\
+                 if (-not $doc.PrinterSettings.IsValid) {\n\
+                     throw ('Impressora invalida ou indisponivel: ' + $doc.PrinterSettings.PrinterName)\n\
+                 }\n\
+                 if ($doc.PrinterSettings.PrintRange -eq [System.Drawing.Printing.PrintRange]::SomePages) {\n\
+                     $script:pageIndex = [Math]::Max(0, $doc.PrinterSettings.FromPage - 1)\n\
+                     $script:endIndex = [Math]::Min($script:pages.Count - 1, $doc.PrinterSettings.ToPage - 1)\n\
+                 }\n\
+                 $doc.Print()\n\
+                 if ($null -ne $script:printError) { throw $script:printError }\n\
+                 if ($script:printedPages -le 0) { throw 'Nenhuma pagina foi enviada para a impressora.' }\n\
+                 Write-Output ('PRINTED:' + $script:printedPages + ':' + $doc.PrinterSettings.PrinterName)\n\
+             } else {\n\
+                 Write-Output 'CANCELLED'\n\
              }\n\
-             $doc.Print()\n\
-             Write-Output 'PRINTED'\n\
-         } else {\n\
-             Write-Output 'CANCELLED'\n\
+         } finally {\n\
+             $owner.Close()\n\
+             $owner.Dispose()\n\
          }\n"
     } else {
-        "$doc.Print()\nWrite-Output 'PRINTED'\n"
+        "if (-not $doc.PrinterSettings.IsValid) {\n\
+             throw ('Impressora invalida ou indisponivel: ' + $doc.PrinterSettings.PrinterName)\n\
+         }\n\
+         $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController\n\
+         $doc.Print()\n\
+         if ($null -ne $script:printError) { throw $script:printError }\n\
+         if ($script:printedPages -le 0) { throw 'Nenhuma pagina foi enviada para a impressora.' }\n\
+         Write-Output ('PRINTED:' + $script:printedPages + ':' + $doc.PrinterSettings.PrinterName)\n"
     };
 
     format!(
-        "Add-Type -AssemblyName System.Drawing\n\
+        "$ErrorActionPreference = 'Stop'\n\
+         [Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n\
+         Add-Type -AssemblyName System.Drawing\n\
          Add-Type -AssemblyName System.Windows.Forms\n\
+         function Resolve-TrazoPaperSize($printerSettings, [int]$pw, [int]$ph) {{\n\
+             $best = $null\n\
+             $bestDiff = 25\n\
+             foreach ($ps in $printerSettings.PaperSizes) {{\n\
+                 $diff = [Math]::Abs($ps.Width - $pw) + [Math]::Abs($ps.Height - $ph)\n\
+                 if ($diff -lt $bestDiff) {{\n\
+                     $bestDiff = $diff\n\
+                     $best = $ps\n\
+                 }}\n\
+             }}\n\
+             if ($null -ne $best) {{ return $best }}\n\
+             return New-Object System.Drawing.Printing.PaperSize('Trazo', $pw, $ph)\n\
+         }}\n\
          $lines = [System.IO.File]::ReadAllLines($env:TRAZO_PRINT_MANIFEST, [System.Text.Encoding]::UTF8)\n\
          $script:pages = @()\n\
          foreach ($line in $lines) {{\n\
@@ -825,38 +869,59 @@ pub(crate) fn windows_multipage_print_script_from_env(options: &PrintOptions) ->
          $doc = New-Object System.Drawing.Printing.PrintDocument\n\
          $doc.DocumentName = $env:TRAZO_PRINT_DOC_NAME\n\
          $doc.OriginAtMargins = $false\n\
-         $doc.PrinterSettings.Copies = {copies}\n\
          {printer_line}\
+         if ($doc.PrinterSettings.IsValid) {{\n\
+             $maxCopies = [Math]::Max(1, [int]$doc.PrinterSettings.MaximumCopies)\n\
+             $doc.PrinterSettings.Copies = [int][Math]::Min({copies}, $maxCopies)\n\
+         }}\n\
          $first = $script:pages[0]\n\
          $firstPaperW = if ($first.Landscape) {{ $first.H }} else {{ $first.W }}\n\
          $firstPaperH = if ($first.Landscape) {{ $first.W }} else {{ $first.H }}\n\
          $doc.DefaultPageSettings.Landscape = $first.Landscape\n\
          $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)\n\
-         $doc.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize('Trazo', $firstPaperW, $firstPaperH)\n\
+         if ($doc.PrinterSettings.IsValid) {{\n\
+             $doc.DefaultPageSettings.PaperSize = Resolve-TrazoPaperSize $doc.PrinterSettings $firstPaperW $firstPaperH\n\
+         }}\n\
          $script:pageIndex = 0\n\
          $script:endIndex = $script:pages.Count - 1\n\
+         $script:printedPages = 0\n\
+         $script:printError = $null\n\
          $doc.add_QueryPageSettings({{\n\
              param($sender, $e)\n\
-             $p = $script:pages[$script:pageIndex]\n\
-             $pw = if ($p.Landscape) {{ $p.H }} else {{ $p.W }}\n\
-             $ph = if ($p.Landscape) {{ $p.W }} else {{ $p.H }}\n\
-             $e.PageSettings.Landscape = $p.Landscape\n\
-             $e.PageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)\n\
-             $e.PageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize('Trazo', $pw, $ph)\n\
+             try {{\n\
+                 $p = $script:pages[$script:pageIndex]\n\
+                 $pw = if ($p.Landscape) {{ $p.H }} else {{ $p.W }}\n\
+                 $ph = if ($p.Landscape) {{ $p.W }} else {{ $p.H }}\n\
+                 $e.PageSettings.Landscape = $p.Landscape\n\
+                 $e.PageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)\n\
+                 $e.PageSettings.PaperSize = Resolve-TrazoPaperSize $e.PageSettings.PrinterSettings $pw $ph\n\
+             }} catch {{\n\
+                 $script:printError = $_.Exception.Message\n\
+                 $e.Cancel = $true\n\
+             }}\n\
          }})\n\
          $doc.add_PrintPage({{\n\
              param($sender, $e)\n\
-             $p = $script:pages[$script:pageIndex]\n\
-             $img = [System.Drawing.Image]::FromFile($p.Path)\n\
              try {{\n\
-                 $e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic\n\
-                 $rect = New-Object System.Drawing.RectangleF(0, 0, $p.W, $p.H)\n\
-                 $e.Graphics.DrawImage($img, $rect)\n\
-             }} finally {{\n\
-                 $img.Dispose()\n\
+                 $p = $script:pages[$script:pageIndex]\n\
+                 $img = [System.Drawing.Image]::FromFile($p.Path)\n\
+                 try {{\n\
+                     $e.Graphics.PageUnit = [System.Drawing.GraphicsUnit]::Display\n\
+                     $e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic\n\
+                     $dst = New-Object System.Drawing.RectangleF(0, 0, $p.W, $p.H)\n\
+                     $src = New-Object System.Drawing.RectangleF(0, 0, $img.Width, $img.Height)\n\
+                     $e.Graphics.DrawImage($img, $dst, $src, [System.Drawing.GraphicsUnit]::Pixel)\n\
+                 }} finally {{\n\
+                     $img.Dispose()\n\
+                 }}\n\
+                 $script:printedPages++\n\
+                 $script:pageIndex++\n\
+                 $e.HasMorePages = ($script:pageIndex -le $script:endIndex)\n\
+             }} catch {{\n\
+                 $script:printError = $_.Exception.Message\n\
+                 $e.Cancel = $true\n\
+                 $e.HasMorePages = $false\n\
              }}\n\
-             $script:pageIndex++\n\
-             $e.HasMorePages = ($script:pageIndex -le $script:endIndex)\n\
          }})\n\
          try {{\n\
              {dispatch}\
@@ -968,6 +1033,9 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
 
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
         let script = windows_multipage_print_script_from_env(options);
         let script_path = job.manifest_path.with_extension("ps1");
         // Prefix UTF-8 BOM so Windows PowerShell 5.1 decodes the script as UTF-8,
@@ -976,16 +1044,17 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
         fs::write(&script_path, format!("\u{feff}{script}"))
             .map_err(|error| format!("Não foi possível criar script de impressão: {error}"))?;
         let mut cmd = Command::new("powershell");
-        cmd.args([
-            "-NoProfile",
-            "-STA",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            &script_path.to_string_lossy(),
-        ])
-        .env("TRAZO_PRINT_MANIFEST", &job.manifest_path)
-        .env("TRAZO_PRINT_DOC_NAME", &doc_name);
+        cmd.creation_flags(CREATE_NO_WINDOW)
+            .args([
+                "-NoProfile",
+                "-STA",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                &script_path.to_string_lossy(),
+            ])
+            .env("TRAZO_PRINT_MANIFEST", &job.manifest_path)
+            .env("TRAZO_PRINT_DOC_NAME", &doc_name);
         if let Some(printer) = options.printer.as_deref().map(str::trim)
             && !printer.is_empty()
         {
@@ -993,30 +1062,55 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
         }
         let output = cmd
             .output()
-            .map_err(|error| format!("Não foi possível abrir o diálogo de impressão: {error}"))?;
+            .map_err(|error| format!("Não foi possível acionar a impressão no Windows: {error}"))?;
         let _ = fs::remove_file(&script_path);
         let _ = fs::remove_file(&job.manifest_path);
         for png in &job.png_paths {
             let _ = fs::remove_file(png);
         }
         let _ = fs::remove_file(&job.pdf_path);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
             return Err(if stderr.is_empty() {
                 "A impressão falhou no sistema.".to_owned()
             } else {
                 format!("Erro ao imprimir: {stderr}")
             });
         }
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        if stdout.contains("CANCELLED") {
-            Ok("Impressão cancelada.".to_owned())
-        } else {
-            Ok(format!(
-                "Impressão enviada ({summary_pages}{tiling_note}) em escala exata ({}).",
-                project.sheet.scale.label()
-            ))
+        if stdout.lines().any(|l| l.trim() == "CANCELLED") {
+            return Ok("Impressão cancelada.".to_owned());
         }
+        if let Some(line) = stdout
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("PRINTED:"))
+        {
+            let mut parts = line.splitn(2, ':');
+            let count = parts
+                .next()
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(job.page_count);
+            let printer_name = parts.next().map(str::trim).filter(|s| !s.is_empty());
+            let pages_lbl = if count == 1 {
+                "1 folha".to_owned()
+            } else {
+                format!("{count} folhas")
+            };
+            let target_lbl = match printer_name {
+                Some(name) => format!(" para {name}"),
+                None => String::new(),
+            };
+            let _ = summary_pages;
+            return Ok(format!(
+                "Impressão enviada{target_lbl} ({pages_lbl}{tiling_note}) em escala exata ({}).",
+                project.sheet.scale.label()
+            ));
+        }
+        Err(if stderr.is_empty() {
+            "A impressora não confirmou o recebimento do trabalho de impressão.".to_owned()
+        } else {
+            format!("Erro ao imprimir: {stderr}")
+        })
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -1146,6 +1240,8 @@ mod tests {
 
         let multi = windows_multipage_print_script_from_env(&opts);
         assert!(multi.contains("TRAZO_PRINT_MANIFEST"));
+        assert!(multi.contains("Resolve-TrazoPaperSize"));
+        assert!(multi.contains("$ErrorActionPreference = 'Stop'"));
         assert!(multi.contains("add_QueryPageSettings"));
         assert!(multi.contains("AllowSomePages = $true"));
         assert!(multi.contains("HasMorePages"));
