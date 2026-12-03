@@ -46,23 +46,56 @@ pub(super) fn revision_table_height(item: &SheetItem) -> f64 {
         + 1.0
 }
 
+pub(super) fn title_block_side_space_mm(layout: &SheetLayout, frame_width: f64) -> f64 {
+    if layout.title_block.show_title_block {
+        (frame_width - 175.0_f64.min(frame_width)).max(0.0)
+    } else {
+        frame_width
+    }
+}
+
 pub(super) fn footer_reserve_mm(
     layout: &SheetLayout,
+    frame_width: f64,
     frame_height: f64,
     wire_legend: bool,
     revision_item: Option<&SheetItem>,
 ) -> f64 {
+    let tb = &layout.title_block;
     let mut reserve = layout.title_block_reserve_mm();
-    if layout.title_block.show_legend {
-        reserve = reserve.max(if wire_legend { 66.0 } else { 36.0 });
-    }
-    if let Some(item) = revision_item.filter(|item| !item.revisions.is_empty()) {
-        let title_height = if layout.title_block.show_title_block {
-            sheet_title_height(frame_height)
-        } else {
-            8.0
-        };
-        reserve = reserve.max(title_height + revision_table_height(item) + 4.0);
+    let side_space = title_block_side_space_mm(layout, frame_width);
+    let rev_h = revision_item
+        .filter(|item| !item.revisions.is_empty())
+        .map_or(0.0, |item| revision_table_height(item) + 2.5);
+
+    if tb.show_title_block && side_space < 74.0 {
+        // Narrow frames (e.g. A4 Portrait: 178 mm inner width) have no margin beside
+        // the 175 mm ABNT title block, so legend and scale bar stack cleanly above it.
+        let title_h = sheet_title_height(frame_height);
+        let mut stacked = title_h + rev_h;
+        if tb.show_legend {
+            stacked += 24.0;
+            if wire_legend {
+                stacked += 26.0;
+            }
+        } else if tb.show_scale_bar {
+            stacked += 14.0;
+        }
+        reserve = reserve.max(stacked + 2.0);
+    } else {
+        if tb.show_legend {
+            reserve = reserve.max(if wire_legend { 66.0 } else { 36.0 });
+        } else if !tb.show_title_block && tb.show_scale_bar {
+            reserve = reserve.max(22.0);
+        }
+        if rev_h > 0.0 {
+            let title_height = if tb.show_title_block {
+                sheet_title_height(frame_height)
+            } else {
+                8.0
+            };
+            reserve = reserve.max(title_height + rev_h + 1.5);
+        }
     }
     reserve.min(frame_height - 8.0)
 }

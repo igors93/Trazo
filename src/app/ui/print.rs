@@ -1064,61 +1064,104 @@ impl FloorPlanApp {
                     }
                     if secondary_button(ui, "Melhor escala")
                         .on_hover_text(
-                            "Escolhe a maior escala padrão (e orientação) que cabe inteira na folha selecionada",
+                            "Escolhe a maior escala (e orientação) que cabe inteira na folha selecionada",
                         )
                         .clicked()
                     {
                         let mut best_orient = self.project.sheet.orientation;
-                        let mut best_scale = DrawingScale::S1_200;
+                        let mut best_scale = DrawingScale::S1_250;
                         let mut best_eff = f64::INFINITY;
                         for orient in [self.project.sheet.orientation, Orientation::Landscape, Orientation::Portrait] {
                             let mut probe = self.project.sheet.clone();
                             probe.orientation = orient;
-                            let standard = DrawingScale::STANDARD
-                                .into_iter()
-                                .find(|&sc| {
-                                    probe.scale = sc;
-                                    crate::io::export::sheet::effective_scale_denominator(
-                                        &self.project,
-                                        &probe,
-                                    ) <= sc.denominator() + 1e-6
-                                })
-                                .unwrap_or(DrawingScale::S1_200);
-                            probe.scale = standard;
-                            let eff = crate::io::export::sheet::effective_scale_denominator(
-                                &self.project,
-                                &probe,
-                            );
+                            let (candidate, eff) = self.best_scale_for_layout(&probe);
                             if eff + 1e-6 < best_eff {
                                 best_eff = eff;
                                 best_orient = orient;
-                                best_scale = standard;
+                                best_scale = candidate;
                             }
                         }
                         let prev = self.project.clone();
                         self.project.sheet.orientation = best_orient;
-                        self.project.sheet.scale = best_scale;
+                        self.set_sheet_scale(best_scale);
                         self.record_change(prev);
                         self.print_state.preview_tile_index = None;
                     }
                 });
                 ui.add_space(6.0);
+                let mut probe = self.project.sheet.clone();
+                let mosaic_exact = self.print_state.options.tiling.enabled
+                    && self.print_state.options.tiling.keep_exact_scale;
                 ui.horizontal_wrapped(|ui| {
-                    for scale in DrawingScale::STANDARD {
+                    for scale in DrawingScale::SHEET_OPTIONS {
+                        probe.scale = scale;
+                        let eff = crate::io::export::sheet::effective_scale_denominator(
+                            &self.project,
+                            &probe,
+                        );
+                        let eff_label = DrawingScale::Custom { denominator: eff }.label();
+                        let mm_txt = format!("{:.1}", scale.mm_per_meter()).replace('.', ",");
+                        let tip = if eff <= scale.denominator() + 1e-6 {
+                            format!(
+                                "1,00 m real = {mm_txt} mm no papel (cabe inteira na folha fixa {})",
+                                self.project.sheet.size.short_name()
+                            )
+                        } else if mosaic_exact {
+                            format!(
+                                "1,00 m real = {mm_txt} mm no papel (em Mosaico mantém {}; na folha fixa reduz para {eff_label})",
+                                scale.label()
+                            )
+                        } else {
+                            format!(
+                                "1,00 m real = {mm_txt} mm no papel (excede a folha fixa {} — reduz para {eff_label})",
+                                self.project.sheet.size.short_name()
+                            )
+                        };
                         if toggle_pill(
                             ui,
                             &scale.label(),
                             self.project.sheet.scale == scale,
-                            &format!("1,00 m real = {:.1} mm no papel", scale.mm_per_meter()),
+                            &tip,
                         )
                         .clicked()
                         {
                             let prev = self.project.clone();
-                            self.project.sheet.scale = scale;
+                            self.set_sheet_scale(scale);
                             self.record_change(prev);
+                            self.print_state.preview_tile_index = None;
                         }
                     }
                 });
+                if let Some(meta) = &self.print_state.preview_meta {
+                    ui.add_space(5.0);
+                    let mm_txt = format!("{:.1}", meta.mm_per_meter).replace('.', ",");
+                    let (scale_status, status_color) = if meta.sheet_expanded_for_scale {
+                        (
+                            format!(
+                                "Mosaico ativo mantendo {} na impressão (1,00 m = {mm_txt} mm).",
+                                meta.scale_label
+                            ),
+                            SUCCESS,
+                        )
+                    } else if meta.scale_was_shrunk {
+                        (
+                            format!(
+                                "Folha fixa reduziu {} para {} (ative Mosaico abaixo para manter a escala).",
+                                meta.requested_scale_label, meta.scale_label
+                            ),
+                            WARNING,
+                        )
+                    } else {
+                        (
+                            format!(
+                                "Escala efetiva na impressão: {} (1,00 m = {mm_txt} mm).",
+                                meta.scale_label
+                            ),
+                            TEXT_2,
+                        )
+                    };
+                    ui.label(RichText::new(scale_status).size(11.5).color(status_color));
+                }
             });
     }
 

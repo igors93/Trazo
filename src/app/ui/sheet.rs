@@ -157,7 +157,7 @@ impl FloorPlanApp {
                         );
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
-                            for scale in DrawingScale::STANDARD {
+                            for scale in DrawingScale::SHEET_OPTIONS {
                                 if toggle_pill(
                                     ui,
                                     &scale.label(),
@@ -170,47 +170,47 @@ impl FloorPlanApp {
                                 .clicked()
                                 {
                                     let prev = self.project.clone();
-                                    self.project.sheet.scale = scale;
+                                    self.set_sheet_scale(scale);
                                     self.record_change(prev);
                                 }
                             }
-                            if let Some((min, max)) = self.project.bounds() {
-                                let (draw_w, draw_h) = self.project.sheet.drawing_area_mm();
-                                let plan_w = (max.x - min.x).max(0.5);
-                                let plan_h = (max.y - min.y).max(0.5);
-                                if secondary_button(ui, "Melhor escala").clicked() {
-                                    let best =
-                                        DrawingScale::best_fit(plan_w, plan_h, draw_w, draw_h);
-                                    let prev = self.project.clone();
-                                    self.project.sheet.scale = best;
-                                    self.record_change(prev);
-                                }
+                            if self.project.bounds().is_some()
+                                && secondary_button(ui, "Melhor escala").clicked()
+                            {
+                                let (best, _) = self.best_scale_for_layout(&self.project.sheet);
+                                let prev = self.project.clone();
+                                self.set_sheet_scale(best);
+                                self.record_change(prev);
                             }
                         });
                         if let Some((min, max)) = self.project.bounds() {
-                            let (draw_w, draw_h) = self.project.sheet.drawing_area_mm();
                             let plan_w = (max.x - min.x).max(0.5);
                             let plan_h = (max.y - min.y).max(0.5);
-                            let fits = self.project.sheet.scale.fits(plan_w, plan_h, draw_w, draw_h);
+                            let eff = crate::io::export::sheet::effective_scale_denominator(
+                                &self.project,
+                                &self.project.sheet,
+                            );
+                            let fits = eff <= self.project.sheet.scale.denominator() + 1e-6;
+                            let eff_label = DrawingScale::Custom { denominator: eff }.label();
                             ui.add_space(4.0);
                             let (status, color) = if fits {
+                                let w_txt = format!("{plan_w:.1}").replace('.', ",");
+                                let h_txt = format!("{plan_h:.1}").replace('.', ",");
                                 (
                                     format!(
-                                        "Planta de {:.1} × {:.1} m na folha {}. A escala desejada é {}.",
-                                        plan_w,
-                                        plan_h,
+                                        "Planta de {w_txt} × {h_txt} m na folha {}. A escala efetiva é {}.",
                                         self.project.sheet.size.short_name(),
                                         self.project.sheet.scale.label()
-                                    )
-                                    .replace('.', ","),
+                                    ),
                                     TEXT_2,
                                 )
                             } else {
                                 (
                                     format!(
-                                        "A planta excede o espaço da folha {} em {}. A exportação ajusta a escala automaticamente.",
+                                        "A planta excede o espaço da folha {} em {}: sem Mosaico, a exportação reduz para {}.",
                                         self.project.sheet.size.short_name(),
-                                        self.project.sheet.scale.label()
+                                        self.project.sheet.scale.label(),
+                                        eff_label
                                     ),
                                     WARNING,
                                 )
@@ -467,5 +467,40 @@ impl FloorPlanApp {
         if close || response.should_close() {
             self.active_doc_dialog = DocDialog::None;
         }
+    }
+
+    /// Updates both sheet scale and matching active plan view scale so sheet previews stay synced.
+    pub(super) fn set_sheet_scale(&mut self, scale: DrawingScale) {
+        self.project.sheet.scale = scale;
+        let active_floor = self.project.floors.active_floor_id;
+        let sync_view_id = self.project.graphics.active_view.filter(|&id| {
+            self.project
+                .graphics
+                .view(id)
+                .is_some_and(|pv| pv.floor_id.is_none() || pv.floor_id == active_floor)
+        });
+        if let Some(id) = sync_view_id {
+            let _ = self.project.graphics.set_view_scale(id, scale);
+        }
+    }
+
+    /// Returns the largest standard sheet scale (or continuous fallback) that actually fits `base_layout`.
+    pub(super) fn best_scale_for_layout(
+        &self,
+        base_layout: &crate::domain::sheet::SheetLayout,
+    ) -> (DrawingScale, f64) {
+        let mut probe = base_layout.clone();
+        if let Some(standard) = DrawingScale::SHEET_OPTIONS.into_iter().find(|&sc| {
+            probe.scale = sc;
+            crate::io::export::sheet::effective_scale_denominator(&self.project, &probe)
+                <= sc.denominator() + 1e-6
+        }) {
+            probe.scale = standard;
+            let eff = crate::io::export::sheet::effective_scale_denominator(&self.project, &probe);
+            return (standard, eff);
+        }
+        probe.scale = DrawingScale::S1_250;
+        let eff = crate::io::export::sheet::effective_scale_denominator(&self.project, &probe);
+        (DrawingScale::Custom { denominator: eff }, eff)
     }
 }

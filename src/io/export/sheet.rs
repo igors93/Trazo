@@ -259,11 +259,14 @@ fn write_sheet_discipline_overlay(
     svg.push_str("</g>\n");
 }
 
-/// Computes the exact effective scale denominator that `scaled_sheet_svg` will
-/// use for `project` on `layout`, taking into account margins, title block,
-/// legend, schedules, north arrow and exterior dimension chains.
-pub(crate) fn effective_scale_denominator(project: &Project, layout: &SheetLayout) -> f64 {
+fn effective_scale_with_overlay(
+    project: &Project,
+    layout: &SheetLayout,
+    focused_overlay: Option<(&Project, Discipline)>,
+    revision_item: Option<&SheetItem>,
+) -> f64 {
     let (frame_x, frame_y, frame_w, frame_h) = layout.printable_rect_mm();
+    let bounds_source = focused_overlay.map_or(project, |(overlay, _)| overlay);
     let crop = project
         .graphics
         .rendering
@@ -271,7 +274,7 @@ pub(crate) fn effective_scale_denominator(project: &Project, layout: &SheetLayou
         .and_then(|rendering| rendering.crop);
     let (min, max) = match crop {
         Some([low, high]) => (low, high),
-        None => layout_fit::sheet_bounds(project, None),
+        None => layout_fit::sheet_bounds(project, focused_overlay.map(|(view, _)| view)),
     };
     let plan_w_m = (max.x - min.x).max(0.5);
     let plan_h_m = (max.y - min.y).max(0.5);
@@ -281,9 +284,10 @@ pub(crate) fn effective_scale_denominator(project: &Project, layout: &SheetLayou
         width: frame_w,
         height: frame_h,
     };
-    let wire_legend =
-        project.category_visible(LayerCategory::Electrical) && !project.conduits.is_empty();
-    let footer = layout_fit::footer_reserve_mm(layout, frame_h, wire_legend, None);
+    let wire_legend = bounds_source.category_visible(LayerCategory::Electrical)
+        && !bounds_source.conduits.is_empty();
+    let footer =
+        layout_fit::footer_reserve_mm(layout, frame_w, frame_h, wire_legend, revision_item);
     let dimensions = project.category_visible(LayerCategory::Dimensions)
         && (building_dimensions(project).is_some() || !project.dimensions.is_empty());
     let plan_rect = layout_fit::plan_rect(
@@ -298,6 +302,44 @@ pub(crate) fn effective_scale_denominator(project: &Project, layout: &SheetLayou
     let geometry = plan_rect.geometry_rect(dimensions);
     let required = 1000.0 * (plan_w_m / geometry.width).max(plan_h_m / geometry.height);
     layout_fit::export_scale_denominator(layout.scale, required)
+}
+
+/// Computes the exact effective scale denominator that `scaled_sheet_svg` will
+/// use for `project` on `layout`, taking into account margins, title block,
+/// legend, schedules, north arrow and exterior dimension chains.
+pub(crate) fn effective_scale_denominator(project: &Project, layout: &SheetLayout) -> f64 {
+    effective_scale_with_overlay(project, layout, None, None)
+}
+
+/// Computes the exact effective scale denominator that `scaled_sheet_svg_for_view`
+/// produces for `view` (including discipline overlays, floor selection, active
+/// plan view, wire legend, schedules, north arrow and exterior dimension chains).
+pub(crate) fn effective_scale_denominator_for_view(project: &Project, view: &ExportView) -> f64 {
+    let base = project_on_floor(project, view.floor_id);
+    let themed_base = match base.graphics.active_view {
+        Some(active)
+            if base.graphics.view(active).is_none_or(|pv| {
+                pv.floor_id.is_none() || pv.floor_id == base.floors.active_floor_id
+            }) =>
+        {
+            base.for_plan_view(active)
+                .unwrap_or_else(|| base.into_owned())
+        }
+        _ => base.into_owned(),
+    };
+    if view.discipline.focus().is_some() {
+        let underlay = themed_base.for_underlay(view.discipline, &view.hidden_layers);
+        let overlay = themed_base.for_view(view.discipline, &view.hidden_layers);
+        effective_scale_with_overlay(
+            &underlay,
+            &themed_base.sheet,
+            Some((&overlay, view.discipline)),
+            None,
+        )
+    } else {
+        let shown = themed_base.for_view(view.discipline, &view.hidden_layers);
+        effective_scale_with_overlay(&shown, &themed_base.sheet, None, None)
+    }
 }
 
 /// Returns `Some((min_width_mm, min_height_mm))` when `project` does not fit
@@ -339,7 +381,7 @@ pub(crate) fn minimum_sheet_mm_for_scale(
     let need_frame_w = (need_plan_w + right_extra).max(260.0);
     let wire_legend =
         project.category_visible(LayerCategory::Electrical) && !project.conduits.is_empty();
-    let footer = layout_fit::footer_reserve_mm(layout, 2000.0, wire_legend, None);
+    let footer = layout_fit::footer_reserve_mm(layout, need_frame_w, 2000.0, wire_legend, None);
     let need_frame_h = need_plan_h + footer;
     let need_w =
         (need_frame_w + layout.margins.left_mm + layout.margins.right_mm).clamp(100.0, 5000.0);
@@ -442,7 +484,8 @@ fn scaled_sheet_svg_with_overlay(
     };
     let wire_legend = bounds_source.category_visible(LayerCategory::Electrical)
         && !bounds_source.conduits.is_empty();
-    let footer = layout_fit::footer_reserve_mm(layout, frame_h, wire_legend, revision_item);
+    let footer =
+        layout_fit::footer_reserve_mm(layout, frame_w, frame_h, wire_legend, revision_item);
     let dimensions = project.category_visible(LayerCategory::Dimensions)
         && (building_dimensions(project).is_some() || !project.dimensions.is_empty());
     let plan_rect = layout_fit::plan_rect(
@@ -1817,6 +1860,17 @@ fn scaled_sheet_svg_with_overlay(
     svg.push_str("</g>\n");
 
     let tb = &layout.title_block;
+    let side_space = layout_fit::title_block_side_space_mm(layout, frame_w);
+    let title_h = if tb.show_title_block {
+        layout_fit::sheet_title_height(frame_h)
+    } else {
+        8.0
+    };
+    let rev_band = revision_item
+        .filter(|item| !item.revisions.is_empty())
+        .map_or(0.0, |item| layout_fit::revision_table_height(item) + 2.5);
+    let stacked_narrow = tb.show_title_block && side_space < 74.0;
+
     if tb.show_title_block {
         write_title_block(
             &mut svg,
@@ -1833,22 +1887,34 @@ fn scaled_sheet_svg_with_overlay(
             svg,
             "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"3.0\" font-weight=\"700\" fill=\"#1d2836\">{} · {} · Escala {}</text>",
             frame_x + 4.0,
-            frame_y + frame_h - 4.0,
+            frame_y + frame_h - 3.5,
             escaped(&project.name),
             escaped(layout.size.short_name()),
             escaped(&scale_label)
         );
     }
+
+    let stack_bottom = frame_y + frame_h - title_h - rev_band;
     if tb.show_legend {
-        write_legend(&mut svg, frame_x + 4.0, frame_y + frame_h - 32.0);
+        let (leg_x, leg_y, wire_y) = if stacked_narrow {
+            (frame_x + 4.0, stack_bottom - 22.0, stack_bottom - 48.0)
+        } else if tb.show_title_block {
+            (
+                frame_x + 4.0,
+                frame_y + frame_h - 32.0,
+                frame_y + frame_h - 62.0,
+            )
+        } else {
+            (
+                frame_x + 4.0,
+                frame_y + frame_h - 30.0,
+                frame_y + frame_h - 60.0,
+            )
+        };
+        write_legend(&mut svg, leg_x, leg_y);
         let wire_source = focused_overlay.map_or(project, |(overlay, _)| overlay);
         if wire_source.category_visible(LayerCategory::Electrical) {
-            super::conduits::write_wire_legend(
-                &mut svg,
-                wire_source,
-                frame_x + 4.0,
-                frame_y + frame_h - 62.0,
-            );
+            super::conduits::write_wire_legend(&mut svg, wire_source, leg_x, wire_y);
         }
     }
     if tb.show_north {
@@ -1864,7 +1930,36 @@ fn scaled_sheet_svg_with_overlay(
         }
     }
     if tb.show_scale_bar {
-        write_scale_bar(&mut svg, frame_x + 4.0, frame_y + frame_h - 8.0, mm_per_m);
+        let (sx, sy, max_w) = if stacked_narrow {
+            if tb.show_legend && frame_w >= 112.0 {
+                (
+                    frame_x + 72.0,
+                    stack_bottom - 10.0,
+                    (frame_w - 76.0).max(20.0),
+                )
+            } else {
+                (frame_x + 4.0, stack_bottom - 8.0, (frame_w - 8.0).max(20.0))
+            }
+        } else if tb.show_title_block {
+            (
+                frame_x + 4.0,
+                frame_y + frame_h - 8.0,
+                (side_space - 8.0).max(24.0),
+            )
+        } else if tb.show_legend && frame_w >= 120.0 {
+            (
+                frame_x + 72.0,
+                frame_y + frame_h - 14.0,
+                (frame_w - 76.0).max(24.0),
+            )
+        } else {
+            (
+                frame_x + 4.0,
+                frame_y + frame_h - 14.0,
+                (frame_w - 8.0).max(24.0),
+            )
+        };
+        write_scale_bar(&mut svg, sx, sy, mm_per_m, max_w);
     }
     let mut overflow = if project.schedules.include_on_sheet {
         let table_width = layout_fit::schedule_width_mm(frame_w);
@@ -1902,11 +1997,32 @@ fn scaled_sheet_svg_with_overlay(
             color: "#3b4e63",
             bold: false,
         };
-        style.fitted(message, (frame_w - 180.0).max(30.0)).write(
-            &mut svg,
-            (frame_x + 4.0, frame_y + frame_h - 1.4),
-            message,
-        );
+        let (msg_pos, msg_w) = if stacked_narrow {
+            if tb.show_legend && frame_w >= 120.0 {
+                (
+                    (frame_x + 72.0, stack_bottom - 2.0),
+                    (frame_w - 76.0).max(30.0),
+                )
+            } else {
+                (
+                    (frame_x + 4.0, stack_bottom - 1.5),
+                    (frame_w - 8.0).max(30.0),
+                )
+            }
+        } else if tb.show_title_block {
+            (
+                (frame_x + 4.0, frame_y + frame_h - 1.4),
+                (side_space - 6.0).max(30.0),
+            )
+        } else {
+            (
+                (frame_x + 4.0, frame_y + frame_h - 7.5),
+                (frame_w - 8.0).max(30.0),
+            )
+        };
+        style
+            .fitted(message, msg_w)
+            .write(&mut svg, msg_pos, message);
     }
     svg.push_str("</svg>\n");
     RenderedSheet {
@@ -2190,9 +2306,34 @@ fn write_north_symbol(svg: &mut String, cx: f64, cy: f64) {
     );
 }
 
-fn write_scale_bar(svg: &mut String, x: f64, y: f64, mm_per_m: f64) {
-    // 2 metres on paper divided into 4 segments of 0.5 m.
-    let total_m = if mm_per_m >= 20.0 { 2.0 } else { 4.0 };
+fn format_scale_span(metres: f64) -> String {
+    if (metres - metres.round()).abs() < 1e-4 {
+        format!("{:.0} m", metres.round())
+    } else {
+        format!("{metres:.1} m").replace('.', ",")
+    }
+}
+
+fn write_scale_bar(svg: &mut String, x: f64, y: f64, mm_per_m: f64, max_width_mm: f64) {
+    const CANDIDATES: [f64; 11] = [0.25, 0.5, 1.0, 2.0, 4.0, 5.0, 8.0, 10.0, 20.0, 40.0, 50.0];
+    let mm_per_m = mm_per_m.max(0.01);
+    let max_w = max_width_mm.max(16.0);
+    // Pick a clean span fitting inside `max_w` and staying legible (~24–54 mm wide).
+    let total_m = CANDIDATES
+        .iter()
+        .copied()
+        .find(|&m| {
+            let w = m * mm_per_m;
+            w <= max_w && w >= 24.0
+        })
+        .or_else(|| {
+            CANDIDATES
+                .iter()
+                .rev()
+                .copied()
+                .find(|&m| m * mm_per_m <= max_w)
+        })
+        .unwrap_or(0.25);
     let total_mm = total_m * mm_per_m;
     let part = total_mm / 4.0;
     let _ = writeln!(svg, "<g id=\"escala-grafica\">");
@@ -2204,19 +2345,19 @@ fn write_scale_bar(svg: &mut String, x: f64, y: f64, mm_per_m: f64) {
             x + part * i as f64
         );
     }
+    let mid_label = format_scale_span(total_m * 0.5);
+    let end_label = format_scale_span(total_m);
     let _ = writeln!(
         svg,
         "<text x=\"{x:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" fill=\"#3b4e63\">0</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" fill=\"#3b4e63\" text-anchor=\"middle\">{:.0} m</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" fill=\"#3b4e63\" text-anchor=\"end\">{:.0} m</text>\n\
+         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" fill=\"#3b4e63\" text-anchor=\"middle\">{mid_label}</text>\n\
+         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" fill=\"#3b4e63\" text-anchor=\"end\">{end_label}</text>\n\
          </g>",
         y - 1.0,
         x + total_mm * 0.5,
         y - 1.0,
-        total_m * 0.5,
         x + total_mm,
         y - 1.0,
-        total_m
     );
 }
 
@@ -2949,5 +3090,49 @@ mod tests {
         let missing_svg = scaled_sheet_item_svg(&project, &project.sheet_set.sheets[3]);
         assert!(missing_svg.contains("Corte #999 não encontrado"));
         assert!(!missing_svg.contains("id=\"planta-escala\""));
+    }
+
+    #[test]
+    fn narrow_a4_portrait_stacks_legend_and_scale_bar_above_title_block_without_overlap() {
+        let mut project = Project::default();
+        project.sheet = SheetLayout::standard(PaperSize::A4, Orientation::Portrait);
+        project.sheet.scale = DrawingScale::S1_50;
+        project
+            .add_room(Point::ORIGIN, Point::new(10.0, 50.0), "Casa")
+            .unwrap();
+        let svg = scaled_sheet_svg(&project);
+
+        let attr_in = |section: &str, name: &str| -> f64 {
+            section
+                .split_once(&format!("{name}=\""))
+                .unwrap()
+                .1
+                .split_once('"')
+                .unwrap()
+                .0
+                .parse::<f64>()
+                .unwrap()
+        };
+        let carimbo = svg.split_once("<g id=\"carimbo\">").unwrap().1;
+        let carimbo_top = attr_in(carimbo, "y");
+        let legenda = svg.split_once("<g id=\"legenda\">").unwrap().1;
+        let leg_top = attr_in(legenda, "y");
+        let leg_h = attr_in(legenda, "height");
+        let scale_bar = svg.split_once("<g id=\"escala-grafica\">").unwrap().1;
+        let sb_x = attr_in(scale_bar, "x");
+        let sb_top = attr_in(scale_bar, "y");
+
+        // Legend and scale bar must sit cleanly above the carimbo, not inside it.
+        assert!(leg_top + leg_h <= carimbo_top + 0.01);
+        assert!(sb_top + 2.0 <= carimbo_top + 0.01);
+        // Scale bar sits to the right of the 64 mm legend box (x = 29..93).
+        assert!(sb_x >= attr_in(legenda, "x") + 64.0);
+        // Viewport stops cleanly above legend & carimbo.
+        let vp = svg
+            .split_once("<clipPath id=\"sheet-viewport\"><rect")
+            .unwrap()
+            .1;
+        let vp_bottom = attr_in(vp, "y") + attr_in(vp, "height");
+        assert!(vp_bottom <= leg_top + 0.01);
     }
 }

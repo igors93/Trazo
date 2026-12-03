@@ -138,12 +138,24 @@ pub enum DrawingScale {
 }
 
 impl DrawingScale {
+    pub const S1_250: DrawingScale = DrawingScale::Custom { denominator: 250.0 };
+
     pub const STANDARD: [DrawingScale; 5] = [
         DrawingScale::S1_25,
         DrawingScale::S1_50,
         DrawingScale::S1_75,
         DrawingScale::S1_100,
         DrawingScale::S1_200,
+    ];
+
+    /// Common sheet & site implantation scales offered in sheet/print dialogs.
+    pub const SHEET_OPTIONS: [DrawingScale; 6] = [
+        DrawingScale::S1_25,
+        DrawingScale::S1_50,
+        DrawingScale::S1_75,
+        DrawingScale::S1_100,
+        DrawingScale::S1_200,
+        DrawingScale::S1_250,
     ];
 
     /// The scales of detail callouts.

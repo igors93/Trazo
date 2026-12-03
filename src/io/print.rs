@@ -253,23 +253,57 @@ fn expanded_layout_for_mosaic(
     project: &Project,
     base: &SheetLayout,
     tiling: TileSettings,
+    views: &[ExportView],
 ) -> Option<(SheetLayout, String)> {
     if !tiling.enabled || !tiling.keep_exact_scale {
         return None;
     }
     let min_mm = sheet::minimum_sheet_mm_for_scale(project, base)?;
-    let (grid_w, grid_h) = TilePlan::fit_sheet_mm(min_mm, tiling);
+    let mut probe_mm = min_mm;
     let mut expanded = base.clone();
-    expanded.size = PaperSize::Custom {
-        width_mm: grid_w,
-        height_mm: grid_h,
-    };
-    expanded.orientation = if grid_w >= grid_h {
-        Orientation::Landscape
-    } else {
-        Orientation::Portrait
-    };
-    let plan = TilePlan::compute((grid_w, grid_h), tiling);
+    let mut plan = TilePlan::compute(min_mm, tiling);
+
+    for _ in 0..8 {
+        let (grid_w, grid_h) = TilePlan::fit_sheet_mm(probe_mm, tiling);
+        expanded.size = PaperSize::Custom {
+            width_mm: grid_w,
+            height_mm: grid_h,
+        };
+        expanded.orientation = if grid_w >= grid_h {
+            Orientation::Landscape
+        } else {
+            Orientation::Portrait
+        };
+        plan = TilePlan::compute((grid_w, grid_h), tiling);
+
+        let mut test_proj = project.clone();
+        test_proj.sheet = expanded.clone();
+        let fits_all = if views.is_empty() {
+            sheet::effective_scale_denominator(&test_proj, &expanded)
+                <= base.scale.denominator() + 1e-6
+        } else {
+            views.iter().all(|v| {
+                sheet::effective_scale_denominator_for_view(&test_proj, v)
+                    <= expanded.scale.denominator() + 1e-6
+            })
+        };
+        if fits_all {
+            break;
+        }
+        // Grow slightly on the axis/axes still tight so stacked footers or
+        // discipline overlays cannot force a scale reduction after snapping.
+        let (_, _, fw, fh) = expanded.printable_rect_mm();
+        let (tw, th) = plan.tile_mm;
+        let step_x = plan.step_x_mm.max(20.0);
+        let step_y = plan.step_y_mm.max(20.0);
+        if fw < 320.0 && probe_mm.0 <= grid_w {
+            probe_mm.0 = (grid_w + step_x.min(tw)).min(5000.0);
+        }
+        if fh > 100.0 && probe_mm.1 <= grid_h {
+            probe_mm.1 = (grid_h + step_y.min(th)).min(5000.0);
+        }
+    }
+
     let label = format!(
         "Mosaico {}×{} {}",
         plan.cols,
@@ -295,9 +329,28 @@ pub fn build_source_sheets(project: &Project, options: &PrintOptions) -> Vec<Sou
                     continue;
                 }
                 let mut effective_item = item.clone();
-                let (paper_label, expanded) = if let Some((exp_layout, label)) =
-                    expanded_layout_for_mosaic(&themed, &item.layout, options.tiling)
-                {
+                let is_plan = matches!(
+                    item.content,
+                    crate::domain::sheet_set::SheetContent::FloorPlan
+                        | crate::domain::sheet_set::SheetContent::PlanView { .. }
+                );
+                let plan_view_proj = match item.content {
+                    crate::domain::sheet_set::SheetContent::PlanView { id } => {
+                        themed.for_plan_view(id)
+                    }
+                    _ => None,
+                };
+                if let Some(pv) = &plan_view_proj {
+                    effective_item.layout.scale = pv.sheet.scale;
+                }
+                let expand_source = plan_view_proj.as_ref().unwrap_or(&themed);
+                let (paper_label, expanded) = if is_plan
+                    && let Some((exp_layout, label)) = expanded_layout_for_mosaic(
+                        expand_source,
+                        &effective_item.layout,
+                        options.tiling,
+                        &[],
+                    ) {
                     effective_item.layout = exp_layout;
                     (label, true)
                 } else {
@@ -364,9 +417,33 @@ pub fn build_source_sheets(project: &Project, options: &PrintOptions) -> Vec<Sou
             let mut idx = 0usize;
             for (floor_id, floor_name) in &floors {
                 let on_floor = export::project_on_floor(&themed, *floor_id);
+                let floor_views: Vec<ExportView> = disciplines
+                    .iter()
+                    .map(|&disc| {
+                        let mut view = ExportView::for_discipline(&on_floor, disc);
+                        view.floor_id = *floor_id;
+                        view
+                    })
+                    .collect();
+                let target_layout = match on_floor.graphics.active_view {
+                    Some(active)
+                        if on_floor.graphics.view(active).is_none_or(|pv| {
+                            pv.floor_id.is_none() || pv.floor_id == on_floor.floors.active_floor_id
+                        }) =>
+                    {
+                        on_floor
+                            .for_plan_view(active)
+                            .map_or_else(|| themed.sheet.clone(), |pv| pv.sheet)
+                    }
+                    _ => themed.sheet.clone(),
+                };
                 let (render_proj, paper_label, expanded) = if let Some((exp_layout, label)) =
-                    expanded_layout_for_mosaic(&on_floor, &themed.sheet, options.tiling)
-                {
+                    expanded_layout_for_mosaic(
+                        &on_floor,
+                        &target_layout,
+                        options.tiling,
+                        &floor_views,
+                    ) {
                     let mut p = themed.clone();
                     p.sheet = exp_layout;
                     (std::borrow::Cow::Owned(p), label, true)
@@ -383,8 +460,9 @@ pub fn build_source_sheets(project: &Project, options: &PrintOptions) -> Vec<Sou
                     view.floor_id = *floor_id;
                     let number = (total > 1).then_some((idx, total));
                     let svg = sheet::scaled_sheet_svg_for_view(&render_proj, &view, number);
+                    let requested = target_layout.scale;
                     let (requested_scale_label, scale_label, mm_per_meter, scale_was_shrunk) =
-                        resolve_effective_scale(&svg, render_proj.sheet.scale);
+                        resolve_effective_scale(&svg, requested);
                     let title = match floor_name {
                         Some(name) if multi_floor => format!("{} ({name})", disc.label()),
                         _ => disc.label().to_owned(),
@@ -408,16 +486,37 @@ pub fn build_source_sheets(project: &Project, options: &PrintOptions) -> Vec<Sou
     }
 }
 
-/// Builds every physical page to send to the printer or PDF, applying 1:1
-/// A4/A3 poster tiling when enabled in `options.tiling`.
-pub fn build_print_pages(
+fn summarize_job_scale(sources: &[SourceSheet]) -> String {
+    let Some(first) = sources.first() else {
+        return String::new();
+    };
+    let all_same_scale = sources.iter().all(|s| s.scale_label == first.scale_label);
+    let any_shrunk = sources.iter().any(|s| s.scale_was_shrunk);
+    if all_same_scale {
+        if any_shrunk {
+            format!(
+                "em escala efetiva {} (reduzida de {} para caber na folha)",
+                first.scale_label, first.requested_scale_label
+            )
+        } else {
+            format!("em escala exata ({})", first.scale_label)
+        }
+    } else if any_shrunk {
+        "com escalas ajustadas por prancha".to_owned()
+    } else {
+        "nas escalas exatas de cada prancha".to_owned()
+    }
+}
+
+fn build_print_job_pages(
     project: &Project,
     options: &PrintOptions,
-) -> Result<Vec<PrintPage>, String> {
+) -> Result<(Vec<PrintPage>, String), String> {
     let sources = build_source_sheets(project, options);
     if sources.is_empty() {
         return Err("Selecione ao menos uma prancha ou disciplina para imprimir.".to_owned());
     }
+    let scale_note = summarize_job_scale(&sources);
     let mut pages = Vec::new();
     for src in sources {
         if options.tiling.enabled {
@@ -445,7 +544,16 @@ pub fn build_print_pages(
             });
         }
     }
-    Ok(pages)
+    Ok((pages, scale_note))
+}
+
+/// Builds every physical page to send to the printer or PDF, applying 1:1
+/// A4/A3 poster tiling when enabled in `options.tiling`.
+pub fn build_print_pages(
+    project: &Project,
+    options: &PrintOptions,
+) -> Result<Vec<PrintPage>, String> {
+    Ok(build_print_job_pages(project, options)?.0)
 }
 
 fn write_print_pages_pdf(pages: &[PrintPage], path: &Path) -> Result<usize, String> {
@@ -587,13 +695,14 @@ struct PreparedPrintJob {
     manifest_path: PathBuf,
     png_paths: Vec<PathBuf>,
     page_count: usize,
+    scale_note: String,
 }
 
 fn prepare_print_job(
     project: &Project,
     options: &PrintOptions,
 ) -> Result<PreparedPrintJob, String> {
-    let pages = build_print_pages(project, options)?;
+    let (pages, scale_note) = build_print_job_pages(project, options)?;
     let dir = std::env::temp_dir().join("trazo-print");
     fs::create_dir_all(&dir).map_err(|error| {
         format!("Não foi possível criar pasta temporária de impressão: {error}")
@@ -632,9 +741,13 @@ fn prepare_print_job(
             .save_png(&png_path)
             .map_err(|error| format!("Não foi possível gerar a imagem de impressão: {error}"))?;
         let (w_hi, h_hi) = sheet_hundredths_of_inch(page.paper_mm.0, page.paper_mm.1);
+        let draw_w = (page.paper_mm.0 / 25.4) * 100.0;
+        let draw_h = (page.paper_mm.1 / 25.4) * 100.0;
         let landscape = page.paper_mm.0 > page.paper_mm.1;
         let path_str = png_path.to_string_lossy().replace(['\t', '\r', '\n'], " ");
-        manifest.push_str(&format!("{w_hi}\t{h_hi}\t{landscape}\t{path_str}\n"));
+        manifest.push_str(&format!(
+            "{w_hi}\t{h_hi}\t{landscape}\t{path_str}\t{draw_w:.4}\t{draw_h:.4}\n"
+        ));
         png_paths.push(png_path);
     }
     fs::write(&manifest_path, manifest)
@@ -645,6 +758,7 @@ fn prepare_print_job(
         manifest_path,
         png_paths,
         page_count: pages.len(),
+        scale_note,
     })
 }
 
@@ -851,15 +965,22 @@ pub(crate) fn windows_multipage_print_script_from_env(options: &PrintOptions) ->
              if ($null -ne $best) {{ return $best }}\n\
              return New-Object System.Drawing.Printing.PaperSize('Trazo', $pw, $ph)\n\
          }}\n\
+         $inv = [System.Globalization.CultureInfo]::InvariantCulture\n\
          $lines = [System.IO.File]::ReadAllLines($env:TRAZO_PRINT_MANIFEST, [System.Text.Encoding]::UTF8)\n\
          $script:pages = @()\n\
          foreach ($line in $lines) {{\n\
              if ([string]::IsNullOrWhiteSpace($line)) {{ continue }}\n\
              $parts = $line.Split([char]9)\n\
              if ($parts.Length -ge 4) {{\n\
+                 $w = [int]$parts[0]\n\
+                 $h = [int]$parts[1]\n\
+                 $dw = if ($parts.Length -ge 6) {{ [float]::Parse($parts[4], $inv) }} else {{ [float]$w }}\n\
+                 $dh = if ($parts.Length -ge 6) {{ [float]::Parse($parts[5], $inv) }} else {{ [float]$h }}\n\
                  $script:pages += [PSCustomObject]@{{\n\
-                     W = [int]$parts[0]\n\
-                     H = [int]$parts[1]\n\
+                     W = $w\n\
+                     H = $h\n\
+                     DrawW = $dw\n\
+                     DrawH = $dh\n\
                      Landscape = ($parts[2] -eq 'true')\n\
                      Path = $parts[3]\n\
                  }}\n\
@@ -910,7 +1031,7 @@ pub(crate) fn windows_multipage_print_script_from_env(options: &PrintOptions) ->
                      $e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic\n\
                      $hx = [float]$e.PageSettings.HardMarginX\n\
                      $hy = [float]$e.PageSettings.HardMarginY\n\
-                     $dst = New-Object System.Drawing.RectangleF(-$hx, -$hy, $p.W, $p.H)\n\
+                     $dst = New-Object System.Drawing.RectangleF(-$hx, -$hy, $p.DrawW, $p.DrawH)\n\
                      $src = New-Object System.Drawing.RectangleF(0, 0, $img.Width, $img.Height)\n\
                      $e.Graphics.DrawImage($img, $dst, $src, [System.Drawing.GraphicsUnit]::Pixel)\n\
                  }} finally {{\n\
@@ -1104,8 +1225,8 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
             };
             let _ = summary_pages;
             return Ok(format!(
-                "Impressão enviada{target_lbl} ({pages_lbl}{tiling_note}) em escala exata ({}).",
-                project.sheet.scale.label()
+                "Impressão enviada{target_lbl} ({pages_lbl}{tiling_note}) {}.",
+                job.scale_note
             ));
         }
         Err(if stderr.is_empty() {
@@ -1135,8 +1256,8 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
                     format!("Não foi possível abrir o visualizador de impressão: {error}")
                 })?;
             Ok(format!(
-                "Prancha aberta ({summary_pages}{tiling_note}) em escala exata ({}) para impressão no sistema.",
-                project.sheet.scale.label()
+                "Prancha aberta ({summary_pages}{tiling_note}) {} para impressão no sistema.",
+                job.scale_note
             ))
         } else {
             let args = unix_lp_args(&job.pdf_path, options);
@@ -1149,8 +1270,8 @@ pub fn dispatch_print(project: &Project, options: &PrintOptions) -> Result<Strin
                 return Err(format!("Erro ao imprimir: {stderr}"));
             }
             Ok(format!(
-                "Impressão enviada ({summary_pages}{tiling_note}) em escala exata ({}).",
-                project.sheet.scale.label()
+                "Impressão enviada ({summary_pages}{tiling_note}) {}.",
+                job.scale_note
             ))
         }
     }
@@ -1244,6 +1365,9 @@ mod tests {
         assert!(multi.contains("TRAZO_PRINT_MANIFEST"));
         assert!(multi.contains("Resolve-TrazoPaperSize"));
         assert!(multi.contains("HardMarginX"));
+        assert!(multi.contains("DrawW"));
+        assert!(multi.contains("DrawH"));
+        assert!(multi.contains("CultureInfo]::InvariantCulture"));
         assert!(multi.contains("$ErrorActionPreference = 'Stop'"));
         assert!(multi.contains("add_QueryPageSettings"));
         assert!(multi.contains("AllowSomePages = $true"));
@@ -1413,5 +1537,73 @@ mod tests {
             fixed_pages.len(),
             fixed_sources[0].scale_label
         )));
+    }
+
+    #[test]
+    fn summarize_job_scale_reports_shrunk_and_exact_mosaic_honestly() {
+        let mut project = Project::default();
+        project.sheet = SheetLayout::standard(PaperSize::A4, Orientation::Portrait);
+        project.sheet.scale = DrawingScale::S1_50;
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(12.0, 30.0), "Casa")
+            .unwrap();
+
+        let fixed_opts = PrintOptions {
+            target: PrintTarget::Disciplines(vec![Discipline::Architecture]),
+            ..Default::default()
+        };
+        let fixed_sources = build_source_sheets(&project, &fixed_opts);
+        assert!(fixed_sources[0].scale_was_shrunk);
+        let summary = summarize_job_scale(&fixed_sources);
+        assert!(summary.contains(&fixed_sources[0].scale_label));
+        assert!(summary.contains("1:50"));
+        assert!(summary.contains("reduzida"));
+
+        let mosaic_opts = PrintOptions {
+            target: PrintTarget::Disciplines(vec![Discipline::Architecture]),
+            tiling: TileSettings {
+                enabled: true,
+                keep_exact_scale: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mosaic_sources = build_source_sheets(&project, &mosaic_opts);
+        assert!(!mosaic_sources[0].scale_was_shrunk);
+        assert_eq!(
+            summarize_job_scale(&mosaic_sources),
+            "em escala exata (1:50)"
+        );
+    }
+
+    #[test]
+    fn mosaic_keeps_exact_scale_for_electrical_discipline_and_plan_view() {
+        let mut project = Project::default();
+        project.sheet = SheetLayout::standard(PaperSize::A4, Orientation::Portrait);
+        project.sheet.scale = DrawingScale::S1_50;
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(10.0, 26.0), "Planta Longa")
+            .unwrap();
+        project.generate_electrical_points();
+        let pv_id = project
+            .graphics
+            .add_view("Elétrica 1:50", None, DrawingScale::S1_50)
+            .unwrap();
+        project.graphics.active_view = Some(pv_id);
+
+        let opts = PrintOptions {
+            target: PrintTarget::Disciplines(vec![Discipline::Electrical]),
+            tiling: TileSettings {
+                enabled: true,
+                keep_exact_scale: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let sources = build_source_sheets(&project, &opts);
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].scale_label, "1:50");
+        assert!(!sources[0].scale_was_shrunk);
+        assert!(sources[0].svg.contains("data-escala-efetiva=\"1:50\""));
     }
 }

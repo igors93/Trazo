@@ -426,6 +426,17 @@ impl ProjectGraphics {
         Ok(())
     }
 
+    /// Updates view `id`'s sheet export scale.
+    pub fn set_view_scale(&mut self, id: u64, scale: DrawingScale) -> Result<(), String> {
+        let view = self
+            .views
+            .iter_mut()
+            .find(|view| view.id == id)
+            .ok_or("Vista não encontrada.")?;
+        view.scale = scale;
+        Ok(())
+    }
+
     /// Duplicates view `id` (`DP`); returns the new view's id.
     pub fn duplicate_view(
         &mut self,
