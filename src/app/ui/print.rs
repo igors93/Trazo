@@ -389,7 +389,7 @@ impl FloorPlanApp {
         let busy = self.print_state.job_receiver.is_some();
         let viewport = ctx.content_rect();
         let modal_w = (viewport.width() - 48.0).clamp(740.0, 920.0);
-        let max_body_h = (viewport.height() - 185.0).clamp(360.0, 560.0);
+        let max_body_h = (viewport.height() - 195.0).clamp(260.0, 560.0);
 
         let response = egui::Modal::new(egui::Id::unique("print_dialog"))
             .frame(super::dialogs::dialog_frame())
@@ -406,13 +406,26 @@ impl FloorPlanApp {
                 ui.columns(2, |cols| {
                     // Left column: live exact-scale sheet / tile preview.
                     cols[0].vertical(|ui| {
+                        let mut scroll = egui::style::ScrollStyle::solid();
+                        scroll.bar_width = 8.0;
+                        scroll.handle_min_length = 24.0;
+                        scroll.bar_inner_margin = 4.0;
+                        ui.spacing_mut().scroll = scroll;
+                        egui::ScrollArea::vertical()
+                            .id_salt("print_dialog_preview_scroll")
+                            .max_height(max_body_h)
+                            .auto_shrink([false, true])
+                            .scroll_bar_visibility(
+                                egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                            )
+                            .show(ui, |ui| {
                         egui::Frame::new()
                             .fill(BAND)
                             .stroke(Stroke::new(1.0, BORDER))
                             .corner_radius(8)
                             .inner_margin(Margin::same(12))
                             .show(ui, |ui| {
-                                ui.set_min_size(vec2(350.0, 340.0));
+                                ui.set_min_size(vec2(350.0, 320.0));
 
                                 // Multi-sheet and individual-tile navigation strip.
                                 let nav_info = self.print_state.preview_meta.as_ref().map(|m| {
@@ -667,14 +680,23 @@ impl FloorPlanApp {
                                     }
                                 }
                             });
+                            });
                     });
 
                     // Right column: sheet/discipline picker, paper/scale, A4 tiling, printer.
                     cols[1].vertical(|ui| {
+                        let mut scroll = egui::style::ScrollStyle::solid();
+                        scroll.bar_width = 10.0;
+                        scroll.handle_min_length = 28.0;
+                        scroll.bar_inner_margin = 6.0;
+                        ui.spacing_mut().scroll = scroll;
                         egui::ScrollArea::vertical()
                             .id_salt("print_dialog_options_scroll")
                             .max_height(max_body_h)
-                            .auto_shrink([false, true])
+                            .auto_shrink([false, false])
+                            .scroll_bar_visibility(
+                                egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
+                            )
                             .show(ui, |ui| {
                                 self.print_dialog_sheets_card(ui);
                                 ui.add_space(8.0);
@@ -683,6 +705,7 @@ impl FloorPlanApp {
                                 self.print_dialog_tiling_card(ui);
                                 ui.add_space(8.0);
                                 self.print_dialog_printer_card(ui);
+                                ui.add_space(10.0);
                             });
                     });
                 });
