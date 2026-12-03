@@ -140,6 +140,11 @@ pub struct TileSettings {
     pub show_minimap: bool,
     /// Prepend an overview page showing the full sheet overlaid with numbered tile cells.
     pub include_assembly_map: bool,
+    /// When `true` (default), if the chosen drawing scale does not fit inside
+    /// the selected paper size (e.g. a 10×50 m lot at 1:50 on A1 Landscape),
+    /// automatically size the mosaic sheet to the smallest exact tile grid that
+    /// holds the plan at the requested scale instead of shrinking it.
+    pub keep_exact_scale: bool,
 }
 
 impl Default for TileSettings {
@@ -154,6 +159,7 @@ impl Default for TileSettings {
             alignment_marks: true,
             show_minimap: true,
             include_assembly_map: false,
+            keep_exact_scale: true,
         }
     }
 }
@@ -401,6 +407,55 @@ impl TilePlan {
         } else {
             "Retrato"
         }
+    }
+
+    /// Snaps a minimum required sheet size `(min_w, min_h)` up to the smallest
+    /// exact tile grid (`cols × rows`) for `settings`, minimizing total printer
+    /// sheets while guaranteeing the full sheet fits with zero scale reduction.
+    pub fn fit_sheet_mm(min_mm: (f64, f64), settings: TileSettings) -> (f64, f64) {
+        let min_w = min_mm.0.clamp(100.0, 5000.0);
+        let min_h = min_mm.1.clamp(100.0, 5000.0);
+        let grid_for = |landscape: bool| -> (usize, f64, f64) {
+            let (tile_w, tile_h) = settings.paper.size_mm(landscape);
+            let max_overlap = (tile_w.min(tile_h) * 0.25).floor();
+            let overlap = match settings.join_mode {
+                TileJoinMode::TapeBack => 0.0,
+                TileJoinMode::GlueOverlap => f64::from(settings.overlap_mm).clamp(5.0, max_overlap),
+            };
+            let step_x = (tile_w - overlap).max(20.0);
+            let step_y = (tile_h - overlap).max(20.0);
+            let cols = if min_w <= tile_w + 1e-3 {
+                1
+            } else {
+                1 + ((min_w - tile_w) / step_x).ceil().max(0.0) as usize
+            };
+            let rows = if min_h <= tile_h + 1e-3 {
+                1
+            } else {
+                1 + ((min_h - tile_h) / step_y).ceil().max(0.0) as usize
+            };
+            let w = (tile_w + (cols - 1) as f64 * step_x).clamp(100.0, 5000.0);
+            let h = (tile_h + (rows - 1) as f64 * step_y).clamp(100.0, 5000.0);
+            (cols * rows, w, h)
+        };
+        let (_, w, h) = match settings.orientation {
+            TileOrientation::Portrait => grid_for(false),
+            TileOrientation::Landscape => grid_for(true),
+            TileOrientation::Auto => {
+                let p = grid_for(false);
+                let l = grid_for(true);
+                if l.0 < p.0 {
+                    l
+                } else if p.0 < l.0 {
+                    p
+                } else if l.1 * l.2 < p.1 * p.2 {
+                    l
+                } else {
+                    p
+                }
+            }
+        };
+        (w, h)
     }
 }
 
@@ -995,6 +1050,7 @@ mod tests {
             alignment_marks: true,
             show_minimap: true,
             include_assembly_map: false,
+            keep_exact_scale: true,
         };
 
         // A4 fits in 1×1 without tiling.
@@ -1080,6 +1136,7 @@ mod tests {
             alignment_marks: true,
             show_minimap: true,
             include_assembly_map: true,
+            keep_exact_scale: true,
         };
         let pages = tile_sheet_svg(
             &sheet_svg,

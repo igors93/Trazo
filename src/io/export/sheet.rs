@@ -25,7 +25,7 @@ use crate::domain::{
     model::{OpeningKind, Project},
     notes::{NoteKind, TechnicalSymbol},
     schedules::ScheduleTable,
-    sheet::DrawingScale,
+    sheet::{DrawingScale, SheetLayout},
     sheet_set::SheetItem,
 };
 
@@ -257,6 +257,95 @@ fn write_sheet_discipline_overlay(
         Discipline::All | Discipline::Architecture => {}
     }
     svg.push_str("</g>\n");
+}
+
+/// Computes the exact effective scale denominator that `scaled_sheet_svg` will
+/// use for `project` on `layout`, taking into account margins, title block,
+/// legend, schedules, north arrow and exterior dimension chains.
+pub(crate) fn effective_scale_denominator(project: &Project, layout: &SheetLayout) -> f64 {
+    let (frame_x, frame_y, frame_w, frame_h) = layout.printable_rect_mm();
+    let crop = project
+        .graphics
+        .rendering
+        .as_ref()
+        .and_then(|rendering| rendering.crop);
+    let (min, max) = match crop {
+        Some([low, high]) => (low, high),
+        None => layout_fit::sheet_bounds(project, None),
+    };
+    let plan_w_m = (max.x - min.x).max(0.5);
+    let plan_h_m = (max.y - min.y).max(0.5);
+    let frame = PaperRect {
+        left: frame_x,
+        top: frame_y,
+        width: frame_w,
+        height: frame_h,
+    };
+    let wire_legend =
+        project.category_visible(LayerCategory::Electrical) && !project.conduits.is_empty();
+    let footer = layout_fit::footer_reserve_mm(layout, frame_h, wire_legend, None);
+    let dimensions = project.category_visible(LayerCategory::Dimensions)
+        && (building_dimensions(project).is_some() || !project.dimensions.is_empty());
+    let plan_rect = layout_fit::plan_rect(
+        frame,
+        footer,
+        project.schedules.include_on_sheet,
+        layout.title_block.show_north,
+        dimensions,
+        plan_w_m,
+        plan_h_m,
+    );
+    let geometry = plan_rect.geometry_rect(dimensions);
+    let required = 1000.0 * (plan_w_m / geometry.width).max(plan_h_m / geometry.height);
+    layout_fit::export_scale_denominator(layout.scale, required)
+}
+
+/// Returns `Some((min_width_mm, min_height_mm))` when `project` does not fit
+/// inside `layout` at its requested `layout.scale`, giving the exact minimum
+/// physical sheet dimensions needed to draw `project` at `layout.scale` without
+/// shrinking. Returns `None` when `layout.scale` already fits cleanly.
+pub(crate) fn minimum_sheet_mm_for_scale(
+    project: &Project,
+    layout: &SheetLayout,
+) -> Option<(f64, f64)> {
+    let eff = effective_scale_denominator(project, layout);
+    if eff <= layout.scale.denominator() + 1e-6 {
+        return None;
+    }
+    let crop = project
+        .graphics
+        .rendering
+        .as_ref()
+        .and_then(|rendering| rendering.crop);
+    let (min, max) = match crop {
+        Some([low, high]) => (low, high),
+        None => layout_fit::sheet_bounds(project, None),
+    };
+    let plan_w_m = (max.x - min.x).max(0.5);
+    let plan_h_m = (max.y - min.y).max(0.5);
+    let mm_per_m = layout.scale.mm_per_meter();
+    let dimensions = project.category_visible(LayerCategory::Dimensions)
+        && (building_dimensions(project).is_some() || !project.dimensions.is_empty());
+    let dim_pad = if dimensions { 20.0 } else { 8.0 };
+    let need_plan_w = plan_w_m * mm_per_m + dim_pad + 2.0;
+    let need_plan_h = plan_h_m * mm_per_m + dim_pad + 2.0;
+    let right_extra = if project.schedules.include_on_sheet {
+        95.0
+    } else if layout.title_block.show_north {
+        24.0
+    } else {
+        0.0
+    };
+    let need_frame_w = (need_plan_w + right_extra).max(260.0);
+    let wire_legend =
+        project.category_visible(LayerCategory::Electrical) && !project.conduits.is_empty();
+    let footer = layout_fit::footer_reserve_mm(layout, 2000.0, wire_legend, None);
+    let need_frame_h = need_plan_h + footer;
+    let need_w =
+        (need_frame_w + layout.margins.left_mm + layout.margins.right_mm).clamp(100.0, 5000.0);
+    let need_h =
+        (need_frame_h + layout.margins.top_mm + layout.margins.bottom_mm).clamp(100.0, 5000.0);
+    Some((need_w, need_h))
 }
 
 /// Renders the project onto its configured physical sheet (`A4`–`A0` or custom).

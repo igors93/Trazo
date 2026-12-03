@@ -33,9 +33,12 @@ pub(in crate::app) struct PrintPreviewMeta {
     pub sheet_count: usize,
     pub sheet_mm: (f64, f64),
     pub paper_label: String,
+    pub requested_scale_label: String,
     pub scale_label: String,
     pub mm_per_meter: f64,
     pub fits: bool,
+    pub scale_was_shrunk: bool,
+    pub sheet_expanded_for_scale: bool,
     pub tile_plan: Option<TilePlan>,
     pub tile_page_count: usize,
     pub tile_index: Option<usize>,
@@ -133,9 +136,12 @@ impl FloorPlanApp {
                     sheet_count: preview.sheet_count,
                     sheet_mm: preview.sheet_mm,
                     paper_label: preview.paper_label,
+                    requested_scale_label: preview.requested_scale_label,
                     scale_label: preview.scale_label,
                     mm_per_meter: preview.mm_per_meter,
                     fits: preview.fits,
+                    scale_was_shrunk: preview.scale_was_shrunk,
+                    sheet_expanded_for_scale: preview.sheet_expanded_for_scale,
                     tile_plan: preview.tile_plan,
                     tile_page_count: preview.tile_page_count,
                     tile_index: preview.tile_index,
@@ -589,14 +595,32 @@ impl FloorPlanApp {
                                         .size(11.5)
                                         .color(TEXT_2),
                                     );
-                                    let (fit_text, fit_color) = if meta.fits {
+                                    let (fit_text, fit_color) = if meta.sheet_expanded_for_scale {
                                         (
-                                            "A planta cabe integralmente na área útil da prancha.",
+                                            format!(
+                                                "Mosaico ajustado automaticamente ({}) para manter a escala {} exata sem encolher a planta.",
+                                                meta.paper_label, meta.scale_label
+                                            ),
+                                            SUCCESS,
+                                        )
+                                    } else if meta.scale_was_shrunk {
+                                        (
+                                            format!(
+                                                "Atenção: a escala pedida ({}) não coube nesta folha e foi reduzida para {}. Gire o papel, escolha folha maior ou ative o mosaico mantendo a escala.",
+                                                meta.requested_scale_label, meta.scale_label
+                                            ),
+                                            WARNING,
+                                        )
+                                    } else if meta.fits {
+                                        (
+                                            "A planta cabe integralmente na área útil da prancha."
+                                                .to_owned(),
                                             SUCCESS,
                                         )
                                     } else {
                                         (
-                                            "Atenção: a planta excede a folha atual. Escolha uma folha maior ou clique em Melhor escala.",
+                                            "Atenção: a planta excede a folha atual. Escolha uma folha maior ou clique em Melhor escala."
+                                                .to_owned(),
                                             WARNING,
                                         )
                                     };
@@ -1003,19 +1027,44 @@ impl FloorPlanApp {
                             self.print_state.preview_tile_index = None;
                         }
                     }
-                    if let Some((min, max)) = self.project.bounds()
-                        && secondary_button(ui, "Melhor escala").clicked()
+                    if secondary_button(ui, "Melhor escala")
+                        .on_hover_text(
+                            "Escolhe a maior escala padrão (e orientação) que cabe inteira na folha selecionada",
+                        )
+                        .clicked()
                     {
-                        let (_, _, pw, ph) = self.project.sheet.printable_rect_mm();
-                        let best = DrawingScale::best_fit(
-                            (max.x - min.x).max(0.5),
-                            (max.y - min.y).max(0.5),
-                            pw,
-                            (ph - 16.0).max(20.0),
-                        );
+                        let mut best_orient = self.project.sheet.orientation;
+                        let mut best_scale = DrawingScale::S1_200;
+                        let mut best_eff = f64::INFINITY;
+                        for orient in [self.project.sheet.orientation, Orientation::Landscape, Orientation::Portrait] {
+                            let mut probe = self.project.sheet.clone();
+                            probe.orientation = orient;
+                            let standard = DrawingScale::STANDARD
+                                .into_iter()
+                                .find(|&sc| {
+                                    probe.scale = sc;
+                                    crate::io::export::sheet::effective_scale_denominator(
+                                        &self.project,
+                                        &probe,
+                                    ) <= sc.denominator() + 1e-6
+                                })
+                                .unwrap_or(DrawingScale::S1_200);
+                            probe.scale = standard;
+                            let eff = crate::io::export::sheet::effective_scale_denominator(
+                                &self.project,
+                                &probe,
+                            );
+                            if eff + 1e-6 < best_eff {
+                                best_eff = eff;
+                                best_orient = orient;
+                                best_scale = standard;
+                            }
+                        }
                         let prev = self.project.clone();
-                        self.project.sheet.scale = best;
+                        self.project.sheet.orientation = best_orient;
+                        self.project.sheet.scale = best_scale;
                         self.record_change(prev);
+                        self.print_state.preview_tile_index = None;
                     }
                 });
                 ui.add_space(6.0);
@@ -1173,6 +1222,18 @@ impl FloorPlanApp {
                 });
 
                 ui.add_space(4.0);
+                if ui
+                    .checkbox(
+                        &mut tiling.keep_exact_scale,
+                        "Manter escala escolhida sem reduzir (ajustar grade de folhas)",
+                    )
+                    .on_hover_text(
+                        "Se a planta na escala escolhida (ex.: 1:50) não couber no formato selecionado, ajusta automaticamente a grade de folhas A4/A3 para imprimir na escala exata 1:1 sem encolher o desenho.",
+                    )
+                    .changed()
+                {
+                    self.print_state.preview_tile_index = None;
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.checkbox(&mut tiling.alignment_marks, "Marcas de alinhamento");
                     ui.checkbox(&mut tiling.show_minimap, "Mini-mapa em cada folha");

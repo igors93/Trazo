@@ -10,7 +10,11 @@ use std::{
 use resvg::{tiny_skia, usvg};
 
 use crate::{
-    domain::{discipline::Discipline, model::Project},
+    domain::{
+        discipline::Discipline,
+        model::Project,
+        sheet::{DrawingScale, Orientation, PaperSize, SheetLayout},
+    },
     io::{
         export::{self, ExportView, sheet},
         print_tiling::{self, TilePlan, TileSettings},
@@ -82,9 +86,12 @@ pub struct SourceSheet {
     pub svg: String,
     pub sheet_mm: (f64, f64),
     pub paper_label: String,
+    pub requested_scale_label: String,
     pub scale_label: String,
     pub mm_per_meter: f64,
     pub fits: bool,
+    pub scale_was_shrunk: bool,
+    pub sheet_expanded_for_scale: bool,
 }
 
 /// One physical page sent to the printer or PDF (either a full sheet or a 1:1 tile).
@@ -120,9 +127,12 @@ pub struct PrintPreview {
     pub sheet_count: usize,
     pub sheet_mm: (f64, f64),
     pub paper_label: String,
+    pub requested_scale_label: String,
     pub scale_label: String,
     pub mm_per_meter: f64,
     pub fits: bool,
+    pub scale_was_shrunk: bool,
+    pub sheet_expanded_for_scale: bool,
     pub tile_plan: Option<TilePlan>,
     pub tile_page_count: usize,
     pub tile_index: Option<usize>,
@@ -202,15 +212,75 @@ fn rasterize_svg(markup: &str, width: u32, height: u32) -> Result<tiny_skia::Pix
     Ok(pixmap)
 }
 
-fn sheet_fits_on_layout(project: &Project, layout: &crate::domain::sheet::SheetLayout) -> bool {
-    if let Some((min, max)) = project.bounds() {
-        let (_, _, pw, ph) = layout.printable_rect_mm();
-        let plan_w = (max.x - min.x).max(0.5);
-        let plan_h = (max.y - min.y).max(0.5);
-        layout.scale.fits(plan_w, plan_h, pw, (ph - 16.0).max(20.0))
-    } else {
-        true
+fn extract_svg_attr<'a>(svg: &'a str, attr: &str) -> Option<&'a str> {
+    let open_start = svg.find("<svg")?;
+    let open_end = svg[open_start..].find('>')? + open_start;
+    let header = &svg[open_start..open_end];
+    let needle = format!("{attr}=\"");
+    let start = header.find(&needle)? + needle.len();
+    let end = header[start..].find('"')? + start;
+    Some(&header[start..end])
+}
+
+fn parse_scale_mm_per_meter(label: &str, fallback: f64) -> f64 {
+    let Some((_, denom_str)) = label.split_once(':') else {
+        return fallback;
+    };
+    let clean = denom_str.trim().replace(',', ".");
+    clean
+        .parse::<f64>()
+        .ok()
+        .filter(|d| d.is_finite() && *d > 0.0)
+        .map_or(fallback, |d| 1000.0 / d)
+}
+
+fn resolve_effective_scale(
+    svg: &str,
+    requested_scale: DrawingScale,
+) -> (String, String, f64, bool) {
+    let requested = requested_scale.label();
+    let effective = extract_svg_attr(svg, "data-escala-efetiva")
+        .map_or_else(|| requested.clone(), str::to_owned);
+    let mm_per_meter = parse_scale_mm_per_meter(&effective, requested_scale.mm_per_meter());
+    let shrunk = effective != requested;
+    (requested, effective, mm_per_meter, shrunk)
+}
+
+/// When mosaic printing is enabled with `keep_exact_scale`, expands a sheet
+/// that is too small for the requested scale into the smallest exact mosaic
+/// tile grid that preserves the chosen scale 1:1 without shrinking.
+fn expanded_layout_for_mosaic(
+    project: &Project,
+    base: &SheetLayout,
+    tiling: TileSettings,
+) -> Option<(SheetLayout, String)> {
+    if !tiling.enabled || !tiling.keep_exact_scale {
+        return None;
     }
+    let min_mm = sheet::minimum_sheet_mm_for_scale(project, base)?;
+    let (grid_w, grid_h) = TilePlan::fit_sheet_mm(min_mm, tiling);
+    let mut expanded = base.clone();
+    expanded.size = PaperSize::Custom {
+        width_mm: grid_w,
+        height_mm: grid_h,
+    };
+    expanded.orientation = if grid_w >= grid_h {
+        Orientation::Landscape
+    } else {
+        Orientation::Portrait
+    };
+    let plan = TilePlan::compute((grid_w, grid_h), tiling);
+    let label = format!(
+        "Mosaico {}×{} {}",
+        plan.cols,
+        plan.rows,
+        tiling.paper.short_name()
+    );
+    Some((expanded, label))
+}
+
+fn sheet_fits_on_layout(project: &Project, layout: &SheetLayout) -> bool {
+    sheet::effective_scale_denominator(project, layout) <= layout.scale.denominator() + 1e-6
 }
 
 /// Builds every full-size technical sheet selected by `options` (before optional
@@ -224,7 +294,18 @@ pub fn build_source_sheets(project: &Project, options: &PrintOptions) -> Vec<Sou
                 if !ids.contains(&item.id) {
                     continue;
                 }
-                let svg = sheet::scaled_sheet_item_svg(&themed, item);
+                let mut effective_item = item.clone();
+                let (paper_label, expanded) = if let Some((exp_layout, label)) =
+                    expanded_layout_for_mosaic(&themed, &item.layout, options.tiling)
+                {
+                    effective_item.layout = exp_layout;
+                    (label, true)
+                } else {
+                    (item.layout.size.short_name().to_owned(), false)
+                };
+                let svg = sheet::scaled_sheet_item_svg(&themed, &effective_item);
+                let (requested_scale_label, scale_label, mm_per_meter, scale_was_shrunk) =
+                    resolve_effective_scale(&svg, effective_item.layout.scale);
                 let title = if item.title.trim().is_empty() {
                     format!("{} · {}", item.code, item.content.label())
                 } else {
@@ -233,11 +314,14 @@ pub fn build_source_sheets(project: &Project, options: &PrintOptions) -> Vec<Sou
                 out.push(SourceSheet {
                     title,
                     svg,
-                    sheet_mm: item.layout.sheet_mm(),
-                    paper_label: item.layout.size.short_name().to_owned(),
-                    scale_label: item.layout.scale.label(),
-                    mm_per_meter: item.layout.scale.mm_per_meter(),
-                    fits: sheet_fits_on_layout(&themed, &item.layout),
+                    sheet_mm: effective_item.layout.sheet_mm(),
+                    paper_label,
+                    requested_scale_label,
+                    scale_label,
+                    mm_per_meter,
+                    fits: !scale_was_shrunk,
+                    scale_was_shrunk,
+                    sheet_expanded_for_scale: expanded,
                 });
             }
             out
@@ -280,13 +364,27 @@ pub fn build_source_sheets(project: &Project, options: &PrintOptions) -> Vec<Sou
             let mut idx = 0usize;
             for (floor_id, floor_name) in &floors {
                 let on_floor = export::project_on_floor(&themed, *floor_id);
-                let fits = sheet_fits_on_layout(&on_floor, &themed.sheet);
+                let (render_proj, paper_label, expanded) = if let Some((exp_layout, label)) =
+                    expanded_layout_for_mosaic(&on_floor, &themed.sheet, options.tiling)
+                {
+                    let mut p = themed.clone();
+                    p.sheet = exp_layout;
+                    (std::borrow::Cow::Owned(p), label, true)
+                } else {
+                    (
+                        std::borrow::Cow::Borrowed(&themed),
+                        themed.sheet.size.short_name().to_owned(),
+                        false,
+                    )
+                };
                 for &disc in disciplines {
                     idx += 1;
-                    let mut view = ExportView::for_discipline(&themed, disc);
+                    let mut view = ExportView::for_discipline(&render_proj, disc);
                     view.floor_id = *floor_id;
                     let number = (total > 1).then_some((idx, total));
-                    let svg = sheet::scaled_sheet_svg_for_view(&themed, &view, number);
+                    let svg = sheet::scaled_sheet_svg_for_view(&render_proj, &view, number);
+                    let (requested_scale_label, scale_label, mm_per_meter, scale_was_shrunk) =
+                        resolve_effective_scale(&svg, render_proj.sheet.scale);
                     let title = match floor_name {
                         Some(name) if multi_floor => format!("{} ({name})", disc.label()),
                         _ => disc.label().to_owned(),
@@ -294,11 +392,14 @@ pub fn build_source_sheets(project: &Project, options: &PrintOptions) -> Vec<Sou
                     out.push(SourceSheet {
                         title,
                         svg,
-                        sheet_mm: themed.sheet.sheet_mm(),
-                        paper_label: themed.sheet.size.short_name().to_owned(),
-                        scale_label: themed.sheet.scale.label(),
-                        mm_per_meter: themed.sheet.scale.mm_per_meter(),
-                        fits,
+                        sheet_mm: render_proj.sheet.sheet_mm(),
+                        paper_label: paper_label.clone(),
+                        requested_scale_label,
+                        scale_label,
+                        mm_per_meter,
+                        fits: !scale_was_shrunk,
+                        scale_was_shrunk,
+                        sheet_expanded_for_scale: expanded,
                     });
                 }
             }
@@ -466,9 +567,12 @@ pub fn render_print_preview(
         sheet_count,
         sheet_mm: src.sheet_mm,
         paper_label: src.paper_label.clone(),
+        requested_scale_label: src.requested_scale_label.clone(),
         scale_label: src.scale_label.clone(),
         mm_per_meter: src.mm_per_meter,
         fits: src.fits,
+        scale_was_shrunk: src.scale_was_shrunk,
+        sheet_expanded_for_scale: src.sheet_expanded_for_scale,
         tile_plan,
         tile_page_count,
         tile_index: resolved_tile_index,
@@ -1099,6 +1203,7 @@ mod tests {
                 alignment_marks: true,
                 show_minimap: true,
                 include_assembly_map: true,
+                keep_exact_scale: true,
             },
             ..Default::default()
         };
@@ -1153,5 +1258,61 @@ mod tests {
         let set_pages = build_print_pages(&project, &set_opts).unwrap();
         assert_eq!(set_pages.len(), 1);
         assert!(set_pages[0].svg.contains("data-conteudo=\"corte\""));
+    }
+
+    #[test]
+    fn mosaic_keep_exact_scale_expands_sheet_instead_of_shrinking_long_lot() {
+        let mut project = Project::default();
+        project.sheet = SheetLayout::standard(PaperSize::A1, Orientation::Landscape);
+        project.sheet.scale = DrawingScale::S1_50;
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(10.0, 50.0), "Terreno")
+            .unwrap();
+
+        // With keep_exact_scale = true (default in mosaic), the 10×50 m lot stays at 1:50
+        // and expands onto a compact 2×4 A4 Portrait mosaic (420 × 1188 mm = 8 sheets).
+        let exact_opts = PrintOptions {
+            target: PrintTarget::Disciplines(vec![Discipline::Architecture]),
+            tiling: TileSettings {
+                enabled: true,
+                keep_exact_scale: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let exact_sources = build_source_sheets(&project, &exact_opts);
+        assert_eq!(exact_sources.len(), 1);
+        assert_eq!(exact_sources[0].scale_label, "1:50");
+        assert!(!exact_sources[0].scale_was_shrunk);
+        assert!(exact_sources[0].sheet_expanded_for_scale);
+        assert!(
+            exact_sources[0]
+                .svg
+                .contains("data-escala-efetiva=\"1:50\"")
+        );
+        let exact_pages = build_print_pages(&project, &exact_opts).unwrap();
+        assert_eq!(exact_pages.len(), 8);
+        assert!(exact_pages[0].svg.contains("1/8 · 1:50"));
+
+        // With keep_exact_scale = false, fixed A1 Landscape shrinks to 1:125 and reports
+        // the real effective scale honestly on both preview metadata and tile badges.
+        let fixed_opts = PrintOptions {
+            target: PrintTarget::Disciplines(vec![Discipline::Architecture]),
+            tiling: TileSettings {
+                enabled: true,
+                keep_exact_scale: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let fixed_sources = build_source_sheets(&project, &fixed_opts);
+        assert!(fixed_sources[0].scale_was_shrunk);
+        assert_ne!(fixed_sources[0].scale_label, "1:50");
+        let fixed_pages = build_print_pages(&project, &fixed_opts).unwrap();
+        assert!(fixed_pages[0].svg.contains(&format!(
+            "1/{} · {}",
+            fixed_pages.len(),
+            fixed_sources[0].scale_label
+        )));
     }
 }
