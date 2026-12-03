@@ -4,6 +4,10 @@ All notable changes to Trazo are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
+Trazo now draws and shows the house like a professional CAD. Listening dimensions, view ranges, plan views, filters, phases, custom parameters, schedules, hatch patterns and a publisher give the drawings a real graphic hierarchy. Arc and profiled walls, curtain walls, free-form roofs, shafts, advanced stairs, parametric families, adaptive components, massing, terrain and georeferencing widen what can be modelled. A native 3D view (CPU and GPU) with section box, visual styles, textures, smart orbit, fly mode and SpaceMouse joins a GPU plan canvas and a scalable section engine. Comfort completes section G: sun and shadows, thermal and acoustic performance per NBR 15575, daylight and ventilation per room, and the energy balance with photovoltaics. Large sheets can be printed 1:1 on A4/A3 office printers and assembled without cutting any page. Portable archives for Windows, Linux and macOS remain unsigned community builds with SHA-256 checksums; no installer or code-signing certificate is required.
+
 ### Added
 
 - **Listening dimensions, Lock/EQ and drafting guides (T-12).** `src/domain/dimensions/listening.rs`: selecting a wall, opening or room lights up the associative dimensions that measure it; clicking a lit value opens an inline field and the typed value moves the referenced wall or opening while the other side stays (a partition measured across is carried whole, a wall measured along its length grows at that end carrying the walls that meet it, a door or window slides along its wall). Dimensions can be locked (`Lock`, the other side follows later edits) or chained in equal parts (`EQ`, the inner references are redistributed after the outer wall moves); both are kept by `settle_constraints` after every edit, from the window or MCP, and an edit that cannot keep them is refused. While drawing, magnetic guides (`F9`, *Guias*) lock to 90°/45°/30°/15°/5° and to lines parallel or perpendicular to nearby walls (`snap::angle_guide`), with a ruler graduated every 10 cm and the angle arc at the vertex. MCP `cotas` gains `ligadas`, `definir_valor`, `travar`, `igualar` and `desigualar`.
@@ -30,10 +34,64 @@ All notable changes to Trazo are recorded here. The format follows [Keep a Chang
 - **Natural lighting and ventilation ratios per room (#132).** `src/domain/comfort/daylight.rs` computes exterior window lighting ratios (`ΣA_light / A_floor`), effective openable ventilation ratios by window typology (`ΣA_vent / A_floor`), cross-ventilation detection (≥ 2 openable orientations ≥ 45°), opening orientation and m² deficits for every room in the project (using active building-code rules with COE-BR / NBR 15575 fallback when `generic` is active). Feeds `codes::checks::room_findings` (#73) directly with geometric per-opening exterior probing (fixing continuous exterior walls shared by side-by-side rooms and open balcony adjacency), renders optional per-room ratio pills (`Ilum. X% · Vent. Y%`) on the plan canvas and ABNT sheets, adds the **Iluminação e ventilação** tab in *Conforto e Desempenho*, CSV export and the new MCP tool `iluminacao_ventilacao` (96 tools).
 - **Acoustic estimate of walls and floors — NBR 15575 (#133).** `src/domain/comfort/acoustic.rs` estimates wall airborne sound reduction `R_w` from layer surface mass and double-leaf/mineral-wool cavity bonuses, composite facade insulation `R_w,comp` combining opaque walls with windows/doors (ISO 12354-3, by window typology and glazing class) and field `D_2m,nT,w` / `D_nT,w` against ABNT NBR 15575-4 (Noise Classes I/II/III, party walls and internal partitions), plus floor/slab airborne `D_nT,w` (≥ 45/50/55 dB) and impact noise `L'_nT,w` (≤ 80/65/55 dB) against NBR 15575-3 from slab kind/thickness, screed, floating resilient mat / finish (`ΔL_w`) and acoustic ceiling. Integrated into `verdict::comfort_verdicts`, the **Acústico (NBR 15575)** tab in *Conforto e Desempenho*, CSV export and the new MCP tool `desempenho_acustico` (97 tools).
 - **Energy use estimate and photovoltaic offset (#134).** `src/domain/comfort/energy.rs` builds a bottom-up 12-month residential energy estimate covering appliances (detected from plan fixtures & specific-use outlets plus PROCEL baseline), lighting (integrated with the #125 Lumen Method report), water heating (synchronised with #119 electric shower, gas LPG cylinders/cost or solar thermal + backup) and seasonal HVAC by NBR 15220 bioclimatic zone, paired with the #126 photovoltaic 12-month generation profile and ANEEL REN 1000 / Lei 14.300 credit banking and availability fee to compute PV offset %, annual BRL bill savings, EUI [kWh/(m²·year)], efficiency band and avoided CO₂. Completes section G (Milestone M8) with the **Energia e solar FV** tab (stacked end-use bar + 12-month chart), CSV export and the new MCP tool `estimativa_energia` (98 tools).
+- **GPU retained plan canvas (T-31).** `src/app/canvas/retained.rs` keeps the plan tessellated on the GPU with `wgpu`, rebuilt in parallel in the background (`rayon`) and recoloured in place on hover and selection; a Sharp Zoom shader (`motion.rs`) keeps lines crisp while zooming. `view_worker.rs` runs one bounded background job per view, cancelling superseded work so an older frame never replaces a newer one.
+- **Scalable section and elevation engine (T-32).** `src/domain/section_engine.rs` builds a shared `SectionWork` for interactive views, sheet exports and background workers: multi-storey walls, openings, slabs, roofs and surveyed terrain, volume culling and 8×8 px tile occlusion that hides lines behind nearer walls and slabs. Openings can be adjusted, and vertical dimensions and detail lines added, directly in the section.
+- **Native 3D engine (T-33).** `src/domain/view3d/` builds a headless Z-up scene with instancing and a BVH for picking, drawn by a CPU rasterizer (also used by MCP `vista_3d`) or by a five-pass `wgpu` pipeline in the window.
+- **3D cameras, section box, visual styles, textures and face paint (T-34).** Perspective and orthographic cameras saved as views, a six-face section box (`BX`) whose cut faces get solid caps with 45° NBR 6492 hatching, visual styles, real-scale procedural textures, custom PNG/JPEG textures and per-face paint (`PT`).
+- **3D navigation (T-35).** Orbit around the point under the cursor or the selection, window/crossing box selection in 3D, fly mode (`FY`, WASD/QE with sprint), an axis triad that snaps to the six canonical views and ISO (`Alt+Click` sets the work plane), a 3D view linked to the plan selection and optional 3Dconnexion SpaceMouse support on Windows.
+- **Faster plan drafting.** Walls chain from the end of the previous one (*Cadeia*, `Esc` ends) and accept typed lengths and angles (`3,47`, `3,5<45`). A new wall splits the walls it meets at T-junctions and crossings, so rooms and shared walls update while sketching. Doors and windows show a live ghost on the nearest wall with centre, 10/15 cm *boneca* and 5 cm snaps, a width and type picker, and side/hinge flip (`Espaço`/`I`, `Shift+I`) before placing. Temporary dimensions appear while drawing and editing. The *Nearest* snap lands on any wall axis, X/Y tracking aligns with distant points, and interior walls are labelled.
+- **Rename tabs.** A tab's context menu renames it, and the title is kept with the project. Creating a project or applying a template no longer touches the projects open in other tabs.
+- **Print by discipline and sheet set.** The exact-scale Print dialog prints one or several disciplines (architecture, foundations, structure, electrical, plumbing, general), the active, one or every storey, or chosen sheets from the project's sheet set, as one multi-page job or PDF.
+- **1:1 poster printing on A4/A3 without cutting.** `src/io/print_tiling.rs` splits A3, A2, A1 and A0 sheets into A4 or A3 pages at exact scale, portrait, landscape or automatic, with the printer margin taken into account. No page needs to be trimmed, because the factory-cut paper edge is kept as the joining edge. Pages can be laid edge to edge and taped on the back (*Fita atrás*), or overlapped onto a glue strip of chosen width (*Cola*). Registration marks, a grid label (A1, A2, B1…) and a minimap on every page, plus an optional assembly key page, guide the assembly. The Print dialog previews each sheet and each page, with a clickable grid.
+- **Windows executable icon.** `build.rs` embeds `installer/trazo.ico` and the version resources into `trazo.exe` when the Windows resource compiler is available.
+
+### Changed
+
+- **User data on macOS and Linux.** Preferences, templates, personal libraries and crash-recovery drafts now live in `~/Library/Application Support/Trazo` on macOS and `$XDG_DATA_HOME/Trazo` (or `~/.local/share/Trazo`) on Linux, instead of the temporary folder that was wiped on reboot. Windows keeps `%LOCALAPPDATA%\Trazo`.
+- **Photovoltaics needs placed modules.** PV generation and the energy offset count only modules actually placed on the roof; with none placed, the *Alocação fotovoltaica no telhado* check turns red instead of assuming an array.
+- **Sharper app-bar icons.** The plan, new, open and save icons are redrawn on a 16-unit pixel grid, and the Eye, Bolt, Select and Undo/Redo icons no longer show gaps or spill-over.
 
 ### Fixed
 
 - **Undo and redo keep every project field.** The history snapshot restored only a fixed list of project fields, so an undo silently reset protection, plumbing, view graphics, phasing, parameters, patterns, colours, publishing, pins, repeating details, project information, free-form roofs and slab falls. The snapshot now keeps the whole project apart from its chunked plan collections, built from an exhaustive field list so a new field cannot be forgotten again.
+- **Engineering calculations.**
+  - Grounding rod resistance used the rod diameter instead of its radius in Dwight's formula. Resistance was underestimated by about 11%, leaving arrays one rod short.
+  - A single-phase 127/220 V supply divided the inverter power by 220 V instead of 127 V, undersizing AC breakers and cables.
+  - The main sewage collector is sized from the combined UHC. Two rooms with the same name stay distinct, and every toilet in a room is connected, not only the first.
+  - Roof reactions resting on concrete beams were multiplied by the number of storeys.
+  - Two balance beams sharing a counterweight column now add their relief when checking uplift.
+  - Hip roofs found their bearing columns on the wrong edges.
+  - The tall-wall jamb design swapped the beam width and depth.
+  - The NBR 15220 thermal delay was scaled down by 1000.
+  - Masonry lintel takeoffs dropped the sill beam of full-height windows.
+  - Roof tile purchases now include the catalogue waste.
+  - L and U stairs ended one riser too high.
+  - Stair headroom now falls back to the slab thickness on single-storey projects.
+  - Ramps over 1.50 m rise keep the strictest slope tier.
+  - Room and city names in upper-case Portuguese (`SUÍTE`, `SÃO PAULO`) skipped code, acoustic, daylight and climate matching.
+  - Celesc and Fecoergs utility tables now read every field of their JSON.
+  - Celesc and Enel demand now adds every load category.
+  - Construction progress uses each entry's own date.
+- **Printing and export.**
+  - Single-page scaled PDFs and exact-scale printing on Linux and macOS came out 33% too large.
+  - Sheet-set exports now draw the real section, elevation and detail views.
+  - A plan view of another floor no longer takes over a sheet's floor.
+  - PDF/A-2b exports are marked compliant.
+  - A PDF/A published next to a plain PDF gets its own `_PDFA` file name.
+  - LibreOffice `.odt` templates with more than 64 entries open.
+  - DXF import handles a UTF-8 BOM, rotated and angular dimensions, multi-line labels, spline points and hatch loops.
+  - External references recover after a transient read error and drop the geometry of a deleted file.
+- **Security and robustness.**
+  - Paths, titles and printer names reach the Windows print scripts through environment variables, so quotes in a file name cannot inject PowerShell. UNC paths are preserved.
+  - Embedded underlay images are validated before going into an SVG.
+  - The MCP server checks every Host, Origin and proxy header.
+  - The MCP server caps JSON-RPC batches and imported file sizes.
+  - The MCP server decodes chunked bodies before UTF-8.
+  - `diario_obra` is validated before it changes the project.
+  - Locked layers are respected by rotate, flip, transform, arrange, join and the corner grips of joined walls.
+  - Cancelling the close of several projects keeps their unsaved state and recovery drafts.
+  - Crash-recovery drafts of background tabs are restored even when the active tab was clean.
+  - Undo and redo clear pending drags, box selections and drafts.
 
 ## [0.2.0] - 2026-11-27
 
@@ -234,6 +292,7 @@ First public release. Portable archives for Windows, Linux and macOS are distrib
 - Switching, adding or removing a floor cleared only the primary selection. A following `Delete` could remove selected elements on another floor.
 - Switching floors left conduits, beams and slabs behind, and the next edit on another floor deleted them. They now travel with their floor.
 
-[Unreleased]: https://github.com/igors93/Trazo/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/igors93/Trazo/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/igors93/Trazo/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/igors93/Trazo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/igors93/Trazo/releases/tag/v0.1.0
