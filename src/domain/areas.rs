@@ -19,6 +19,40 @@ pub struct AreaSummary {
     pub projection: f64,
     /// Gross terrain polygon area.
     pub terrain: f64,
+    /// Open-air areas drawn as rooms (pool, yard, garden, preserved strip),
+    /// kept out of the usable, constructed and projection areas.
+    #[serde(default)]
+    pub uncovered: f64,
+}
+
+/// Whether a room with this name is open to the sky: a pool, a yard, a
+/// garden or lawn, a deck or patio, a preserved strip. Such areas belong on
+/// the plan but not in the built area or the site coverage. A name that says
+/// it is covered (*pátio coberto*) stays built.
+pub fn is_uncovered_area_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    if lower.contains("descobert") {
+        return true;
+    }
+    if lower.contains("cobert") {
+        return false;
+    }
+    [
+        "piscina",
+        "quintal",
+        "jardim",
+        "gramado",
+        "horta",
+        "solário",
+        "solario",
+        "deck",
+        "pátio",
+        "patio",
+        "preservação",
+        "preservacao",
+    ]
+    .iter()
+    .any(|word| lower.contains(word))
 }
 
 fn signed_twice_area(points: &[Point]) -> f64 {
@@ -110,14 +144,30 @@ impl Project {
     pub fn area_summary(&self) -> AreaSummary {
         // `fold` from +0.0: an empty `sum()` of floats is -0.0, which shows
         // as "-0,00 m²" in an empty project.
-        let usable = self
-            .rooms
-            .iter()
-            .filter_map(|room| self.room_usable_area(room))
-            .fold(0.0, |total, area| total + area);
+        let (mut usable, mut uncovered) = (0.0, 0.0);
+        for room in &self.rooms {
+            if let Some(area) = self.room_usable_area(room) {
+                if is_uncovered_area_name(room.display_name()) {
+                    uncovered += area;
+                } else {
+                    usable += area;
+                }
+            }
+        }
+        // Walls that only bound open-air areas (pool walls, the yard's fence)
+        // are not part of the building; free-standing walls still are.
         let walls = self
             .walls
             .iter()
+            .filter(|wall| {
+                let mut bounding = self
+                    .rooms
+                    .iter()
+                    .filter(|room| room.wall_ids.contains(&wall.id))
+                    .peekable();
+                bounding.peek().is_none()
+                    || bounding.any(|room| !is_uncovered_area_name(room.display_name()))
+            })
             .map(|wall| wall.length() * wall.thickness())
             .fold(0.0, |total, area| total + area);
         let constructed = usable + walls;
@@ -127,6 +177,7 @@ impl Project {
             constructed,
             projection: constructed,
             terrain: self.terrain.as_ref().map_or(0.0, |terrain| terrain.area()),
+            uncovered,
         }
     }
 }
@@ -150,6 +201,38 @@ mod tests {
         assert!((summary.constructed - summary.usable - summary.walls).abs() < 1e-6);
         assert_eq!(summary.projection, summary.constructed);
         assert_eq!(summary.terrain, 196.0);
+    }
+
+    #[test]
+    fn open_air_rooms_stay_out_of_built_area_and_site_coverage() {
+        let mut project = Project::default();
+        project.set_terrain(Point::new(-1.0, -1.0), Point::new(21.0, 11.0));
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Quarto")
+            .unwrap();
+        let house = project.area_summary();
+
+        // A yard sharing the bedroom's wall and a free-standing pool.
+        project
+            .add_room(Point::new(4.0, 0.0), Point::new(10.0, 3.0), "Quintal")
+            .unwrap();
+        project
+            .add_room(Point::new(12.0, 0.0), Point::new(15.0, 8.0), "Piscina")
+            .unwrap();
+        let summary = project.area_summary();
+        assert!((summary.usable - house.usable).abs() < 1e-6);
+        assert!((summary.walls - house.walls).abs() < 1e-6, "the shared wall still counts once");
+        assert!((summary.constructed - house.constructed).abs() < 1e-6);
+        assert_eq!(summary.projection, summary.constructed);
+        assert!(summary.uncovered > 6.0 * 3.0 * 0.8 + 3.0 * 8.0 * 0.8);
+
+        project
+            .add_room(Point::new(16.0, 0.0), Point::new(19.0, 3.0), "Pátio coberto")
+            .unwrap();
+        assert!(project.area_summary().constructed > summary.constructed + 8.0);
+        assert!(is_uncovered_area_name("ÁREA DE PRESERVAÇÃO"));
+        assert!(is_uncovered_area_name("Varanda descoberta"));
+        assert!(!is_uncovered_area_name("Varanda"));
     }
 
     #[test]

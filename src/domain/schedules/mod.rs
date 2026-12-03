@@ -139,6 +139,12 @@ pub fn build_area_schedule(project: &Project, config: &ScheduleConfig) -> Schedu
         vec!["Área construída".to_owned(), fmt_area(summary.constructed)],
         vec!["Área de projeção".to_owned(), fmt_area(summary.projection)],
     ];
+    if summary.uncovered > 1e-4 {
+        rows.push(vec![
+            "Áreas descobertas (fora da construída)".to_owned(),
+            fmt_area(summary.uncovered),
+        ]);
+    }
     if summary.terrain > 1e-4 {
         rows.push(vec![
             "Área do terreno".to_owned(),

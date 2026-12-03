@@ -379,21 +379,11 @@ impl Project {
             if Some(level.id) == active_id {
                 continue;
             }
-            let wall_area: f64 = level
-                .data
-                .walls
-                .iter()
-                .map(|w| w.length() * w.thickness())
-                .sum();
+            // Measured like the active floor, open-air areas left out.
             let mut temp = Project::default();
             temp.walls = level.data.walls.clone();
             temp.rooms = level.data.rooms.clone();
-            let rooms_usable: f64 = temp
-                .rooms
-                .iter()
-                .filter_map(|r| temp.room_usable_area(r))
-                .sum();
-            total += rooms_usable + wall_area;
+            total += temp.area_summary().constructed;
         }
         total
     }

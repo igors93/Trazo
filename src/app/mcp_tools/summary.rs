@@ -299,11 +299,13 @@ impl FloorPlanApp {
                 "construida_m2": round(areas.constructed),
                 "projecao_m2": round(areas.projection),
                 "terreno_m2": round(areas.terrain),
+                "descoberta_m2": round(areas.uncovered),
             },
             "area_util_m2": round(areas.usable),
             "area_construida_m2": round(areas.constructed),
             "area_projecao_m2": round(areas.projection),
             "area_terreno_m2": round(areas.terrain),
+            "area_descoberta_m2": round(areas.uncovered),
             "taxa_ocupacao_percentual": (areas.terrain > 0.0)
                 .then(|| round(areas.projection / areas.terrain * 100.0)),
         })

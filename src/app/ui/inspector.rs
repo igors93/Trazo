@@ -1632,6 +1632,12 @@ impl FloorPlanApp {
                 property_label(ui, "Área de projeção");
                 property_value(ui, &area(summary.projection));
                 ui.end_row();
+                if summary.uncovered > 0.0 {
+                    ui.label(RichText::new("Áreas descobertas").color(MUTED))
+                        .on_hover_text("Piscina, quintal, jardim, deck e outras áreas a céu aberto: ficam fora da área construída e da ocupação.");
+                    property_value(ui, &area(summary.uncovered));
+                    ui.end_row();
+                }
                 property_label(ui, "Área do terreno");
                 property_value(
                     ui,
