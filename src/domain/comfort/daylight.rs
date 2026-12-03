@@ -59,6 +59,9 @@ pub struct DaylightOpening {
     pub cardinal: String,
     /// True when the opening faces an open balcony/veranda rather than open sky directly.
     pub via_balcony: bool,
+    /// An open span with no frame (the open side of a gourmet area or veranda),
+    /// which lights and ventilates through its whole area.
+    pub open_span: bool,
 }
 
 /// Complete natural lighting and ventilation evaluation for one room (#132).
@@ -159,7 +162,8 @@ pub fn window_type_key(wt: WindowType) -> &'static str {
 fn is_open_balcony_name(name: &str) -> bool {
     let lower = name.to_lowercase();
     [
-        "varanda", "sacada", "terraço", "terraco", "alpendre", "garagem", "quintal",
+        "varanda", "sacada", "terraço", "terraco", "alpendre", "garagem", "quintal", "jardim",
+        "piscina", "pátio", "patio", "solário", "solario", "deck", "externa", "externo",
     ]
     .iter()
     .any(|kw| lower.contains(kw))
@@ -177,7 +181,10 @@ pub fn room_exterior_windows(
     let mut out = Vec::new();
 
     for opening in &project.openings {
-        if opening.kind != OpeningKind::Window || !room.wall_ids.contains(&opening.wall_id) {
+        let open_span = opening.kind == OpeningKind::Gap;
+        if !(open_span || opening.kind == OpeningKind::Window)
+            || !room.wall_ids.contains(&opening.wall_id)
+        {
             continue;
         }
         let Some(wall) = project.walls.iter().find(|w| w.id == opening.wall_id) else {
@@ -250,11 +257,16 @@ pub fn room_exterior_windows(
         let area = (opening.width() * height).max(0.0);
         let wt = opening.effective_window_type();
         let factor_key = window_type_key(wt);
-        let vent_factor = rules
-            .window_vent_factors
-            .get(factor_key)
-            .copied()
-            .unwrap_or_else(|| default_window_vent_factor(wt));
+        // An open span has no leaf: all of it lets air through.
+        let vent_factor = if open_span {
+            1.0
+        } else {
+            rules
+                .window_vent_factors
+                .get(factor_key)
+                .copied()
+                .unwrap_or_else(|| default_window_vent_factor(wt))
+        };
         let effective_vent = area * vent_factor;
 
         let orientation_deg = outward_dir.map(|d| plan_dir_to_true_azimuth(d, north_bearing));
@@ -274,6 +286,7 @@ pub fn room_exterior_windows(
             orientation_deg,
             cardinal,
             via_balcony,
+            open_span,
         });
     }
 
@@ -574,6 +587,53 @@ mod tests {
         assert!(r.light_ratio > 0.19);
         assert!(r.vent_ratio > 0.17);
         assert_eq!(r.overall, Light::Green);
+    }
+
+    #[test]
+    fn open_spans_light_and_ventilate_and_gardens_count_as_open_air() {
+        let mut project = Project::default();
+        // A gourmet area with no window, open to the outside on one side.
+        let gourmet = project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 5.0), "Área Gourmet")
+            .unwrap();
+        let room_walls = project.rooms.iter().find(|r| r.id == gourmet).unwrap().wall_ids.clone();
+        let wall = project
+            .walls
+            .iter()
+            .find(|w| room_walls.contains(&w.id) && w.start.y.abs() < 1e-6 && w.end.y.abs() < 1e-6)
+            .unwrap()
+            .id;
+        let span = project.add_opening(wall, OpeningKind::Gap, 0.5).unwrap();
+        project.update_opening_width(span, 3.0).unwrap();
+        // A bedroom whose only window opens onto a garden modelled as a room.
+        project
+            .add_room(Point::new(4.0, 0.0), Point::new(7.0, 3.0), "Quarto")
+            .unwrap();
+        project
+            .add_room(Point::new(7.0, 0.0), Point::new(10.0, 3.0), "Jardim")
+            .unwrap();
+        let shared = project
+            .walls
+            .iter()
+            .find(|w| (w.start.x - 7.0).abs() < 1e-6 && (w.end.x - 7.0).abs() < 1e-6)
+            .unwrap()
+            .id;
+        let window = project.add_opening(shared, OpeningKind::Window, 0.5).unwrap();
+        project.update_opening_width(window, 1.50).unwrap();
+
+        let report = daylight_ventilation_report(&project);
+        let room = |name: &str| report.rooms.iter().find(|r| r.room_name == name).unwrap();
+        let gourmet = room("Área Gourmet");
+        assert!(gourmet.light_passes && gourmet.vent_passes, "{gourmet:?}");
+        assert_eq!(gourmet.openings.len(), 1);
+        assert!(gourmet.openings[0].open_span);
+        assert!((gourmet.openings[0].vent_factor - 1.0).abs() < 1e-9);
+        assert!((gourmet.window_area_m2 - 3.0 * project.wall_height).abs() < 1e-6);
+
+        let bedroom = room("Quarto");
+        assert_eq!(bedroom.openings.len(), 1, "{bedroom:?}");
+        assert!(bedroom.openings[0].via_balcony);
+        assert!(bedroom.light_passes);
     }
 
     #[test]

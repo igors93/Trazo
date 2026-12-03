@@ -677,7 +677,7 @@ fn daylight_report_json(report: &DaylightVentilationReport, show_on_plan: bool) 
             "aberturas": r.openings.iter().map(|o| json!({
                 "id": o.opening_id,
                 "parede_id": o.wall_id,
-                "tipo": o.window_type.short_label(),
+                "tipo": if o.open_span { "Vão livre" } else { o.window_type.short_label() },
                 "largura_m": round(o.width_m),
                 "altura_m": round(o.height_m),
                 "area_m2": round(o.area_m2),

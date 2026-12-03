@@ -778,7 +778,11 @@ impl FloorPlanApp {
                             .map(|o| {
                                 format!(
                                     "{} ({:.2}m² {})",
-                                    o.window_type.short_label(),
+                                    if o.open_span {
+                                        "Vão livre"
+                                    } else {
+                                        o.window_type.short_label()
+                                    },
                                     o.area_m2,
                                     o.cardinal
                                 )
