@@ -3,7 +3,7 @@
 
 use super::{
     fixtures::{Fixture, FixtureKind},
-    geometry::{Point, distance_to_segment},
+    geometry::{Point, distance_to_segment, line_intersection},
     model::{OpeningKind, Project},
     openings::DoorType,
 };
@@ -23,6 +23,31 @@ fn occupies_floor(kind: FixtureKind) -> bool {
 /// Columns and timber posts are built into the walls they carry.
 fn sits_in_walls(kind: FixtureKind) -> bool {
     matches!(kind, FixtureKind::Column | FixtureKind::TimberPost)
+}
+
+/// Whether a wall other than `skip_wall` stands between `a` and `b`, so they
+/// are on opposite sides of it (in different rooms) and nobody walks between
+/// them.
+fn wall_between(project: &Project, a: Point, b: Point, skip_wall: Option<u64>) -> bool {
+    project
+        .walls
+        .iter()
+        .filter(|wall| Some(wall.id) != skip_wall)
+        .any(|wall| {
+            line_intersection(a, b, wall.start, wall.end).is_some_and(|(_, t, u)| {
+                (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)
+            })
+        })
+}
+
+/// Two pieces facing the same way with their backs on one line, such as a
+/// kitchen run or appliances along a wall: the gap between them is a filler,
+/// not a passage.
+fn side_by_side(a: Fixture, b: Fixture) -> bool {
+    let facing = |f: Fixture| f.to_world(Point::new(0.0, 1.0)).minus(f.center);
+    let back = |f: Fixture| f.to_world(Point::new(0.0, -f.depth * 0.5));
+    let (fa, fb) = (facing(a), facing(b));
+    fa.dot(fb) > 0.99 && back(a).minus(back(b)).dot(fa).abs() < 0.05
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,7 +239,12 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
             let gap = rect_gap(a_min, a_max, b_min, b_max);
             let x_faces = a_min.x.max(b_min.x) < a_max.x.min(b_max.x) - 0.10;
             let y_faces = a_min.y.max(b_min.y) < a_max.y.min(b_max.y) - 0.10;
-            if (x_faces || y_faces) && gap > 0.08 && gap < min_passage - 0.01 {
+            if (x_faces || y_faces)
+                && gap > 0.08
+                && gap < min_passage - 0.01
+                && !side_by_side(f1, *f2)
+                && !wall_between(project, f1.center, f2.center, None)
+            {
                 issues.push(ErgonomicsIssue {
                     severity: IssueSeverity::Warning,
                     kind: ErgonomicsIssueKind::NarrowPassage,
@@ -258,7 +288,8 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
             continue;
         };
         for other in &floor {
-            if other.id == zone.fixture_id {
+            if other.id == zone.fixture_id || wall_between(project, owner.center, other.center, None)
+            {
                 continue;
             }
             let (o_min, o_max) = other.bounds();
@@ -336,9 +367,12 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
             p0.x.max(p1.x).max(p2.x).max(p3.x),
             p0.y.max(p1.y).max(p2.y).max(p3.y),
         );
+        let swing_middle = center.translated(side.scaled(reach * 0.5));
         for fixture in &floor {
             let (f_min, f_max) = fixture.bounds();
-            if rect_overlap_area(sweep_min, sweep_max, f_min, f_max) > 0.02 {
+            if rect_overlap_area(sweep_min, sweep_max, f_min, f_max) > 0.02
+                && !wall_between(project, swing_middle, fixture.center, Some(wall.id))
+            {
                 issues.push(ErgonomicsIssue {
                     severity: IssueSeverity::Error,
                     kind: ErgonomicsIssueKind::DoorSwingObstruction,
@@ -422,6 +456,78 @@ mod tests {
         assert!(
             report.issues.is_empty(),
             "expected no issues, got: {:?}",
+            report.issues
+        );
+    }
+
+    #[test]
+    fn furniture_on_both_sides_of_a_partition_is_not_a_narrow_passage() {
+        let mut project = Project::default();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 4.0), "Sala")
+            .unwrap();
+        project
+            .add_room(Point::new(4.0, 0.0), Point::new(8.0, 4.0), "Suíte")
+            .unwrap();
+        let half = project.masonry.thickness() * 0.5;
+        // Sofa backing onto the partition from the living room, wardrobe from the suite.
+        project
+            .add_fixture(FixtureKind::Sofa, Point::new(4.0 - half - 0.40, 2.0), 1.80, 0.80, 1)
+            .unwrap();
+        project
+            .add_fixture(FixtureKind::Wardrobe, Point::new(4.0 + half + 0.30, 2.0), 1.50, 0.60, 3)
+            .unwrap();
+
+        let report = analyze_ergonomics(&project, 0.80);
+        assert!(
+            report.issues.is_empty(),
+            "expected no issues, got: {:?}",
+            report.issues
+        );
+    }
+
+    #[test]
+    fn appliances_in_a_row_along_one_wall_are_not_passages() {
+        let mut project = Project::default();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(5.0, 3.0), "Cozinha")
+            .unwrap();
+        let face = project.masonry.thickness() * 0.5;
+        // Fridge, sink and stove against the top wall, 15-20 cm apart.
+        project
+            .add_fixture(FixtureKind::Fridge, Point::new(0.60, face + 0.35), 0.70, 0.70, 0)
+            .unwrap();
+        project
+            .add_fixture(FixtureKind::KitchenSink, Point::new(1.70, face + 0.30), 1.20, 0.60, 0)
+            .unwrap();
+        project
+            .add_fixture(FixtureKind::Stove, Point::new(2.80, face + 0.30), 0.60, 0.60, 0)
+            .unwrap();
+        // A bed in the far corner; a wardrobe facing it ~60 cm away is a real passage.
+        project
+            .add_fixture(FixtureKind::BedSingle, Point::new(4.30, 1.20), 0.90, 1.00, 0)
+            .unwrap();
+
+        let report = analyze_ergonomics(&project, 0.80);
+        assert!(
+            !report
+                .issues
+                .iter()
+                .any(|i| i.kind == ErgonomicsIssueKind::NarrowPassage),
+            "appliances in a row are not passages: {:?}",
+            report.issues
+        );
+
+        project
+            .add_fixture(FixtureKind::Wardrobe, Point::new(4.30, 3.0 - face - 0.30), 1.20, 0.60, 2)
+            .unwrap();
+        let report = analyze_ergonomics(&project, 0.80);
+        assert!(
+            report
+                .issues
+                .iter()
+                .any(|i| i.kind == ErgonomicsIssueKind::NarrowPassage),
+            "a bed facing a wardrobe about 60 cm away is still narrow: {:?}",
             report.issues
         );
     }
