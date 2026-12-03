@@ -1701,11 +1701,68 @@ impl Project {
         Some(id)
     }
 
+    /// Stretches of `start`-`end` (as distances from `start`) not already
+    /// covered by a straight wall running on the same line.
+    fn uncovered_stretches(&self, start: Point, end: Point) -> Vec<(f64, f64)> {
+        let len = start.distance(end);
+        let mut covered: Vec<(f64, f64)> = self
+            .walls
+            .iter()
+            .filter(|wall| !wall.is_arc())
+            .filter_map(|wall| is_collinear_and_overlapping(start, end, wall.start, wall.end))
+            .map(|(from, to)| (from.max(0.0), to.min(len)))
+            .filter(|(from, to)| to > from)
+            .collect();
+        covered.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut stretches = Vec::new();
+        let mut cursor = 0.0;
+        for (from, to) in covered {
+            if from > cursor + 0.05 {
+                stretches.push((cursor, from));
+            }
+            cursor = f64::max(cursor, to);
+        }
+        if cursor < len - 0.05 {
+            stretches.push((cursor, len));
+        }
+        stretches
+    }
+
+    /// Whether straight walls already run along the whole of `start`-`end`,
+    /// so drawing a wall there would only double them.
+    pub fn segment_already_walled(&self, start: Point, end: Point) -> bool {
+        start.distance(end) >= 0.24 && self.uncovered_stretches(start, end).is_empty()
+    }
+
     /// Adds a wall from `start` to `end` and automatically splits existing
     /// straight walls at T-junctions and X-crossings (when safe with respect to
     /// existing openings), so enclosed rooms and shared-wall topology update
-    /// seamlessly as the user sketches.
+    /// seamlessly as the user sketches. Where a straight wall already runs on
+    /// the same line only the missing stretches are built, so walls are never
+    /// doubled; returns the first new wall, or `None` when nothing was missing.
     pub fn add_wall_connected(&mut self, start: Point, end: Point) -> Option<u64> {
+        let len = start.distance(end);
+        if len < 0.24 {
+            return None;
+        }
+        let stretches = self.uncovered_stretches(start, end);
+        if stretches.len() == 1 && stretches[0].0 < 0.05 && stretches[0].1 > len - 0.05 {
+            return self.add_wall_piece_connected(start, end);
+        }
+        let dir = end.minus(start).scaled(1.0 / len);
+        let at = |d: f64| start.translated(dir.scaled(d)).rounded();
+        let mut first = None;
+        for (from, to) in stretches {
+            let piece_end = if to > len - 0.05 { end } else { at(to) };
+            let piece_start = if from < 0.05 { start } else { at(from) };
+            if let Some(id) = self.add_wall_piece_connected(piece_start, piece_end) {
+                first.get_or_insert(id);
+            }
+        }
+        first
+    }
+
+    fn add_wall_piece_connected(&mut self, start: Point, end: Point) -> Option<u64> {
         let new_id = self.add_wall(start, end)?;
 
         // 1. T-junctions: split any existing straight wall whose interior holds `start` or `end`.

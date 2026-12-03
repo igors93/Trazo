@@ -197,6 +197,9 @@ impl FloorPlanApp {
                             self.wall_reference.label().to_lowercase()
                         )
                     };
+                } else if self.project.segment_already_walled(wall_start, wall_end) {
+                    self.message =
+                        "Já existe parede em todo esse trecho; nada foi duplicado.".to_owned();
                 } else {
                     self.message =
                         "A parede deve caber dentro do terreno e ter pelo menos 0,25 m.".to_owned();

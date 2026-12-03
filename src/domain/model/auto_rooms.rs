@@ -226,6 +226,33 @@ mod tests {
     }
 
     #[test]
+    fn add_wall_connected_never_doubles_a_collinear_wall() {
+        let mut project = Project::default();
+        let first = project
+            .add_wall_connected(Point::new(2.0, 0.0), Point::new(5.0, 0.0))
+            .unwrap();
+        // Drawn again on top of it: nothing to add.
+        assert!(project.segment_already_walled(Point::new(2.5, 0.0), Point::new(4.5, 0.0)));
+        assert!(
+            project
+                .add_wall_connected(Point::new(2.5, 0.0), Point::new(4.5, 0.0))
+                .is_none()
+        );
+        assert_eq!(project.walls.len(), 1);
+
+        // A longer wall over it builds only the stretches on either side.
+        let id = project
+            .add_wall_connected(Point::new(0.0, 0.0), Point::new(8.0, 0.0))
+            .unwrap();
+        assert_ne!(id, first);
+        assert!(!project.segment_already_walled(Point::new(0.0, 0.0), Point::new(9.0, 0.0)));
+        assert!(project.segment_already_walled(Point::new(0.0, 0.0), Point::new(8.0, 0.0)));
+        let total: f64 = project.walls.iter().map(|w| w.length()).sum();
+        assert!((total - 8.0).abs() < 1e-6, "walls add up to {total} m");
+        assert_eq!(project.walls.len(), 3);
+    }
+
+    #[test]
     fn resize_wall_length_preserves_opening_physical_offset_and_checks_shrink() {
         let mut project = Project::default();
         let wall_id = project

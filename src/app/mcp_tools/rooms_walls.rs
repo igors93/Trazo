@@ -51,7 +51,15 @@ impl FloorPlanApp {
         let start = to_model(required_number(args, "x1")?, required_number(args, "y1")?);
         let end = to_model(required_number(args, "x2")?, required_number(args, "y2")?);
         self.apply_change(None, |project| {
-            let id = project.add_wall(start, end).ok_or(
+            if project.segment_already_walled(start, end) {
+                return Err(
+                    "Já existe parede em todo esse trecho; nada foi criado para não duplicar a alvenaria."
+                        .to_owned(),
+                );
+            }
+            // Joined like a wall drawn by hand: T-junctions and crossings split
+            // the walls they meet, and stretches already walled are not doubled.
+            let id = project.add_wall_connected(start, end).ok_or(
                 "Não foi possível criar a parede: ela precisa ter pelo menos 0,25 m e ficar dentro do terreno.",
             )?;
             Ok(Change::new(format!(
