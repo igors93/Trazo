@@ -2,11 +2,28 @@
 //! verification (ABNT NBR 9050 & residential ergonomics).
 
 use super::{
-    fixtures::Fixture,
+    fixtures::{Fixture, FixtureKind},
     geometry::{Point, distance_to_segment},
     model::{OpeningKind, Project},
     openings::DoorType,
 };
+
+/// Whether `kind` stands on the floor where people walk. Electrical points
+/// sit on walls and ceilings, footings and pile caps are buried and the water
+/// tank is up in the roof, so none of them narrows a passage or collides
+/// with furniture.
+fn occupies_floor(kind: FixtureKind) -> bool {
+    !kind.is_electrical()
+        && !matches!(
+            kind,
+            FixtureKind::Footing | FixtureKind::PileCap | FixtureKind::WaterTank
+        )
+}
+
+/// Columns and timber posts are built into the walls they carry.
+fn sits_in_walls(kind: FixtureKind) -> bool {
+    matches!(kind, FixtureKind::Column | FixtureKind::TimberPost)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IssueSeverity {
@@ -155,18 +172,29 @@ fn segment_intrudes_rect(
 /// Runs circulation, collision, door-swing and furniture-clearance checks on the active floor.
 pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsReport {
     let min_passage = min_passage_m.clamp(0.45, 1.50);
-    let mut clearance_zones = Vec::with_capacity(project.fixtures.len());
+    let floor: Vec<Fixture> = project
+        .fixtures
+        .iter()
+        .copied()
+        .filter(|f| occupies_floor(f.kind))
+        .collect();
+    let mut clearance_zones = Vec::with_capacity(floor.len());
     let mut issues = Vec::new();
 
-    for &fixture in &project.fixtures {
+    // The distribution board hangs on a wall but needs free access in front.
+    for &fixture in project
+        .fixtures
+        .iter()
+        .filter(|f| occupies_floor(f.kind) || f.kind == FixtureKind::Panel)
+    {
         clearance_zones.push(fixture_clearance_zone(fixture));
     }
 
     // 1. Fixture-to-fixture physical collisions & narrow passages.
-    for i in 0..project.fixtures.len() {
-        let f1 = project.fixtures[i];
+    for i in 0..floor.len() {
+        let f1 = floor[i];
         let (a_min, a_max) = f1.bounds();
-        for f2 in project.fixtures.iter().skip(i + 1) {
+        for f2 in floor.iter().skip(i + 1) {
             let (b_min, b_max) = f2.bounds();
             let overlap = rect_overlap_area(a_min, a_max, b_min, b_max);
             if overlap > 0.004 {
@@ -204,7 +232,7 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
     }
 
     // 2. Fixture-to-wall intrusion (allowing flush placement against wall faces).
-    for &fixture in &project.fixtures {
+    for &fixture in floor.iter().filter(|f| !sits_in_walls(f.kind)) {
         let (f_min, f_max) = fixture.bounds();
         for wall in &project.walls {
             let half_t = wall.thickness() * 0.5;
@@ -229,7 +257,7 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
         let Some(owner) = project.fixtures.iter().find(|f| f.id == zone.fixture_id) else {
             continue;
         };
-        for other in &project.fixtures {
+        for other in &floor {
             if other.id == zone.fixture_id {
                 continue;
             }
@@ -308,7 +336,7 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
             p0.x.max(p1.x).max(p2.x).max(p3.x),
             p0.y.max(p1.y).max(p2.y).max(p3.y),
         );
-        for fixture in &project.fixtures {
+        for fixture in &floor {
             let (f_min, f_max) = fixture.bounds();
             if rect_overlap_area(sweep_min, sweep_max, f_min, f_max) > 0.02 {
                 issues.push(ErgonomicsIssue {
@@ -353,6 +381,44 @@ mod tests {
 
         let report = analyze_ergonomics(&project, 0.70);
         assert_eq!(report.clearance_zones.len(), 2);
+        assert!(
+            report.issues.is_empty(),
+            "expected no issues, got: {:?}",
+            report.issues
+        );
+    }
+
+    #[test]
+    fn points_on_walls_or_ceilings_and_buried_footings_are_not_furniture() {
+        let mut project = Project::default();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(5.0, 4.0), "Quarto")
+            .unwrap();
+        // Bed against the top wall with a low outlet right behind its headboard.
+        project
+            .add_fixture(FixtureKind::BedDouble, Point::new(2.5, 1.07), 1.40, 1.90, 0)
+            .unwrap();
+        let (w, d) = FixtureKind::OutletLow.default_size();
+        project
+            .add_fixture(FixtureKind::OutletLow, Point::new(2.5, 0.16), w, d, 0)
+            .unwrap();
+        // Table in the corner with the ceiling light straight above it.
+        project
+            .add_fixture(FixtureKind::Table, Point::new(4.2, 3.2), 0.90, 0.90, 2)
+            .unwrap();
+        let (w, d) = FixtureKind::CeilingLight.default_size();
+        project
+            .add_fixture(FixtureKind::CeilingLight, Point::new(4.2, 3.2), w, d, 0)
+            .unwrap();
+        // A footing buried under the table and a column built into the left wall.
+        project
+            .add_fixture(FixtureKind::Footing, Point::new(4.2, 3.2), 0.80, 0.80, 0)
+            .unwrap();
+        project
+            .add_fixture(FixtureKind::Column, Point::new(0.0, 2.0), 0.30, 0.14, 1)
+            .unwrap();
+
+        let report = analyze_ergonomics(&project, 0.70);
         assert!(
             report.issues.is_empty(),
             "expected no issues, got: {:?}",
