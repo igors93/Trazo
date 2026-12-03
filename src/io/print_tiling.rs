@@ -1,6 +1,8 @@
-//! 1:1 exact-scale poster / puzzle tiling for printing large architectural
+//! 1:1 exact-scale poster / mosaic tiling for printing large architectural
 //! sheets (A3, A2, A1, A0) on standard A4 or A3 office/home printers and
-//! assembling them with tape or glue without losing scale accuracy.
+//! assembling them **without cutting any sheet** — either edge-to-edge with
+//! tape on the back (`TapeBack`) or overlapping onto a glue strip using the
+//! factory-cut paper edges (`GlueOverlap`).
 
 use std::fmt::Write as _;
 
@@ -65,6 +67,54 @@ impl TileOrientation {
     }
 }
 
+/// How adjacent uncut sheets are joined after printing (always without scissors).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TileJoinMode {
+    /// Butt the factory-cut edges of adjacent sheets directly against each other
+    /// (0 mm overlap) and join them with adhesive tape on the back.
+    #[default]
+    TapeBack,
+    /// Apply glue on the shaded right/bottom overlap strip and align the uncut
+    /// factory edge of the neighbor directly onto the blue dashed guide line.
+    GlueOverlap,
+}
+
+impl TileJoinMode {
+    pub const ALL: [Self; 2] = [Self::TapeBack, Self::GlueOverlap];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TapeBack => "Fita atrás (juntar bordas)",
+            Self::GlueOverlap => "Cola (sobrepor sem recortar)",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::TapeBack => "Fita atrás",
+            Self::GlueOverlap => "Cola",
+        }
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::TapeBack => "fita-atras",
+            Self::GlueOverlap => "cola",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::TapeBack => {
+                "Sem recortar: encoste as bordas originais das folhas alinhando as marcas azuis e passe fita adesiva por trás."
+            }
+            Self::GlueOverlap => {
+                "Sem recortar: passe cola na faixa azul da folha e encoste a borda original da folha vizinha exatamente na linha tracejada."
+            }
+        }
+    }
+}
+
 /// Configuration for splitting a large technical sheet into 1:1 physical tiles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TileSettings {
@@ -74,13 +124,19 @@ pub struct TileSettings {
     pub paper: TilePaper,
     /// Orientation of each tile sheet (default: Auto = fewest sheets).
     pub orientation: TileOrientation,
-    /// Safe unprintable border around all 4 edges of every tile, in mm.
+    /// How adjacent uncut sheets are joined (tape on the back vs. glue overlap).
+    pub join_mode: TileJoinMode,
+    /// Safe inset from the physical paper edge (in mm) for alignment ticks,
+    /// labels and the mini-map so they print inside the printer's printable
+    /// area without shifting the 1:1 drawing scale.
     pub margin_mm: u16,
-    /// Shared overlap strip between adjacent tiles for cutting and taping, in mm.
+    /// Glue overlap strip width between adjacent tiles (in mm) when
+    /// `join_mode == TileJoinMode::GlueOverlap`. Ignored in `TapeBack` mode.
     pub overlap_mm: u16,
-    /// Draw corner registration crosshairs, dashed cut/overlap lines and neighbor labels.
-    pub cut_marks: bool,
-    /// Draw a miniature grid in each tile footer highlighting its position.
+    /// Draw edge alignment ticks, neighbor hints and (in glue mode) the glue
+    /// overlap strip and alignment guide line. Never draws cut/scissor lines.
+    pub alignment_marks: bool,
+    /// Draw a compact miniature grid in each tile corner highlighting its position.
     pub show_minimap: bool,
     /// Prepend an overview page showing the full sheet overlaid with numbered tile cells.
     pub include_assembly_map: bool,
@@ -92,9 +148,10 @@ impl Default for TileSettings {
             enabled: false,
             paper: TilePaper::A4,
             orientation: TileOrientation::Auto,
-            margin_mm: 10,
-            overlap_mm: 10,
-            cut_marks: true,
+            join_mode: TileJoinMode::TapeBack,
+            margin_mm: 6,
+            overlap_mm: 15,
+            alignment_marks: true,
             show_minimap: true,
             include_assembly_map: false,
         }
@@ -117,9 +174,11 @@ pub struct TileCell {
     /// Visible width and height cropped from the original sheet, in millimetres (1:1).
     pub vis_w: f64,
     pub vis_h: f64,
-    /// X coordinate on the tile sheet (mm) where the right neighbor aligns over the overlap strip.
+    /// X coordinate on the tile sheet (mm) where the right neighbor's uncut left
+    /// edge aligns in `GlueOverlap` mode (`None` in `TapeBack` mode).
     pub join_right_x: Option<f64>,
-    /// Y coordinate on the tile sheet (mm) where the bottom neighbor aligns over the overlap strip.
+    /// Y coordinate on the tile sheet (mm) where the bottom neighbor's uncut top
+    /// edge aligns in `GlueOverlap` mode (`None` in `TapeBack` mode).
     pub join_bottom_y: Option<f64>,
 }
 
@@ -130,9 +189,9 @@ pub struct TilePlan {
     pub tile_mm: (f64, f64),
     pub landscape: bool,
     pub paper: TilePaper,
+    pub join_mode: TileJoinMode,
     pub margin_mm: f64,
     pub overlap_mm: f64,
-    pub footer_h_mm: f64,
     pub content_w_mm: f64,
     pub content_h_mm: f64,
     pub step_x_mm: f64,
@@ -170,23 +229,27 @@ pub fn cell_code(row: usize, col: usize) -> String {
 }
 
 impl TilePlan {
-    /// Computes the exact 1:1 tile grid for `sheet_mm` using `settings`.
+    /// Computes the exact 1:1 no-cut tile grid for `sheet_mm` using `settings`.
+    ///
+    /// Because sheets are assembled directly by their factory-cut physical
+    /// edges without trimming, each tile's `(0, 0)` paper corner maps 1:1 to
+    /// `(src_x, src_y)` on the source sheet, advancing by `tile_w` / `tile_h`
+    /// in `TapeBack` mode or `tile_w - overlap` / `tile_h - overlap` in
+    /// `GlueOverlap` mode.
     pub fn compute(sheet_mm: (f64, f64), settings: TileSettings) -> Self {
         let sheet_w = sheet_mm.0.max(10.0);
         let sheet_h = sheet_mm.1.max(10.0);
 
         let build_for = |landscape: bool| -> Self {
             let (tile_w, tile_h) = settings.paper.size_mm(landscape);
-            let margin = f64::from(settings.margin_mm.clamp(5, 25));
-            let footer_h = if settings.cut_marks || settings.show_minimap {
-                9.0
-            } else {
-                0.0
+            let safe_inset = f64::from(settings.margin_mm.clamp(4, 20));
+            let content_w = tile_w;
+            let content_h = tile_h;
+            let max_overlap = (tile_w.min(tile_h) * 0.25).floor();
+            let overlap = match settings.join_mode {
+                TileJoinMode::TapeBack => 0.0,
+                TileJoinMode::GlueOverlap => f64::from(settings.overlap_mm).clamp(5.0, max_overlap),
             };
-            let content_w = (tile_w - 2.0 * margin).max(40.0);
-            let content_h = (tile_h - 2.0 * margin - footer_h).max(40.0);
-            let max_overlap = (content_w.min(content_h) * 0.25).floor();
-            let overlap = f64::from(settings.overlap_mm).clamp(0.0, max_overlap);
             let step_x = (content_w - overlap).max(20.0);
             let step_y = (content_h - overlap).max(20.0);
 
@@ -198,9 +261,9 @@ impl TilePlan {
                     tile_mm: (tile_w, tile_h),
                     landscape,
                     paper: settings.paper,
-                    margin_mm: margin,
+                    join_mode: settings.join_mode,
+                    margin_mm: safe_inset,
                     overlap_mm: overlap,
-                    footer_h_mm: footer_h,
                     content_w_mm: content_w,
                     content_h_mm: content_h,
                     step_x_mm: step_x,
@@ -214,23 +277,36 @@ impl TilePlan {
                         code: cell_code(0, 0),
                         src_x: 0.0,
                         src_y: 0.0,
-                        vis_w: sheet_w,
-                        vis_h: sheet_h,
+                        vis_w: sheet_w.min(content_w),
+                        vis_h: sheet_h.min(content_h),
                         join_right_x: None,
                         join_bottom_y: None,
                     }],
                 };
             }
 
-            let cols = if sheet_w <= content_w + 1e-3 {
-                1
-            } else {
-                1 + ((sheet_w - content_w) / step_x).ceil().max(0.0) as usize
+            // In TapeBack mode allow a 1.2 mm ISO rounding tolerance (e.g. A1
+            // 841 mm vs 4×A4 = 840 mm, A0 1189 mm vs 4×297 = 1188 mm) so ISO
+            // sheets split into their exact mathematical 2/4/8/16 sheet count
+            // without spawning an extra blank column for 1 mm of outer margin.
+            let edge_tol = match settings.join_mode {
+                TileJoinMode::TapeBack => 1.2,
+                TileJoinMode::GlueOverlap => 0.5,
             };
-            let rows = if sheet_h <= content_h + 1e-3 {
+
+            let cols = if sheet_w <= content_w + edge_tol {
                 1
             } else {
-                1 + ((sheet_h - content_h) / step_y).ceil().max(0.0) as usize
+                1 + ((sheet_w - content_w - edge_tol).max(0.0) / step_x)
+                    .ceil()
+                    .max(0.0) as usize
+            };
+            let rows = if sheet_h <= content_h + edge_tol {
+                1
+            } else {
+                1 + ((sheet_h - content_h - edge_tol).max(0.0) / step_y)
+                    .ceil()
+                    .max(0.0) as usize
             };
 
             let mut cells = Vec::with_capacity(cols * rows);
@@ -245,9 +321,9 @@ impl TilePlan {
                     let has_right = c + 1 < cols;
                     let has_bottom = r + 1 < rows;
                     let join_right_x =
-                        (has_right && step_x < vis_w - 1e-3).then_some(margin + step_x);
+                        (overlap > 0.0 && has_right && step_x < vis_w - 1e-3).then_some(step_x);
                     let join_bottom_y =
-                        (has_bottom && step_y < vis_h - 1e-3).then_some(margin + step_y);
+                        (overlap > 0.0 && has_bottom && step_y < vis_h - 1e-3).then_some(step_y);
                     cells.push(TileCell {
                         row: r,
                         col: c,
@@ -268,9 +344,9 @@ impl TilePlan {
                 tile_mm: (tile_w, tile_h),
                 landscape,
                 paper: settings.paper,
-                margin_mm: margin,
+                join_mode: settings.join_mode,
+                margin_mm: safe_inset,
                 overlap_mm: overlap,
-                footer_h_mm: footer_h,
                 content_w_mm: content_w,
                 content_h_mm: content_h,
                 step_x_mm: step_x,
@@ -351,44 +427,82 @@ fn extract_svg_body(raw: &str) -> Option<&str> {
     (close_start > open_end).then(|| &raw[open_end + 1..close_start])
 }
 
-/// Draws a technical registration crosshair at `(x, y)` (for aligning taped sheets).
+/// Computes symmetric alignment tick positions along a seam edge of length
+/// `span` so adjacent sheets always share identical registration coordinates.
+fn seam_tick_positions(span: f64, inset: f64) -> Vec<f64> {
+    let lo = (inset + 16.0).min(span * 0.25);
+    let hi = (span - inset - 16.0).max(span * 0.75);
+    if span < 65.0 || (hi - lo) < 22.0 {
+        vec![span * 0.5]
+    } else {
+        vec![lo, hi]
+    }
+}
+
+/// Draws a crisp blue alignment tick with white halo so it stays legible over
+/// any drawing line and prints cleanly inside the printer's printable area.
+fn write_edge_tick(svg: &mut String, x1: f64, y1: f64, x2: f64, y2: f64) {
+    let _ = writeln!(
+        svg,
+        "<g stroke-linecap=\"round\">\
+         <line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"#ffffff\" stroke-width=\"0.95\" stroke-opacity=\"0.88\"/>\
+         <line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"#216bd6\" stroke-width=\"0.34\"/>\
+         </g>"
+    );
+}
+
+/// Draws a technical registration crosshair at `(x, y)` on a glue guide line.
 fn write_registration_mark(svg: &mut String, x: f64, y: f64) {
     let r = 1.6;
     let arm = 3.2;
     let _ = writeln!(
         svg,
-        "<g stroke=\"#1d2836\" stroke-width=\"0.22\" fill=\"none\">\
-         <circle cx=\"{x:.2}\" cy=\"{y:.2}\" r=\"{r:.2}\"/>\
-         <line x1=\"{:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\"/>\
-         <line x1=\"{x:.2}\" y1=\"{:.2}\" x2=\"{x:.2}\" y2=\"{:.2}\"/>\
+        "<g fill=\"none\">\
+         <circle cx=\"{x:.2}\" cy=\"{y:.2}\" r=\"{r:.2}\" stroke=\"#ffffff\" stroke-width=\"0.75\" stroke-opacity=\"0.85\"/>\
+         <line x1=\"{:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"#ffffff\" stroke-width=\"0.75\" stroke-opacity=\"0.85\"/>\
+         <line x1=\"{x:.2}\" y1=\"{:.2}\" x2=\"{x:.2}\" y2=\"{:.2}\" stroke=\"#ffffff\" stroke-width=\"0.75\" stroke-opacity=\"0.85\"/>\
+         <circle cx=\"{x:.2}\" cy=\"{y:.2}\" r=\"{r:.2}\" stroke=\"#216bd6\" stroke-width=\"0.24\"/>\
+         <line x1=\"{:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"#216bd6\" stroke-width=\"0.24\"/>\
+         <line x1=\"{x:.2}\" y1=\"{:.2}\" x2=\"{x:.2}\" y2=\"{:.2}\" stroke=\"#216bd6\" stroke-width=\"0.24\"/>\
          </g>",
         x - arm,
         x + arm,
         y - arm,
-        y + arm
+        y + arm,
+        x - arm,
+        x + arm,
+        y - arm,
+        y + arm,
     );
 }
 
-/// Draws a miniature assembly grid in the footer highlighting `(active_row, active_col)`.
-fn write_minimap(
+/// Draws a miniature assembly grid positioned with top-left at `(x0, y0)`
+/// highlighting `(active_row, active_col)`.
+fn write_minimap_at(
     svg: &mut String,
-    right_x: f64,
-    bottom_y: f64,
+    x0: f64,
+    y0: f64,
     rows: usize,
     cols: usize,
     active_row: usize,
     active_col: usize,
 ) {
-    let max_h = 6.4;
-    let max_w = 18.0;
+    let max_h = 6.2;
+    let max_w = 16.0;
     let cell_s = (max_h / rows.max(1) as f64)
         .min(max_w / cols.max(1) as f64)
-        .clamp(1.1, 3.0);
+        .clamp(1.2, 2.8);
     let total_w = cell_s * cols as f64;
     let total_h = cell_s * rows as f64;
-    let x0 = right_x - total_w;
-    let y0 = bottom_y - total_h;
-    let _ = writeln!(svg, "<g id=\"mosaico-minimapa\">");
+    let _ = writeln!(
+        svg,
+        "<g id=\"mosaico-minimapa\">\n\
+         <rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" rx=\"0.8\" fill=\"#ffffff\" fill-opacity=\"0.90\" stroke=\"#cbd5e1\" stroke-width=\"0.18\"/>",
+        x0 - 0.8,
+        y0 - 0.8,
+        total_w + 1.6,
+        total_h + 1.6,
+    );
     for r in 0..rows {
         for c in 0..cols {
             let fill = if r == active_row && c == active_col {
@@ -408,7 +522,7 @@ fn write_minimap(
 }
 
 /// Builds an overview A4/A3 Assembly Key page displaying the entire large sheet
-/// with the numbered tile grid (`A1`, `A2`, ...) and step-by-step instructions.
+/// with the numbered tile grid (`A1`, `A2`, ...) and no-cut assembly instructions.
 fn build_assembly_map_page(
     inner_body: &str,
     plan: &TilePlan,
@@ -439,14 +553,22 @@ fn build_assembly_map_page(
     let tile_paper = plan.paper.short_name();
     let tile_orient = plan.orientation_label();
     let total_tiles = plan.tile_count();
+    let mode_desc = match plan.join_mode {
+        TileJoinMode::TapeBack => "Modo: Fita por trás (juntar bordas sem recortar)".to_owned(),
+        TileJoinMode::GlueOverlap => format!(
+            "Modo: Cola (faixa de {:.0} mm · sobrepor sem recortar)",
+            plan.overlap_mm
+        ),
+    };
 
     let mut svg = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-         <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{page_w:.2}mm\" height=\"{page_h:.2}mm\" viewBox=\"0 0 {page_w:.2} {page_h:.2}\" data-mosaico-mapa=\"true\">\n\
+         <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{page_w:.2}mm\" height=\"{page_h:.2}mm\" viewBox=\"0 0 {page_w:.2} {page_h:.2}\" data-mosaico-mapa=\"true\" data-modo=\"{}\">\n\
          <rect width=\"{page_w:.2}\" height=\"{page_h:.2}\" fill=\"#ffffff\"/>\n\
          <rect x=\"{m:.2}\" y=\"{m:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"none\" stroke=\"#1d2836\" stroke-width=\"0.35\"/>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"4.2\" font-weight=\"700\" fill=\"#1d2836\">GUIA DE MONTAGEM (MOSAICO 1:1) — {title_esc}</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.6\" fill=\"#475569\">Prancha original {paper_esc} ({sw:.0} × {sh:.0} mm) · Escala {scale_esc} · Grade {} × {} = {total_tiles} folhas {tile_paper} ({tile_orient}) · Margem {:.0} mm · Sobreposição {:.0} mm</text>\n",
+         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"4.2\" font-weight=\"700\" fill=\"#1d2836\">GUIA DE MONTAGEM (MOSAICO 1:1 SEM RECORTE) — {title_esc}</text>\n\
+         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.5\" fill=\"#475569\">Prancha original {paper_esc} ({sw:.0} × {sh:.0} mm) · Escala {scale_esc} · Grade {} × {} = {total_tiles} folhas {tile_paper} ({tile_orient}) · {mode_desc}</text>\n",
+        plan.join_mode.slug(),
         page_w - 2.0 * m,
         page_h - 2.0 * m,
         m + 3.0,
@@ -455,8 +577,6 @@ fn build_assembly_map_page(
         m + 11.5,
         plan.cols,
         plan.rows,
-        plan.margin_mm,
-        plan.overlap_mm,
     );
 
     // Miniaturized preview of the full sheet.
@@ -468,7 +588,6 @@ fn build_assembly_map_page(
     // Overlay the assembly grid cells and labels.
     let _ = writeln!(svg, "<g id=\"mosaico-grade-guia\">");
     for cell in &plan.cells {
-        // Effective non-overlapping nominal cell footprint on the full sheet.
         let cx0 = ox + cell.src_x * fit;
         let cy0 = oy + cell.src_y * fit;
         let nom_w = if cell.col + 1 < plan.cols {
@@ -500,14 +619,23 @@ fn build_assembly_map_page(
     }
     svg.push_str("</g>\n");
 
-    // Step-by-step assembly instructions footer.
+    // Step-by-step no-cut assembly instructions footer.
     let iy = page_h - m - footer_h + 2.5;
+    let step2 = match plan.join_mode {
+        TileJoinMode::TapeBack => {
+            "2. Encoste as bordas originais das folhas vizinhas (alinhando as marcas azuis nas bordas), vire com cuidado e una com fita adesiva por trás.".to_owned()
+        }
+        TileJoinMode::GlueOverlap => format!(
+            "2. Passe cola na faixa azul de sobreposição ({:.0} mm) e encoste a borda original da folha vizinha sobre a linha tracejada, alinhando as marcas.",
+            plan.overlap_mm
+        ),
+    };
     let _ = writeln!(
         svg,
         "<rect x=\"{:.2}\" y=\"{iy:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"#f8fafc\" stroke=\"#cbd5e1\" stroke-width=\"0.25\"/>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.5\" font-weight=\"700\" fill=\"#1d2836\">COMO MONTAR EM ESCALA EXATA (1:1):</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.3\" fill=\"#334155\">1. Imprima em 100% (Tamanho real / Sem ajustar à página).   2. Recorte a borda esquerda/superior nas cruzetas de registro.</text>\n\
-         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.3\" fill=\"#334155\">3. Encaixe cada folha sobre a faixa azul de sobreposição ({:.0} mm) da peça vizinha alinhando as cruzetas e fixe com fita adesiva.</text>\n\
+         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.5\" font-weight=\"700\" fill=\"#1d2836\">COMO MONTAR EM ESCALA EXATA (1:1) — SEM RECORTAR:</text>\n\
+         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.25\" fill=\"#334155\">1. Imprima em 100% (Tamanho real / Sem ajustar à página) — não precisa recortar nenhuma folha.</text>\n\
+         <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.25\" fill=\"#334155\">{}</text>\n\
          </svg>",
         m + 2.5,
         page_w - 2.0 * m - 5.0,
@@ -518,7 +646,7 @@ fn build_assembly_map_page(
         iy + 8.0,
         m + 5.0,
         iy + 11.6,
-        plan.overlap_mm,
+        escape_xml(&step2),
     );
 
     TiledPage {
@@ -530,8 +658,9 @@ fn build_assembly_map_page(
 }
 
 /// Splits a millimetre-accurate sheet SVG (`sheet_svg`, with physical size
-/// `sheet_mm`) into exact 1:1 physical `TilePaper` pages ready to print and
-/// tape together like a puzzle.
+/// `sheet_mm`) into exact 1:1 physical `TilePaper` pages ready to assemble
+/// without cutting — either edge-to-edge with tape on the back (`TapeBack`)
+/// or overlapping onto a glue strip (`GlueOverlap`).
 ///
 /// If the sheet already fits on one `TilePaper` sheet (or `settings.enabled` is
 /// false), returns the original sheet unmodified as a single [`TiledPage`].
@@ -581,164 +710,257 @@ pub fn tile_sheet_svg(
     }
 
     let (tile_w, tile_h) = plan.tile_mm;
-    let m = plan.margin_mm;
+    let inset = plan.margin_mm;
     let total_tiles = plan.tile_count();
-    let title_esc = escape_xml(sheet_title);
     let scale_esc = escape_xml(scale_label);
-    let paper_esc = escape_xml(paper_label);
+    let mode_slug = plan.join_mode.slug();
 
     for cell in &plan.cells {
         let mut svg = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-             <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{tile_w:.2}mm\" height=\"{tile_h:.2}mm\" viewBox=\"0 0 {tile_w:.2} {tile_h:.2}\" data-mosaico=\"true\" data-peca=\"{}\" data-linha=\"{}\" data-coluna=\"{}\" data-total-pecas=\"{total_tiles}\">\n\
+             <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{tile_w:.2}mm\" height=\"{tile_h:.2}mm\" viewBox=\"0 0 {tile_w:.2} {tile_h:.2}\" data-mosaico=\"true\" data-modo=\"{mode_slug}\" data-peca=\"{}\" data-linha=\"{}\" data-coluna=\"{}\" data-total-pecas=\"{total_tiles}\">\n\
              <rect width=\"{tile_w:.2}\" height=\"{tile_h:.2}\" fill=\"#ffffff\"/>\n",
             escape_xml(&cell.code),
             cell.row + 1,
             cell.col + 1,
         );
 
-        // Exact 1:1 physical crop from the source sheet (1 SVG unit == 1.00 mm on both).
+        // Exact 1:1 physical crop anchored at paper origin (0, 0) so joining
+        // uncut factory paper edges keeps 0.00 mm scale error across seams.
         let _ = writeln!(
             svg,
-            "<svg x=\"{m:.2}\" y=\"{m:.2}\" width=\"{:.2}\" height=\"{:.2}\" viewBox=\"{:.2} {:.2} {:.2} {:.2}\" overflow=\"hidden\">\n{inner_body}\n</svg>",
+            "<svg x=\"0.00\" y=\"0.00\" width=\"{:.2}\" height=\"{:.2}\" viewBox=\"{:.2} {:.2} {:.2} {:.2}\" overflow=\"hidden\">\n{inner_body}\n</svg>",
             cell.vis_w, cell.vis_h, cell.src_x, cell.src_y, cell.vis_w, cell.vis_h
         );
 
-        let right_edge = m + cell.vis_w;
-        let bottom_edge = m + cell.vis_h;
+        let has_right = cell.col + 1 < plan.cols;
+        let has_bottom = cell.row + 1 < plan.rows;
+        let has_left = cell.col > 0;
+        let has_top = cell.row > 0;
 
-        if settings.cut_marks {
-            let _ = writeln!(svg, "<g id=\"mosaico-marcas-corte\">");
-            // Outer crop border around the visible slice of the original sheet.
-            let _ = writeln!(
-                svg,
-                "<rect x=\"{m:.2}\" y=\"{m:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"none\" stroke=\"#94a3b8\" stroke-width=\"0.18\" stroke-dasharray=\"1.8 1.4\"/>",
-                cell.vis_w, cell.vis_h
-            );
+        if settings.alignment_marks {
+            let _ = writeln!(svg, "<g id=\"mosaico-marcas-alinhamento\">");
+            let v_ticks = seam_tick_positions(cell.vis_h, inset);
+            let h_ticks = seam_tick_positions(cell.vis_w, inset);
+            let tick_outer = (inset - 2.0).max(1.5);
+            let tick_inner = inset + 4.5;
 
-            // Right overlap / glue strip when a neighbor sits to the right.
-            if let Some(jx) = cell.join_right_x {
-                let ov_w = (right_edge - jx).max(0.0);
-                let right_code = cell_code(cell.row, cell.col + 1);
-                let _ = writeln!(
-                    svg,
-                    "<rect x=\"{jx:.2}\" y=\"{m:.2}\" width=\"{ov_w:.2}\" height=\"{:.2}\" fill=\"#216bd6\" fill-opacity=\"0.07\" stroke=\"none\"/>\n\
-                     <line x1=\"{jx:.2}\" y1=\"{:.2}\" x2=\"{jx:.2}\" y2=\"{:.2}\" stroke=\"#216bd6\" stroke-width=\"0.24\" stroke-dasharray=\"2.8 1.6\"/>",
-                    cell.vis_h,
-                    m - 3.0,
-                    bottom_edge + 3.0,
-                );
-                if ov_w >= 4.5 && cell.vis_h >= 40.0 {
-                    let tx = jx + ov_w * 0.5 + 0.8;
-                    let ty = m + cell.vis_h * 0.5;
-                    let _ = writeln!(
-                        svg,
-                        "<text x=\"{tx:.2}\" y=\"{ty:.2}\" transform=\"rotate(-90 {tx:.2} {ty:.2})\" font-family=\"Arial, sans-serif\" font-size=\"2.1\" fill=\"#2563eb\" fill-opacity=\"0.78\" text-anchor=\"middle\">SOBREPOR / COLAR → {}</text>",
-                        escape_xml(&right_code)
-                    );
+            match plan.join_mode {
+                TileJoinMode::TapeBack => {
+                    // Edge-to-edge butt joint: matching blue ticks pointing to
+                    // the factory paper edges + discreet neighbor hints.
+                    if has_right {
+                        let right_code = cell_code(cell.row, cell.col + 1);
+                        for &ty in &v_ticks {
+                            write_edge_tick(
+                                &mut svg,
+                                tile_w - tick_inner,
+                                ty,
+                                tile_w - tick_outer,
+                                ty,
+                            );
+                        }
+                        if cell.vis_h >= 45.0 {
+                            let tx = tile_w - inset - 1.2;
+                            let ty = cell.vis_h * 0.5;
+                            let _ = writeln!(
+                                svg,
+                                "<text x=\"{tx:.2}\" y=\"{ty:.2}\" transform=\"rotate(-90 {tx:.2} {ty:.2})\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" fill=\"#2563eb\" fill-opacity=\"0.82\" text-anchor=\"middle\">encostar borda → {} (fita atrás)</text>",
+                                escape_xml(&right_code)
+                            );
+                        }
+                    }
+                    if has_left {
+                        let left_code = cell_code(cell.row, cell.col - 1);
+                        for &ty in &v_ticks {
+                            write_edge_tick(&mut svg, tick_outer, ty, tick_inner, ty);
+                        }
+                        if cell.vis_h >= 45.0 {
+                            let tx = inset + 2.4;
+                            let ty = cell.vis_h * 0.5;
+                            let _ = writeln!(
+                                svg,
+                                "<text x=\"{tx:.2}\" y=\"{ty:.2}\" transform=\"rotate(-90 {tx:.2} {ty:.2})\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" fill=\"#2563eb\" fill-opacity=\"0.82\" text-anchor=\"middle\">← {} encostar borda (fita atrás)</text>",
+                                escape_xml(&left_code)
+                            );
+                        }
+                    }
+                    if has_bottom {
+                        let bottom_code = cell_code(cell.row + 1, cell.col);
+                        for &tx in &h_ticks {
+                            write_edge_tick(
+                                &mut svg,
+                                tx,
+                                tile_h - tick_inner,
+                                tx,
+                                tile_h - tick_outer,
+                            );
+                        }
+                        if cell.vis_w >= 45.0 {
+                            let tx = cell.vis_w * 0.5;
+                            let ty = tile_h - inset - 1.0;
+                            let _ = writeln!(
+                                svg,
+                                "<text x=\"{tx:.2}\" y=\"{ty:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" fill=\"#2563eb\" fill-opacity=\"0.82\" text-anchor=\"middle\">encostar borda ↓ {} (fita atrás)</text>",
+                                escape_xml(&bottom_code)
+                            );
+                        }
+                    }
+                    if has_top {
+                        let top_code = cell_code(cell.row - 1, cell.col);
+                        for &tx in &h_ticks {
+                            write_edge_tick(&mut svg, tx, tick_outer, tx, tick_inner);
+                        }
+                        if cell.vis_w >= 45.0 {
+                            let tx = cell.vis_w * 0.5;
+                            let ty = inset + 2.5;
+                            let _ = writeln!(
+                                svg,
+                                "<text x=\"{tx:.2}\" y=\"{ty:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" fill=\"#2563eb\" fill-opacity=\"0.82\" text-anchor=\"middle\">↑ {} encostar borda (fita atrás)</text>",
+                                escape_xml(&top_code)
+                            );
+                        }
+                    }
                 }
-            }
+                TileJoinMode::GlueOverlap => {
+                    // No-cut glue overlap: shaded right/bottom glue strips
+                    // (covered once the neighbor is glued on top) + matching
+                    // edge alignment ticks on the uncut left/top neighbor edges.
+                    if let Some(jx) = cell.join_right_x {
+                        let ov_w = (cell.vis_w - jx).max(0.0);
+                        let right_code = cell_code(cell.row, cell.col + 1);
+                        let y_top = inset.min(cell.vis_h * 0.25);
+                        let y_bot = (cell.vis_h - inset).max(y_top);
+                        let _ = writeln!(
+                            svg,
+                            "<rect x=\"{jx:.2}\" y=\"0.00\" width=\"{ov_w:.2}\" height=\"{:.2}\" fill=\"#216bd6\" fill-opacity=\"0.08\" stroke=\"none\"/>\n\
+                             <line x1=\"{jx:.2}\" y1=\"{y_top:.2}\" x2=\"{jx:.2}\" y2=\"{y_bot:.2}\" stroke=\"#216bd6\" stroke-width=\"0.28\" stroke-dasharray=\"3.0 1.6\"/>",
+                            cell.vis_h,
+                        );
+                        for &ty in &v_ticks {
+                            write_registration_mark(&mut svg, jx, ty);
+                        }
+                        if ov_w >= 5.0 && cell.vis_h >= 45.0 {
+                            let tx = jx + (ov_w * 0.5).min(ov_w - 2.5).max(2.4);
+                            let ty = cell.vis_h * 0.5;
+                            let _ = writeln!(
+                                svg,
+                                "<text x=\"{tx:.2}\" y=\"{ty:.2}\" transform=\"rotate(-90 {tx:.2} {ty:.2})\" font-family=\"Arial, sans-serif\" font-size=\"2.1\" fill=\"#2563eb\" fill-opacity=\"0.82\" text-anchor=\"middle\">COLAR AQUI · ENCOSTAR BORDA DE → {}</text>",
+                                escape_xml(&right_code)
+                            );
+                        }
+                    }
 
-            // Bottom overlap / glue strip when a neighbor sits below.
-            if let Some(jy) = cell.join_bottom_y {
-                let ov_h = (bottom_edge - jy).max(0.0);
-                let bottom_code = cell_code(cell.row + 1, cell.col);
-                let _ = writeln!(
-                    svg,
-                    "<rect x=\"{m:.2}\" y=\"{jy:.2}\" width=\"{:.2}\" height=\"{ov_h:.2}\" fill=\"#216bd6\" fill-opacity=\"0.07\" stroke=\"none\"/>\n\
-                     <line x1=\"{:.2}\" y1=\"{jy:.2}\" x2=\"{:.2}\" y2=\"{jy:.2}\" stroke=\"#216bd6\" stroke-width=\"0.24\" stroke-dasharray=\"2.8 1.6\"/>",
-                    cell.vis_w,
-                    m - 3.0,
-                    right_edge + 3.0,
-                );
-                if ov_h >= 4.5 && cell.vis_w >= 40.0 {
-                    let tx = m + cell.vis_w * 0.5;
-                    let ty = jy + ov_h * 0.5 + 0.8;
-                    let _ = writeln!(
-                        svg,
-                        "<text x=\"{tx:.2}\" y=\"{ty:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.1\" fill=\"#2563eb\" fill-opacity=\"0.78\" text-anchor=\"middle\">SOBREPOR / COLAR ↓ {}</text>",
-                        escape_xml(&bottom_code)
-                    );
+                    if let Some(jy) = cell.join_bottom_y {
+                        let ov_h = (cell.vis_h - jy).max(0.0);
+                        let bottom_code = cell_code(cell.row + 1, cell.col);
+                        let x_left = inset.min(cell.vis_w * 0.25);
+                        let x_right = (cell.vis_w - inset).max(x_left);
+                        let _ = writeln!(
+                            svg,
+                            "<rect x=\"0.00\" y=\"{jy:.2}\" width=\"{:.2}\" height=\"{ov_h:.2}\" fill=\"#216bd6\" fill-opacity=\"0.08\" stroke=\"none\"/>\n\
+                             <line x1=\"{x_left:.2}\" y1=\"{jy:.2}\" x2=\"{x_right:.2}\" y2=\"{jy:.2}\" stroke=\"#216bd6\" stroke-width=\"0.28\" stroke-dasharray=\"3.0 1.6\"/>",
+                            cell.vis_w,
+                        );
+                        for &tx in &h_ticks {
+                            write_registration_mark(&mut svg, tx, jy);
+                        }
+                        if ov_h >= 5.0 && cell.vis_w >= 45.0 {
+                            let tx = cell.vis_w * 0.5;
+                            let ty = jy + (ov_h * 0.5).min(ov_h - 2.0).max(2.6);
+                            let _ = writeln!(
+                                svg,
+                                "<text x=\"{tx:.2}\" y=\"{ty:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.1\" fill=\"#2563eb\" fill-opacity=\"0.82\" text-anchor=\"middle\">COLAR AQUI · ENCOSTAR BORDA DE ↓ {}</text>",
+                                escape_xml(&bottom_code)
+                            );
+                        }
+                    }
+
+                    if has_left {
+                        let left_code = cell_code(cell.row, cell.col - 1);
+                        for &ty in &v_ticks {
+                            write_edge_tick(&mut svg, tick_outer, ty, tick_inner, ty);
+                        }
+                        if cell.vis_h >= 45.0 {
+                            let tx = inset + 2.4;
+                            let ty = cell.vis_h * 0.5;
+                            let _ = writeln!(
+                                svg,
+                                "<text x=\"{tx:.2}\" y=\"{ty:.2}\" transform=\"rotate(-90 {tx:.2} {ty:.2})\" font-family=\"Arial, sans-serif\" font-size=\"1.9\" fill=\"#475569\" fill-opacity=\"0.85\" text-anchor=\"middle\">← encostar borda na linha de {}</text>",
+                                escape_xml(&left_code)
+                            );
+                        }
+                    }
+
+                    if has_top {
+                        let top_code = cell_code(cell.row - 1, cell.col);
+                        for &tx in &h_ticks {
+                            write_edge_tick(&mut svg, tx, tick_outer, tx, tick_inner);
+                        }
+                        if cell.vis_w >= 45.0 {
+                            let tx = cell.vis_w * 0.5;
+                            let ty = inset + 2.5;
+                            let _ = writeln!(
+                                svg,
+                                "<text x=\"{tx:.2}\" y=\"{ty:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.9\" fill=\"#475569\" fill-opacity=\"0.85\" text-anchor=\"middle\">↑ encostar borda na linha de {}</text>",
+                                escape_xml(&top_code)
+                            );
+                        }
+                    }
                 }
-            }
-
-            // Registration crosshairs at exact join corners (and outer sheet corners).
-            let reg_x_right = cell.join_right_x.unwrap_or(right_edge);
-            let reg_y_bottom = cell.join_bottom_y.unwrap_or(bottom_edge);
-            write_registration_mark(&mut svg, m, m);
-            write_registration_mark(&mut svg, reg_x_right, m);
-            write_registration_mark(&mut svg, m, reg_y_bottom);
-            write_registration_mark(&mut svg, reg_x_right, reg_y_bottom);
-
-            // Subtle margin edge guide labels indicating which neighbor connects where.
-            if cell.row > 0 {
-                let top_code = cell_code(cell.row - 1, cell.col);
-                let _ = writeln!(
-                    svg,
-                    "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" fill=\"#475569\" text-anchor=\"middle\">✂ Cortar nesta borda e colar sobre ↑ {}</text>",
-                    m + cell.vis_w * 0.5,
-                    (m - 2.6).max(3.0),
-                    escape_xml(&top_code)
-                );
-            }
-            if cell.col > 0 {
-                let left_code = cell_code(cell.row, cell.col - 1);
-                let lx = (m - 2.6).max(3.2);
-                let ly = m + cell.vis_h * 0.5;
-                let _ = writeln!(
-                    svg,
-                    "<text x=\"{lx:.2}\" y=\"{ly:.2}\" transform=\"rotate(-90 {lx:.2} {ly:.2})\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" fill=\"#475569\" text-anchor=\"middle\">✂ Cortar e colar sobre ← {}</text>",
-                    escape_xml(&left_code)
-                );
             }
             svg.push_str("</g>\n");
         }
 
-        // Assembly footer strip inside the printable area at the bottom of the tile.
-        if settings.cut_marks || settings.show_minimap {
-            let fy = tile_h - m - plan.footer_h_mm + 1.5;
-            let mut neighbors = Vec::new();
-            if cell.col > 0 {
-                neighbors.push(format!("← {}", cell_code(cell.row, cell.col - 1)));
-            }
-            if cell.col + 1 < plan.cols {
-                neighbors.push(format!("→ {}", cell_code(cell.row, cell.col + 1)));
-            }
-            if cell.row > 0 {
-                neighbors.push(format!("↑ {}", cell_code(cell.row - 1, cell.col)));
-            }
-            if cell.row + 1 < plan.rows {
-                neighbors.push(format!("↓ {}", cell_code(cell.row + 1, cell.col)));
-            }
-            let neigh_str = escape_xml(&neighbors.join("  "));
+        // Compact corner assembly tag & mini-map tucked in the top-left safe
+        // printable zone (never colliding with right/bottom glue strips or the
+        // ABNT bottom-right title block).
+        if settings.alignment_marks || settings.show_minimap {
+            let bx = inset + 1.5;
+            let by = inset + 1.5;
+            let wide_enough = tile_w - inset * 2.0 - plan.overlap_mm >= 56.0;
+            let pill_w = if wide_enough { 34.0 } else { 18.0 };
+            let pill_h = 6.2;
             let _ = writeln!(
                 svg,
                 "<g id=\"mosaico-rodape\">\n\
-                 <rect x=\"{m:.2}\" y=\"{fy:.2}\" width=\"11.0\" height=\"6.2\" rx=\"1.0\" fill=\"#216bd6\"/>\n\
-                 <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"3.4\" font-weight=\"700\" fill=\"#ffffff\" text-anchor=\"middle\">{}</text>\n\
-                 <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.3\" font-weight=\"700\" fill=\"#1d2836\">Peça {} ({}/{total_tiles}) · {title_esc} · Original {paper_esc} · Escala {scale_esc} (1:1)</text>\n\
-                 <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.1\" fill=\"#475569\">Montagem: {neigh_str}   |   Imprimir em 100% (sem ajustar à página)</text>\n\
-                 </g>",
-                m + 5.5,
-                fy + 4.3,
+                 <rect x=\"{bx:.2}\" y=\"{by:.2}\" width=\"{pill_w:.2}\" height=\"{pill_h:.2}\" rx=\"1.0\" fill=\"#ffffff\" fill-opacity=\"0.90\" stroke=\"#216bd6\" stroke-width=\"0.22\"/>\n\
+                 <rect x=\"{bx:.2}\" y=\"{by:.2}\" width=\"9.5\" height=\"{pill_h:.2}\" rx=\"1.0\" fill=\"#216bd6\"/>\n\
+                 <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"3.1\" font-weight=\"700\" fill=\"#ffffff\" text-anchor=\"middle\">{}</text>",
+                bx + 4.75,
+                by + 4.2,
                 escape_xml(&cell.code),
-                m + 13.0,
-                fy + 2.6,
-                escape_xml(&cell.code),
-                cell.index,
-                m + 13.0,
-                fy + 5.5,
             );
-            if settings.show_minimap {
-                write_minimap(
-                    &mut svg,
-                    tile_w - m,
-                    tile_h - m - 0.8,
-                    plan.rows,
-                    plan.cols,
-                    cell.row,
-                    cell.col,
+            if wide_enough {
+                let _ = writeln!(
+                    svg,
+                    "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.1\" font-weight=\"700\" fill=\"#1d2836\">{}/{total_tiles} · {scale_esc}</text>\n\
+                     <text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.8\" fill=\"#475569\">{} · 100%</text>",
+                    bx + 11.2,
+                    by + 2.7,
+                    cell.index,
+                    bx + 11.2,
+                    by + 5.2,
+                    escape_xml(plan.join_mode.short_label()),
                 );
+            } else {
+                let _ = writeln!(
+                    svg,
+                    "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.0\" font-weight=\"700\" fill=\"#1d2836\">{}/{total_tiles}</text>",
+                    bx + 10.8,
+                    by + 4.0,
+                    cell.index,
+                );
+            }
+            svg.push_str("</g>\n");
+
+            if settings.show_minimap {
+                let (mx, my) = if wide_enough {
+                    (bx + pill_w + 2.0, by + 0.8)
+                } else {
+                    (bx + 0.8, by + pill_h + 2.0)
+                };
+                write_minimap_at(&mut svg, mx, my, plan.rows, plan.cols, cell.row, cell.col);
             }
         }
 
@@ -762,61 +984,77 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tile_plan_chooses_fewest_sheets_in_auto_and_covers_sheet_with_exact_overlap() {
-        let settings = TileSettings {
+    fn tile_plan_supports_no_cut_tape_back_and_glue_overlap_at_exact_1_to_1_scale() {
+        let tape = TileSettings {
             enabled: true,
             paper: TilePaper::A4,
             orientation: TileOrientation::Auto,
-            margin_mm: 10,
-            overlap_mm: 10,
-            cut_marks: true,
+            join_mode: TileJoinMode::TapeBack,
+            margin_mm: 6,
+            overlap_mm: 15,
+            alignment_marks: true,
             show_minimap: true,
             include_assembly_map: false,
         };
 
         // A4 fits in 1×1 without tiling.
-        let a4 = TilePlan::compute((210.0, 297.0), settings);
+        let a4 = TilePlan::compute((210.0, 297.0), tape);
         assert!(!a4.needs_tiling());
         assert_eq!((a4.cols, a4.rows), (1, 1));
 
-        // A2 Portrait (420 × 594 mm): A4 Landscape uses 2×4 = 8 sheets vs Portrait 3×3 = 9.
-        let a2_p = TilePlan::compute((420.0, 594.0), settings);
-        assert!(a2_p.needs_tiling());
+        // A3 Landscape (420 × 297 mm) in TapeBack uses exactly 2 A4 Portrait sheets.
+        let a3_tape = TilePlan::compute((420.0, 297.0), tape);
+        assert!(a3_tape.needs_tiling());
+        assert!(!a3_tape.landscape);
+        assert_eq!((a3_tape.cols, a3_tape.rows), (2, 1));
+        assert_eq!(a3_tape.overlap_mm, 0.0);
+        assert!(a3_tape.cells[0].join_right_x.is_none());
+        assert!((a3_tape.cells[0].vis_w - 210.0).abs() < 1e-6);
+        assert!((a3_tape.cells[1].src_x - 210.0).abs() < 1e-6);
+        assert!(((a3_tape.cells[1].src_x + a3_tape.cells[1].vis_w) - 420.0).abs() < 1e-6);
+
+        // A2 Portrait (420 × 594 mm) in TapeBack uses exactly 2×2 = 4 A4 Portrait sheets.
+        let a2_tape = TilePlan::compute((420.0, 594.0), tape);
+        assert!(a2_tape.needs_tiling());
+        assert!(!a2_tape.landscape);
+        assert_eq!((a2_tape.cols, a2_tape.rows), (2, 2));
+        assert_eq!(a2_tape.tile_count(), 4);
+        assert_eq!(a2_tape.cells[0].code, "A1");
+        assert_eq!(a2_tape.cells[1].code, "A2");
+        assert_eq!(a2_tape.cells[2].code, "B1");
+        assert_eq!(a2_tape.cells[3].code, "B2");
+
+        // A1 Landscape (841 × 594 mm) in TapeBack uses exact ISO 4×2 = 8 A4 Portrait sheets.
+        let a1_tape = TilePlan::compute((841.0, 594.0), tape);
+        assert!(!a1_tape.landscape);
+        assert_eq!((a1_tape.cols, a1_tape.rows), (4, 2));
+
+        // GlueOverlap (15 mm) without cutting:
+        let glue = TileSettings {
+            join_mode: TileJoinMode::GlueOverlap,
+            overlap_mm: 15,
+            ..tape
+        };
+        // A3 Landscape (420 × 297 mm) -> A4 Portrait 3×1 = 3 sheets (15 mm horizontal overlap).
+        let a3_glue = TilePlan::compute((420.0, 297.0), glue);
+        assert_eq!((a3_glue.cols, a3_glue.rows), (3, 1));
+        assert_eq!(a3_glue.cells[0].join_right_x, Some(195.0));
         assert!(
-            a2_p.landscape,
-            "Auto should choose Landscape (8 vs 9 sheets)"
+            ((a3_glue.cells[0].src_x + a3_glue.cells[0].vis_w) - a3_glue.cells[1].src_x - 15.0)
+                .abs()
+                < 1e-6
         );
-        assert_eq!((a2_p.cols, a2_p.rows), (2, 4));
-        assert_eq!(a2_p.tile_count(), 8);
-        assert_eq!(a2_p.cells[0].code, "A1");
-        assert_eq!(a2_p.cells[1].code, "A2");
-        assert_eq!(a2_p.cells[2].code, "B1");
-        assert_eq!(a2_p.cells.last().unwrap().code, "D2");
 
-        // Adjacent columns overlap by exactly 10 mm and reach the right edge cleanly.
-        let c0 = &a2_p.cells[0];
-        let c1 = &a2_p.cells[1];
-        assert!(((c0.src_x + c0.vis_w) - c1.src_x - 10.0).abs() < 1e-6);
-        assert!(((c1.src_x + c1.vis_w) - 420.0).abs() < 1e-6);
-
-        // Adjacent rows overlap by exactly 10 mm and reach the bottom edge cleanly.
-        let r0 = &a2_p.cells[0];
-        let r1 = &a2_p.cells[a2_p.cols];
-        let r_last = a2_p.cells.last().unwrap();
-        assert!(((r0.src_y + r0.vis_h) - r1.src_y - 10.0).abs() < 1e-6);
-        assert!(((r_last.src_y + r_last.vis_h) - 594.0).abs() < 1e-6);
-
-        // A1 Landscape (841 × 594 mm): A4 Portrait uses 5×3 = 15 vs Landscape 4×4 = 16.
-        let a1_l = TilePlan::compute((841.0, 594.0), settings);
-        assert!(
-            !a1_l.landscape,
-            "Auto should choose Portrait (15 vs 16 sheets)"
-        );
-        assert_eq!((a1_l.cols, a1_l.rows), (5, 3));
+        // A2 Portrait (420 × 594 mm) -> A4 Landscape 2×3 = 6 sheets vs Portrait 3×3 = 9.
+        let a2_glue = TilePlan::compute((420.0, 594.0), glue);
+        assert!(a2_glue.landscape);
+        assert_eq!((a2_glue.cols, a2_glue.rows), (2, 3));
+        assert_eq!(a2_glue.cells[0].join_right_x, Some(282.0));
+        assert_eq!(a2_glue.cells[0].join_bottom_y, Some(195.0));
     }
 
     #[test]
-    fn tiled_sheet_svgs_preserve_exact_1_to_1_scale_parse_in_usvg_and_export_a4_pdf() {
+    fn tiled_sheet_svgs_preserve_exact_1_to_1_scale_without_cut_instructions() {
         use crate::domain::{
             geometry::Point,
             model::Project,
@@ -832,13 +1070,14 @@ mod tests {
             .unwrap();
 
         let sheet_svg = crate::io::export::sheet::scaled_sheet_svg(&project);
-        let settings = TileSettings {
+        let tape_settings = TileSettings {
             enabled: true,
             paper: TilePaper::A4,
             orientation: TileOrientation::Auto,
-            margin_mm: 10,
-            overlap_mm: 10,
-            cut_marks: true,
+            join_mode: TileJoinMode::TapeBack,
+            margin_mm: 6,
+            overlap_mm: 15,
+            alignment_marks: true,
             show_minimap: true,
             include_assembly_map: true,
         };
@@ -848,28 +1087,57 @@ mod tests {
             "Elétrica",
             "1:100",
             "A2",
-            settings,
+            tape_settings,
         );
-        // 1 assembly map + 8 A4 tiles = 9 pages.
-        assert_eq!(pages.len(), 9);
+        // 1 assembly map + 4 A4 tiles = 5 pages.
+        assert_eq!(pages.len(), 5);
         assert!(pages[0].svg.contains("data-mosaico-mapa=\"true\""));
+        assert!(pages[1].svg.contains("data-modo=\"fita-atras\""));
         assert!(pages[1].svg.contains("data-peca=\"A1\""));
-        assert!(pages[1].svg.contains("id=\"mosaico-marcas-corte\""));
+        assert!(pages[1].svg.contains("id=\"mosaico-marcas-alinhamento\""));
         assert!(pages[1].svg.contains("id=\"mosaico-minimapa\""));
         assert!(
             pages[1]
                 .svg
-                .contains("width=\"297.00mm\" height=\"210.00mm\"")
+                .contains("width=\"210.00mm\" height=\"297.00mm\"")
         );
 
-        // Every generated page parses cleanly in usvg and converts to multi-page PDF.
         let opts = crate::io::export::svg2pdf_options();
         for p in &pages {
+            assert!(!p.svg.contains("Cortar"), "must not ask user to cut sheets");
+            assert!(
+                !p.svg.contains("Recorte"),
+                "must not ask user to trim sheets"
+            );
+            assert!(!p.svg.contains('✂'), "must not draw scissor icons");
             assert!(svg2pdf::usvg::Tree::from_str(&p.svg, &opts).is_ok());
         }
         let svgs: Vec<String> = pages.iter().map(|p| p.svg.clone()).collect();
         let pdf = crate::io::report::pages_to_pdf(&svgs).unwrap();
         assert!(pdf.starts_with(b"%PDF"));
-        assert!(String::from_utf8_lossy(&pdf).contains("/Count 9"));
+        assert!(String::from_utf8_lossy(&pdf).contains("/Count 5"));
+
+        // GlueOverlap mode also generates valid no-cut SVGs with glue guides.
+        let glue_pages = tile_sheet_svg(
+            &sheet_svg,
+            project.sheet.sheet_mm(),
+            "Elétrica",
+            "1:100",
+            "A2",
+            TileSettings {
+                join_mode: TileJoinMode::GlueOverlap,
+                ..tape_settings
+            },
+        );
+        // 1 assembly map + 6 A4 tiles = 7 pages.
+        assert_eq!(glue_pages.len(), 7);
+        assert!(glue_pages[1].svg.contains("data-modo=\"cola\""));
+        assert!(glue_pages[1].svg.contains("COLAR AQUI"));
+        for p in &glue_pages {
+            assert!(!p.svg.contains("Cortar"));
+            assert!(!p.svg.contains("Recorte"));
+            assert!(!p.svg.contains('✂'));
+            assert!(svg2pdf::usvg::Tree::from_str(&p.svg, &opts).is_ok());
+        }
     }
 }

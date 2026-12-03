@@ -397,7 +397,7 @@ pub fn render_sheet_preview(
 }
 
 /// Renders a live preview for the Print dialog: either the selected full sheet
-/// (returning its `TilePlan` so the UI can draw the live A4/A3 cut grid overlay)
+/// (returning its `TilePlan` so the UI can draw the live A4/A3 mosaic overlay)
 /// or an individual tiled A4/A3 page (`tile_index = Some(i)`).
 pub fn render_print_preview(
     project: &Project,
@@ -1051,7 +1051,7 @@ mod tests {
     #[test]
     fn print_pipeline_supports_single_or_multiple_disciplines_sheet_set_and_a4_tiling() {
         use crate::domain::sheet_set::SheetContent;
-        use crate::io::print_tiling::{TileOrientation, TilePaper};
+        use crate::io::print_tiling::{TileJoinMode, TileOrientation, TilePaper};
 
         let mut project = Project::default();
         project.name = "Residência Teste".to_owned();
@@ -1086,24 +1086,25 @@ mod tests {
         assert!(bundle_pages[1].svg.contains("02/02"));
         assert!(bundle_pages[1].svg.contains("Planta de Fundações"));
 
-        // 3. Foundations A2 Portrait tiled onto A4 sheets with assembly map.
+        // 3. Foundations A2 Portrait tiled onto A4 sheets (TapeBack, no-cut) with assembly map.
         let tiled_opts = PrintOptions {
             target: PrintTarget::Disciplines(vec![Discipline::Foundations]),
             tiling: TileSettings {
                 enabled: true,
                 paper: TilePaper::A4,
                 orientation: TileOrientation::Auto,
-                margin_mm: 10,
-                overlap_mm: 10,
-                cut_marks: true,
+                join_mode: TileJoinMode::TapeBack,
+                margin_mm: 6,
+                overlap_mm: 15,
+                alignment_marks: true,
                 show_minimap: true,
                 include_assembly_map: true,
             },
             ..Default::default()
         };
         let tiled_pages = build_print_pages(&project, &tiled_opts).unwrap();
-        // 1 assembly map + 8 A4 tiles = 9 pages.
-        assert_eq!(tiled_pages.len(), 9);
+        // 1 assembly map + 4 A4 tiles = 5 pages.
+        assert_eq!(tiled_pages.len(), 5);
         assert!(tiled_pages[0].tile_code.is_none());
         assert!(tiled_pages[0].label.contains("Guia de montagem"));
         assert_eq!(tiled_pages[1].tile_code.as_deref(), Some("A1"));
@@ -1116,7 +1117,7 @@ mod tests {
                 .as_ref()
                 .is_some_and(TilePlan::needs_tiling)
         );
-        assert_eq!(full_prev.total_job_pages, 9);
+        assert_eq!(full_prev.total_job_pages, 5);
         assert!(full_prev.tile_index.is_none());
 
         let tile_prev = render_print_preview(&project, &tiled_opts, 0, Some(1), 320).unwrap();
@@ -1129,11 +1130,11 @@ mod tests {
             std::process::id()
         ));
         let exported_pages = export_print_pdf(&project, &tiled_opts, &pdf_path).unwrap();
-        assert_eq!(exported_pages, 9);
+        assert_eq!(exported_pages, 5);
         let bytes = fs::read(&pdf_path).unwrap();
         let _ = fs::remove_file(&pdf_path);
         assert!(bytes.starts_with(b"%PDF"));
-        assert!(String::from_utf8_lossy(&bytes).contains("/Count 9"));
+        assert!(String::from_utf8_lossy(&bytes).contains("/Count 5"));
 
         // 4. SheetSet target prints only the selected sheet item(s).
         let sec_id = project.add_default_section(true).unwrap();

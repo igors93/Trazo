@@ -23,7 +23,7 @@ use crate::{
     },
     io::{
         print::{self, PrintFloorScope, PrintOptions, PrintTarget},
-        print_tiling::{TileOrientation, TilePaper, TilePlan},
+        print_tiling::{TileJoinMode, TileOrientation, TilePaper, TilePlan},
     },
 };
 
@@ -455,7 +455,7 @@ impl FloorPlanApp {
                                                 ui,
                                                 "Grade completa",
                                                 t_idx.is_none(),
-                                                "Ver a prancha inteira com a grade de corte",
+                                                "Ver a prancha inteira com a grade do mosaico",
                                             )
                                             .clicked()
                                             {
@@ -469,7 +469,7 @@ impl FloorPlanApp {
                                                 ui,
                                                 &tile_btn_label,
                                                 t_idx.is_some(),
-                                                "Inspecionar cada peça individual com marcas de corte e mini-mapa",
+                                                "Inspecionar cada peça individual com marcas de alinhamento e mini-mapa",
                                             )
                                             .clicked()
                                             {
@@ -622,7 +622,7 @@ impl FloorPlanApp {
                                         if meta.tile_index.is_none() {
                                             ui.label(
                                                 RichText::new(
-                                                    "Dica: clique em uma peça (A1, A2...) na prévia para inspecionar as cruzetas de corte.",
+                                                    "Dica: clique em uma peça (A1, A2...) na prévia para inspecionar as marcas de montagem.",
                                                 )
                                                 .size(10.8)
                                                 .color(MUTED),
@@ -1053,7 +1053,7 @@ impl FloorPlanApp {
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.label(
-                    RichText::new("Mosaico em folhas menores (montar com fita)")
+                    RichText::new("Mosaico em folhas menores (sem recortar)")
                         .font(strong(13.0))
                         .color(TEXT),
                 );
@@ -1072,7 +1072,7 @@ impl FloorPlanApp {
                 if !tiling.enabled {
                     ui.label(
                         RichText::new(
-                            "Ideal quando você não tem plotter A2/A1: imprime em folhas A4 comuns com cruzetas de alinhamento para juntar como um quebra-cabeça.",
+                            "Ideal quando você não tem plotter A2/A1: imprime em folhas A4 comuns em escala 1:1 para juntar com fita por trás ou com cola, sem precisar recortar nenhuma folha.",
                         )
                         .size(11.0)
                         .color(MUTED),
@@ -1117,28 +1117,54 @@ impl FloorPlanApp {
 
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Margem:").size(11.5).color(TEXT_2));
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut tiling.margin_mm)
-                                .range(5..=20)
-                                .suffix(" mm"),
-                        )
-                        .changed()
-                    {
-                        self.print_state.preview_tile_index = None;
+                    ui.label(RichText::new("Montagem:").size(11.5).color(TEXT_2));
+                    for mode in TileJoinMode::ALL {
+                        if toggle_pill(ui, mode.label(), tiling.join_mode == mode, mode.hint())
+                            .clicked()
+                        {
+                            tiling.join_mode = mode;
+                            self.print_state.preview_tile_index = None;
+                        }
                     }
-                    ui.add_space(10.0);
+                });
+                ui.label(RichText::new(tiling.join_mode.hint()).size(10.8).color(MUTED));
+
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    if tiling.join_mode == TileJoinMode::GlueOverlap {
+                        ui.label(
+                            RichText::new("Faixa de cola:")
+                                .size(11.5)
+                                .color(TEXT_2),
+                        );
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut tiling.overlap_mm)
+                                    .range(5..=30)
+                                    .suffix(" mm"),
+                            )
+                            .on_hover_text(
+                                "Largura da faixa azul onde você passa cola e encosta a borda original da folha vizinha (sem cortar)",
+                            )
+                            .changed()
+                        {
+                            self.print_state.preview_tile_index = None;
+                        }
+                        ui.add_space(10.0);
+                    }
                     ui.label(
-                        RichText::new("Sobreposição (cola/fita):")
+                        RichText::new("Recuo das marcas:")
                             .size(11.5)
                             .color(TEXT_2),
                     );
                     if ui
                         .add(
-                            egui::DragValue::new(&mut tiling.overlap_mm)
-                                .range(0..=25)
+                            egui::DragValue::new(&mut tiling.margin_mm)
+                                .range(4..=15)
                                 .suffix(" mm"),
+                        )
+                        .on_hover_text(
+                            "Distância das marcas azuis em relação à borda da folha para ficarem dentro da área imprimível (não altera a escala 1:1)",
                         )
                         .changed()
                     {
@@ -1148,7 +1174,7 @@ impl FloorPlanApp {
 
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut tiling.cut_marks, "Cruzetas de corte e colagem");
+                    ui.checkbox(&mut tiling.alignment_marks, "Marcas de alinhamento");
                     ui.checkbox(&mut tiling.show_minimap, "Mini-mapa em cada folha");
                 });
                 if ui
@@ -1168,9 +1194,15 @@ impl FloorPlanApp {
                     } else {
                         ""
                     };
+                    let mode_info = match plan.join_mode {
+                        TileJoinMode::TapeBack => "fita atrás".to_owned(),
+                        TileJoinMode::GlueOverlap => {
+                            format!("cola {:.0} mm", plan.overlap_mm)
+                        }
+                    };
                     ui.label(
                         RichText::new(format!(
-                            "Resultado: {} × {} = {} folhas {} ({}){extra}, sem distorção de escala.",
+                            "Resultado: {} × {} = {} folhas {} ({}) · {mode_info}{extra}, 1:1 sem recortar.",
                             plan.cols,
                             plan.rows,
                             plan.tile_count(),
@@ -1308,7 +1340,8 @@ mod tests {
             .as_ref()
             .expect("preview should render");
         assert_eq!(meta.sheet_title, "Elétrica");
-        assert_eq!(meta.total_job_pages, 9);
+        // A2 Portrait in TapeBack (default) = 1 assembly map + 4 A4 sheets = 5 pages.
+        assert_eq!(meta.total_job_pages, 5);
         assert!(meta.tile_plan.as_ref().is_some_and(TilePlan::needs_tiling));
 
         // Switch preview to an individual A4 tile and render again without panic.
@@ -1321,7 +1354,7 @@ mod tests {
         assert_eq!(tile_meta.tile_index, Some(1));
         assert!(tile_meta.tile_label.as_deref().unwrap().contains("A1"));
 
-        // Selecting both Electrical and Foundations doubles the tiled job page count (9 + 9 = 18).
+        // Selecting both Electrical and Foundations doubles the tiled job page count (5 + 5 = 10).
         app.print_state.options.target =
             PrintTarget::Disciplines(vec![Discipline::Electrical, Discipline::Foundations]);
         app.print_state.preview_sheet_index = 1;
@@ -1334,6 +1367,6 @@ mod tests {
         assert_eq!(bundle_meta.sheet_count, 2);
         assert_eq!(bundle_meta.sheet_index, 1);
         assert_eq!(bundle_meta.sheet_title, "Fundações");
-        assert_eq!(bundle_meta.total_job_pages, 18);
+        assert_eq!(bundle_meta.total_job_pages, 10);
     }
 }
