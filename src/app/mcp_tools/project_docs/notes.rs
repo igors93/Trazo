@@ -50,7 +50,9 @@ impl FloorPlanApp {
                             "texto": n.text,
                             "posicao": xy(n.position),
                             "tamanho_fonte": round2(n.font_size),
-                            "rotacao_graus": round2(n.rotation_deg),
+                            // Counter-clockwise in the assistant's Y-up frame, like `transformar`;
+                            // the model turns clockwise on screen (+0.0 drops a -0).
+                            "rotacao_graus": round2(-n.rotation_deg) + 0.0,
                             "detalhes": extra,
                         })
                     })
@@ -106,7 +108,7 @@ impl FloorPlanApp {
                             note.font_size = fs.clamp(6.0, 72.0);
                         }
                         if let Some(rot) = rotation_deg {
-                            note.rotation_deg = rot;
+                            note.rotation_deg = -rot;
                         }
                     }
                     let saved = project
@@ -155,7 +157,7 @@ impl FloorPlanApp {
                             note.font_size = fs.clamp(6.0, 72.0);
                         }
                         if let Some(rot) = rotation_deg {
-                            note.rotation_deg = rot;
+                            note.rotation_deg = -rot;
                         }
                     }
                     Ok(Change::new(format!("Anotação {id} atualizada.")))

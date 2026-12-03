@@ -1235,7 +1235,7 @@ fn catalogue() -> Vec<Tool> {
                 "nivel_m": number("Para cota_nivel: cota em metros (ex.: 0,15 ou -0,05)."),
                 "percentual": number("Para caimento: declividade em % (ex.: 1,5)."),
                 "tamanho_fonte": number("Tamanho da fonte em pt (6 a 72)."),
-                "rotacao_graus": number("Rotação do texto em graus."),
+                "rotacao_graus": number("Rotação do texto em graus, positiva no sentido anti-horário (como em transformar)."),
                 "dx": number("Para editar: deslocamento em X (metros)."),
                 "dy": number("Para editar: deslocamento em Y (metros, positivo para cima)."),
             }),

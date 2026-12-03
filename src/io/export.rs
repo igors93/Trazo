@@ -1136,11 +1136,25 @@ fn document_with_options(
         for note in &project.notes {
             let (x, y) = point(note.position);
             let text = escaped(&project.note_text(note));
+            // Plain texts turn about their insertion point (clockwise on the
+            // plan, as in the model, the canvas and the DXF exchange).
+            let turned = note.rotation_deg.is_finite() && note.rotation_deg.abs() > 1e-6;
+            let (open, close) = if turned {
+                (
+                    format!(
+                        "<g transform=\"rotate({:.2} {x:.1} {y:.1})\">",
+                        note.rotation_deg
+                    ),
+                    "</g>",
+                )
+            } else {
+                (String::new(), "")
+            };
             match note.kind {
                 NoteKind::Text => {
                     let _ = writeln!(
                         svg,
-                        "<text x=\"{x:.1}\" y=\"{y:.1}\" font-family=\"Arial, sans-serif\" font-size=\"{:.1}\" fill=\"#1c2b3c\">{text}</text>",
+                        "{open}<text x=\"{x:.1}\" y=\"{y:.1}\" font-family=\"Arial, sans-serif\" font-size=\"{:.1}\" fill=\"#1c2b3c\">{text}</text>{close}",
                         note.font_size
                     );
                 }
@@ -1577,6 +1591,31 @@ mod tests {
         project.set_terrain(Point::new(0.0, 0.0), Point::new(500.0, 500.0));
         let svg = document(&project);
         assert!(svg.width <= 5260 && svg.height <= 5260);
+    }
+
+    #[test]
+    fn turned_texts_keep_their_rotation_in_the_export() {
+        use crate::domain::notes::NoteKind;
+        let mut project = Project::default();
+        project.set_terrain(Point::new(0.0, 0.0), Point::new(5.0, 10.0));
+        let upright = project
+            .add_note(Point::new(1.0, 1.0), "Jardim", NoteKind::Text)
+            .unwrap();
+        let turned = project
+            .add_note(Point::new(2.0, 6.0), "Corredor lateral", NoteKind::Text)
+            .unwrap();
+        project
+            .notes
+            .iter_mut()
+            .find(|n| n.id == turned)
+            .unwrap()
+            .rotation_deg = -90.0;
+
+        let svg = document(&project).markup;
+        let line = |text: &str| svg.lines().find(|l| l.contains(text)).unwrap().to_owned();
+        assert!(line("Corredor lateral").contains("rotate(-90.00 "), "{svg}");
+        assert!(!line("Jardim").contains("rotate("));
+        assert!(project.notes.iter().any(|n| n.id == upright));
     }
 
     #[test]

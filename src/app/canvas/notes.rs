@@ -25,6 +25,20 @@ pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Proj
         let pos = view.to_screen(note.position);
         let font = theme::regular((note.font_size as f32).clamp(9.0, 22.0));
         match note.kind {
+            NoteKind::Text if note.rotation_deg.is_finite() && note.rotation_deg.abs() > 1e-6 => {
+                // Turned clockwise about the left-centre insertion point, as
+                // in the SVG/PDF export: egui turns about the galley's top-left
+                // corner, so that corner is turned about `pos` first.
+                let galley =
+                    painter.layout_no_wrap(project.note_text(note).into_owned(), font, theme::TEXT);
+                let angle = note.rotation_deg.to_radians() as f32;
+                let (sin, cos) = angle.sin_cos();
+                let half = galley.size().y * 0.5;
+                let top_left = pos + egui::vec2(half * sin, -half * cos);
+                painter.add(
+                    egui::epaint::TextShape::new(top_left, galley, theme::TEXT).with_angle(angle),
+                );
+            }
             NoteKind::Text => {
                 painter.text(
                     pos,
