@@ -273,18 +273,20 @@ impl FloorPlanApp {
         let map_offset = usize::from(include_assembly_map);
 
         for (i, cell) in plan.cells.iter().enumerate() {
-            let nom_w = if cell.col + 1 < plan.cols {
-                plan.step_x_mm
+            let x_start = if cell.col > 0 {
+                cell.src_x + plan.fold_mm
             } else {
-                cell.vis_w
+                cell.src_x
             };
-            let nom_h = if cell.row + 1 < plan.rows {
-                plan.step_y_mm
+            let y_start = if cell.row > 0 {
+                cell.src_y + plan.fold_mm
             } else {
-                cell.vis_h
+                cell.src_y
             };
-            let p0 = to_screen(cell.src_x, cell.src_y);
-            let p1 = to_screen(cell.src_x + nom_w, cell.src_y + nom_h);
+            let x_end = cell.src_x + cell.join_right_x.unwrap_or(cell.vis_w);
+            let y_end = cell.src_y + cell.join_bottom_y.unwrap_or(cell.vis_h);
+            let p0 = to_screen(x_start, y_start);
+            let p1 = to_screen(x_end, y_end);
             let cell_rect = Rect::from_min_max(p0, p1);
             let is_hovered = hover_pos.is_some_and(|pos| cell_rect.contains(pos));
 
@@ -294,14 +296,14 @@ impl FloorPlanApp {
             }
 
             // Soft tint showing the right/bottom overlap gluing strips.
-            if cell.join_right_x.is_some() {
-                let ov0 = to_screen(cell.src_x + plan.step_x_mm, cell.src_y);
-                let ov1 = to_screen(cell.src_x + cell.vis_w, cell.src_y + nom_h);
+            if let Some(jx) = cell.join_right_x {
+                let ov0 = to_screen(cell.src_x + jx, y_start);
+                let ov1 = to_screen(cell.src_x + cell.vis_w, y_end);
                 painter.rect_filled(Rect::from_min_max(ov0, ov1), 0.0, overlap_fill);
             }
-            if cell.join_bottom_y.is_some() {
-                let ov0 = to_screen(cell.src_x, cell.src_y + plan.step_y_mm);
-                let ov1 = to_screen(cell.src_x + nom_w, cell.src_y + cell.vis_h);
+            if let Some(jy) = cell.join_bottom_y {
+                let ov0 = to_screen(x_start, cell.src_y + jy);
+                let ov1 = to_screen(x_end, cell.src_y + cell.vis_h);
                 painter.rect_filled(Rect::from_min_max(ov0, ov1), 0.0, overlap_fill);
             }
 
@@ -1211,20 +1213,28 @@ impl FloorPlanApp {
                         }
                         ui.add_space(10.0);
                     }
-                    ui.label(
-                        RichText::new("Recuo das marcas:")
-                            .size(11.5)
-                            .color(TEXT_2),
-                    );
+                    let (margin_label, margin_range, margin_tip) =
+                        if tiling.join_mode == TileJoinMode::GlueOverlap {
+                            (
+                                "Margem de dobra:",
+                                5..=12,
+                                "Largura da margem branca dobrada para trás com régua (sem tesoura). 6 mm elimina o espaço em branco de impressoras HP/Epson.",
+                            )
+                        } else {
+                            (
+                                "Recuo das marcas:",
+                                4..=15,
+                                "Distância das marcas azuis em relação à borda da folha para ficarem dentro da área imprimível (não altera a escala 1:1)",
+                            )
+                        };
+                    ui.label(RichText::new(margin_label).size(11.5).color(TEXT_2));
                     if ui
                         .add(
                             egui::DragValue::new(&mut tiling.margin_mm)
-                                .range(4..=15)
+                                .range(margin_range)
                                 .suffix(" mm"),
                         )
-                        .on_hover_text(
-                            "Distância das marcas azuis em relação à borda da folha para ficarem dentro da área imprimível (não altera a escala 1:1)",
-                        )
+                        .on_hover_text(margin_tip)
                         .changed()
                     {
                         self.print_state.preview_tile_index = None;
@@ -1411,8 +1421,8 @@ mod tests {
             .as_ref()
             .expect("preview should render");
         assert_eq!(meta.sheet_title, "Elétrica");
-        // A2 Portrait in TapeBack (default) = 1 assembly map + 4 A4 sheets = 5 pages.
-        assert_eq!(meta.total_job_pages, 5);
+        // A2 Portrait in GlueOverlap (default: 12 mm overlap + 6 mm fold) = 1 map + 6 A4 sheets = 7 pages.
+        assert_eq!(meta.total_job_pages, 7);
         assert!(meta.tile_plan.as_ref().is_some_and(TilePlan::needs_tiling));
 
         // Switch preview to an individual A4 tile and render again without panic.
@@ -1425,7 +1435,7 @@ mod tests {
         assert_eq!(tile_meta.tile_index, Some(1));
         assert!(tile_meta.tile_label.as_deref().unwrap().contains("A1"));
 
-        // Selecting both Electrical and Foundations doubles the tiled job page count (5 + 5 = 10).
+        // Selecting both Electrical and Foundations doubles the tiled job page count (7 + 7 = 14).
         app.print_state.options.target =
             PrintTarget::Disciplines(vec![Discipline::Electrical, Discipline::Foundations]);
         app.print_state.preview_sheet_index = 1;
@@ -1438,6 +1448,6 @@ mod tests {
         assert_eq!(bundle_meta.sheet_count, 2);
         assert_eq!(bundle_meta.sheet_index, 1);
         assert_eq!(bundle_meta.sheet_title, "Fundações");
-        assert_eq!(bundle_meta.total_job_pages, 10);
+        assert_eq!(bundle_meta.total_job_pages, 14);
     }
 }

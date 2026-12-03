@@ -908,7 +908,9 @@ pub(crate) fn windows_multipage_print_script_from_env(options: &PrintOptions) ->
                  try {{\n\
                      $e.Graphics.PageUnit = [System.Drawing.GraphicsUnit]::Display\n\
                      $e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic\n\
-                     $dst = New-Object System.Drawing.RectangleF(0, 0, $p.W, $p.H)\n\
+                     $hx = [float]$e.PageSettings.HardMarginX\n\
+                     $hy = [float]$e.PageSettings.HardMarginY\n\
+                     $dst = New-Object System.Drawing.RectangleF(-$hx, -$hy, $p.W, $p.H)\n\
                      $src = New-Object System.Drawing.RectangleF(0, 0, $img.Width, $img.Height)\n\
                      $e.Graphics.DrawImage($img, $dst, $src, [System.Drawing.GraphicsUnit]::Pixel)\n\
                  }} finally {{\n\
@@ -1241,6 +1243,7 @@ mod tests {
         let multi = windows_multipage_print_script_from_env(&opts);
         assert!(multi.contains("TRAZO_PRINT_MANIFEST"));
         assert!(multi.contains("Resolve-TrazoPaperSize"));
+        assert!(multi.contains("HardMarginX"));
         assert!(multi.contains("$ErrorActionPreference = 'Stop'"));
         assert!(multi.contains("add_QueryPageSettings"));
         assert!(multi.contains("AllowSomePages = $true"));
