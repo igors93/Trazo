@@ -781,20 +781,23 @@ pub fn photovoltaic_report(project: &Project) -> PhotovoltaicReport {
     }
 
     let modules_placed = placements.len();
-    let effective_modules = if !plane_pool.is_empty() && modules_placed > 0 {
-        modules_placed
-    } else {
-        modules_required
-    };
     let effective_orient = if modules_placed > 0 {
         weighted_orient_sum / modules_placed as f64
     } else {
         best_orient
     };
     let required_kwp = daily_target / (mean_hsp * pr * effective_orient).max(0.1);
-    let installed_kwp = effective_modules as f64 * mod_wp / 1000.0;
-    let inverter_kw = select_inverter_kw(installed_kwp);
-    let dc_ac_ratio = installed_kwp / inverter_kw.max(0.1);
+    let installed_kwp = modules_placed as f64 * mod_wp / 1000.0;
+    // Keep the proposed inverter sizing available before a roof is modelled,
+    // but never count unplaced modules as installed or generating electricity.
+    let sizing_modules = if modules_placed > 0 {
+        modules_placed
+    } else {
+        modules_required
+    };
+    let sizing_kwp = sizing_modules as f64 * mod_wp / 1000.0;
+    let inverter_kw = select_inverter_kw(sizing_kwp);
+    let dc_ac_ratio = sizing_kwp / inverter_kw.max(0.1);
     let refused_above_limit = inverter_kw > MAX_PV_MICROGEN_KW + 1e-6;
 
     // AC connection sizing (NBR 5410 / NBR 16690).
@@ -896,16 +899,21 @@ pub fn photovoltaic_report(project: &Project) -> PhotovoltaicReport {
         PV_ROOF_LOAD_KN_M2
     ));
 
-    let light =
-        if refused_above_limit || (!plane_pool.is_empty() && modules_placed < modules_required) {
-            Light::Red
-        } else if used_south || city_is_fallback || dc_ac_ratio > 1.25 {
-            Light::Yellow
-        } else {
-            Light::Green
-        };
+    let light = if refused_above_limit || modules_placed < modules_required {
+        Light::Red
+    } else if used_south || city_is_fallback || dc_ac_ratio > 1.25 {
+        Light::Yellow
+    } else {
+        Light::Green
+    };
 
-    let summary_sentence = if refused_above_limit {
+    let summary_sentence = if plane_pool.is_empty() {
+        format!(
+            "Nenhum telhado modelado: 0 módulos alocados, 0 kWp instalados e geração zero. São necessários {} módulos e cerca de {} m² de telhado para o sistema proposto.",
+            modules_required,
+            decimal(required_roof_area_m2, 1)
+        )
+    } else if refused_above_limit {
         format!(
             "Sistema de {} kWp ({:.1} kW CA) ultrapassa o limite residencial de 75 kW: procure um engenheiro eletricista.",
             decimal(installed_kwp, 2),
@@ -924,7 +932,7 @@ pub fn photovoltaic_report(project: &Project) -> PhotovoltaicReport {
         format!(
             "Sistema de {} kWp ({} módulos de {:.0} Wp + inversor de {:.1} kW) gera em média {:.0} kWh/mês em {} ({:.0} % do consumo).",
             decimal(installed_kwp, 2),
-            effective_modules,
+            modules_placed,
             mod_wp,
             inverter_kw,
             mean_monthly,
@@ -1135,11 +1143,7 @@ pub fn photovoltaic_sheet_svg(project: &Project) -> String {
             format!(
                 "{} kWp ({} módulos de {:.0} Wp)",
                 decimal(r.installed_kwp, 2),
-                if r.modules_placed > 0 {
-                    r.modules_placed
-                } else {
-                    r.modules_required
-                },
+                r.modules_placed,
                 r.settings.module_wp
             ),
         ),
@@ -1381,12 +1385,41 @@ mod tests {
         samples::SampleProject,
     };
 
+    #[test]
+    fn no_roof_does_not_report_installed_panels_generation_or_green_light() {
+        let mut project = Project::default();
+        project.codes.site = SiteClimate::find_preset("sao_paulo_sp")
+            .unwrap()
+            .to_site_climate();
+        project.electrical.pv.enabled = true;
+        project.electrical.pv.monthly_consumption_kwh = Some(400.0);
+
+        let report = project.photovoltaic_report();
+        assert!(report.modules_required > 0);
+        assert_eq!(report.modules_placed, 0);
+        assert_eq!(report.installed_kwp, 0.0);
+        assert_eq!(report.annual_generation_kwh, 0.0);
+        assert_eq!(report.mean_monthly_generation_kwh, 0.0);
+        assert_eq!(report.offset_percent, 0.0);
+        assert!(report.months.iter().all(|m| m.generation_kwh == 0.0));
+        assert_eq!(report.light, Light::Red);
+        assert!(report.summary_sentence.contains("Nenhum telhado modelado"));
+        assert!(report.inverter_kw > 0.0); // The proposed system remains sized.
+    }
+
     /// Worked example 1: São Paulo / SP, 400 kWh/month, 550 Wp modules, PR = 0.78, single-phase (30 kWh availability).
     /// Target gen = 370 kWh/month = 12.164 kWh/day; mean HSP SP ≈ 4.44 kWh/m²·day.
     /// Required kWp ≈ 12.164 / (4.44 * 0.78) ≈ 3.51 kWp -> 7 modules = 3.85 kWp -> 3.0 or 4.0 kW inverter!
     #[test]
     fn worked_example_sao_paulo_400kwh_matches_cresesb_hand_calculation() {
         let mut project = SampleProject::CasaTerrea.build();
+        project.structure.roofs.push(Roof::new(
+            Point::new(1.0, 3.5),
+            Point::new(9.0, 15.5),
+            RoofSide::South,
+            4.2,
+            2.8,
+        ));
         project.codes.site = SiteClimate::find_preset("sao_paulo_sp")
             .unwrap()
             .to_site_climate();

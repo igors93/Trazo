@@ -554,13 +554,13 @@ impl FloorPlanApp {
                     );
                     row(
                         ui,
-                        "Potência / módulos",
+                        "Potência alocada / módulos",
                         format!(
-                            "{} kWp · {} módulo(s) de {:.0} Wp ({} alocados no telhado)",
+                            "{} kWp · {} de {} módulo(s) de {:.0} Wp alocados no telhado",
                             decimal(report.installed_kwp, 2),
+                            report.modules_placed,
                             report.modules_required,
-                            report.settings.module_wp,
-                            report.modules_placed
+                            report.settings.module_wp
                         ),
                     );
                     row(

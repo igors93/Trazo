@@ -653,43 +653,20 @@ pub fn energy_report(project: &Project) -> EnergyReport {
     let avail_cost = pv_rep.availability_cost_kwh;
 
     let mut monthly_cons = [(0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64); 12];
-    let mut pre_annual_cons = 0.0_f64;
     for m in 0..12 {
         let days = f64::from(MONTHS[m].1);
         let app_m = base_appliances_monthly * (days / 30.4167);
         let light_m = base_lighting_kwh_day * LIGHTING_SEASON[m] * days;
         let water_m = monthly_water_elec[m];
         let hvac_m = monthly_hvac[m];
-        pre_annual_cons += app_m + light_m + water_m + hvac_m;
         monthly_cons[m] = (app_m, light_m, water_m, hvac_m);
     }
 
-    // Monthly PV generation: use placed roof array generation when a roof is modelled
-    // (`modules_placed > 0`); when no roof is modelled yet, size the theoretical PV array
-    // against this report's bottom-up monthly consumption (minus ANEEL availability cost).
-    let pr = pv_rep.settings.performance_ratio.clamp(0.60, 0.88);
-    let mod_wp = pv_rep.settings.module_wp.clamp(250.0, 800.0);
-    let target_frac = (pv_rep.settings.target_offset_pct / 100.0).clamp(0.10, 1.0);
-    let theoretical_kwp = {
-        let monthly_avg = pre_annual_cons / 12.0;
-        let target_m = ((monthly_avg - avail_cost).max(monthly_avg * 0.25)) * target_frac;
-        let daily_target = target_m / 30.4167;
-        let kwp = daily_target / (pv_rep.mean_hsp_kwh_m2_day * pr).max(0.1);
-        let mods = ((kwp * 1000.0) / mod_wp).ceil().max(1.0);
-        mods * mod_wp / 1000.0
-    };
-    let theoretical_modules = ((theoretical_kwp * 1000.0) / mod_wp).round().max(1.0) as usize;
-
+    // Only modules placed on the modelled roof can reduce the energy balance.
     let mut monthly_pv = [0.0_f64; 12];
     if settings.include_pv_offset {
-        for m in 0..12 {
-            let days = f64::from(MONTHS[m].1);
-            let hsp = pv_rep.months.get(m).map_or(4.2, |pm| pm.hsp_kwh_m2_day);
-            monthly_pv[m] = if pv_rep.modules_placed > 0 {
-                pv_rep.months.get(m).map_or(0.0, |pm| pm.generation_kwh)
-            } else {
-                theoretical_kwp * hsp * pr * days
-            };
+        for (m, slot) in monthly_pv.iter_mut().enumerate() {
+            *slot = pv_rep.months.get(m).map_or(0.0, |pm| pm.generation_kwh);
         }
     }
 
@@ -782,7 +759,7 @@ pub fn energy_report(project: &Project) -> EnergyReport {
     }
     if settings.include_pv_offset && pv_rep.modules_placed == 0 {
         notes.push(
-            "Nenhum telhado modelado para alocação física de placas: a compensação fotovoltaica usa o sistema pré-dimensionado teórico da cidade (adicione um telhado para validar a área real)."
+            "Nenhum módulo fotovoltaico alocado no telhado: a compensação e a economia fotovoltaica são zero até que haja área de cobertura modelada."
                 .to_owned(),
         );
     } else if settings.include_pv_offset && pv_roof_limited {
@@ -816,16 +793,8 @@ pub fn energy_report(project: &Project) -> EnergyReport {
         annual_lpg_cost_brl,
         include_pv_offset: settings.include_pv_offset,
         pv_enabled_in_electrical,
-        pv_installed_kwp: if pv_rep.modules_placed > 0 {
-            pv_rep.installed_kwp
-        } else {
-            theoretical_kwp
-        },
-        pv_modules: if pv_rep.modules_placed > 0 {
-            pv_rep.modules_placed
-        } else {
-            theoretical_modules
-        },
+        pv_installed_kwp: pv_rep.installed_kwp,
+        pv_modules: pv_rep.modules_placed,
         pv_roof_limited,
         annual_pv_generation_kwh,
         annual_pv_offset_kwh,
@@ -875,6 +844,25 @@ mod tests {
         geometry::Point,
         roof::{Roof, RoofSide},
     };
+
+    #[test]
+    fn no_roof_does_not_credit_theoretical_photovoltaic_generation() {
+        let mut project = Project::default();
+        project.apply_site_preset("sao_paulo_sp").unwrap();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(5.0, 4.0), "Sala")
+            .unwrap();
+        project.electrical.pv.enabled = true;
+
+        let report = energy_report(&project);
+        assert!(report.annual_consumption_kwh > 0.0);
+        assert_eq!(report.pv_modules, 0);
+        assert_eq!(report.pv_installed_kwp, 0.0);
+        assert_eq!(report.annual_pv_generation_kwh, 0.0);
+        assert_eq!(report.pv_offset_pct, 0.0);
+        assert_eq!(report.annual_savings_brl, 0.0);
+        assert!(report.months.iter().all(|m| m.pv_generation_kwh == 0.0));
+    }
 
     #[test]
     fn energy_estimate_breaks_down_appliances_lighting_water_heating_and_pv_offset() {

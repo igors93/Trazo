@@ -1207,7 +1207,7 @@ impl FloorPlanApp {
                 json!({
                     "cidade": pv.city_label,
                     "potencia_kwp": (pv.installed_kwp * 100.0).round() / 100.0,
-                    "modulos": pv.modules_placed.max(pv.modules_required),
+                    "modulos": pv.modules_placed,
                     "inversor_kw": pv.inverter_kw,
                     "geracao_mensal_kwh": pv.mean_monthly_generation_kwh.round(),
                     "semaforo": pv.light.key(),
@@ -1453,7 +1453,7 @@ mod tests {
     }
 
     #[test]
-    fn mcp_presizes_photovoltaic_system_for_project_city() {
+    fn mcp_presizes_photovoltaic_system_without_claiming_unplaced_panels() {
         let mut app = FloorPlanApp::new(&egui::Context::default());
         app.project = crate::domain::samples::SampleProject::CasaTerrea.build();
         let cfg = app.run_mcp_tool(
@@ -1473,7 +1473,11 @@ mod tests {
         assert_eq!(data["ativo"], true);
         assert_eq!(data["cidade"], "São Paulo / SP");
         assert_eq!(data["geracao_mensal"].as_array().unwrap().len(), 12);
-        assert!(data["potencia_instalada_kwp"].as_f64().unwrap() > 2.5);
+        assert!(data["modulos_necessarios"].as_u64().unwrap() > 0);
+        assert_eq!(data["modulos_alocados"], 0);
+        assert_eq!(data["potencia_instalada_kwp"], 0.0);
+        assert_eq!(data["geracao_anual_kwh"], 0.0);
+        assert_eq!(data["semaforo"], "vermelho");
     }
 
     #[test]

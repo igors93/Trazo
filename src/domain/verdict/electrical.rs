@@ -261,6 +261,17 @@ pub fn electrical_project_verdicts(
     if project.electrical.pv.enabled {
         let pv = project.photovoltaic_report();
         let mut pv_checks = Vec::new();
+        if pv.modules_placed == 0 {
+            pv_checks.push(Check::fail(
+                "Alocação fotovoltaica no telhado",
+                "Nenhum módulo foi alocado: não há potência instalada nem geração fotovoltaica no modelo.".to_owned(),
+                format!(
+                    "0 de {} módulos necessários alocados ({} m² de telhado estimados).",
+                    pv.modules_required,
+                    decimal(pv.required_roof_area_m2, 1)
+                ),
+            ));
+        }
         if pv.refused_above_limit {
             pv_checks.push(Check::fail(
                 "Limite microgeração (75 kW)",
@@ -273,7 +284,7 @@ pub fn electrical_project_verdicts(
                     decimal(pv.inverter_kw, 1)
                 ),
             ));
-        } else {
+        } else if pv.modules_placed > 0 {
             if !pv.planes.is_empty() {
                 let ratio = if pv.modules_placed > 0 {
                     pv.modules_required as f64 / pv.modules_placed as f64
@@ -459,4 +470,27 @@ pub fn electrical_project_verdicts(
     }
 
     verdicts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::model::Project;
+    use crate::domain::verdict::Light;
+
+    #[test]
+    fn photovoltaic_without_roof_is_an_explicit_failed_safety_check() {
+        let mut project = Project::default();
+        project.electrical.pv.enabled = true;
+
+        let verdicts = electrical_project_verdicts(&project, &project.load_schedule());
+        let pv = verdicts
+            .iter()
+            .find(|verdict| verdict.element.starts_with("Fotovoltaico"))
+            .unwrap();
+        assert_eq!(pv.light(), Light::Red);
+        assert!(pv.checks.iter().any(|check| {
+            check.name == "Alocação fotovoltaica no telhado" && check.light == Light::Red
+        }));
+    }
 }

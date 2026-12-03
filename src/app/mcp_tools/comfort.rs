@@ -800,7 +800,13 @@ mod tests {
     use eframe::egui;
     use serde_json::json;
 
-    use crate::app::FloorPlanApp;
+    use crate::{
+        app::FloorPlanApp,
+        domain::{
+            geometry::Point,
+            roof::{Roof, RoofSide},
+        },
+    };
 
     #[test]
     fn mcp_estudo_solar_configures_shadows_and_returns_solstice_moments() {
@@ -919,6 +925,15 @@ mod tests {
             "criar_comodo",
             &json!({ "nome": "Quarto", "x": 5.0, "y": 0.0, "largura": 3.5, "comprimento": 4.0 }),
         );
+        app.project.structure.roofs.push(Roof::new(
+            Point::new(0.0, 0.0),
+            Point::new(8.5, 4.0),
+            RoofSide::South,
+            4.2,
+            2.8,
+        ));
+        app.project.electrical.pv.enabled = true;
+        app.project.electrical.pv.monthly_consumption_kwh = Some(500.0);
         let res = app.run_mcp_tool(
             "estimativa_energia",
             &json!({
