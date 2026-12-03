@@ -34,9 +34,8 @@ fn wall_between(project: &Project, a: Point, b: Point, skip_wall: Option<u64>) -
         .iter()
         .filter(|wall| Some(wall.id) != skip_wall)
         .any(|wall| {
-            line_intersection(a, b, wall.start, wall.end).is_some_and(|(_, t, u)| {
-                (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)
-            })
+            line_intersection(a, b, wall.start, wall.end)
+                .is_some_and(|(_, t, u)| (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u))
         })
 }
 
@@ -288,7 +287,8 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
             continue;
         };
         for other in &floor {
-            if other.id == zone.fixture_id || wall_between(project, owner.center, other.center, None)
+            if other.id == zone.fixture_id
+                || wall_between(project, owner.center, other.center, None)
             {
                 continue;
             }
@@ -472,10 +472,22 @@ mod tests {
         let half = project.masonry.thickness() * 0.5;
         // Sofa backing onto the partition from the living room, wardrobe from the suite.
         project
-            .add_fixture(FixtureKind::Sofa, Point::new(4.0 - half - 0.40, 2.0), 1.80, 0.80, 1)
+            .add_fixture(
+                FixtureKind::Sofa,
+                Point::new(4.0 - half - 0.40, 2.0),
+                1.80,
+                0.80,
+                1,
+            )
             .unwrap();
         project
-            .add_fixture(FixtureKind::Wardrobe, Point::new(4.0 + half + 0.30, 2.0), 1.50, 0.60, 3)
+            .add_fixture(
+                FixtureKind::Wardrobe,
+                Point::new(4.0 + half + 0.30, 2.0),
+                1.50,
+                0.60,
+                3,
+            )
             .unwrap();
 
         let report = analyze_ergonomics(&project, 0.80);
@@ -495,17 +507,41 @@ mod tests {
         let face = project.masonry.thickness() * 0.5;
         // Fridge, sink and stove against the top wall, 15-20 cm apart.
         project
-            .add_fixture(FixtureKind::Fridge, Point::new(0.60, face + 0.35), 0.70, 0.70, 0)
+            .add_fixture(
+                FixtureKind::Fridge,
+                Point::new(0.60, face + 0.35),
+                0.70,
+                0.70,
+                0,
+            )
             .unwrap();
         project
-            .add_fixture(FixtureKind::KitchenSink, Point::new(1.70, face + 0.30), 1.20, 0.60, 0)
+            .add_fixture(
+                FixtureKind::KitchenSink,
+                Point::new(1.70, face + 0.30),
+                1.20,
+                0.60,
+                0,
+            )
             .unwrap();
         project
-            .add_fixture(FixtureKind::Stove, Point::new(2.80, face + 0.30), 0.60, 0.60, 0)
+            .add_fixture(
+                FixtureKind::Stove,
+                Point::new(2.80, face + 0.30),
+                0.60,
+                0.60,
+                0,
+            )
             .unwrap();
         // A bed in the far corner; a wardrobe facing it ~60 cm away is a real passage.
         project
-            .add_fixture(FixtureKind::BedSingle, Point::new(4.30, 1.20), 0.90, 1.00, 0)
+            .add_fixture(
+                FixtureKind::BedSingle,
+                Point::new(4.30, 1.20),
+                0.90,
+                1.00,
+                0,
+            )
             .unwrap();
 
         let report = analyze_ergonomics(&project, 0.80);
@@ -519,7 +555,13 @@ mod tests {
         );
 
         project
-            .add_fixture(FixtureKind::Wardrobe, Point::new(4.30, 3.0 - face - 0.30), 1.20, 0.60, 2)
+            .add_fixture(
+                FixtureKind::Wardrobe,
+                Point::new(4.30, 3.0 - face - 0.30),
+                1.20,
+                0.60,
+                2,
+            )
             .unwrap();
         let report = analyze_ergonomics(&project, 0.80);
         assert!(

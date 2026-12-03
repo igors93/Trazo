@@ -221,13 +221,20 @@ mod tests {
             .unwrap();
         let summary = project.area_summary();
         assert!((summary.usable - house.usable).abs() < 1e-6);
-        assert!((summary.walls - house.walls).abs() < 1e-6, "the shared wall still counts once");
+        assert!(
+            (summary.walls - house.walls).abs() < 1e-6,
+            "the shared wall still counts once"
+        );
         assert!((summary.constructed - house.constructed).abs() < 1e-6);
         assert_eq!(summary.projection, summary.constructed);
         assert!(summary.uncovered > 6.0 * 3.0 * 0.8 + 3.0 * 8.0 * 0.8);
 
         project
-            .add_room(Point::new(16.0, 0.0), Point::new(19.0, 3.0), "Pátio coberto")
+            .add_room(
+                Point::new(16.0, 0.0),
+                Point::new(19.0, 3.0),
+                "Pátio coberto",
+            )
             .unwrap();
         assert!(project.area_summary().constructed > summary.constructed + 8.0);
         assert!(is_uncovered_area_name("ÁREA DE PRESERVAÇÃO"));

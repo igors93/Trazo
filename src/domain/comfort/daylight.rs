@@ -596,7 +596,13 @@ mod tests {
         let gourmet = project
             .add_room(Point::new(0.0, 0.0), Point::new(4.0, 5.0), "Área Gourmet")
             .unwrap();
-        let room_walls = project.rooms.iter().find(|r| r.id == gourmet).unwrap().wall_ids.clone();
+        let room_walls = project
+            .rooms
+            .iter()
+            .find(|r| r.id == gourmet)
+            .unwrap()
+            .wall_ids
+            .clone();
         let wall = project
             .walls
             .iter()
@@ -618,7 +624,9 @@ mod tests {
             .find(|w| (w.start.x - 7.0).abs() < 1e-6 && (w.end.x - 7.0).abs() < 1e-6)
             .unwrap()
             .id;
-        let window = project.add_opening(shared, OpeningKind::Window, 0.5).unwrap();
+        let window = project
+            .add_opening(shared, OpeningKind::Window, 0.5)
+            .unwrap();
         project.update_opening_width(window, 1.50).unwrap();
 
         let report = daylight_ventilation_report(&project);
