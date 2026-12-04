@@ -1,6 +1,6 @@
 <div align="center">
 
-# Trazo
+<h1><img src="docs/images/trazo-mark.svg" width="36" height="36" alt="Trazo mark"> Trazo</h1>
 
 **A connected workspace for building design.**
 
