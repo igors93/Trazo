@@ -30,7 +30,9 @@ fn status(ui: &mut Ui, ok: bool) {
 /// An edit made in the window, applied once it is drawn.
 enum StructureEdit {
     Slab(u64, SlabKind, f64),
+    SlabFraming(u64, Option<crate::domain::framing::FramingSpec>),
     Beam(u64, f64, f64),
+    SteelProfile(u64, Option<crate::domain::steel_profiles::SteelMemberSpec>),
     Settings(crate::domain::structure::StructureSettings),
     Soil(super::foundations::SoilAction),
     Roof(super::roof::RoofAction),
@@ -1381,7 +1383,163 @@ impl FloorPlanApp {
                                 ui.end_row();
                             }
                         });
-                        ui.label(RichText::new("Seleciona o pilar na planta para mudar a seção (largura e profundidade nas Propriedades).").size(11.0).color(MUTED));
+                    ui.label(RichText::new("Seleciona o pilar na planta para mudar a seção (largura e profundidade nas Propriedades).").size(11.0).color(MUTED));
+                    }
+                    if !report.steel_beams.is_empty()
+                        || !report.steel_columns.is_empty()
+                        || !report.beams.is_empty()
+                        || !report.columns.is_empty()
+                    {
+                        heading(ui, "Perfis metálicos estruturais (NBR 8800)");
+                        ui.label(
+                            RichText::new(
+                                "Troque qualquer viga ou pilar entre Concreto Armado e perfil metálico catalogado (Gerdau W/HP, EN IPE/HEA/HEB, RHS/CHS, LSF).",
+                            )
+                            .size(11.0)
+                            .color(MUTED),
+                        );
+                        egui::Grid::new("structure_steel_picker")
+                            .striped(true)
+                            .spacing([12.0, 5.0])
+                            .show(ui, |ui| {
+                                titles(ui, &["Elemento", "Perfil metálico / Concreto", "Rotulado", "Solicitação NBR 8800", "Situação"]);
+                                for line in &report.beams {
+                                    for (i, span) in line.spans.iter().enumerate() {
+                                        let label = if line.spans.len() > 1 {
+                                            format!("{} · vão {}", line.label, i + 1)
+                                        } else {
+                                            line.label.clone()
+                                        };
+                                        ui.label(RichText::new(label).font(strong(12.0)));
+                                        let cur = self.project.structure.steel_members.get(&span.beam).cloned();
+                                        let sel = cur
+                                            .as_ref()
+                                            .map(|s| s.profile_name.as_str())
+                                            .unwrap_or("Concreto Armado");
+                                        egui::ComboBox::from_id_salt(("beam_steel_cb", span.beam))
+                                            .selected_text(sel)
+                                            .width(170.0)
+                                            .show_ui(ui, |ui| {
+                                                if ui.selectable_label(cur.is_none(), "Concreto Armado").clicked() {
+                                                    edits.push(StructureEdit::SteelProfile(span.beam, None));
+                                                }
+                                                for pname in crate::domain::steel_profiles::catalog::beam_column_presets() {
+                                                    let active = cur.as_ref().is_some_and(|s| s.profile_name == pname);
+                                                    if ui.selectable_label(active, pname).clicked() {
+                                                        let mut spec = cur.clone().unwrap_or_default();
+                                                        spec.profile_name = pname.to_owned();
+                                                        spec.grade = crate::domain::steel_profiles::catalog::recommended_grade(pname);
+                                                        edits.push(StructureEdit::SteelProfile(span.beam, Some(spec)));
+                                                    }
+                                                }
+                                            });
+                                        if let Some(mut spec) = cur {
+                                            if ui.checkbox(&mut spec.pinned_ends, "rótula").changed() {
+                                                edits.push(StructureEdit::SteelProfile(span.beam, Some(spec)));
+                                            }
+                                        } else {
+                                            ui.label("—");
+                                        }
+                                        if let Some(sb) = report.steel_beams.iter().find(|b| b.beam_id == span.beam) {
+                                            ui.label(format!(
+                                                "M {:.1}/{:.1} · V {:.1}/{:.1} ({:.0}%)",
+                                                sb.msd_knm,
+                                                sb.mrd_knm,
+                                                sb.vsd_kn,
+                                                sb.vrd_kn,
+                                                sb.max_utilization() * 100.0
+                                            ));
+                                            status(ui, sb.ok());
+                                        } else {
+                                            ui.label("Concreto armado");
+                                            status(ui, true);
+                                        }
+                                        ui.end_row();
+                                    }
+                                }
+                                for col in &report.columns {
+                                    ui.label(RichText::new(&col.label).font(strong(12.0)));
+                                    let cur = self.project.structure.steel_members.get(&col.id).cloned();
+                                    let sel = cur
+                                        .as_ref()
+                                        .map(|s| s.profile_name.as_str())
+                                        .unwrap_or("Concreto Armado");
+                                    egui::ComboBox::from_id_salt(("col_struct_cb", col.id))
+                                        .selected_text(sel)
+                                        .width(170.0)
+                                        .show_ui(ui, |ui| {
+                                            if ui.selectable_label(cur.is_none(), "Concreto Armado").clicked() {
+                                                edits.push(StructureEdit::SteelProfile(col.id, None));
+                                            }
+                                            for pname in crate::domain::steel_profiles::catalog::beam_column_presets() {
+                                                let active = cur.as_ref().is_some_and(|s| s.profile_name == pname);
+                                                if ui.selectable_label(active, pname).clicked() {
+                                                    let mut spec = cur.clone().unwrap_or_default();
+                                                    spec.profile_name = pname.to_owned();
+                                                    spec.grade = crate::domain::steel_profiles::catalog::recommended_grade(pname);
+                                                    edits.push(StructureEdit::SteelProfile(col.id, Some(spec)));
+                                                }
+                                            }
+                                        });
+                                    if let Some(mut spec) = cur {
+                                        if ui.checkbox(&mut spec.pinned_ends, "rótula").changed() {
+                                            edits.push(StructureEdit::SteelProfile(col.id, Some(spec)));
+                                        }
+                                    } else {
+                                        ui.label("—");
+                                    }
+                                    if let Some(sc) = report.steel_columns.iter().find(|c| c.column_id == col.id) {
+                                        ui.label(format!(
+                                            "N {:.1}/{:.1} kN · KL/r {:.0}",
+                                            sc.nsd_kn, sc.ncrd_kn, sc.slenderness
+                                        ));
+                                        status(ui, sc.ok());
+                                    } else {
+                                        ui.label("Concreto armado");
+                                        status(ui, true);
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                    }
+                    if !report.slabs.is_empty() {
+                        heading(ui, "Framing de entrepisos (Wood Frame / LSF)");
+                        ui.horizontal_wrapped(|ui| {
+                            for slab in &report.slabs {
+                                let cur = self.project.structure.slab_framing.get(&slab.id);
+                                let lbl = cur.map_or("Concreto", |f| f.name.as_str());
+                                ui.label(format!("{} ({}):", slab.label, slab.room));
+                                egui::ComboBox::from_id_salt(("slab_fr_cb", slab.id))
+                                    .selected_text(lbl)
+                                    .show_ui(ui, |ui| {
+                                        if ui.selectable_label(cur.is_none(), "Laje concreto").clicked()
+                                            && let Some(s) = self.project.structure.slabs.iter().find(|sl| sl.id == slab.id)
+                                        {
+                                            edits.push(StructureEdit::SlabFraming(s.room_id, None));
+                                        }
+                                        for preset in crate::domain::framing::FramingSpec::presets() {
+                                            let active = cur.is_some_and(|f| f.name == preset.name);
+                                            if ui.selectable_label(active, &preset.name).clicked()
+                                                && let Some(s) = self.project.structure.slabs.iter().find(|sl| sl.id == slab.id)
+                                            {
+                                                edits.push(StructureEdit::SlabFraming(s.room_id, Some(preset)));
+                                            }
+                                        }
+                                    });
+                            }
+                        });
+                    }
+                    if !report.framing.cut_rows.is_empty() {
+                        let cp = &report.framing.cut_plan;
+                        heading(ui, "Framing · Lista e plano de corte 1D");
+                        ui.label(format!(
+                            "{} peça(s) em {} barra(s) comerciais · líquido {} m · bruto {} m · perda {} %.",
+                            cp.total_pieces,
+                            cp.bars.len(),
+                            decimal(cp.total_net_length_m, 2),
+                            decimal(cp.total_stock_length_m, 2),
+                            decimal(cp.waste_percent, 1)
+                        ));
                     }
                     if !report.footings.is_empty() {
                         heading(ui, "Sapatas");
@@ -1510,7 +1668,13 @@ impl FloorPlanApp {
                             None => Err("Laje não encontrada.".to_owned()),
                         }
                     }
+                    StructureEdit::SlabFraming(room_id, spec) => {
+                        self.project.set_slab_framing(room_id, spec)
+                    }
                     StructureEdit::Beam(id, b, h) => self.project.update_beam(id, Some(b), Some(h)),
+                    StructureEdit::SteelProfile(id, spec) => {
+                        self.project.set_steel_member(id, spec)
+                    }
                     StructureEdit::Settings(settings) => {
                         self.project.structure.settings = settings;
                         Ok(())

@@ -411,6 +411,13 @@ pub struct ProjectStructure {
     /// with the default spec even without one).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pools: Vec<crate::domain::pool::PoolSpec>,
+    /// Structural steel profiles assigned to beams or columns (keyed by element ID).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub steel_members:
+        std::collections::BTreeMap<u64, crate::domain::steel_profiles::SteelMemberSpec>,
+    /// Optional Wood Frame / Light Steel Frame specification per slab ID.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub slab_framing: std::collections::BTreeMap<u64, crate::domain::framing::FramingSpec>,
 }
 
 impl Default for ProjectStructure {
@@ -430,6 +437,8 @@ impl Default for ProjectStructure {
             cantilevers: Vec::new(),
             presumed_soil: None,
             pools: Vec::new(),
+            steel_members: std::collections::BTreeMap::new(),
+            slab_framing: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -466,6 +475,8 @@ impl ProjectStructure {
             && self.cantilevers.is_empty()
             && self.presumed_soil.is_none()
             && self.pools.is_empty()
+            && self.steel_members.is_empty()
+            && self.slab_framing.is_empty()
     }
 }
 

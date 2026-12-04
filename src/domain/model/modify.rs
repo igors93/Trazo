@@ -292,6 +292,7 @@ impl Project {
                     height_m: tail.0,
                     height_end_m: tail.1,
                     shape: Default::default(),
+                    framing: wall.framing.clone(),
                 });
                 touched.push(new_id);
             }

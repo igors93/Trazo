@@ -52,6 +52,8 @@ impl Project {
         snap.structure.beams = level.data.beams.clone();
         snap.structure.slabs = level.data.slabs.clone();
         snap.structure.roofs = level.data.roofs.clone();
+        snap.structure.steel_members = level.data.steel_members.clone();
+        snap.structure.slab_framing = level.data.slab_framing.clone();
         snap
     }
 
@@ -791,22 +793,43 @@ impl Project {
                             ) < wall_tol
                         })
                         .map(|wall| {
-                            // The wall's own top over this span (#145).
-                            wall.thickness()
-                                * wall.height_at(self.wall_height, a.midpoint(b))
-                                * settings.masonry_kn_m3
+                            // The wall's own top over this span (#145), scaled by framed vs masonry weight.
+                            wall.line_load_kn_m_at(
+                                self.wall_height,
+                                settings.masonry_kn_m3,
+                                a.midpoint(b),
+                            )
                         })
                         .fold(0.0, f64::max)
                         * wall_factor
                 } else {
                     0.0
                 };
-                let own = CONCRETE_KN_M3 * beam.width_m * beam.height_m;
+                let steel_resolved = self
+                    .structure
+                    .steel_members
+                    .get(id)
+                    .and_then(|spec| spec.resolve().map(|p| (spec, p)));
+                let (own, span_ei_override) = if let Some((_, ref profile)) = steel_resolved {
+                    (
+                        profile.weight_kn_m(),
+                        Some(crate::domain::steel_profiles::STEEL_E_KN_M2 * profile.ix_m4()),
+                    )
+                } else {
+                    (CONCRETE_KN_M3 * beam.width_m * beam.height_m, None)
+                };
                 let g1_dead = own + beam_g1.get(id).copied().unwrap_or(0.0) / length;
                 let g2_dead = walls_kn_m + beam_g2.get(id).copied().unwrap_or(0.0) / length;
                 let dead = g1_dead + g2_dead;
                 let live = beam_live.get(id).copied().unwrap_or(0.0) / length;
-                let inertia = beam.width_m * beam.height_m.powi(3) / 12.0;
+                let (beam_e, inertia) = if let Some((_, ref profile)) = steel_resolved {
+                    (
+                        crate::domain::steel_profiles::STEEL_E_KN_M2,
+                        profile.ix_m4(),
+                    )
+                } else {
+                    (modulus, beam.width_m * beam.height_m.powi(3) / 12.0)
+                };
                 // Map incoming secondary-beam reactions `(t, P)` along `beam.from -> beam.to`
                 // into distance `x` from this span's left joint `a`.
                 let reversed = a.distance(*b_end) < a.distance(*b_start);
@@ -841,9 +864,10 @@ impl Project {
                     live,
                     beam.width_m,
                     beam.height_m,
+                    span_ei_override,
                 ));
-                stiff.push((length, dead + live, modulus * inertia));
-                qp_stiff.push((length, dead + psi2_q * live, modulus * inertia));
+                stiff.push((length, dead + live, beam_e * inertia));
+                qp_stiff.push((length, dead + psi2_q * live, beam_e * inertia));
                 span_points.push(pts);
                 span_pts_qp.push(pts_qp);
                 span_point_records.push(point_records);
@@ -864,7 +888,10 @@ impl Project {
             let psi2_q = settings.occupancy.psi2();
             for (
                 i,
-                (((id, length, g1_dead, g2_dead, live, b, h), (left, right)), (qp_left, qp_right)),
+                (
+                    ((id, length, g1_dead, g2_dead, live, b, h, ei_steel), (left, right)),
+                    (qp_left, qp_right),
+                ),
             ) in spans.iter().zip(&moments).zip(&qp_moments).enumerate()
             {
                 let dead = *g1_dead + *g2_dead;
@@ -940,14 +967,77 @@ impl Project {
                     .max(0.0)
                     .max(qp_left.abs())
                     .max(qp_right.abs());
-                let stiffness =
-                    effective_beam_stiffness(*b, *h, settings.fck_mpa, modulus, m_k_max, m_a_qp);
-                let ei = modulus * stiffness.i_eq_m4;
-                let deflection = span_deflection_with_point_loads(
-                    *length, w_qp, pts_qp, *qp_left, *qp_right, ei,
-                ) * (1.0 + 1.32);
-                let end_span = i == 0 || i + 1 == count;
-                let divisor = if count > 1 && !end_span { 12.0 } else { 10.0 };
+                let (
+                    deflection,
+                    deflection_limit_mm,
+                    stiffness_m_r,
+                    cracked,
+                    i_eq_ratio,
+                    branson_as_cm2,
+                    height_min_m,
+                ) = if let Some(steel_ei) = *ei_steel {
+                    let d_steel =
+                        span_deflection_with_point_loads(*length, w, pts, *left, *right, steel_ei);
+                    (
+                        d_steel,
+                        length / crate::domain::steel_profiles::nbr8800::BEAM_DEFLECTION_RATIO
+                            * 1000.0,
+                        0.0,
+                        false,
+                        1.0,
+                        0.0,
+                        *h,
+                    )
+                } else {
+                    let stiffness = effective_beam_stiffness(
+                        *b,
+                        *h,
+                        settings.fck_mpa,
+                        modulus,
+                        m_k_max,
+                        m_a_qp,
+                    );
+                    let ei = modulus * stiffness.i_eq_m4;
+                    let d_rc = span_deflection_with_point_loads(
+                        *length, w_qp, pts_qp, *qp_left, *qp_right, ei,
+                    ) * (1.0 + 1.32);
+                    let end_span = i == 0 || i + 1 == count;
+                    let divisor = if count > 1 && !end_span { 12.0 } else { 10.0 };
+                    (
+                        d_rc,
+                        length / 250.0 * 1000.0,
+                        stiffness.m_r_knm,
+                        m_a_qp > stiffness.m_r_knm + 1e-9,
+                        (stiffness.i_eq_m4 / stiffness.ic_m4.max(1e-12)).clamp(0.0, 1.0),
+                        stiffness.as_cm2,
+                        round_up(length / divisor, 0.05).max(0.25),
+                    )
+                };
+                let span_deflection_mm = deflection * 1000.0;
+                if let Some(spec) = self.structure.steel_members.get(id)
+                    && let Some(profile) = spec.resolve()
+                {
+                    let check = crate::domain::steel_profiles::nbr8800::check_steel_beam(
+                        *id,
+                        &line.label,
+                        &profile,
+                        spec.grade,
+                        *length,
+                        1.4 * m_k_max,
+                        1.4 * v_left.abs().max(v_right.abs()),
+                        span_deflection_mm,
+                        spec.unbraced_fraction,
+                    );
+                    if !check.ok() {
+                        report.warnings.push(format!(
+                            "{} (aço {}): utilização NBR 8800 em {:.0}% — aumente o perfil.",
+                            line.label,
+                            check.profile_name,
+                            check.max_utilization() * 100.0
+                        ));
+                    }
+                    report.steel_beams.push(check);
+                }
                 results.push(SpanResult {
                     beam: *id,
                     length_m: *length,
@@ -969,13 +1059,13 @@ impl Project {
                     moment_right: *right,
                     moment_span: span_moment.max(0.0),
                     shear: v_left.abs().max(v_right.abs()),
-                    deflection_mm: deflection * 1000.0,
-                    limit_mm: length / 250.0 * 1000.0,
-                    cracking_moment_knm: stiffness.m_r_knm,
-                    cracked: m_a_qp > stiffness.m_r_knm + 1e-9,
-                    i_eq_ratio: (stiffness.i_eq_m4 / stiffness.ic_m4.max(1e-12)).clamp(0.0, 1.0),
-                    branson_as_cm2: stiffness.as_cm2,
-                    height_min_m: round_up(length / divisor, 0.05).max(0.25),
+                    deflection_mm: span_deflection_mm,
+                    limit_mm: deflection_limit_mm,
+                    cracking_moment_knm: stiffness_m_r,
+                    cracked,
+                    i_eq_ratio,
+                    branson_as_cm2,
+                    height_min_m,
                 });
             }
             for ((((joint, support), reaction), wall_r), roof_r) in line
@@ -1034,6 +1124,9 @@ impl Project {
                 }
             }
             for span in &results {
+                if self.structure.steel_members.contains_key(&span.beam) {
+                    continue;
+                }
                 if span.height_m + 1e-6 < span.height_min_m {
                     report.warnings.push(format!(
                         "{}: vão de {} m pede altura de pelo menos {:.0} cm (tem {:.0} cm).",
@@ -1089,7 +1182,16 @@ impl Project {
             };
             // As tall as the tallest wall it stands in (#145).
             let height = self.column_height(column);
-            let own = CONCRETE_KN_M3 * column.width * column.depth * height;
+            let steel_col = self
+                .structure
+                .steel_members
+                .get(&column.id)
+                .and_then(|spec| spec.resolve().map(|p| (spec, p)));
+            let own = if let Some((_, ref profile)) = steel_col {
+                profile.weight_kn_m() * height
+            } else {
+                CONCRETE_KN_M3 * column.width * column.depth * height
+            };
             let upper_load_kn = incoming_column_load.get(&column.id).copied().unwrap_or(0.0);
             // The roof (#114) only bears on the top: never multiplied.
             let roof = roof_on_column.get(&column.id).copied().unwrap_or(0.0);
@@ -1130,7 +1232,33 @@ impl Project {
                     column.width.min(column.depth),
                 ),
             };
-            if position == ColumnPosition::Isolated {
+            if let Some((spec, profile)) = steel_col {
+                let nsd_kn = 1.4 * position.factor() * load;
+                let check = crate::domain::steel_profiles::nbr8800::check_steel_column(
+                    column.id,
+                    &result.label,
+                    &profile,
+                    spec.grade,
+                    height,
+                    spec.buckling_k,
+                    nsd_kn,
+                );
+                if position == ColumnPosition::Isolated {
+                    report
+                        .warnings
+                        .push(format!("{}: nenhuma viga chega ao pilar.", result.label));
+                } else if !check.ok() {
+                    report.warnings.push(format!(
+                        "{} (aço {}): Nsd = {:.1} kN > NcRd = {:.1} kN ou KL/r = {:.0} (NBR 8800).",
+                        result.label,
+                        check.profile_name,
+                        check.nsd_kn,
+                        check.ncrd_kn,
+                        check.slenderness
+                    ));
+                }
+                report.steel_columns.push(check);
+            } else if position == ColumnPosition::Isolated {
                 report
                     .warnings
                     .push(format!("{}: nenhuma viga chega ao pilar.", result.label));
@@ -1722,6 +1850,7 @@ impl Project {
                 ));
             }
         }
+        report.framing = self.framing_report();
         report
     }
 }

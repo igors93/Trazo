@@ -1718,6 +1718,98 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
                 pages.paragraph(&format!("• {warning}"), 2.7, "#8a5a00");
             }
         }
+        if !report.steel_beams.is_empty() || !report.steel_columns.is_empty() {
+            pages.subheading("Perfis metálicos estruturais (ABNT NBR 8800)");
+            let mut rows = Vec::new();
+            for sb in &report.steel_beams {
+                let name = format!("Viga {}", sb.label);
+                rows.push((
+                    light_of.get(&name).copied(),
+                    vec![
+                        name,
+                        sb.profile_name.clone(),
+                        format!("{}/{}", decimal(sb.msd_knm, 1), decimal(sb.mrd_knm, 1)),
+                        format!("{}/{}", decimal(sb.vsd_kn, 1), decimal(sb.vrd_kn, 1)),
+                        format!(
+                            "{}/{} mm",
+                            decimal(sb.deflection_mm, 1),
+                            decimal(sb.deflection_limit_mm, 1)
+                        ),
+                        format!("{:.0}%", sb.max_utilization() * 100.0),
+                    ],
+                ));
+            }
+            for sc in &report.steel_columns {
+                let name = format!("Pilar {}", sc.label);
+                rows.push((
+                    light_of.get(&name).copied(),
+                    vec![
+                        name,
+                        sc.profile_name.clone(),
+                        format!(
+                            "Nsd {} / NcRd {}",
+                            decimal(sc.nsd_kn, 1),
+                            decimal(sc.ncrd_kn, 1)
+                        ),
+                        "—".to_owned(),
+                        format!("KL/r = {}", decimal(sc.slenderness, 0)),
+                        format!("{:.0}%", sc.axial_ratio * 100.0),
+                    ],
+                ));
+            }
+            pages.table(
+                &[
+                    "Elemento",
+                    "Perfil",
+                    "Solicitação/Resist.",
+                    "Cortante (kN)",
+                    "Flecha / KL·r",
+                    "Uso máx.",
+                ],
+                &[1.6, 1.8, 2.0, 1.4, 1.4, 1.0],
+                &rows,
+            );
+        }
+        if !report.framing.cut_rows.is_empty() {
+            pages.subheading("Framing estrutural (Wood Frame / Light Steel Frame)");
+            let rows: Vec<_> = report
+                .framing
+                .cut_rows
+                .iter()
+                .map(|r| {
+                    (
+                        None,
+                        vec![
+                            r.role.label_pt().to_owned(),
+                            r.system.label().to_owned(),
+                            r.section_label.clone(),
+                            format!("{} m", decimal(r.length_m, 2)),
+                            r.count.to_string(),
+                            format!("{} m", decimal(r.total_length_m, 2)),
+                        ],
+                    )
+                })
+                .collect();
+            pages.table(
+                &["Peça", "Sistema", "Seção", "Compr.", "Qtd.", "Total"],
+                &[1.7, 2.0, 1.7, 1.2, 0.9, 1.3],
+                &rows,
+            );
+            let cp = &report.framing.cut_plan;
+            pages.paragraph(
+                &format!(
+                    "Plano de corte 1D: {} peça(s) em {} barra(s) comerciais (líquido {} m, bruto {} m, sobras aproveitáveis {} m, perda {} %).",
+                    cp.total_pieces,
+                    cp.bars.len(),
+                    decimal(cp.total_net_length_m, 2),
+                    decimal(cp.total_stock_length_m, 2),
+                    decimal(cp.reusable_offcut_m, 2),
+                    decimal(cp.waste_percent, 1)
+                ),
+                3.0,
+                INK,
+            );
+        }
     }
 
     // 4. Electrical.

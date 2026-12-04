@@ -713,6 +713,10 @@ pub struct Wall {
         skip_serializing_if = "super::wall_shapes::WallShape::is_plain"
     )]
     pub shape: super::wall_shapes::WallShape,
+
+    /// Optional Wood Frame / Light Steel Frame specification (procedural studs, plates & cut list).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub framing: Option<super::framing::FramingSpec>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -799,6 +803,33 @@ impl Wall {
 
     pub fn length(&self) -> f64 {
         self.start.distance(self.end)
+    }
+
+    /// True when the wall uses Wood Frame / LSF or Drywall instead of masonry blocks.
+    pub fn is_framed_or_drywall(&self) -> bool {
+        if self.framing.is_some() {
+            return true;
+        }
+        self.assembly.as_ref().is_some_and(|asm| {
+            let low = asm.name.to_lowercase();
+            low.contains("drywall") || low.contains("frame") || low.contains("lsf")
+        })
+    }
+
+    /// Characteristic areal dead weight (kN/m² of wall elevation face).
+    pub fn areal_weight_kn_m2(&self, masonry_kn_m3: f64) -> f64 {
+        if let Some(spec) = &self.framing {
+            return spec.system.wall_areal_weight_kn_m2();
+        }
+        if self.is_framed_or_drywall() {
+            return 0.30;
+        }
+        self.thickness() * masonry_kn_m3
+    }
+
+    /// Characteristic line dead load along the wall at plan point `pt` (kN/m).
+    pub fn line_load_kn_m_at(&self, storey_height_m: f64, masonry_kn_m3: f64, pt: Point) -> f64 {
+        self.areal_weight_kn_m2(masonry_kn_m3) * self.height_at(storey_height_m, pt)
     }
 }
 
@@ -1417,6 +1448,17 @@ impl Project {
         self.fixtures.retain(|fixture| fixture.id != id);
         self.conduits
             .retain(|conduit| conduit.from != id && conduit.to != id);
+        self.structure.steel_members.remove(&id);
+        let dropped_beams: Vec<u64> = self
+            .structure
+            .beams
+            .iter()
+            .filter(|beam| beam.from == id || beam.to == id)
+            .map(|beam| beam.id)
+            .collect();
+        for bid in dropped_beams {
+            self.structure.steel_members.remove(&bid);
+        }
         self.structure
             .beams
             .retain(|beam| beam.from != id && beam.to != id);
@@ -1726,6 +1768,7 @@ impl Project {
             height_m: None,
             height_end_m: None,
             shape: Default::default(),
+            framing: None,
         });
 
         Some(id)
@@ -1908,6 +1951,7 @@ impl Project {
         let built_with = self.walls[wall_idx].masonry.clone();
         let assembly = self.walls[wall_idx].assembly.clone();
         let layer_id = self.walls[wall_idx].layer_id;
+        let framing = self.walls[wall_idx].framing.clone();
 
         self.walls.push(Wall {
             id: new_id,
@@ -1919,6 +1963,7 @@ impl Project {
             height_m: second.0,
             height_end_m: second.1,
             shape: Default::default(),
+            framing,
         });
 
         for room in &mut self.rooms {
@@ -3621,6 +3666,7 @@ mod tests {
             height_m: None,
             height_end_m: None,
             shape: Default::default(),
+            framing: None,
         });
         let w2 = project.id();
         project.walls.push(Wall {
@@ -3633,6 +3679,7 @@ mod tests {
             height_m: None,
             height_end_m: None,
             shape: Default::default(),
+            framing: None,
         });
 
         // Opening on w2 at t = 0.20 (physically at x = 8.0m)

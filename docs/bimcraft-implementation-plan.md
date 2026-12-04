@@ -2,7 +2,7 @@
 
 This is a historical planning record built from a comparison with BIMCraft v0.12.0 in November 2026. It groups work by dependency and preserves the original T-01–T-56 identifiers. A checked item means it was marked complete in that plan; it is not a fresh verification of the current release. The [roadmap](../ROADMAP.md), [changelog](../CHANGELOG.md), user guide, and code are the sources for current behaviour.
 
-The comparison identified four areas for investment: a more robust model and runtime, data-driven local rules, deeper 3D and engineering workflows, and wider interoperability. Trazo's preliminary engineering checks, declared assumptions, refusals outside method limits, and professional review boundary remain the constraints on every proposed addition. The [project mission](mission.md) explains that priority.
+The comparison identified four areas for investment: a more robust model and runtime, data-driven rules, deeper 3D and engineering workflows, and wider interoperability. Trazo's preliminary engineering checks, declared assumptions, refusals outside method limits, and professional review boundary remain the constraints on every proposed addition. The [project principles](mission.md) explain that priority.
 
 ## Phase 1 — Model, runtime, and scale
 
@@ -79,7 +79,7 @@ Rendering is a view of the project model. It must not become an independent stor
 | Item | Recorded status | Scope |
 | --- | --- | --- |
 | T-36 | Complete | Shared run geometry for conduits, pipes, sloping beams, cable trays, and family connectors. |
-| T-37 | Planned | Steel profiles, timber and light-gauge framing, and cut lists. |
+| T-37 | Complete | Steel profiles, timber and light-gauge framing, and cut lists. |
 | T-38 | Planned | 3D reinforcement, steel cutting, accurate concrete/formwork deductions, and detailing sheets. |
 | T-39 | Planned | Connected 3D plumbing and fire systems with hydraulic and drainage calculations. |
 | T-40 | Planned | Deeper NBR 5410 workflows, 3D cable trays, and editable distribution boards. |

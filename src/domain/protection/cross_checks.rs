@@ -49,7 +49,7 @@ pub fn simple_weight_kn(project: &Project) -> Option<f64> {
                 .map(|o| o.width() * o.height().unwrap_or(storey).min(storey))
                 .sum();
             let area = (wall.length() * wall.mean_height(storey) - openings).max(0.0);
-            area * wall.thickness() * settings.masonry_kn_m3
+            area * wall.areal_weight_kn_m2(settings.masonry_kn_m3)
         })
         .sum();
     let slabs: f64 = project

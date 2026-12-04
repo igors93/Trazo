@@ -275,6 +275,35 @@ pub(super) fn roof_tab(
                     decimal(roof.max.y - roof.min.y, 2)
                 ));
                 ui.end_row();
+                ui.label("Framing caibros");
+                let fr_label = edited
+                    .framing
+                    .as_ref()
+                    .map(|f| f.name.as_str())
+                    .unwrap_or("Telhado tradicional");
+                egui::ComboBox::from_id_salt(("roof_framing_combo", roof.id))
+                    .selected_text(fr_label)
+                    .width(210.0)
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(edited.framing.is_none(), "Telhado tradicional")
+                            .clicked()
+                        {
+                            edited.framing = None;
+                            changed = true;
+                        }
+                        for preset in crate::domain::framing::FramingSpec::presets() {
+                            let selected = edited
+                                .framing
+                                .as_ref()
+                                .is_some_and(|f| f.name == preset.name);
+                            if ui.selectable_label(selected, &preset.name).clicked() {
+                                edited.framing = Some(preset);
+                                changed = true;
+                            }
+                        }
+                    });
+                ui.end_row();
             });
         if changed {
             action = Some(RoofAction::Update(roof.id, edited));

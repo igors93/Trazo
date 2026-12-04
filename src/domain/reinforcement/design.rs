@@ -170,6 +170,9 @@ pub fn build_reinforcement_report(
 
     for line in &structure.beams {
         for (index, span) in line.spans.iter().enumerate() {
+            if project.structure.steel_members.contains_key(&span.beam) {
+                continue;
+            }
             let frame_envelope = frame_beams.get(&span.beam).copied();
             if framed_beam_ids.contains(&span.beam) && frame_envelope.is_none() {
                 out.warnings.push(format!(
@@ -403,6 +406,9 @@ pub fn build_reinforcement_report(
     }
 
     for column in &structure.columns {
+        if project.structure.steel_members.contains_key(&column.id) {
+            continue;
+        }
         let ac_cm2 = column.area_cm2;
         let fcd_kn_cm2 = fck / 1.4 / 10.0;
         let fyd_kn_cm2 = STEEL_FYK_MPA / 1.15 / 10.0;
@@ -496,6 +502,9 @@ pub fn build_reinforcement_report(
     }
 
     for slab in &structure.slabs {
+        if project.structure.slab_framing.contains_key(&slab.id) {
+            continue;
+        }
         if slab.lx_m > limits::MAX_SLAB_SPAN_M + 1e-9 || !slab.supported {
             out.warnings.push(format!(
                 "{} ({}): armadura não emitida porque a laje está fora dos limites ou sem apoio.",

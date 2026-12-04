@@ -44,6 +44,8 @@ struct StoreySlice<'a> {
     conduits: &'a [Conduit],
     runs: &'a [Run],
     family_instances: &'a [FamilyInstance],
+    steel_members:
+        &'a std::collections::BTreeMap<u64, crate::domain::steel_profiles::SteelMemberSpec>,
 }
 
 fn collect_storeys(project: &Project) -> Vec<StoreySlice<'_>> {
@@ -63,6 +65,7 @@ fn collect_storeys(project: &Project) -> Vec<StoreySlice<'_>> {
             conduits: &project.conduits,
             runs: &project.runs,
             family_instances: &project.family_instances,
+            steel_members: &project.structure.steel_members,
         }];
     }
     let active_id = project.floors.active_floor_id;
@@ -127,6 +130,11 @@ fn collect_storeys(project: &Project) -> Vec<StoreySlice<'_>> {
                     &project.family_instances
                 } else {
                     &lvl.data.family_instances
+                },
+                steel_members: if active {
+                    &project.structure.steel_members
+                } else {
+                    &lvl.data.steel_members
                 },
             }
         })
@@ -446,17 +454,26 @@ pub(super) fn sync_scene(
                 };
                 let key = FragmentKey::Beam(st.index, beam.id);
                 seen_keys.insert(key);
+                let steel_profile = st.steel_members.get(&beam.id).and_then(|s| s.resolve());
                 let color = if filter == DisciplineFilter3D::Structure {
                     beam_lights
                         .get(&beam.id)
                         .copied()
                         .map(light_rgba)
-                        .unwrap_or([0.22, 0.56, 0.52, 1.0])
+                        .unwrap_or_else(|| {
+                            if steel_profile.is_some() {
+                                [0.24, 0.34, 0.46, 1.0]
+                            } else {
+                                [0.22, 0.56, 0.52, 1.0]
+                            }
+                        })
+                } else if steel_profile.is_some() {
+                    [0.24, 0.31, 0.40, 1.0]
                 } else {
                     [0.58, 0.62, 0.68, 1.0]
                 };
                 let top_z = base_z + st.ceiling_h;
-                let fp = hash_beam(beam, a, b, top_z, color);
+                let fp = hash_beam(beam, a, b, top_z, color, steel_profile.as_ref());
                 if scene
                     .fragments
                     .get(&key)
@@ -464,7 +481,16 @@ pub(super) fn sync_scene(
                 {
                     reused += 1;
                 } else {
-                    let frag = build_beam_fragment(key, fp, beam, a, b, top_z, color);
+                    let frag = build_beam_fragment(
+                        key,
+                        fp,
+                        beam,
+                        a,
+                        b,
+                        top_z,
+                        color,
+                        steel_profile.as_ref(),
+                    );
                     scene.fragments.insert(key, frag);
                     rebuilt += 1;
                 }
@@ -549,23 +575,86 @@ pub(super) fn sync_scene(
                 )
             };
 
-            let yaw = -(fix.quarter_turns as f32) * std::f32::consts::FRAC_PI_2;
-            let center = Vec3::from_plan(fix.center, z_off);
-            let size = Vec3::new(
-                fix.width.max(0.08) as f32,
-                fix.depth.max(0.08) as f32,
-                h as f32,
-            );
-            push_box_instance(
-                scene,
-                Some(Element::Fixture(fix.id)),
-                disc,
-                center,
-                size,
-                yaw,
-                color,
-                0,
-            );
+            let yaw = if is_col {
+                -(fix.angle_rad as f32) - (fix.quarter_turns as f32) * std::f32::consts::FRAC_PI_2
+            } else {
+                -(fix.quarter_turns as f32) * std::f32::consts::FRAC_PI_2
+            };
+            let steel_col = if is_col {
+                st.steel_members.get(&fix.id).and_then(|s| s.resolve())
+            } else {
+                None
+            };
+            if let Some(ref profile) = steel_col {
+                let steel_color = if filter == DisciplineFilter3D::Structure {
+                    column_lights
+                        .get(&fix.id)
+                        .copied()
+                        .map(light_rgba)
+                        .unwrap_or([0.24, 0.34, 0.46, 1.0])
+                } else {
+                    [0.24, 0.31, 0.40, 1.0]
+                };
+                let rot = f64::from(-yaw);
+                let (sr, cr) = rot.sin_cos();
+                let mut pushed_piece = false;
+                for piece in profile.pieces_m() {
+                    if let crate::domain::steel_profiles::Piece::Rect(lo, hi) = piece {
+                        let lx = (lo.x + hi.x) * 0.5;
+                        let ly = (lo.y + hi.y) * 0.5;
+                        let wx = fix.center.x + lx * cr - ly * sr;
+                        let wy = fix.center.y - (lx * sr + ly * cr);
+                        push_box_instance(
+                            scene,
+                            Some(Element::Fixture(fix.id)),
+                            disc,
+                            Vec3::new(wx as f32, wy as f32, z_off as f32),
+                            Vec3::new(
+                                (hi.x - lo.x).max(0.004) as f32,
+                                (hi.y - lo.y).max(0.004) as f32,
+                                h as f32,
+                            ),
+                            yaw,
+                            steel_color,
+                            0,
+                        );
+                        pushed_piece = true;
+                    }
+                }
+                if !pushed_piece {
+                    push_box_instance(
+                        scene,
+                        Some(Element::Fixture(fix.id)),
+                        disc,
+                        Vec3::from_plan(fix.center, z_off),
+                        Vec3::new(
+                            profile.width_m().max(0.04) as f32,
+                            profile.depth_m().max(0.04) as f32,
+                            h as f32,
+                        ),
+                        yaw,
+                        steel_color,
+                        0,
+                    );
+                }
+            } else {
+                let center = Vec3::from_plan(fix.center, z_off);
+                let size = Vec3::new(
+                    fix.width.max(0.08) as f32,
+                    fix.depth.max(0.08) as f32,
+                    h as f32,
+                );
+                push_box_instance(
+                    scene,
+                    Some(Element::Fixture(fix.id)),
+                    disc,
+                    center,
+                    size,
+                    yaw,
+                    color,
+                    0,
+                );
+            }
 
             // Structural footing pad beneath ground-floor columns in Structure mode.
             if is_col && st.index == 0 && show_struct {
@@ -676,6 +765,24 @@ pub(super) fn sync_scene(
 
     // 3. Project-wide free-form straight-skeleton roofs (`project.skeleton_roofs`).
     if show_arch || show_struct {
+        let framing_rep = project.framing_report();
+        if !framing_rep.members.is_empty() {
+            let active_elev = project.active_floor().map_or(0.0, |f| f.elevation_m);
+            let fkey = FragmentKey::Framing;
+            seen_keys.insert(fkey);
+            let f_fp = hash_framing(&framing_rep.members, active_elev);
+            if scene
+                .fragments
+                .get(&fkey)
+                .is_some_and(|f| f.fingerprint == f_fp)
+            {
+                reused += 1;
+            } else {
+                let frag = build_framing_fragment(fkey, f_fp, &framing_rep.members, active_elev);
+                scene.fragments.insert(fkey, frag);
+                rebuilt += 1;
+            }
+        }
         for sroof in &project.skeleton_roofs {
             let key = FragmentKey::SkeletonRoof(sroof.id);
             seen_keys.insert(key);
@@ -1393,25 +1500,130 @@ fn build_beam_fragment(
     b_pt: Point,
     top_z: f64,
     color: [f32; 4],
+    steel_profile: Option<&crate::domain::steel_profiles::SectionProfile>,
 ) -> SceneFragment {
     let mut mb = MeshBuilder::new(420_000 + (beam.id as u32) * 16);
     if let Some(dir) = b_pt.minus(a).normalized() {
-        let n = Point::new(-dir.y, dir.x).scaled(beam.width_m.max(0.12) * 0.5);
-        let z0 = (top_z - beam.height_m.max(0.20)) as f32;
-        let z1 = top_z as f32;
-        mb.box_segment(
-            Vec3::from_plan(a.translated(n), 0.0),
-            Vec3::from_plan(b_pt.translated(n), 0.0),
-            Vec3::from_plan(b_pt.minus(n), 0.0),
-            Vec3::from_plan(a.minus(n), 0.0),
-            z0,
-            z1,
-            z0,
-            z1,
-            color,
-            5,
-            false,
-        );
+        let perp = Point::new(-dir.y, dir.x);
+        if let Some(profile) = steel_profile {
+            let z_center = top_z - profile.depth_m() * 0.5;
+            let mut pushed = false;
+            for piece in profile.pieces_m() {
+                if let crate::domain::steel_profiles::Piece::Rect(lo, hi) = piece {
+                    let a0 = a.translated(perp.scaled(lo.x));
+                    let b0 = b_pt.translated(perp.scaled(lo.x));
+                    let b1 = b_pt.translated(perp.scaled(hi.x));
+                    let a1 = a.translated(perp.scaled(hi.x));
+                    let z0 = (z_center + lo.y) as f32;
+                    let z1 = (z_center + hi.y) as f32;
+                    mb.box_segment(
+                        Vec3::from_plan(a0, 0.0),
+                        Vec3::from_plan(b0, 0.0),
+                        Vec3::from_plan(b1, 0.0),
+                        Vec3::from_plan(a1, 0.0),
+                        z0,
+                        z1,
+                        z0,
+                        z1,
+                        color,
+                        5,
+                        false,
+                    );
+                    pushed = true;
+                }
+            }
+            if !pushed {
+                let n = perp.scaled(profile.width_m().max(0.04) * 0.5);
+                let z0 = (top_z - profile.depth_m().max(0.05)) as f32;
+                let z1 = top_z as f32;
+                mb.box_segment(
+                    Vec3::from_plan(a.translated(n), 0.0),
+                    Vec3::from_plan(b_pt.translated(n), 0.0),
+                    Vec3::from_plan(b_pt.minus(n), 0.0),
+                    Vec3::from_plan(a.minus(n), 0.0),
+                    z0,
+                    z1,
+                    z0,
+                    z1,
+                    color,
+                    5,
+                    false,
+                );
+            }
+        } else {
+            let n = perp.scaled(beam.width_m.max(0.12) * 0.5);
+            let z0 = (top_z - beam.height_m.max(0.20)) as f32;
+            let z1 = top_z as f32;
+            mb.box_segment(
+                Vec3::from_plan(a.translated(n), 0.0),
+                Vec3::from_plan(b_pt.translated(n), 0.0),
+                Vec3::from_plan(b_pt.minus(n), 0.0),
+                Vec3::from_plan(a.minus(n), 0.0),
+                z0,
+                z1,
+                z0,
+                z1,
+                color,
+                5,
+                false,
+            );
+        }
+    }
+    mb.finish(key, fingerprint, None, DisciplineFilter3D::Structure)
+}
+
+fn hash_framing(members: &[crate::domain::framing::FramingMember], base_z: f64) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    base_z.to_bits().hash(&mut h);
+    members.len().hash(&mut h);
+    for m in members {
+        m.length_m.to_bits().hash(&mut h);
+        m.s_m[0].to_bits().hash(&mut h);
+        m.s_m[1].to_bits().hash(&mut h);
+        m.across_m[0].to_bits().hash(&mut h);
+        m.bottom_z[0].to_bits().hash(&mut h);
+        m.top_z[1].to_bits().hash(&mut h);
+    }
+    h.finish()
+}
+
+fn build_framing_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    members: &[crate::domain::framing::FramingMember],
+    base_z: f64,
+) -> SceneFragment {
+    let mut mb = MeshBuilder::new(560_000);
+    for m in members {
+        let q = m.plan_quad();
+        let color = match m.system {
+            crate::domain::framing::FramingSystem::WoodFrame => [0.76, 0.58, 0.34, 1.0],
+            crate::domain::framing::FramingSystem::LightSteelFrame => [0.64, 0.72, 0.78, 1.0],
+        };
+        let zb0 = base_z + m.bottom_z[0];
+        let zb1 = base_z + m.bottom_z[1];
+        let zt0 = base_z + m.top_z[0];
+        let zt1 = base_z + m.top_z[1];
+        let p = [
+            Vec3::from_plan(q[0], zb0),
+            Vec3::from_plan(q[1], zb1),
+            Vec3::from_plan(q[2], zb1),
+            Vec3::from_plan(q[3], zb0),
+        ];
+        let pt = [
+            Vec3::from_plan(q[0], zt0),
+            Vec3::from_plan(q[1], zt1),
+            Vec3::from_plan(q[2], zt1),
+            Vec3::from_plan(q[3], zt0),
+        ];
+        // Bottom & top faces (note plan-flip keeps outward winding).
+        mb.quad(p[0], p[3], p[2], p[1], color, 0, false);
+        mb.quad(pt[0], pt[1], pt[2], pt[3], color, 0, false);
+        // 4 vertical / plumb side faces.
+        mb.quad(p[0], p[1], pt[1], pt[0], color, 0, false);
+        mb.quad(p[1], p[2], pt[2], pt[1], color, 0, false);
+        mb.quad(p[2], p[3], pt[3], pt[2], color, 0, false);
+        mb.quad(p[3], p[0], pt[0], pt[3], color, 0, false);
     }
     mb.finish(key, fingerprint, None, DisciplineFilter3D::Structure)
 }
@@ -1714,7 +1926,14 @@ fn hash_skeleton_roof(sroof: &SkeletonRoof) -> u64 {
     h.finish()
 }
 
-fn hash_beam(beam: &Beam, a: Point, b: Point, top_z: f64, color: [f32; 4]) -> u64 {
+fn hash_beam(
+    beam: &Beam,
+    a: Point,
+    b: Point,
+    top_z: f64,
+    color: [f32; 4],
+    steel_profile: Option<&crate::domain::steel_profiles::SectionProfile>,
+) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     beam.id.hash(&mut h);
     a.x.to_bits().hash(&mut h);
@@ -1726,6 +1945,9 @@ fn hash_beam(beam: &Beam, a: Point, b: Point, top_z: f64, color: [f32; 4]) -> u6
     top_z.to_bits().hash(&mut h);
     for c in color {
         c.to_bits().hash(&mut h);
+    }
+    if let Some(p) = steel_profile {
+        p.name.hash(&mut h);
     }
     h.finish()
 }

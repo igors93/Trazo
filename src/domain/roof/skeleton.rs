@@ -701,6 +701,9 @@ pub struct SkeletonRoof {
     /// Downpipes (*condutores*) drawn on the roof plan.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub downpipes: Vec<Point>,
+    /// Optional Wood Frame / Light Steel Frame rafter & ridge framing specification.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub framing: Option<crate::domain::framing::FramingSpec>,
 }
 
 /// One face (*água*) of a solved roof.
@@ -789,6 +792,7 @@ impl SkeletonRoof {
             timber: TimberClass::default(),
             extrusion: None,
             downpipes: Vec::new(),
+            framing: None,
         }
     }
 

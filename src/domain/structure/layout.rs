@@ -360,7 +360,12 @@ impl Project {
     pub fn delete_beam(&mut self, id: u64) -> bool {
         let before = self.structure.beams.len();
         self.structure.beams.retain(|beam| beam.id != id);
-        self.structure.beams.len() < before
+        if self.structure.beams.len() < before {
+            self.structure.steel_members.remove(&id);
+            true
+        } else {
+            false
+        }
     }
 
     pub fn update_beam(
@@ -457,9 +462,107 @@ impl Project {
     }
 
     pub fn remove_slab(&mut self, room_id: u64) -> bool {
+        let removed_ids: Vec<u64> = self
+            .structure
+            .slabs
+            .iter()
+            .filter(|s| s.room_id == room_id)
+            .map(|s| s.id)
+            .collect();
         let before = self.structure.slabs.len();
         self.structure.slabs.retain(|slab| slab.room_id != room_id);
+        for sid in removed_ids {
+            self.structure.slab_framing.remove(&sid);
+        }
         self.structure.slabs.len() < before
+    }
+
+    /// Assigns (or clears) a catalogued steel section specification on a structural beam or column.
+    pub fn set_steel_member(
+        &mut self,
+        element_id: u64,
+        spec: Option<crate::domain::steel_profiles::SteelMemberSpec>,
+    ) -> Result<(), String> {
+        let is_beam = self.structure.beams.iter().any(|b| b.id == element_id);
+        let is_col = self
+            .fixtures
+            .iter()
+            .any(|f| f.id == element_id && f.kind == crate::domain::fixtures::FixtureKind::Column);
+        if !is_beam && !is_col {
+            return Err("Elemento estrutural (viga ou pilar) não encontrado.".to_owned());
+        }
+        match spec {
+            None => {
+                self.structure.steel_members.remove(&element_id);
+                Ok(())
+            }
+            Some(mut s) => {
+                let profile = crate::domain::steel_profiles::catalog::lookup(&s.profile_name)
+                    .ok_or_else(|| {
+                        format!(
+                            "Perfil metálico '{}' não encontrado no catálogo.",
+                            s.profile_name
+                        )
+                    })?;
+                profile.validate()?;
+                s.profile_name = profile.name.clone();
+                if let Some(beam) = self.structure.beams.iter_mut().find(|b| b.id == element_id) {
+                    beam.width_m = profile.width_m().max(0.03);
+                    beam.height_m = profile.depth_m().max(0.05);
+                }
+                if let Some(col) = self.fixtures.iter_mut().find(|f| f.id == element_id) {
+                    col.width = profile.width_m().max(0.04);
+                    col.depth = profile.depth_m().max(0.04);
+                }
+                self.structure.steel_members.insert(element_id, s);
+                Ok(())
+            }
+        }
+    }
+
+    /// Assigns (or clears) Wood Frame / LSF framing on a wall.
+    pub fn set_wall_framing(
+        &mut self,
+        wall_id: u64,
+        spec: Option<crate::domain::framing::FramingSpec>,
+    ) -> Result<(), String> {
+        if let Some(ref s) = spec {
+            s.validate()?;
+        }
+        let wall = self
+            .walls
+            .iter_mut()
+            .find(|w| w.id == wall_id)
+            .ok_or_else(|| "Parede não encontrada.".to_owned())?;
+        wall.framing = spec;
+        Ok(())
+    }
+
+    /// Assigns (or clears) Wood Frame / LSF joist framing on a room's slab.
+    pub fn set_slab_framing(
+        &mut self,
+        room_id: u64,
+        spec: Option<crate::domain::framing::FramingSpec>,
+    ) -> Result<(), String> {
+        if let Some(ref s) = spec {
+            s.validate()?;
+        }
+        let slab_id = self
+            .structure
+            .slabs
+            .iter()
+            .find(|s| s.room_id == room_id)
+            .map(|s| s.id)
+            .ok_or_else(|| "Laje não encontrada neste cômodo.".to_owned())?;
+        match spec {
+            Some(s) => {
+                self.structure.slab_framing.insert(slab_id, s);
+            }
+            None => {
+                self.structure.slab_framing.remove(&slab_id);
+            }
+        }
+        Ok(())
     }
 
     /// The smaller and larger span of the slab over `room` (its outline's

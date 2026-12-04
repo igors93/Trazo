@@ -55,6 +55,10 @@ pub struct FloorPlanData {
     pub room_separators: Vec<super::room_separators::RoomSeparator>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub family_instances: Vec<super::families::project::FamilyInstance>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub steel_members: std::collections::BTreeMap<u64, super::steel_profiles::SteelMemberSpec>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub slab_framing: std::collections::BTreeMap<u64, super::framing::FramingSpec>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -173,6 +177,8 @@ impl Project {
             slabs: std::mem::take(&mut self.structure.slabs),
             room_separators: std::mem::take(&mut self.room_separators),
             family_instances: std::mem::take(&mut self.family_instances),
+            steel_members: std::mem::take(&mut self.structure.steel_members),
+            slab_framing: std::mem::take(&mut self.structure.slab_framing),
         }
     }
 
@@ -195,6 +201,8 @@ impl Project {
         self.structure.slabs = data.slabs;
         self.room_separators = data.room_separators;
         self.family_instances = data.family_instances;
+        self.structure.steel_members = data.steel_members;
+        self.structure.slab_framing = data.slab_framing;
     }
 
     pub fn active_floor(&self) -> Option<&FloorLevel> {

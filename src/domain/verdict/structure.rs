@@ -89,8 +89,12 @@ fn limited_structure_verdicts(project: &Project, report: &StructureReport) -> Ve
     }
     let elements = crate::domain::limits::element_violations(report);
     let reinforcement = crate::domain::reinforcement::build_reinforcement_report(project, report);
-    let mut verdicts =
-        sized_structure_verdicts(report, &reinforcement, project.footing_base_depth_m());
+    let mut verdicts = sized_structure_verdicts(
+        project,
+        report,
+        &reinforcement,
+        project.footing_base_depth_m(),
+    );
     for verdict in &mut verdicts {
         let refused: Vec<Check> = elements
             .iter()
@@ -106,6 +110,7 @@ fn limited_structure_verdicts(project: &Project, report: &StructureReport) -> Ve
 
 /// The structural checks of every element, before the limits.
 fn sized_structure_verdicts(
+    project: &Project,
     report: &StructureReport,
     reinforcement: &crate::domain::reinforcement::ReinforcementReport,
     footing_base_depth_m: f64,
@@ -308,6 +313,37 @@ fn sized_structure_verdicts(
         }
     }
     for slab in &report.slabs {
+        if let Some(fspec) = project.structure.slab_framing.get(&slab.id) {
+            let checks = vec![Check::new(
+                "Entrepiso em framing",
+                if slab.supported { 0.5 } else { 2.0 },
+                if slab.supported {
+                    format!(
+                        "{}: laje executada em {} ({} @ {:.0} cm).",
+                        fspec.name,
+                        fspec.system.label(),
+                        fspec
+                            .steel_profile
+                            .as_deref()
+                            .unwrap_or("vigota estrutural"),
+                        fspec.spacing_m * 100.0
+                    )
+                } else {
+                    "Falta apoio perimetral para as vigotas do entrepiso.".to_owned()
+                },
+                format!(
+                    "Vão menor lx = {} m, sistema {}, plano de corte gerado procedimentalmente.",
+                    decimal(slab.lx_m, 2),
+                    fspec.system.label()
+                ),
+            )];
+            verdicts.push(Verdict {
+                discipline: Discipline::Structure,
+                element: format!("Laje {} ({})", slab.label, slab.room),
+                checks,
+            });
+            continue;
+        }
         let mut checks = Vec::new();
         if slab.supported {
             checks.push(Check::new(
@@ -399,6 +435,97 @@ fn sized_structure_verdicts(
             } else {
                 format!("Viga {}", line.label)
             };
+            if let Some(sb) = report.steel_beams.iter().find(|b| b.beam_id == span.beam) {
+                let mut checks = vec![
+                    Check::new(
+                        "Flexão (NBR 8800)",
+                        sb.flexure_ratio,
+                        if sb.flexure_ratio <= 1.0 + 1e-9 {
+                            format!(
+                                "{} ({}) atende à flexão (Msd = {} ≤ MRd = {} kN·m).",
+                                sb.profile_name,
+                                sb.grade_label,
+                                decimal(sb.msd_knm, 1),
+                                decimal(sb.mrd_knm, 1)
+                            )
+                        } else {
+                            format!(
+                                "{} excede MRd ({} > {} kN·m): escolha um perfil mais alto.",
+                                sb.profile_name,
+                                decimal(sb.msd_knm, 1),
+                                decimal(sb.mrd_knm, 1)
+                            )
+                        },
+                        format!(
+                            "NBR 8800 (γa1 = 1,10, seção {}): Msd = {} kN·m, MRd = {} kN·m ({}).",
+                            if sb.compact {
+                                "compacta"
+                            } else {
+                                "semi-compacta"
+                            },
+                            decimal(sb.msd_knm, 1),
+                            decimal(sb.mrd_knm, 1),
+                            sb.profile_name
+                        ),
+                    ),
+                    Check::new(
+                        "Cortante (NBR 8800)",
+                        sb.shear_ratio,
+                        if sb.shear_ratio <= 1.0 + 1e-9 {
+                            format!(
+                                "Cortante Vsd = {} ≤ VRd = {} kN.",
+                                decimal(sb.vsd_kn, 1),
+                                decimal(sb.vrd_kn, 1)
+                            )
+                        } else {
+                            "Cortante acima de VRd da alma: escolha perfil com alma mais espessa."
+                                .to_owned()
+                        },
+                        format!(
+                            "VRd = 0,60·Aw·fy/γa1 = {} kN (NBR 8800 §5.4.3).",
+                            decimal(sb.vrd_kn, 1)
+                        ),
+                    ),
+                    Check::new(
+                        "Flecha ELS (L/350)",
+                        sb.deflection_ratio,
+                        if sb.deflection_ratio <= 1.0 + 1e-9 {
+                            format!(
+                                "Flecha {} mm ≤ L/350 = {} mm.",
+                                decimal(sb.deflection_mm, 1),
+                                decimal(sb.deflection_limit_mm, 1)
+                            )
+                        } else {
+                            "Flecha excessiva na viga metálica: escolha perfil com maior Ix."
+                                .to_owned()
+                        },
+                        format!(
+                            "E = 200 GPa ({}), δ = {} mm ≤ L/350 = {} mm (NBR 8800 Anexo C).",
+                            sb.profile_name,
+                            decimal(sb.deflection_mm, 1),
+                            decimal(sb.deflection_limit_mm, 1)
+                        ),
+                    ),
+                ];
+                if sb.ltb_warning {
+                    checks.push(Check::new(
+                        "Flambagem lateral (FLT)",
+                        0.92,
+                        "Mesa comprimida exige travamento lateral por laje/terças ao longo do vão."
+                            .to_owned(),
+                        format!(
+                            "Comprimento destravado acima de Lp para {} — MRd já minorado de forma conservadora.",
+                            sb.profile_name
+                        ),
+                    ));
+                }
+                verdicts.push(Verdict {
+                    discipline: Discipline::Structure,
+                    element: name,
+                    checks,
+                });
+                continue;
+            }
             let stage = if span.cracked {
                 "Estádio II (fissurada)"
             } else {
@@ -777,6 +904,68 @@ fn sized_structure_verdicts(
         });
     }
     for column in &report.columns {
+        if let Some(sc) = report
+            .steel_columns
+            .iter()
+            .find(|c| c.column_id == column.id)
+        {
+            let mut checks = vec![
+                Check::new(
+                    "Compressão / Flambagem (NBR 8800)",
+                    sc.axial_ratio,
+                    if sc.axial_ratio <= 1.0 + 1e-9 {
+                        format!(
+                            "{} ({}) resiste a {} kN (NcRd = {} kN).",
+                            sc.profile_name,
+                            sc.grade_label,
+                            decimal(sc.nsd_kn, 1),
+                            decimal(sc.ncrd_kn, 1)
+                        )
+                    } else {
+                        format!(
+                            "{}: Nsd = {} > NcRd = {} kN — aumente o perfil metálico.",
+                            sc.profile_name,
+                            decimal(sc.nsd_kn, 1),
+                            decimal(sc.ncrd_kn, 1)
+                        )
+                    },
+                    format!(
+                        "NBR 8800 §5.3: χ = {}, λ0 = {}, KL/r = {} (Nsd = {} kN, NcRd = {} kN).",
+                        decimal(sc.chi, 3),
+                        decimal(sc.lambda0, 2),
+                        decimal(sc.slenderness, 0),
+                        decimal(sc.nsd_kn, 1),
+                        decimal(sc.ncrd_kn, 1)
+                    ),
+                ),
+                Check::new(
+                    "Esbeltez (KL/r ≤ 200)",
+                    sc.slenderness_ratio,
+                    if sc.slenderness_ratio <= 1.0 + 1e-9 {
+                        format!("KL/r = {} ≤ 200.", decimal(sc.slenderness, 0))
+                    } else {
+                        "Perfil esbelto demais à compressão (KL/r > 200).".to_owned()
+                    },
+                    format!(
+                        "Esbeltez máxima permitida NBR 8800 §5.3.4 = 200; atual KL/r = {}.",
+                        decimal(sc.slenderness, 0)
+                    ),
+                ),
+            ];
+            if column.position == crate::domain::structure::ColumnPosition::Isolated {
+                checks.push(Check::fail(
+                    "Vigas",
+                    "Nenhuma viga chega a este pilar: ligue-o às vigas ou remova-o.".to_owned(),
+                    "Pilar sem travamento no topo: apenas peso próprio considerado.".to_owned(),
+                ));
+            }
+            verdicts.push(Verdict {
+                discipline: Discipline::Structure,
+                element: format!("Pilar {}", column.label),
+                checks,
+            });
+            continue;
+        }
         let needed = column.area_needed_cm2.max(360.0);
         let side = column.width_m.min(column.depth_m);
         let mut checks = vec![
@@ -857,6 +1046,52 @@ fn sized_structure_verdicts(
         verdicts.push(Verdict {
             discipline: Discipline::Structure,
             element: format!("Pilar {}", column.label),
+            checks,
+        });
+    }
+    if !report.framing.members.is_empty() {
+        let cp = &report.framing.cut_plan;
+        let has_oversize = !cp.oversize_warnings.is_empty();
+        let has_warn = !report.framing.warnings.is_empty();
+        let mut checks = vec![Check::new(
+            "Plano de corte 1D",
+            if has_oversize {
+                2.0
+            } else if has_warn {
+                0.92
+            } else {
+                0.5
+            },
+            if has_oversize {
+                cp.oversize_warnings.join(" ")
+            } else {
+                format!(
+                    "{} peça(s) em {} barra(s) comerciais · aproveitamento {} % (perda {} %).",
+                    cp.total_pieces,
+                    cp.bars.len(),
+                    decimal(100.0 - cp.waste_percent, 1),
+                    decimal(cp.waste_percent, 1)
+                )
+            },
+            format!(
+                "Comprimento líquido {} m · barras comerciais {} m · sobras aproveitáveis {} m.",
+                decimal(cp.total_net_length_m, 2),
+                decimal(cp.total_stock_length_m, 2),
+                decimal(cp.reusable_offcut_m, 2)
+            ),
+        )];
+        if has_warn {
+            checks.push(Check::new(
+                "Alertas de montagem",
+                0.95,
+                report.framing.warnings.join(" "),
+                "Verifique encontro de montantes/caibros ou adicione apoios/barras maiores."
+                    .to_owned(),
+            ));
+        }
+        verdicts.push(Verdict {
+            discipline: Discipline::Structure,
+            element: "Framing (Wood / LSF)".to_owned(),
             checks,
         });
     }

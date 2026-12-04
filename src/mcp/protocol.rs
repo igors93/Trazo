@@ -987,7 +987,7 @@ fn catalogue() -> Vec<Tool> {
             properties: merge(
                 merge(
                     json!({
-                            "acao": { "type": "string", "enum": ["gerar_estrutura", "inserir_pilar", "inserir_sapata", "inserir_bloco_broca", "editar_bloco_broca", "inserir_carga", "editar_carga", "remover_carga", "ligar_pilares", "apoiar_em_viga", "editar_viga", "remover_viga", "definir_laje", "remover_laje", "configurar", "configurar_sobreposicao", "simular_whatif", "definir_balanco", "remover_balanco", "ajustar_sapatas", "gerar_vigas_alavanca", "ligar_viga_alavanca", "remover_viga_alavanca", "gerar_fundacao_paredes", "definir_fundacao_parede", "remover_fundacao_paredes", "definir_sondagem", "remover_sondagem", "definir_solo_provavel", "remover_solo_provavel", "configurar_piscina", "simular_fundacoes", "definir_telhado", "remover_telhado", "ajustar_paredes_telhado", "inserir_mourao", "configurar_vento", "riscos_terreno", "etapas", "vista"], "description": "O que fazer." },
+                            "acao": { "type": "string", "enum": ["gerar_estrutura", "inserir_pilar", "inserir_sapata", "inserir_bloco_broca", "editar_bloco_broca", "inserir_carga", "editar_carga", "remover_carga", "ligar_pilares", "apoiar_em_viga", "editar_viga", "remover_viga", "definir_laje", "remover_laje", "configurar", "configurar_sobreposicao", "simular_whatif", "definir_balanco", "remover_balanco", "listar_perfis_aco", "definir_perfil_aco", "definir_framing", "plano_corte_framing", "ajustar_sapatas", "gerar_vigas_alavanca", "ligar_viga_alavanca", "remover_viga_alavanca", "gerar_fundacao_paredes", "definir_fundacao_parede", "remover_fundacao_paredes", "definir_sondagem", "remover_sondagem", "definir_solo_provavel", "remover_solo_provavel", "configurar_piscina", "simular_fundacoes", "definir_telhado", "remover_telhado", "ajustar_paredes_telhado", "inserir_mourao", "configurar_vento", "riscos_terreno", "etapas", "vista"], "description": "O que fazer." },
                         "x": number("Para inserir pilar, sapata, bloco sobre broca, mourão ou carga, ou o canto do telhado: posição x, em metros."),
                         "y": number("Para inserir pilar, sapata, bloco sobre broca, mourão ou carga, ou o canto do telhado: posição y, em metros."),
                         "largura_cm": number("Largura do pilar, da sapata, do bloco sobre broca ou da viga, em cm."),
@@ -1024,6 +1024,13 @@ fn catalogue() -> Vec<Tool> {
                         "sobrecarga_kn_m2": number("Para configurar: carga variável nas lajes, kN/m²."),
                         "revestimento_kn_m2": number("Para configurar: revestimento e contrapiso, kN/m²."),
                         "peso_alvenaria_kn_m3": number("Para configurar: peso específico da alvenaria em kN/m³ (8 a 25; padrão 13)."),
+                        "perfil": { "type": "string", "description": "Para definir_perfil_aco: nome do perfil metálico catalogado (ex.: 'W 200x19.3', 'IPE 240', 'HP 200x53.0', 'RHS 150x100x4.75') ou null para concreto armado." },
+                        "aco": { "type": "string", "description": "Para definir_perfil_aco: classe do aço ('A36', 'A572Gr50', 'ZAR230')." },
+                        "rotulado": boolean("Para definir_perfil_aco: true para ligações rotuladas no pórtico 2D."),
+                        "filtro": { "type": "string", "description": "Para listar_perfis_aco: filtro por série ('W', 'IPE', 'HP', 'HEB', 'RHS', 'Ue')." },
+                        "alvo": { "type": "string", "enum": ["parede", "laje", "telhado"], "description": "Para definir_framing: elemento alvo." },
+                        "sistema": { "type": "string", "description": "Para definir_framing: 'wood_2x4', 'wood_2x6', 'wood_2x8', 'lsf_90' ou 'lsf_140' (omitir remove o framing)." },
+                        "espacamento_cm": number("Para definir_framing: espaçamento de eixo entre montantes/vigotas/caibros em cm."),
                         "sobrecarga_por_comodo": boolean("Para configurar: aplica sobrecarga mínima NBR 6120 por uso de cada cômodo."),
                         "encosta": boolean("Para riscos_terreno: o terreno fica em morro ou encosta? Pergunte à pessoa; null = não sei."),
                         "perto_de_agua": boolean("Para riscos_terreno: perto de córrego, rio, canal ou área que alaga?"),

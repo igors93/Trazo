@@ -702,6 +702,80 @@ impl FloorPlanApp {
             self.rotate_fixture_or_next();
         }
         let (apply, delete) = actions(ui, Some("Aplicar"), Some("Excluir objeto"));
+        if fixture.kind == crate::domain::fixtures::FixtureKind::Column {
+            let current = self.project.structure.steel_members.get(&id).cloned();
+            let mut next_spec: Option<Option<crate::domain::steel_profiles::SteelMemberSpec>> =
+                None;
+            section(
+                ui,
+                "col_steel_profile",
+                "Perfil metálico (NBR 8800)",
+                |ui| {
+                    let current_name = current
+                        .as_ref()
+                        .map(|s| s.profile_name.as_str())
+                        .unwrap_or("Concreto armado (padrão)");
+                    egui::ComboBox::from_id_salt(("col_steel_combo", id))
+                        .selected_text(current_name)
+                        .width(ui.available_width())
+                        .show_ui(ui, |ui| {
+                            if ui
+                                .selectable_label(current.is_none(), "Concreto armado (padrão)")
+                                .clicked()
+                            {
+                                next_spec = Some(None);
+                            }
+                            for pname in
+                                crate::domain::steel_profiles::catalog::beam_column_presets()
+                            {
+                                let selected =
+                                    current.as_ref().is_some_and(|s| s.profile_name == pname);
+                                if ui.selectable_label(selected, pname).clicked() {
+                                    let grade =
+                                        crate::domain::steel_profiles::catalog::recommended_grade(
+                                            pname,
+                                        );
+                                    let mut spec = current.clone().unwrap_or_default();
+                                    spec.profile_name = pname.to_owned();
+                                    spec.grade = grade;
+                                    next_spec = Some(Some(spec));
+                                }
+                            }
+                        });
+                    if let Some(mut spec) = current.clone() {
+                        let mut modified = false;
+                        grid(ui, &format!("col_steel_props_{id}"), |ui| {
+                            property_label(ui, "Aço");
+                            egui::ComboBox::from_id_salt(("col_steel_grade", id))
+                                .selected_text(spec.grade.label())
+                                .width(140.0)
+                                .show_ui(ui, |ui| {
+                                    for g in crate::domain::steel_profiles::SteelGrade::ALL {
+                                        if ui.selectable_label(spec.grade == g, g.label()).clicked()
+                                        {
+                                            spec.grade = g;
+                                            modified = true;
+                                        }
+                                    }
+                                });
+                            ui.end_row();
+                            property_label(ui, "Topo rotulado");
+                            modified |= ui.checkbox(&mut spec.pinned_ends, "rótula").changed();
+                            ui.end_row();
+                        });
+                        if modified {
+                            next_spec = Some(Some(spec));
+                        }
+                    }
+                },
+            );
+            if let Some(chosen) = next_spec {
+                let prev = self.project.clone();
+                if self.project.set_steel_member(id, chosen).is_ok() {
+                    self.record_change(prev);
+                }
+            }
+        }
         if apply || submit {
             self.apply_fixture_size(id);
         }
@@ -846,6 +920,57 @@ impl FloorPlanApp {
         if let Some(chosen) = next_assembly {
             let prev = self.project.clone();
             if self.project.set_wall_assembly(id, chosen).is_ok() {
+                self.record_change(prev);
+            }
+        }
+        let mut next_framing: Option<Option<crate::domain::framing::FramingSpec>> = None;
+        section(ui, "wall_framing", "Framing (Wood Frame / LSF)", |ui| {
+            let current_name = wall
+                .framing
+                .as_ref()
+                .map(|f| f.name.as_str())
+                .unwrap_or("Alvenaria / sem framing");
+            egui::ComboBox::from_id_salt(("wall_framing_combo", id))
+                .selected_text(current_name)
+                .width(ui.available_width())
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(wall.framing.is_none(), "Alvenaria / sem framing")
+                        .clicked()
+                    {
+                        next_framing = Some(None);
+                    }
+                    for preset in crate::domain::framing::FramingSpec::presets() {
+                        let selected = wall.framing.as_ref().is_some_and(|f| f.name == preset.name);
+                        if ui.selectable_label(selected, &preset.name).clicked() {
+                            next_framing = Some(Some(preset));
+                        }
+                    }
+                });
+            if let Some(mut spec) = wall.framing.clone() {
+                let mut sp_cm = spec.spacing_m * 100.0;
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Espaçamento:").color(TEXT_2));
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut sp_cm)
+                                .range(20.0..=120.0)
+                                .speed(1.0)
+                                .max_decimals(0)
+                                .suffix(" cm"),
+                        )
+                        .changed()
+                    {
+                        spec.spacing_m = sp_cm / 100.0;
+                        next_framing = Some(Some(spec));
+                    }
+                });
+            }
+        });
+        if let Some(chosen) = next_framing {
+            let prev = self.project.clone();
+            if self.project.set_wall_framing(id, chosen).is_ok() {
                 self.record_change(prev);
             }
         }

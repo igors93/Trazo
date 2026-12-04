@@ -174,6 +174,9 @@ pub struct ConstructionTakeoff {
     pub room_walls_with_waste_m2: f64,
     pub ceiling_m2: f64,
     pub waterproofing_m2: f64,
+    pub steel_profiles_m: f64,
+    pub steel_profiles_kg: f64,
+    pub framing: super::framing::ProjectFramingReport,
 }
 
 fn course_height(masonry: &Masonry) -> f64 {
@@ -253,8 +256,8 @@ impl Project {
         let mut rooms_out = Vec::new();
 
         for wall in &self.walls {
-            // Curtain walls (T-23) have their own takeoff: glass and mullions.
-            if wall.shape.curtain.is_some() {
+            // Curtain walls (T-23) and Wood/LSF framed/drywall walls do not take masonry blocks.
+            if wall.shape.curtain.is_some() || wall.is_framed_or_drywall() {
                 continue;
             }
             let masonry = wall.masonry.clone().unwrap_or_else(|| self.masonry.clone());
@@ -522,6 +525,26 @@ impl Project {
             out.room_walls_with_waste_m2 += room.walls_with_waste_m2;
             out.ceiling_m2 += room.ceiling_m2;
             out.waterproofing_m2 += room.waterproofing_m2;
+        }
+        out.framing = self.framing_report();
+        for beam in self.valid_beams() {
+            if let Some(spec) = self.structure.steel_members.get(&beam.id)
+                && let Some(profile) = spec.resolve()
+                && let Some((a, b)) = self.beam_endpoints(beam)
+            {
+                let len = a.distance(b);
+                out.steel_profiles_m += len;
+                out.steel_profiles_kg += len * profile.mass_kg_m();
+            }
+        }
+        for col in self.structural_columns() {
+            if let Some(spec) = self.structure.steel_members.get(&col.id)
+                && let Some(profile) = spec.resolve()
+            {
+                let h = self.column_height(col);
+                out.steel_profiles_m += h;
+                out.steel_profiles_kg += h * profile.mass_kg_m();
+            }
         }
         out
     }
@@ -859,6 +882,69 @@ pub fn takeoff_tables_for(t: &ConstructionTakeoff) -> Vec<ScheduleTable> {
         });
     }
 
+    if t.steel_profiles_kg > 1e-3 {
+        tables.push(ScheduleTable {
+            title: "Perfis metálicos estruturais (NBR 8800)".to_owned(),
+            headers: ["Item", "Quantidade"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            rows: vec![
+                vec![
+                    "Comprimento linear total".to_owned(),
+                    format!("{} m", decimal(t.steel_profiles_m, 2)),
+                ],
+                vec![
+                    "Massa estrutural estimada".to_owned(),
+                    format!("{} kg", decimal(t.steel_profiles_kg, 1)),
+                ],
+            ],
+            footer: None,
+        });
+    }
+
+    if !t.framing.cut_rows.is_empty() {
+        let cp = &t.framing.cut_plan;
+        let cut_rows: Vec<Vec<String>> = t
+            .framing
+            .cut_rows
+            .iter()
+            .map(|r| {
+                vec![
+                    r.role.label_pt().to_owned(),
+                    r.system.label().to_owned(),
+                    r.section_label.clone(),
+                    format!("{} m", decimal(r.length_m, 2)),
+                    r.count.to_string(),
+                    format!("{} m", decimal(r.total_length_m, 2)),
+                ]
+            })
+            .collect();
+        tables.push(ScheduleTable {
+            title: "Framing (Wood Frame / LSF) · Lista e plano de corte 1D".to_owned(),
+            headers: [
+                "Função",
+                "Sistema",
+                "Seção",
+                "Compr. unit.",
+                "Qtd.",
+                "Total (m)",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            rows: cut_rows,
+            footer: Some(vec![
+                "Plano 1D".to_owned(),
+                format!("{} barra(s)", cp.bars.len()),
+                format!("Perda {}%", decimal(cp.waste_percent, 1)),
+                format!("Líq. {} m", decimal(cp.total_net_length_m, 2)),
+                format!("{} pçs", cp.total_pieces),
+                format!("Bruto {} m", decimal(cp.total_stock_length_m, 2)),
+            ]),
+        });
+    }
+
     tables
 }
 
@@ -907,6 +993,29 @@ pub fn build_quantities_schedule(project: &Project) -> ScheduleTable {
                 "Rodapé {} m · Forro {} m²",
                 decimal(t.skirting_m, 1),
                 decimal(t.ceiling_m2, 1)
+            ),
+        ]);
+    }
+    if t.steel_profiles_kg > 1e-3 {
+        rows.push(vec![
+            "Perfis metálicos (NBR 8800)".to_owned(),
+            format!("{} kg", decimal(t.steel_profiles_kg, 1)),
+            format!("{} m lineares", decimal(t.steel_profiles_m, 2)),
+        ]);
+    }
+    if !t.framing.members.is_empty() {
+        let cp = &t.framing.cut_plan;
+        rows.push(vec![
+            "Framing (Wood Frame / LSF)".to_owned(),
+            format!(
+                "{} pçs · {} m",
+                cp.total_pieces,
+                decimal(cp.total_stock_length_m, 1)
+            ),
+            format!(
+                "{} barra(s) · perda {} %",
+                cp.bars.len(),
+                decimal(cp.waste_percent, 1)
             ),
         ]);
     }

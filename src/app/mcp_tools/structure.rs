@@ -1122,8 +1122,161 @@ impl FloorPlanApp {
                     Ok(Change::new(format!("Balanço #{id} removido.")))
                 })
             }
+            "listar_perfis_aco" => {
+                let filter = text(args, "filtro").unwrap_or_default().to_uppercase();
+                let list: Vec<_> = crate::domain::steel_profiles::catalog::all_names()
+                    .into_iter()
+                    .filter(|n| filter.is_empty() || n.to_uppercase().contains(&filter))
+                    .filter_map(|n| {
+                        let p = crate::domain::steel_profiles::catalog::lookup(n)?;
+                        Some(json!({
+                            "nome": p.name,
+                            "serie": p.shape.word(),
+                            "largura_mm": p.width_mm,
+                            "altura_mm": p.depth_mm,
+                            "massa_kg_m": (p.mass_kg_m() * 100.0).round() / 100.0,
+                            "area_cm2": (p.area_mm2() * 0.01 * 100.0).round() / 100.0,
+                            "ix_cm4": (p.ix_mm4() * 1e-4 * 10.0).round() / 10.0,
+                        }))
+                    })
+                    .collect();
+                let count = list.len();
+                Ok(ToolOutput::ok(format!("{count} perfil(is) metálico(s) catalogado(s)."))
+                    .with_structured(json!({ "perfis": list })))
+            }
+            "definir_perfil_aco" => {
+                let id = element_id(args, "id")?;
+                let profile_name = text(args, "perfil");
+                match profile_name {
+                    None => self.apply_change(None, |project| {
+                        project.set_steel_member(id, None)?;
+                        Ok(Change::new(format!("Elemento #{id} voltou para concreto armado.")))
+                    }),
+                    Some(name) => {
+                        let grade = text(args, "aco")
+                            .and_then(|g| crate::domain::steel_profiles::SteelGrade::parse(&g))
+                            .unwrap_or_else(|| {
+                                crate::domain::steel_profiles::catalog::recommended_grade(&name)
+                            });
+                        let pinned_ends = args
+                            .get("rotulado")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let spec = crate::domain::steel_profiles::SteelMemberSpec {
+                            profile_name: name.clone(),
+                            grade,
+                            pinned_ends,
+                            ..Default::default()
+                        };
+                        self.apply_change(None, |project| {
+                            project.set_steel_member(id, Some(spec.clone()))?;
+                            Ok(Change::new(format!(
+                                "Elemento #{id} definido com perfil {} ({}).",
+                                spec.profile_name,
+                                spec.grade.label()
+                            ))
+                            .data(json!({
+                                "id": id,
+                                "perfil": spec.profile_name,
+                                "aco": spec.grade.label(),
+                                "rotulado": spec.pinned_ends,
+                            })))
+                        })
+                    }
+                }
+            }
+            "definir_framing" => {
+                let target = text(args, "alvo")
+                    .unwrap_or_else(|| "parede".to_owned())
+                    .to_lowercase();
+                let preset_raw = text(args, "sistema");
+                let spacing_cm = number(args, "espacamento_cm")?;
+                let spec_opt = preset_raw.as_deref().map(|raw| {
+                    let low = raw.to_lowercase();
+                    let mut spec = if low.contains("lsf") && low.contains("140") {
+                        crate::domain::framing::FramingSpec::lsf_140()
+                    } else if low.contains("lsf") {
+                        crate::domain::framing::FramingSpec::lsf_90()
+                    } else if low.contains("2x8") || low.contains("piso") {
+                        crate::domain::framing::FramingSpec::wood_floor_2x8()
+                    } else if low.contains("2x6") {
+                        crate::domain::framing::FramingSpec::wood_2x6()
+                    } else {
+                        crate::domain::framing::FramingSpec::wood_2x4()
+                    };
+                    if let Some(sc) = spacing_cm {
+                        spec.spacing_m = (sc / 100.0).clamp(0.15, 1.5);
+                    }
+                    spec
+                });
+                match target.as_str() {
+                    "parede" => {
+                        let wall_id = element_id(args, "id")?;
+                        self.apply_change(None, |project| {
+                            project.set_wall_framing(wall_id, spec_opt.clone())?;
+                            let rep = project.framing_report();
+                            Ok(Change::new(format!(
+                                "Framing da parede #{wall_id} atualizado ({} peça(s) no projeto).",
+                                rep.members.len()
+                            ))
+                            .data(json!({
+                                "pecas": rep.members.len(),
+                                "barras_comerciais": rep.cut_plan.bars.len(),
+                                "perda_pct": rep.cut_plan.waste_percent,
+                            })))
+                        })
+                    }
+                    "laje" => {
+                        let room_id = args
+                            .get("comodo")
+                            .and_then(|v| room_arg(&self.project, v).ok())
+                            .or_else(|| number(args, "id").ok().flatten().map(|n| n as u64))
+                            .ok_or("Informe 'comodo' ou 'id' da laje.")?;
+                        self.apply_change(None, |project| {
+                            project.set_slab_framing(room_id, spec_opt.clone())?;
+                            let rep = project.framing_report();
+                            Ok(Change::new(format!(
+                                "Framing do entrepiso atualizado ({} peça(s) no projeto).",
+                                rep.members.len()
+                            )))
+                        })
+                    }
+                    "telhado" => {
+                        let roof_id = element_id(args, "id")?;
+                        self.apply_change(None, |project| {
+                            let roof = project
+                                .structure
+                                .roofs
+                                .iter_mut()
+                                .find(|r| r.id == roof_id)
+                                .ok_or_else(|| format!("Telhado #{roof_id} não encontrado."))?;
+                            roof.framing = spec_opt.clone();
+                            let rep = project.framing_report();
+                            Ok(Change::new(format!(
+                                "Framing do telhado #{roof_id} atualizado ({} peça(s) no projeto).",
+                                rep.members.len()
+                            )))
+                        })
+                    }
+                    _ => Err("'alvo' para definir_framing deve ser parede, laje ou telhado.".to_owned()),
+                }
+            }
+            "plano_corte_framing" => {
+                let rep = self.project.framing_report();
+                let data = serde_json::to_value(&rep)
+                    .map_err(|e| format!("Falha ao serializar plano de corte: {e}"))?;
+                Ok(ToolOutput::ok(format!(
+                    "Plano de corte 1D: {} peça(s) em {} barra(s) comerciais (líquido {:.2} m, bruto {:.2} m, perda {:.1}%).",
+                    rep.cut_plan.total_pieces,
+                    rep.cut_plan.bars.len(),
+                    rep.cut_plan.total_net_length_m,
+                    rep.cut_plan.total_stock_length_m,
+                    rep.cut_plan.waste_percent
+                ))
+                .with_structured(data))
+            }
             _ => Err(
-                "Informe 'acao': gerar_estrutura, inserir_pilar, inserir_sapata, inserir_bloco_broca, editar_bloco_broca, inserir_carga, editar_carga, remover_carga, ligar_pilares, apoiar_em_viga, editar_viga, remover_viga, definir_laje, remover_laje, configurar, configurar_sobreposicao, simular_whatif, definir_balanco, remover_balanco, ajustar_sapatas, gerar_vigas_alavanca, ligar_viga_alavanca, remover_viga_alavanca, gerar_fundacao_paredes, definir_fundacao_parede, remover_fundacao_paredes, definir_sondagem, remover_sondagem, definir_solo_provavel, remover_solo_provavel, configurar_piscina, simular_fundacoes, definir_telhado, remover_telhado, inserir_mourao, configurar_vento, ajustar_paredes_telhado ou vista.".to_owned(),
+                "Informe 'acao': gerar_estrutura, inserir_pilar, inserir_sapata, inserir_bloco_broca, editar_bloco_broca, inserir_carga, editar_carga, remover_carga, ligar_pilares, apoiar_em_viga, editar_viga, remover_viga, definir_laje, remover_laje, configurar, configurar_sobreposicao, simular_whatif, definir_balanco, remover_balanco, listar_perfis_aco, definir_perfil_aco, definir_framing, plano_corte_framing, ajustar_sapatas, gerar_vigas_alavanca, ligar_viga_alavanca, remover_viga_alavanca, gerar_fundacao_paredes, definir_fundacao_parede, remover_fundacao_paredes, definir_sondagem, remover_sondagem, definir_solo_provavel, remover_solo_provavel, configurar_piscina, simular_fundacoes, definir_telhado, remover_telhado, inserir_mourao, configurar_vento, ajustar_paredes_telhado ou vista.".to_owned(),
             ),
         }
     }

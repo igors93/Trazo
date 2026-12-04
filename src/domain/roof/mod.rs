@@ -172,6 +172,9 @@ pub struct Roof {
     /// `None` means that top restraint cannot be credited in the wind model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lateral_bracing_kn: Option<f64>,
+    /// Optional Wood Frame / Light Steel Frame rafter & ridge framing specification.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub framing: Option<crate::domain::framing::FramingSpec>,
 }
 
 impl Roof {
@@ -196,6 +199,7 @@ impl Roof {
             rafter_spacing_m: default_rafter_spacing(),
             exposed: true,
             lateral_bracing_kn: None,
+            framing: None,
         }
     }
 

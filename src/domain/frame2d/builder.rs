@@ -688,9 +688,33 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
                         .or_else(|| col_results.get(&id).map(|c| (c.width_m, c.depth_m)))
                         .unwrap_or((0.14, 0.20));
                     let (h_inplane, b_out) = if along_x { (sx, sy) } else { (sy, sx) };
-                    let area = b_out * h_inplane;
-                    let inertia = b_out * h_inplane.powi(3) / 12.0;
-                    let col_release = if rigid_joints {
+                    let steel_col = project
+                        .structure
+                        .steel_members
+                        .get(&id)
+                        .and_then(|s| s.resolve().map(|p| (s, p)));
+                    let (area, inertia, col_e, pinned_override) =
+                        if let Some((spec, ref profile)) = steel_col {
+                            let i_dir = if along_x {
+                                profile.ix_m4()
+                            } else {
+                                profile.iy_m4()
+                            };
+                            (
+                                profile.area_m2(),
+                                i_dir,
+                                crate::domain::steel_profiles::STEEL_E_KN_M2,
+                                spec.pinned_ends,
+                            )
+                        } else {
+                            (
+                                b_out * h_inplane,
+                                b_out * h_inplane.powi(3) / 12.0,
+                                e_c,
+                                false,
+                            )
+                        };
+                    let col_release = if rigid_joints && !pinned_override {
                         EndRelease::Rigid
                     } else {
                         EndRelease::PinnedEnd
@@ -702,7 +726,7 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
                         top_id,
                         area,
                         inertia,
-                        e_c,
+                        col_e,
                         col_release,
                     );
                     top_nodes.push(top_id);
@@ -732,8 +756,26 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
             let g2 = span.map(|s| s.g2_dead_kn_m).unwrap_or(0.0).max(0.0);
             let q_live = span.map(|s| s.live_kn_m).unwrap_or(0.0).max(0.0);
             let load_kn_m = (g1 + g2 + q_live).max(0.0);
-            let area = b_w * h_b;
-            let inertia = b_w * h_b.powi(3) / 12.0;
+            let steel_beam = project
+                .structure
+                .steel_members
+                .get(&beam_id)
+                .and_then(|s| s.resolve().map(|p| (s, p)));
+            let (area, inertia, beam_e, beam_release) =
+                if let Some((spec, ref profile)) = steel_beam {
+                    (
+                        profile.area_m2(),
+                        profile.ix_m4(),
+                        crate::domain::steel_profiles::STEEL_E_KN_M2,
+                        if spec.pinned_ends {
+                            EndRelease::PinnedBoth
+                        } else {
+                            EndRelease::Rigid
+                        },
+                    )
+                } else {
+                    (b_w * h_b, b_w * h_b.powi(3) / 12.0, e_c, EndRelease::Rigid)
+                };
             let span_label = if line.spans.len() == 1 {
                 line.label.clone()
             } else {
@@ -746,8 +788,8 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
                 top_nodes[i + 1],
                 area,
                 inertia,
-                e_c,
-                EndRelease::Rigid,
+                beam_e,
+                beam_release,
             );
             let point_loads = span.map(|s| s.point_loads.clone()).unwrap_or_default();
             beam_loads_split.push((member_id, g1, g2, q_live, point_loads.clone()));

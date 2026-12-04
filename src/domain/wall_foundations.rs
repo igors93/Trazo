@@ -489,7 +489,7 @@ impl Project {
             let length = wall.length().max(0.1);
             // Each wall's own (possibly sloped) top, #145.
             let net = self.wall_net_area(wall);
-            let wall_q = s.masonry_kn_m3 * wall.thickness() * net / length;
+            let wall_q = wall.areal_weight_kn_m2(s.masonry_kn_m3) * net / length;
             let mut result = WallFoundationResult {
                 id: foundation.id,
                 wall_id: wall.id,

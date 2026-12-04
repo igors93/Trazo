@@ -380,6 +380,12 @@ pub struct StructureReport {
     pub frames: Vec<crate::domain::frame2d::FrameLineResult>,
     /// Eligible frame lines that failed to solve; never hidden from outputs.
     pub frame_failures: Vec<crate::domain::frame2d::FrameAnalysisFailure>,
+    /// Preliminary ABNT NBR 8800 verification of steel beams.
+    pub steel_beams: Vec<crate::domain::steel_profiles::nbr8800::SteelBeamCheck>,
+    /// Preliminary ABNT NBR 8800 verification of steel columns.
+    pub steel_columns: Vec<crate::domain::steel_profiles::nbr8800::SteelColumnCheck>,
+    /// Procedural Wood Frame / LSF takeoff and 1D stock cutting plan.
+    pub framing: crate::domain::framing::ProjectFramingReport,
     pub warnings: Vec<String>,
 }
 
