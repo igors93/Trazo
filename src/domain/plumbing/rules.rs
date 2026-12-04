@@ -1,6 +1,6 @@
 //! The NBR tables the plumbing design reads from the project's plumbing
-//! building code, or from the bundled NBR pack when the project's code has
-//! no such section.
+//! building code, or from the bundled NBR / CBPMESP IT-22 packs when the
+//! project's code has no such section.
 
 use serde::Deserialize;
 
@@ -46,9 +46,7 @@ fn pack_kind(kind: FixtureKind) -> Option<&'static str> {
     }
 }
 
-/// Trazo's reference figures, for the fixtures the pack leaves out: the
-/// weights and flows of NBR 5626:1998 Annex A and the UHC and least drains
-/// of NBR 8160 Table 3, as they are usually published.
+/// Trazo's reference figures, for the fixtures the pack leaves out: NBR 5626 / NBR 8160.
 fn reference_figures(kind: FixtureKind) -> Option<FixtureFigures> {
     let (key, flow, weight, uhc, dn) = match kind {
         FixtureKind::Toilet => ("wc", 0.15, 0.3, 6.0, 100.0),
@@ -70,9 +68,8 @@ fn reference_figures(kind: FixtureKind) -> Option<FixtureFigures> {
     })
 }
 
-/// A section of the project's plumbing code; the bundled NBR pack's when
-/// the project's code has none.
-pub(crate) fn section<T>(project: &Project, name: &str) -> Option<T>
+/// Resolves a section from the project's plumbing code or the specified bundled pack (`"nbr"`, `"cbpmesp-it22"`).
+pub(crate) fn section_for_code<T>(project: &Project, fallback_code: &str, name: &str) -> Option<T>
 where
     T: for<'de> Deserialize<'de>,
 {
@@ -82,10 +79,30 @@ where
         .or_else(|| {
             builtin_codes()
                 .iter()
-                .find(|c| c.discipline == CodeDiscipline::Plumbing && c.code == "nbr")
+                .find(|c| c.discipline == CodeDiscipline::Plumbing && c.code == fallback_code)
                 .and_then(|c| c.sections.get(name))
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
         })
+}
+
+/// A section of the project's plumbing code; the bundled NBR pack's when
+/// the project's code has none.
+pub(crate) fn section<T>(project: &Project, name: &str) -> Option<T>
+where
+    T: for<'de> Deserialize<'de>,
+{
+    section_for_code(project, "nbr", name)
+}
+
+fn builtin_nbr<T>(name: &str) -> Option<T>
+where
+    T: for<'de> Deserialize<'de>,
+{
+    builtin_codes()
+        .iter()
+        .find(|c| c.discipline == CodeDiscipline::Plumbing && c.code == "nbr")
+        .and_then(|c| c.sections.get(name))
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
 }
 
 /// The figures of every plumbing fixture kind, read once.
@@ -113,10 +130,17 @@ impl FixtureTable {
     }
 }
 
-/// Cold-water rules (NBR 5626): the probable flow, the speed limit, the
-/// least pressure at a point of use, the pipes and their fittings.
+fn default_weights_method() -> String {
+    "weights".to_owned()
+}
+
+/// Cold-water rules (NBR 5626): flow method, probable flow, speed limit,
+/// least pressure at a point of use, pipes and fittings.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct ColdWaterRules {
+    /// Flow method: `"weights"` (`Q = c·√ΣP`) or `"sum"` (`ΣQ_i`).
+    #[serde(default = "default_weights_method")]
+    pub flow_method: String,
     /// `c` of the probable flow `Q = c·√ΣP` (L/s).
     pub flow_coefficient: f64,
     /// Fastest the water may run, m/s.
@@ -134,47 +158,28 @@ pub struct ColdWaterRules {
 }
 
 impl Default for ColdWaterRules {
-    /// The bundled pack's values, should a custom code lack the section.
+    /// Reads the bundled `nbr` pack; falls back to empty collections only if pack is unavailable.
     fn default() -> Self {
-        Self {
+        builtin_nbr("cold_water").unwrap_or(Self {
+            flow_method: default_weights_method(),
             flow_coefficient: 0.3,
             max_speed: 3.0,
             min_use_kpa: 10.0,
             roughness: 0.0015,
-            pipes: vec![
-                [20.0, 1.5],
-                [25.0, 1.7],
-                [32.0, 2.1],
-                [40.0, 2.4],
-                [50.0, 3.0],
-                [60.0, 3.3],
-            ],
-            fittings: [
-                "elbow90",
-                "elbow45",
-                "tee_through",
-                "tee_side",
-                "gate",
-                "globe",
-                "check",
-            ]
-            .map(str::to_owned)
-            .to_vec(),
-            equivalent_lengths: vec![
-                vec![20.0, 1.1, 0.4, 0.7, 2.3, 0.1, 11.1, 2.5],
-                vec![25.0, 1.2, 0.5, 0.8, 2.4, 0.2, 11.4, 2.7],
-                vec![32.0, 1.5, 0.7, 0.9, 3.1, 0.3, 15.0, 3.8],
-                vec![40.0, 2.0, 1.0, 1.5, 4.6, 0.4, 22.0, 4.9],
-                vec![50.0, 3.2, 1.3, 2.2, 7.3, 0.7, 35.8, 6.8],
-                vec![60.0, 3.4, 1.5, 2.3, 7.6, 0.8, 37.9, 7.1],
-            ],
-        }
+            pipes: Vec::new(),
+            fittings: Vec::new(),
+            equivalent_lengths: Vec::new(),
+        })
     }
 }
 
 impl ColdWaterRules {
     pub fn for_project(project: &Project) -> Self {
-        section(project, "cold_water").unwrap_or_default()
+        section(project, "cold_water").unwrap_or_else(Self::default)
+    }
+
+    pub fn is_sum_method(&self) -> bool {
+        self.flow_method.trim().eq_ignore_ascii_case("sum")
     }
 
     /// Inside diameter of a PVC pipe, mm.
@@ -212,30 +217,96 @@ impl ColdWaterRules {
     }
 }
 
-/// How long the water tank must last (NBR 5626), days.
+/// Reservoir rules (NBR 5626): reserve days, compartments, pumps, refill time, upper/lower split.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct ReservoirRules {
     pub min_days: f64,
     pub max_days: f64,
+    #[serde(default)]
+    pub refill_hours: f64,
+    #[serde(default)]
+    pub refill_hours_house: f64,
+    #[serde(default)]
+    pub min_pumps: u32,
+    #[serde(default)]
+    pub min_compartments: u32,
+    #[serde(default)]
+    pub usual_lower_percent: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReservoirSplit {
+    pub compartments: u32,
+    pub lower_l: f64,
+    pub upper_l: f64,
+    pub pumps: u32,
+    pub refill_flow_l_min: f64,
 }
 
 impl Default for ReservoirRules {
     fn default() -> Self {
-        Self {
+        builtin_nbr("reservoir").unwrap_or(Self {
             min_days: 1.0,
             max_days: 3.0,
-        }
+            refill_hours: 6.0,
+            refill_hours_house: 3.0,
+            min_pumps: 2,
+            min_compartments: 2,
+            usual_lower_percent: 60.0,
+        })
     }
 }
 
 impl ReservoirRules {
     pub fn for_project(project: &Project) -> Self {
-        section(project, "reservoir").unwrap_or_default()
+        section(project, "reservoir").unwrap_or_else(Self::default)
+    }
+
+    /// Computes compartment count, upper/lower volume split (when multi-storey or >2,000 L),
+    /// standby pump count (`min_pumps`), and refill pumping rate in L/min.
+    pub fn split_advice(&self, tank_l: f64, daily_l: f64, floors: u8) -> ReservoirSplit {
+        let lower_frac = (self.usual_lower_percent / 100.0).clamp(0.0, 0.9);
+        let split_lower = floors > 2 || tank_l >= 3000.0;
+        let lower_l = if split_lower {
+            (tank_l * lower_frac).round()
+        } else {
+            0.0
+        };
+        let upper_l = (tank_l - lower_l).max(0.0);
+        let pumps = if split_lower {
+            self.min_pumps.max(2)
+        } else {
+            0
+        };
+        let compartments = if tank_l >= 2000.0 || floors > 1 {
+            self.min_compartments.max(2)
+        } else {
+            1
+        };
+        let hours = if floors > 2 {
+            self.refill_hours.max(1.0)
+        } else {
+            self.refill_hours_house.max(1.0)
+        };
+        let refill_flow_l_min = daily_l / (hours * 60.0);
+        ReservoirSplit {
+            compartments,
+            lower_l,
+            upper_l,
+            pumps,
+            refill_flow_l_min,
+        }
     }
 }
 
-/// Sewage rules (NBR 8160): the pipes, the branches' and mains' capacities
-/// in drainage units, and the vents.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct VentStackRow {
+    pub served: f64,
+    pub units: f64,
+    pub longest: Vec<[f64; 2]>,
+}
+
+/// Sewage rules (NBR 8160): branches, mains, stacks, vent stacks, trap-to-vent distances.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct DrainageRules {
     /// Commercial DNs, mm.
@@ -248,33 +319,41 @@ pub struct DrainageRules {
     pub main_slopes: Vec<f64>,
     /// Mains: DN, then the most units at each slope (0 where not allowed).
     pub main: Vec<Vec<f64>>,
+    /// Stacks (*tubos de queda*, Tabela 6): `[dn, uhc_up_to_3_storeys, uhc_above_3_storeys]`.
+    #[serde(default)]
+    pub stack: Vec<[f64; 3]>,
     /// Branch vents without a water closet: most units, DN.
     pub branch_vent_no_wc: Vec<[f64; 2]>,
     /// Branch vents with a water closet: most units, DN.
     pub branch_vent_wc: Vec<[f64; 2]>,
+    /// Vent stacks (*colunas de ventilação*, Tabela 2).
+    #[serde(default)]
+    pub vent_stacks: Vec<VentStackRow>,
+    /// Maximum distance from trap to vent branch (Tabela 1): `[dn, max_mm]`.
+    #[serde(default)]
+    pub trap_to_vent: Vec<[f64; 2]>,
 }
 
 impl Default for DrainageRules {
     fn default() -> Self {
-        Self {
-            dns: vec![40.0, 50.0, 75.0, 100.0, 150.0, 200.0],
+        builtin_nbr("drainage").unwrap_or(Self {
+            dns: Vec::new(),
             main_min_dn: 100.0,
-            branch: vec![[40.0, 3.0], [50.0, 6.0], [75.0, 20.0], [100.0, 160.0]],
-            main_slopes: vec![0.005, 0.01, 0.02, 0.04],
-            main: vec![
-                vec![100.0, 0.0, 180.0, 216.0, 250.0],
-                vec![150.0, 0.0, 700.0, 840.0, 1000.0],
-                vec![200.0, 1400.0, 1600.0, 1920.0, 2300.0],
-            ],
-            branch_vent_no_wc: vec![[12.0, 40.0], [18.0, 50.0], [36.0, 75.0]],
-            branch_vent_wc: vec![[17.0, 50.0], [60.0, 75.0]],
-        }
+            branch: Vec::new(),
+            main_slopes: Vec::new(),
+            main: Vec::new(),
+            stack: Vec::new(),
+            branch_vent_no_wc: Vec::new(),
+            branch_vent_wc: Vec::new(),
+            vent_stacks: Vec::new(),
+            trap_to_vent: Vec::new(),
+        })
     }
 }
 
 impl DrainageRules {
     pub fn for_project(project: &Project) -> Self {
-        section(project, "drainage").unwrap_or_default()
+        section(project, "drainage").unwrap_or_else(Self::default)
     }
 
     /// The least branch that takes `uhc` units, DN.
@@ -320,5 +399,135 @@ impl DrainageRules {
             .find(|[most, _]| *most >= uhc - 1e-9)
             .or(table.last())
             .map_or(50.0, |[_, dn]| *dn)
+    }
+
+    /// Least soil stack (*tubo de queda*) DN for `uhc` and storey count (NBR 8160 Tabela 6).
+    pub fn stack_dn(&self, uhc: f64, floors: u8) -> f64 {
+        let idx = if floors > 3 { 2 } else { 1 };
+        self.stack
+            .iter()
+            .find(|row| row[0] >= 50.0 && row[idx] >= uhc - 1e-9)
+            .or(self.stack.last())
+            .map_or(self.main_min_dn, |row| row[0])
+    }
+
+    /// Minimum vent stack DN serving `served_dn` carrying `uhc` over `height_m` (NBR 8160 Tabela 2).
+    pub fn vent_stack_dn(&self, served_dn: f64, uhc: f64, height_m: f64) -> f64 {
+        let row = self
+            .vent_stacks
+            .iter()
+            .find(|r| r.served >= served_dn - 1e-9 && r.units >= uhc - 1e-9)
+            .or_else(|| {
+                self.vent_stacks
+                    .iter()
+                    .rev()
+                    .find(|r| r.served <= served_dn + 1e-9)
+            });
+        let Some(row) = row else {
+            return 50.0;
+        };
+        row.longest
+            .iter()
+            .find(|[_, max_len]| *max_len >= height_m - 1e-9)
+            .or(row.longest.last())
+            .map_or(50.0, |[dn, _]| *dn)
+    }
+
+    /// Maximum allowed distance from trap seal to vent branch in metres (NBR 8160 Tabela 1).
+    pub fn max_trap_to_vent_m(&self, dn: f64) -> Option<f64> {
+        self.trap_to_vent
+            .iter()
+            .find(|[d, _]| *d >= dn - 1e-9)
+            .or(self.trap_to_vent.last())
+            .map(|[_, mm]| *mm / 1000.0)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StormRoughness {
+    pub material: String,
+    pub n: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StormLengthCurve {
+    pub length: Option<f64>,
+    pub c: [f64; 3],
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StormAbacus {
+    pub depths: Vec<[f64; 3]>,
+    pub lengths: Vec<StormLengthCurve>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StormCurves {
+    pub edge: StormAbacus,
+}
+
+/// Storm-water rules read from `nbr.json` (`storm` section, NBR 10844).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StormRules {
+    pub default_rain: f64,
+    pub default_rain_max_area: f64,
+    pub min_downpipe: f64,
+    pub min_slope: f64,
+    pub roughness: Vec<StormRoughness>,
+    pub diameter_axis: [f64; 2],
+    pub depth_range: [f64; 2],
+    pub min_length: f64,
+    pub downpipe_curves: StormCurves,
+}
+
+impl StormRules {
+    pub fn for_project(project: &Project) -> Option<Self> {
+        section(project, "storm")
+    }
+
+    pub fn n_for(&self, material: &str) -> f64 {
+        self.roughness
+            .iter()
+            .find(|r| r.material.eq_ignore_ascii_case(material))
+            .or_else(|| self.roughness.first())
+            .map_or(0.011, |r| r.n)
+    }
+
+    /// Horizontal storm collector sizing at **2/3 full** (`y/D <= 0.667`) via Manning's
+    /// partially-filled circular section formula (NBR 10844 §5.5).
+    /// Returns `(dn_mm, fill_ratio, velocity_m_s)`.
+    pub fn horizontal_drain_2_3_full(
+        &self,
+        flow_l_min: f64,
+        slope: f64,
+        n: f64,
+    ) -> (f64, f64, f64) {
+        let q_target = (flow_l_min.max(0.0)) / 60_000.0;
+        let s = slope.max(self.min_slope);
+        let fill: f64 = 2.0 / 3.0;
+        // Central angle theta for fill depth y/D = 2/3: theta = 2 * acos(1 - 2 * 2/3)
+        let theta: f64 = 2.0 * (1.0_f64 - 2.0 * fill).acos();
+        let candidates = [75.0_f64, 100.0, 150.0, 200.0, 250.0, 300.0];
+        let mut chosen = (300.0, 1.0, 0.0);
+        for &dn in &candidates {
+            let d = dn / 1000.0;
+            let area_23 = d * d / 8.0 * (theta - theta.sin());
+            let wet_p = d * theta / 2.0;
+            let rh = area_23 / wet_p.max(1e-9);
+            let q_cap = (area_23 / n.max(1e-6)) * rh.powf(2.0 / 3.0) * s.sqrt();
+            if q_cap >= q_target - 1e-9 || dn == 300.0 {
+                let ratio = (q_target / q_cap.max(1e-9)) * fill;
+                let vel = if area_23 > 0.0 {
+                    q_target / (area_23 * (q_target / q_cap.max(1e-9)).clamp(0.05, 1.0))
+                } else {
+                    0.0
+                };
+                chosen = (dn, ratio.min(1.0), vel);
+                if q_cap >= q_target - 1e-9 {
+                    break;
+                }
+            }
+        }
+        chosen
     }
 }

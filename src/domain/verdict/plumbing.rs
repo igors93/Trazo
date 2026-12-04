@@ -17,6 +17,8 @@ pub fn plumbing_verdicts(project: &Project) -> Vec<Verdict> {
     verdicts.extend(hot_water_verdicts(project));
     verdicts.extend(sewage_verdict(project));
     verdicts.extend(rainwater_verdict(project));
+    verdicts.extend(hydrant_verdict(project));
+    verdicts.extend(topology_verdict(project));
     let Some(cold) = cold_water(project) else {
         return verdicts;
     };
@@ -407,6 +409,21 @@ fn sewage_verdict(project: &Project) -> Option<Verdict> {
                 .to_owned(),
         });
     }
+    if design.max_trap_dist_m > 0.0 {
+        checks.push(Check::new(
+            "Distância desconector-ventilação",
+            design.max_trap_dist_m / design.max_trap_allowed_m.max(1e-6),
+            format!(
+                "Ramal máx. {} m (limite {} m pela NBR 8160 Tabela 1; tubo de queda DN {} · ventilação DN {}).",
+                decimal(design.max_trap_dist_m, 2),
+                decimal(design.max_trap_allowed_m, 2),
+                decimal(design.stack_dn, 0),
+                decimal(design.vent_stack_dn, 0),
+            ),
+            "NBR 8160 Tabelas 1, 2 e 6: desconector, coluna de ventilação e tubo de queda."
+                .to_owned(),
+        ));
+    }
     Some(Verdict {
         discipline: Discipline::Plumbing,
         element: "Esgoto".to_owned(),
@@ -482,9 +499,110 @@ fn rainwater_verdict(project: &Project) -> Option<Verdict> {
             ),
         });
     }
+    // The horizontal collector only exists when gutters and downpipes bring
+    // water to it; a roof with no gutter has nothing to check here.
+    if !rain.gutters.is_empty() && rain.horizontal_drain_mm > 0.0 {
+        checks.push(horizontal_drain_check(&rain));
+    }
     (!checks.is_empty()).then(|| Verdict {
         discipline: Discipline::Plumbing,
         element: "Águas pluviais".to_owned(),
+        checks,
+    })
+}
+
+/// NBR 10844 §5.5: the horizontal rainwater collector runs at most 2/3 full.
+fn horizontal_drain_check(rain: &crate::domain::plumbing::rainwater::Rainwater) -> Check {
+    Check::new(
+        "Condutor horizontal pluvial (<= 2/3 cheio)",
+        rain.horizontal_fill_ratio / (2.0 / 3.0),
+        format!(
+            "Coletor horizontal DN {} a {:.1}% com lâmina {:.0}% (v = {} m/s).",
+            decimal(rain.horizontal_drain_mm, 0),
+            rain.horizontal_slope * 100.0,
+            rain.horizontal_fill_ratio * 100.0,
+            decimal(rain.horizontal_velocity_m_s, 2),
+        ),
+        "NBR 10844 §5.5: escoamento por Manning mantendo lâmina máxima de 2/3 (66,7%) do diâmetro."
+            .to_owned(),
+    )
+}
+
+fn hydrant_verdict(project: &Project) -> Option<Verdict> {
+    let fire = crate::domain::plumbing::hydrant::hydrant_design(project)?;
+    let mut checks = vec![
+        Check::new(
+            "Velocidade nos tubos de incêndio",
+            fire.velocity_m_s / fire.max_speed_limit.max(1e-6),
+            format!(
+                "Tipo {} · RTI {:.0} m³ · DN {:.0} ({}, v = {} m/s, máx. {:.1} m/s).",
+                fire.system_type,
+                fire.reserve_m3,
+                fire.main_dn_mm,
+                fire.pipe_material,
+                decimal(fire.velocity_m_s, 2),
+                fire.max_speed_limit
+            ),
+            "CBPMESP IT-22/2025 Tabelas 1, 2, 3 e item 4.8.12.".to_owned(),
+        ),
+        Check::new(
+            "Pressão requerida no esguicho",
+            fire.nozzle_head_mca / fire.max_nozzle_head_limit.max(1e-6),
+            format!(
+                "2 jatos = {:.0} L/min · esguicho {:.0} mca · altura manométrica {:.1} mca.",
+                fire.design_flow_l_min, fire.nozzle_head_mca, fire.required_head_mca
+            ),
+            "CBPMESP IT-22/2025 itens 4.8.3, 4.8.8 e Hazen-Williams 4.8.10.2.".to_owned(),
+        ),
+    ];
+    if !fire.speed_ok {
+        checks[0].light = Light::Red;
+    }
+    if !fire.nozzle_head_ok {
+        checks[1].light = Light::Red;
+    }
+    Some(Verdict {
+        discipline: Discipline::Plumbing,
+        element: "Incêndio · Hidrantes (IT-22)".to_owned(),
+        checks,
+    })
+}
+
+fn topology_verdict(project: &Project) -> Option<Verdict> {
+    let topo = crate::domain::plumbing::topology::validate_plumbing_runs(project);
+    if topo.run_count == 0 {
+        return None;
+    }
+    let checks = vec![Check {
+        name: "Continuidade e declividade da rede 3D".to_owned(),
+        utilisation: if topo.has_errors() {
+            1.1
+        } else if !topo.issues.is_empty() {
+            0.9
+        } else {
+            0.25
+        },
+        light: if topo.has_errors() {
+            Light::Red
+        } else if !topo.issues.is_empty() {
+            Light::Yellow
+        } else {
+            Light::Green
+        },
+        simple: format!(
+            "{} trecho(s) ({} m), {} conexões/tês, {} contra-declive(s), {} trecho(s) isolado(s).",
+            topo.run_count,
+            decimal(topo.total_length_m, 1),
+            topo.junction_fittings + topo.tee_fittings,
+            topo.slope_violations,
+            topo.disconnected_endpoints / 2,
+        ),
+        detail: "Validação topológica dos Runs hidráulicos 3D e declividades gravitacionais."
+            .to_owned(),
+    }];
+    Some(Verdict {
+        discipline: Discipline::Plumbing,
+        element: "Rede hidráulica 3D".to_owned(),
         checks,
     })
 }

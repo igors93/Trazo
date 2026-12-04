@@ -157,3 +157,70 @@ fn several_tanks_share_the_reserve_by_what_each_checked_load_holds() {
     assert_eq!(shared.light(), Light::Green);
     assert!(shared.checks[0].simple.contains("dividem a reserva"));
 }
+
+#[test]
+fn t39_colebrook_hot_water_skeleton_roof_storm_2_3_full_hydrant_it22_and_topology() {
+    use super::cold_water::cold_water;
+    use super::hot_water::hot_water;
+    use super::hydrant::{flow_velocity_m_s, hazen_williams_j, hydrant_design};
+    use super::rainwater::rainwater;
+    use super::sewage::sewage;
+    use super::topology::{sync_plumbing_runs, validate_plumbing_runs};
+    use crate::domain::roof::skeleton::SkeletonRoof;
+    use crate::domain::view3d::{DisciplineFilter3D, FragmentKey, Scene3D};
+
+    let mut project = house();
+    project.plumbing.heater = super::Heater::Solar;
+    project.plumbing.fire_enabled = true;
+    project.plumbing.fire_occupation_col = Some(2);
+    project.plumbing.fire_pipe_material = Some("steel-wet".to_owned());
+    project
+        .add_skeleton_roof(SkeletonRoof::new(vec![
+            Point::new(0.0, 0.0),
+            Point::new(8.0, 0.0),
+            Point::new(8.0, 6.0),
+            Point::new(0.0, 6.0),
+        ]))
+        .unwrap();
+
+    // 1. Cold & Hot water (Colebrook Darcy-Weisbach) + reservoir split.
+    let cold = cold_water(&project).unwrap();
+    assert!(cold.tank_l >= 250.0);
+    assert!(cold.compartments >= 1);
+    let hot = hot_water(&project).unwrap();
+    assert!(hot.network.is_some());
+
+    // 2. Sewage NBR 8160 Tabela 1, 2, 6, 7.
+    let sew = sewage(&project).unwrap();
+    assert!(sew.stack_dn >= 50.0);
+    assert!(sew.vent_stack_dn >= 40.0);
+
+    // 3. Rainwater from SkeletonRoof + horizontal collector at <= 2/3 full.
+    let rain = rainwater(&project).unwrap();
+    assert!(!rain.flat_slab);
+    assert!(!rain.gutters.is_empty());
+    assert!(rain.horizontal_drain_mm >= 75.0);
+    assert!(rain.horizontal_fill_ratio <= (2.0 / 3.0) + 1e-6);
+
+    // 4. Fire Hydrants CBPMESP IT-22.
+    let fire = hydrant_design(&project).unwrap();
+    assert!(fire.reserve_m3 >= 5.0);
+    assert!(fire.speed_ok);
+    assert!(fire.nozzle_head_ok);
+    assert!(hazen_williams_j(200.0, 120.0, 65.0) > 0.0);
+    assert!(flow_velocity_m_s(200.0, 65.0) < 5.0);
+
+    // 5. Connected 3D runs + topology validator + 3D view + IT-22 PDF sheet.
+    let n_runs = sync_plumbing_runs(&mut project);
+    assert!(n_runs > 4);
+    let topo = validate_plumbing_runs(&project);
+    assert_eq!(topo.slope_violations, 0);
+    let scene = Scene3D::build(&project, DisciplineFilter3D::Plumbing);
+    assert!(scene.fragments.contains_key(&FragmentKey::PlumbingNetwork));
+    let pages = crate::io::construction::plumbing::plumbing_pages(&project);
+    assert_eq!(
+        pages.len(),
+        6,
+        "active fire hydrants add the 6th IT-22 sheet"
+    );
+}

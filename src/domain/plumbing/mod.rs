@@ -9,12 +9,14 @@
 
 pub mod cold_water;
 pub mod hot_water;
+pub mod hydrant;
 pub mod network;
 pub mod points;
 pub mod rainwater;
 pub mod rules;
 pub mod septic;
 pub mod sewage;
+pub mod topology;
 
 #[cfg(test)]
 mod tests;
@@ -106,6 +108,18 @@ pub struct PlumbingSettings {
     /// Septic tank and soakaway, where there is no public sewer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub septic: Option<septic::SepticSettings>,
+    /// Fire hydrants / hose reels (CBPMESP IT-22).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fire_enabled: bool,
+    /// IT-22 occupation column (`1..=5`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire_occupation_col: Option<u8>,
+    /// Pipe material for Hazen-Williams C (`steel`, `steel-wet`, `copper`, `pvc`, `pex`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire_pipe_material: Option<String>,
+    /// User-placed fire hydrant cabinet positions in plan metres.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hydrants: Vec<Point>,
 }
 
 impl PlumbingSettings {

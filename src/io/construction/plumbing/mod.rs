@@ -4,6 +4,7 @@
 //! septic plan (#120, #121), the rainwater plan (#122) and the isometric
 //! and riser diagrams (#123).
 
+pub mod fire;
 pub mod isometric;
 pub mod points;
 pub mod rain;
@@ -138,6 +139,7 @@ pub(crate) fn plumbing_drawings(project: &Project) -> Vec<Drawn> {
         .chain(sewage::sewage_drawing(project))
         .chain(rain::rain_drawing(project))
         .chain(isometric::isometric_drawing(project))
+        .chain(fire::fire_drawing(project))
         .collect()
 }
 

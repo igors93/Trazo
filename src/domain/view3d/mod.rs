@@ -695,6 +695,7 @@ pub enum FragmentKey {
     Beam(usize, u64),
     Framing,
     Rebars,
+    PlumbingNetwork,
     Stair(usize, u64),
     CurtainGlass(usize, u64),
     Run(usize, u64),

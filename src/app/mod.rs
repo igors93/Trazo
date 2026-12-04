@@ -78,6 +78,7 @@ enum DocDialog {
     Library,
     Ergonomics,
     Electrical,
+    Plumbing,
     Structure,
     Safety,
     Quantities,

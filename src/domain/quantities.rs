@@ -179,6 +179,11 @@ pub struct ConstructionTakeoff {
     pub framing: super::framing::ProjectFramingReport,
     pub structural: super::reinforcement::quantities_struct::StructuralTakeoff,
     pub rebar_cut_plan: super::reinforcement::cut_plan::RebarCutPlanReport,
+    pub plumbing_pipes_m: f64,
+    pub plumbing_fittings: usize,
+    pub hydrants_count: usize,
+    pub fire_reserve_m3: f64,
+    pub cistern_l: f64,
 }
 
 fn course_height(masonry: &Masonry) -> f64 {
@@ -552,6 +557,16 @@ impl Project {
             let reinf = self.cached_reinforcement_report();
             out.structural = reinf.takeoff.clone();
             out.rebar_cut_plan = reinf.cut_plan.clone();
+        }
+        let topo = super::plumbing::topology::validate_plumbing_runs(self);
+        out.plumbing_pipes_m = topo.total_length_m;
+        out.plumbing_fittings = topo.junction_fittings + topo.tee_fittings;
+        if let Some(fire) = super::plumbing::hydrant::hydrant_design(self) {
+            out.hydrants_count = fire.hydrants.len();
+            out.fire_reserve_m3 = fire.reserve_m3;
+        }
+        if let Some(rain) = super::plumbing::rainwater::rainwater(self) {
+            out.cistern_l = rain.cistern_l;
         }
         out
     }
@@ -1067,6 +1082,40 @@ pub fn takeoff_tables_for(t: &ConstructionTakeoff) -> Vec<ScheduleTable> {
         });
     }
 
+    if t.plumbing_pipes_m > 1e-3 || t.hydrants_count > 0 || t.cistern_l > 0.0 {
+        let mut p_rows = Vec::new();
+        if t.plumbing_pipes_m > 1e-3 {
+            p_rows.push(vec![
+                "Tubulações 3D (água/esgoto/pluvial/incêndio)".to_owned(),
+                format!("{} m", decimal(t.plumbing_pipes_m, 2)),
+                format!("{} conexões/tês estimados", t.plumbing_fittings),
+            ]);
+        }
+        if t.cistern_l > 0.0 {
+            p_rows.push(vec![
+                "Cisterna pluvial de reúso (NBR 15527)".to_owned(),
+                format!("{} L", decimal(t.cistern_l, 0)),
+                "Captação de coberturas".to_owned(),
+            ]);
+        }
+        if t.hydrants_count > 0 {
+            p_rows.push(vec![
+                "Hidrantes e Reserva Técnica (CBPMESP IT-22)".to_owned(),
+                format!("{} un.", t.hydrants_count),
+                format!("RTI {:.0} m³", t.fire_reserve_m3),
+            ]);
+        }
+        tables.push(ScheduleTable {
+            title: "Instalações Hidrossanitárias e Incêndio · Resumo".to_owned(),
+            headers: ["Item", "Quantidade", "Especificação"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            rows: p_rows,
+            footer: None,
+        });
+    }
+
     tables
 }
 
@@ -1172,6 +1221,24 @@ pub fn build_quantities_schedule(project: &Project) -> ScheduleTable {
                 decimal(cp.total_net_kg, 1),
                 decimal(cp.total_waste_kg, 1)
             ),
+        ]);
+    }
+    if t.plumbing_pipes_m > 1e-3 || t.hydrants_count > 0 {
+        rows.push(vec![
+            "Hidrossanitário e incêndio".to_owned(),
+            format!(
+                "{} m tubos · {} conexões",
+                decimal(t.plumbing_pipes_m, 1),
+                t.plumbing_fittings
+            ),
+            if t.hydrants_count > 0 {
+                format!(
+                    "{} hidrantes (RTI {:.0} m³)",
+                    t.hydrants_count, t.fire_reserve_m3
+                )
+            } else {
+                format!("Cisterna {:.0} L", t.cistern_l)
+            },
         ]);
     }
     ScheduleTable {

@@ -9,12 +9,14 @@ use crate::app::FloorPlanApp;
 use crate::domain::plumbing::Heater;
 use crate::domain::plumbing::cold_water::{ColdWater, TankPlace, cold_water};
 use crate::domain::plumbing::hot_water::{HotWater, hot_water};
+use crate::domain::plumbing::hydrant::hydrant_design;
 use crate::domain::plumbing::points::{PointKind, plumbing_points};
 use crate::domain::plumbing::rainwater::{Rainwater, rainwater};
 use crate::domain::plumbing::septic::{
     AbsorptionSource, ColdestMonth, SepticDesign, SewageStandard, septic_design,
 };
 use crate::domain::plumbing::sewage::{Outfall, Sewage, sewage};
+use crate::domain::plumbing::topology::{sync_plumbing_runs, validate_plumbing_runs};
 
 impl FloorPlanApp {
     /// `instalacoes_hidraulicas`: the plumbing points, their counts and
@@ -177,6 +179,30 @@ impl FloorPlanApp {
                 round(design.soakaway_height_m)
             ));
         }
+        let fire = hydrant_design(project);
+        if let Some(fire) = &fire {
+            text.push_str(&format!(
+                "\nIncêndio (CBPMESP IT-22): Tipo {} · RTI {} m³ · 2 jatos {} L/min · DN {} ({}, v = {} m/s, {} mca).",
+                fire.system_type,
+                round(fire.reserve_m3),
+                round(fire.design_flow_l_min),
+                round(fire.main_dn_mm),
+                fire.pipe_material,
+                round(fire.velocity_m_s),
+                round(fire.required_head_mca)
+            ));
+        }
+        let topo = validate_plumbing_runs(project);
+        if topo.run_count > 0 {
+            text.push_str(&format!(
+                "\nRede 3D: {} trecho(s) ({} m), {} conexões/tês, {} contra-declives, {} isolados.",
+                topo.run_count,
+                round(topo.total_length_m),
+                topo.junction_fittings + topo.tee_fittings,
+                topo.slope_violations,
+                topo.disconnected_endpoints / 2
+            ));
+        }
         Ok(ToolOutput::ok(text).with_structured(json!({
             "aquecimento": project.plumbing.heater.key(),
             "pontos": list,
@@ -190,6 +216,8 @@ impl FloorPlanApp {
             "esgoto": drains.as_ref().map(sewage_json),
             "aguas_pluviais": rain.as_ref().map(rainwater_json),
             "fossa_septica": septic.as_ref().map(septic_json),
+            "incendio": fire,
+            "rede_3d": topo,
         })))
     }
 }
@@ -253,7 +281,7 @@ pub(super) fn septic_json(design: &SepticDesign) -> Value {
 }
 
 /// The settings `restaurar` can put back to Trazo's defaults.
-const FIELDS: [&str; 10] = [
+const FIELDS: [&str; 14] = [
     "moradores",
     "consumo_l_pessoa_dia",
     "dias_reserva",
@@ -264,14 +292,29 @@ const FIELDS: [&str; 10] = [
     "saida_esgoto",
     "pocos",
     "chuva_anual_mm",
+    "incendio",
+    "ocupacao_incendio",
+    "material_incendio",
+    "hidrantes",
 ];
 
 impl FloorPlanApp {
     /// `projeto_hidraulico`: the plumbing design's settings.
     pub(super) fn tool_plumbing_design(&mut self, args: &Value) -> Result<ToolOutput, String> {
-        let action = text(args, "acao")
-            .ok_or("Informe 'acao': configurar, restaurar, configurar_fossa ou remover_fossa.")?;
+        let action = text(args, "acao").ok_or(
+            "Informe 'acao': configurar, restaurar, configurar_fossa, remover_fossa ou gerar_redes_3d.",
+        )?;
         let output = match action.as_str() {
+            "gerar_redes_3d" => self.apply_change(None, |project| {
+                let count = sync_plumbing_runs(project);
+                let topo = validate_plumbing_runs(project);
+                Ok(Change::new(format!(
+                    "Redes 3D hidrossanitárias e incêndio geradas: {count} trecho(s) ({:.2} m, {} conexões/tês).",
+                    topo.total_length_m,
+                    topo.junction_fittings + topo.tee_fittings
+                ))
+                .data(json!({ "trechos": count, "topologia": topo })))
+            })?,
             "configurar_fossa" => {
                 let mut settings = self.project.plumbing.septic.clone().unwrap_or_default();
                 match (number(args, "fossa_x")?, number(args, "fossa_y")?) {
@@ -418,6 +461,28 @@ impl FloorPlanApp {
                 {
                     return Err("altura_base_caixa_m deve ficar entre 0,5 e 20 m.".to_owned());
                 }
+                let fire_enabled = args.get("incendio").and_then(Value::as_bool);
+                let fire_col = optional_count(args, "ocupacao_incendio")?;
+                if let Some(col) = fire_col
+                    && !(1..=5).contains(&col)
+                {
+                    return Err("ocupacao_incendio deve ficar entre 1 e 5.".to_owned());
+                }
+                let fire_mat = text(args, "material_incendio");
+                let fire_hydrants = match args.get("hidrantes").and_then(Value::as_array) {
+                    Some(list) => {
+                        let mut points = Vec::with_capacity(list.len());
+                        for (i, item) in list.iter().take(20).enumerate() {
+                            let x = number(item, "x")?
+                                .ok_or_else(|| format!("Hidrante {}: falta 'x'.", i + 1))?;
+                            let y = number(item, "y")?
+                                .ok_or_else(|| format!("Hidrante {}: falta 'y'.", i + 1))?;
+                            points.push(to_model(x, y));
+                        }
+                        Some(points)
+                    }
+                    None => None,
+                };
                 self.apply_change(
                     Some("Nada para configurar: informe ao menos um campo."),
                     |project| {
@@ -451,6 +516,18 @@ impl FloorPlanApp {
                         }
                         if annual_rain.is_some() {
                             settings.annual_rain_mm = annual_rain;
+                        }
+                        if let Some(en) = fire_enabled {
+                            settings.fire_enabled = en;
+                        }
+                        if let Some(col) = fire_col {
+                            settings.fire_occupation_col = Some(col as u8);
+                        }
+                        if fire_mat.is_some() {
+                            settings.fire_pipe_material = fire_mat.clone();
+                        }
+                        if let Some(pts) = fire_hydrants.clone() {
+                            settings.hydrants = pts;
                         }
                         Ok(Change::new("Projeto hidrossanitário configurado."))
                     },
@@ -488,6 +565,10 @@ impl FloorPlanApp {
                             "saida_esgoto" => settings.sewer_exit = None,
                             "pocos" => settings.wells.clear(),
                             "chuva_anual_mm" => settings.annual_rain_mm = None,
+                            "incendio" => settings.fire_enabled = false,
+                            "ocupacao_incendio" => settings.fire_occupation_col = None,
+                            "material_incendio" => settings.fire_pipe_material = None,
+                            "hidrantes" => settings.hydrants.clear(),
                             _ => settings.heater = Heater::default(),
                         }
                     }
@@ -496,7 +577,7 @@ impl FloorPlanApp {
             }
             other => {
                 return Err(format!(
-                    "Ação desconhecida: {other}. Use configurar, restaurar, configurar_fossa ou remover_fossa."
+                    "Ação desconhecida: {other}. Use configurar, restaurar, configurar_fossa, remover_fossa ou gerar_redes_3d."
                 ));
             }
         };
@@ -550,6 +631,11 @@ pub(super) fn cold_water_json(cold: &ColdWater) -> Value {
             TankPlace::Trazo => "escolhida pelo Trazo",
         },
         "base_caixa_m": round(cold.tank_base_m),
+        "compartimentos": cold.compartments,
+        "reservatorio_inferior_l": round(cold.lower_l),
+        "reservatorio_superior_l": round(cold.upper_l),
+        "bombas_recalque": cold.pumps,
+        "vazao_recalque_l_min": round(cold.refill_flow_l_min),
         "base_necessaria_m": round(cold.needed_base_m),
         "base_para_banho_forte_m": round(cold.comfort_base_m),
         "pressao_minima_m": round(network.min_m),
@@ -652,6 +738,10 @@ pub(super) fn sewage_json(design: &Sewage) -> Value {
         "profundidade_saida_m": round(design.exit_depth_m),
         "coletor_dn": design.main_dn,
         "coletor_capacidade_uhc": round(design.main_capacity_uhc),
+        "tubo_queda_dn": design.stack_dn,
+        "coluna_ventilacao_dn": design.vent_stack_dn,
+        "distancia_desconector_ventilacao_m": round(design.max_trap_dist_m),
+        "limite_desconector_ventilacao_m": round(design.max_trap_allowed_m),
         "dispositivos": design.devices.iter().map(|d| json!({
             "rotulo": d.label,
             "tipo": d.kind.label(),
@@ -680,6 +770,9 @@ pub(super) fn rainwater_json(rain: &Rainwater) -> Value {
         "laje_sem_telhado": rain.flat_slab,
         "area_cobertura_m2": round(rain.roof_area_m2),
         "vazao_total_l_min": round(rain.total_flow_l_min),
+        "condutor_horizontal_dn": rain.horizontal_drain_mm,
+        "condutor_horizontal_lamina_pct": round(rain.horizontal_fill_ratio * 100.0),
+        "condutor_horizontal_velocidade_m_s": round(rain.horizontal_velocity_m_s),
         "calhas": rain.gutters.iter().map(|g| json!({
             "telhado": g.roof,
             "de": xy(g.from),

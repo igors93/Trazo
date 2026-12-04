@@ -930,7 +930,7 @@ fn catalogue() -> Vec<Tool> {
             title: "Projeto hidrossanitário (configurar)",
             description: "Configura o projeto de água, esgoto e chuva. configurar: moradores (padrão: 2 por quarto), consumo_l_pessoa_dia (padrão 150 L), dias_reserva (1 a 3, padrão 1; use 2 onde a água da rua falta), caixa_x e caixa_y (posição da caixa-d'água; padrão: a caixa do projeto estrutural ou sobre as áreas molhadas), altura_base_caixa_m (base da caixa sobre o piso; padrão: paredes + 0,20 m) e aquecimento (chuveiro_eletrico, gas ou solar) com aquecedor_x e aquecedor_y (onde fica o aquecedor a gás ou o reservatório solar), e saida_esgoto_x e saida_esgoto_y (onde o esgoto liga na rede da rua). restaurar: devolve ao padrão do Trazo os campos listados em 'campos'. configurar_fossa: onde não há rede de esgoto, dimensiona o tanque séptico (NBR 7229) e o sumidouro (NBR 13969) e confere as distâncias da norma: fossa_x/fossa_y (centro do tanque), sumidouros [{x, y}], diametro_sumidouro_m (padrão 1,50), padrao (alto, medio, baixo), intervalo_limpeza_anos (1 a 5), clima (frio, ameno, quente: o mês mais frio), pessoas_extras (visitas frequentes da área de lazer) e taxa_infiltracao_l_m2_dia (só do teste de infiltração no terreno; null apaga). remover_fossa. Depois confira a caixa, a pressão de cada aparelho e a fossa em instalacoes_hidraulicas e explique à família o que subir ou mudar.",
             properties: json!({
-                "acao": { "type": "string", "enum": ["configurar", "restaurar", "configurar_fossa", "remover_fossa"], "description": "O que fazer." },
+                "acao": { "type": "string", "enum": ["configurar", "restaurar", "configurar_fossa", "remover_fossa", "gerar_redes_3d"], "description": "O que fazer." },
                 "fossa_x": number("Para configurar_fossa: X do centro do tanque séptico, metros."),
                 "fossa_y": number("Para configurar_fossa: Y do centro do tanque séptico, metros."),
                 "sumidouros": { "type": "array", "items": { "type": "object", "properties": { "x": { "type": "number" }, "y": { "type": "number" } }, "required": ["x", "y"] }, "description": "Para configurar_fossa: centro de cada sumidouro (até 6)." },
@@ -956,7 +956,11 @@ fn catalogue() -> Vec<Tool> {
                 "saida_esgoto_x": number("Posição X da ligação do esgoto na rede pública (padrão: frente do lote), metros."),
                 "saida_esgoto_y": number("Posição Y da ligação do esgoto na rede pública, metros."),
                 "chuva_anual_mm": number("Chuva da cidade num ano, mm, para a cisterna (padrão 1200)."),
-                "campos": { "type": "array", "items": { "type": "string", "enum": ["moradores", "consumo_l_pessoa_dia", "dias_reserva", "caixa", "altura_base_caixa_m", "aquecimento", "aquecedor", "saida_esgoto", "pocos", "chuva_anual_mm"] }, "description": "Para restaurar: os campos que voltam ao padrão." },
+                "incendio": boolean("Ativa ou desativa o sistema de hidrantes / mangotinhos (CBPMESP IT-22)."),
+                "ocupacao_incendio": integer("Coluna de ocupação IT-22 (1 a 5)."),
+                "material_incendio": { "type": "string", "enum": ["steel", "steel-wet", "copper", "pvc", "pex"], "description": "Material da tubulação de incêndio (Hazen-Williams C)." },
+                "hidrantes": { "type": "array", "items": { "type": "object", "properties": { "x": { "type": "number" }, "y": { "type": "number" } }, "required": ["x", "y"] }, "description": "Posições dos hidrantes em planta." },
+                "campos": { "type": "array", "items": { "type": "string", "enum": ["moradores", "consumo_l_pessoa_dia", "dias_reserva", "caixa", "altura_base_caixa_m", "aquecimento", "aquecedor", "saida_esgoto", "pocos", "chuva_anual_mm", "incendio", "ocupacao_incendio", "material_incendio", "hidrantes"] }, "description": "Para restaurar: os campos que voltam ao padrão." },
             }),
             required: &["acao"],
             read_only: false,
@@ -1739,6 +1743,8 @@ fn catalogue() -> Vec<Tool> {
                 "acao": { "type": "string", "enum": ["listar", "criar", "alterar", "remover", "tipos", "definir_tipo", "colagem"], "description": "O que fazer; padrão listar." },
                 "id": integer("alterar/remover: id do trecho."),
                 "categoria": { "type": "string", "enum": ["tubo", "duto", "eletroduto", "eletrocalha", "condutor", "descida_spda", "aterramento_spda", "cabo_dados", "viga", "sapata_corrida"], "description": "Categoria do trecho." },
+                "classe_ifc": string("Em vez de 'categoria': a classe IFC4 do trecho (IfcBeam, IfcFooting, IfcPipeSegment, IfcDuctSegment, IfcCableCarrierSegment, IfcCableSegment)."),
+                "tipo_predefinido_ifc": string("Com 'classe_ifc': o PredefinedType IFC que desempata a categoria (ex.: CONDUITSEGMENT, CABLETRAYSEGMENT)."),
                 "tipo": string("Nome do tipo de seção."),
                 "sistema": string("Nome do sistema (ex.: Água fria, Esgoto, Circuito 1, SPDA)."),
                 "x1": number("X inicial, m."),
@@ -2193,7 +2199,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 99);
+        assert_eq!(tools.len(), 100);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2274,7 +2280,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 99);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 100);
     }
 }
 

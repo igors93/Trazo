@@ -18,7 +18,7 @@ use crate::domain::model::Project;
 
 use super::Heater;
 use super::cold_water::{ColdWater, cold_water, decimal};
-use super::network::{GRAVITY, Network, Node, build_network};
+use super::network::{GRAVITY, Network, Node, build_network_with_temp};
 use super::points::{PlumbingPoint, PointKind, plumbing_points};
 use super::rules::{ColdWaterRules, FixtureTable};
 
@@ -258,13 +258,14 @@ pub fn hot_water(project: &Project) -> Option<HotWater> {
                 let z = cold.tank_base_m - BOILER_UNDER_TANK_M;
                 (z, z)
             };
-            Some(build_network(
+            Some(build_network_with_temp(
                 &hot_points,
                 Node::new(at, z),
                 head,
                 "AQ",
                 &table,
                 &rules,
+                true,
             ))
         }
     };

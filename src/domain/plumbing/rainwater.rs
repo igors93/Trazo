@@ -14,14 +14,12 @@
 //! - Cistern: NBR 15527's practical German method, 6 % of the lesser of the
 //!   year's rain on the roof (runoff 0.8) and the year's non-drinking use.
 
-use serde::Deserialize;
-
 use crate::domain::construction::roof_plan::roof_plans;
 use crate::domain::geometry::{Point, distance_to_segment};
 use crate::domain::model::Project;
 
 use super::cold_water::{PEOPLE_PER_BEDROOM, bedroom_count, decimal};
-use super::rules::section;
+use super::rules::{StormLengthCurve, StormRules};
 
 /// Commercial semicircular gutters, mm.
 const GUTTERS_MM: [f64; 4] = [100.0, 125.0, 150.0, 200.0];
@@ -43,55 +41,10 @@ const CISTERNS_L: [f64; 9] = [
 ];
 /// An eave closer than this to the lot's boundary sheds onto the
 /// neighbour's side unless its gutter takes every drop, m.
+/// Side boundary check offset, m.
 const NEAR_BOUNDARY_M: f64 = 0.50;
 /// A gutter or downpipe this close to a pool drains towards it, m.
 const NEAR_POOL_M: f64 = 2.0;
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-struct Roughness {
-    material: String,
-    n: f64,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-struct LengthCurve {
-    length: Option<f64>,
-    c: [f64; 3],
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-struct Abacus {
-    depths: Vec<[f64; 3]>,
-    lengths: Vec<LengthCurve>,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-struct Curves {
-    edge: Abacus,
-}
-
-/// The storm-water rules of the pack (NBR 10844).
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-struct StormRules {
-    default_rain: f64,
-    default_rain_max_area: f64,
-    min_downpipe: f64,
-    min_slope: f64,
-    roughness: Vec<Roughness>,
-    diameter_axis: [f64; 2],
-    depth_range: [f64; 2],
-    min_length: f64,
-    downpipe_curves: Curves,
-}
-
-impl StormRules {
-    fn n(&self) -> f64 {
-        self.roughness
-            .iter()
-            .find(|r| r.material == "pvc")
-            .map_or(0.011, |r| r.n)
-    }
-}
 
 /// `ln Q` on a length curve at diameter `d`.
 fn ln_q(c: &[f64; 3], d: f64) -> f64 {
@@ -141,7 +94,7 @@ fn downpipe_inner_mm(rules: &StormRules, q: f64, h: f64, l: f64) -> Option<f64> 
         lerp(at(&r0), at(&r1), (h - r0[0]) / (r1[0] - r0[0]))
     };
     let l = l.max(rules.min_length);
-    let length = |c: &LengthCurve| c.length.unwrap_or(f64::INFINITY);
+    let length = |c: &StormLengthCurve| c.length.unwrap_or(f64::INFINITY);
     let j = abacus
         .lengths
         .iter()
@@ -195,6 +148,11 @@ pub struct Rainwater {
     pub flat_slab: bool,
     pub roof_area_m2: f64,
     pub total_flow_l_min: f64,
+    /// Horizontal storm collector sized at <= 2/3 full depth (NBR 10844 §5.5).
+    pub horizontal_drain_mm: f64,
+    pub horizontal_fill_ratio: f64,
+    pub horizontal_velocity_m_s: f64,
+    pub horizontal_slope: f64,
     /// Cistern for reuse: the year's rain on the roof and the year's
     /// non-drinking use, L, and the cistern.
     pub annual_rain_mm: f64,
@@ -219,21 +177,21 @@ fn next(sizes: &[f64], value: f64) -> Option<f64> {
 
 /// The rainwater design, or `None` without a roof or walls.
 pub fn rainwater(project: &Project) -> Option<Rainwater> {
-    let rules: StormRules = section(project, "storm")?;
-    let n = rules.n();
+    let rules = StormRules::for_project(project)?;
+    let n = rules.n_for("pvc");
     let plans = roof_plans(project);
     let wall_points: Vec<Point> = project
         .walls
         .iter()
         .flat_map(|w| [w.start, w.end])
         .collect();
-    if plans.is_empty() && wall_points.is_empty() {
+    if plans.is_empty() && project.skeleton_roofs.is_empty() && wall_points.is_empty() {
         return None;
     }
 
-    // The gutters to size: the roofs', or the slab's edges.
+    // The gutters to size: the roofs' (including free-form SkeletonRoof eaves), or the slab's edges.
     let mut runs: Vec<(String, Point, Point, f64, Vec<Point>)> = Vec::new();
-    let flat_slab = plans.is_empty();
+    let flat_slab = plans.is_empty() && project.skeleton_roofs.is_empty();
     if flat_slab {
         let min = wall_points.iter().fold(wall_points[0], |m, p| {
             Point::new(m.x.min(p.x), m.y.min(p.y))
@@ -263,6 +221,42 @@ pub fn rainwater(project: &Project) -> Option<Rainwater> {
                     gutter.downpipes.clone(),
                 ));
             }
+        }
+        for sroof in &project.skeleton_roofs {
+            if let Ok(solved) = sroof.solve() {
+                let outer = solved.eaves.first();
+                for face in &solved.faces {
+                    if face.gable || face.plan_m2 <= 0.1 {
+                        continue;
+                    }
+                    if let Some(ring) = outer
+                        && face.edge < ring.len()
+                    {
+                        let a = ring[face.edge];
+                        let b = ring[(face.edge + 1) % ring.len()];
+                        let allowance = 1.0 + face.pitch_percent / 100.0 / 2.0;
+                        runs.push((
+                            format!("Telhado #{} · água {}", sroof.id, face.edge + 1),
+                            a,
+                            b,
+                            face.plan_m2 * allowance,
+                            vec![a, b],
+                        ));
+                    }
+                }
+            }
+        }
+        if runs.is_empty() && !wall_points.is_empty() {
+            let min = wall_points.iter().fold(wall_points[0], |m, p| {
+                Point::new(m.x.min(p.x), m.y.min(p.y))
+            });
+            let max = wall_points.iter().fold(wall_points[0], |m, p| {
+                Point::new(m.x.max(p.x), m.y.max(p.y))
+            });
+            let area = (max.x - min.x) * (max.y - min.y);
+            let a = Point::new(min.x, min.y);
+            let b = Point::new(max.x, min.y);
+            runs.push(("Cobertura".to_owned(), a, b, area, vec![a, b]));
         }
     }
     let roof_area_m2: f64 = runs.iter().map(|r| r.3).sum();
@@ -310,6 +304,9 @@ pub fn rainwater(project: &Project) -> Option<Rainwater> {
         });
     }
     let total_flow_l_min: f64 = gutters.iter().map(|g| g.flow_l_min).sum();
+    let horizontal_slope = rules.min_slope;
+    let (horizontal_drain_mm, horizontal_fill_ratio, horizontal_velocity_m_s) =
+        rules.horizontal_drain_2_3_full(total_flow_l_min, horizontal_slope, n);
 
     // The cistern.
     let settings = &project.plumbing;
@@ -457,6 +454,13 @@ pub fn rainwater(project: &Project) -> Option<Rainwater> {
         "Água da cisterna só para descarga, lavar roupa e quintal: tubos separados, nunca ligados à água de beber, e cisterna tampada e telada contra o mosquito da dengue."
             .to_owned(),
     );
+    notes.push(format!(
+        "Condutor horizontal pluvial DN {:.0} a {:.1}% de declividade (lâmina {:.0}% ≤ 66,7% = 2/3 cheio, NBR 10844; v = {:.2} m/s).",
+        horizontal_drain_mm,
+        horizontal_slope * 100.0,
+        horizontal_fill_ratio * 100.0,
+        horizontal_velocity_m_s
+    ));
     notes.push(
         "A chuva vai para a sarjeta ou para a cisterna, nunca para o esgoto nem para o lote do vizinho."
             .to_owned(),
@@ -469,6 +473,10 @@ pub fn rainwater(project: &Project) -> Option<Rainwater> {
         flat_slab,
         roof_area_m2,
         total_flow_l_min,
+        horizontal_drain_mm,
+        horizontal_fill_ratio,
+        horizontal_velocity_m_s,
+        horizontal_slope,
         annual_rain_mm,
         annual_rain_given: settings.annual_rain_mm.is_some(),
         yearly_yield_l,
@@ -488,7 +496,7 @@ mod tests {
     use super::*;
 
     fn rules() -> StormRules {
-        section(&Project::default(), "storm").unwrap()
+        StormRules::for_project(&Project::default()).unwrap()
     }
 
     #[test]

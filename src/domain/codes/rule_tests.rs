@@ -26,6 +26,14 @@ const READERS: &[(&str, &str)] = &[
         "src/domain/utility_profiles.rs",
         include_str!("../utility_profiles.rs"),
     ),
+    (
+        "src/domain/plumbing/rules.rs",
+        include_str!("../plumbing/rules.rs"),
+    ),
+    (
+        "src/domain/plumbing/hydrant.rs",
+        include_str!("../plumbing/hydrant.rs"),
+    ),
 ];
 
 /// Whitelisted non-normative physical conversions, tolerances and safety search caps.

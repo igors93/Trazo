@@ -821,6 +821,30 @@ pub(super) fn sync_scene(
         }
     }
 
+    // 3b. Project-wide 3D plumbing tanks, boxes, hydrants, gutters & synthesized pipe runs.
+    if show_plumb {
+        let active_elev = project.active_floor().map_or(0.0, |f| f.elevation_m);
+        let pkey = FragmentKey::PlumbingNetwork;
+        seen_keys.insert(pkey);
+        let has_baked_pipes = project
+            .runs
+            .iter()
+            .any(|r| r.kind == crate::domain::runs::RunKind::Pipe);
+        let p_fp = hash_plumbing_network(project, active_elev, has_baked_pipes);
+        if scene
+            .fragments
+            .get(&pkey)
+            .is_some_and(|f| f.fingerprint == p_fp)
+        {
+            reused += 1;
+        } else {
+            let frag =
+                build_plumbing_network_fragment(pkey, p_fp, project, active_elev, has_baked_pipes);
+            scene.fragments.insert(pkey, frag);
+            rebuilt += 1;
+        }
+    }
+
     // 4. Conceptual masses (`project.masses`, translucent).
     if show_arch {
         for mass in &project.masses {
@@ -1512,6 +1536,7 @@ fn build_skeleton_roof_fragment(
     b.finish(key, fingerprint, None, DisciplineFilter3D::Architecture)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_beam_fragment(
     key: FragmentKey,
     fingerprint: u64,
@@ -1678,13 +1703,20 @@ fn build_rebars_fragment(
         for w in bar.path.windows(2) {
             let a = Vec3::from_plan(Point::new(w[0][0], w[0][1]), base_z + w[0][2]);
             let b = Vec3::from_plan(Point::new(w[1][0], w[1][1]), base_z + w[1][2]);
-            push_hex_rebar_segment(&mut mb, a, b, radius, color);
+            push_hex_tube_segment(&mut mb, a, b, radius, color, 6);
         }
     }
     mb.finish(key, fingerprint, None, DisciplineFilter3D::Structure)
 }
 
-fn push_hex_rebar_segment(mb: &mut MeshBuilder, a: Vec3, b: Vec3, radius: f32, color: [f32; 4]) {
+fn push_hex_tube_segment(
+    mb: &mut MeshBuilder,
+    a: Vec3,
+    b: Vec3,
+    radius: f32,
+    color: [f32; 4],
+    material_id: u32,
+) {
     let diff = b.sub(a);
     let len = diff.length();
     if len < 1e-4 {
@@ -1718,8 +1750,141 @@ fn push_hex_rebar_segment(mb: &mut MeshBuilder, a: Vec3, b: Vec3, radius: f32, c
         let p1 = Vec3::new(a.x + r1.x, a.y + r1.y, a.z + r1.z);
         let q1 = Vec3::new(b.x + r1.x, b.y + r1.y, b.z + r1.z);
         let q0 = Vec3::new(b.x + r0.x, b.y + r0.y, b.z + r0.z);
-        mb.quad(p0, p1, q1, q0, color, 6, false);
+        mb.quad(p0, p1, q1, q0, color, material_id, false);
     }
+}
+
+fn hash_plumbing_network(project: &Project, base_z: f64, has_baked_pipes: bool) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    base_z.to_bits().hash(&mut h);
+    has_baked_pipes.hash(&mut h);
+    project.fixtures.len().hash(&mut h);
+    project.plumbing.fire_enabled.hash(&mut h);
+    project.plumbing.hydrants.len().hash(&mut h);
+    project.skeleton_roofs.len().hash(&mut h);
+    if let Some(p) = project.plumbing.tank_at {
+        p.x.to_bits().hash(&mut h);
+        p.y.to_bits().hash(&mut h);
+    }
+    project
+        .plumbing
+        .tank_base_m
+        .unwrap_or(0.0)
+        .to_bits()
+        .hash(&mut h);
+    h.finish()
+}
+
+fn build_plumbing_network_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    project: &Project,
+    base_z: f64,
+    has_baked_pipes: bool,
+) -> SceneFragment {
+    use crate::domain::plumbing::{
+        cold_water::cold_water, hot_water::hot_water, hydrant::hydrant_design,
+        rainwater::rainwater, septic::septic_design, sewage::sewage,
+        topology::preview_plumbing_runs,
+    };
+    let mut mb = MeshBuilder::new(510_000);
+
+    if let Some(cold) = cold_water(project) {
+        let r = ((cold.tank_l / 1000.0).max(0.5).cbrt() * 0.55) as f32;
+        let a = Vec3::from_plan(cold.tank_at, base_z + cold.tank_base_m);
+        let b = Vec3::from_plan(cold.tank_at, base_z + cold.tank_base_m + 0.90);
+        push_hex_tube_segment(&mut mb, a, b, r, [0.18, 0.56, 0.88, 1.0], 7);
+    }
+    if let Some(hot) = hot_water(project)
+        && let Some(pos) = hot.heater_at
+    {
+        let a = Vec3::from_plan(pos, base_z + 1.40);
+        let b = Vec3::from_plan(pos, base_z + 2.15);
+        push_hex_tube_segment(&mut mb, a, b, 0.28, [0.88, 0.36, 0.16, 1.0], 7);
+    }
+    if let Some(sew) = sewage(project) {
+        for dev in &sew.devices {
+            let z_top = base_z - 0.02;
+            let z_bot = base_z - dev.depth_m.unwrap_or(0.45);
+            let a = Vec3::from_plan(dev.at, z_bot);
+            let b = Vec3::from_plan(dev.at, z_top);
+            push_hex_tube_segment(&mut mb, a, b, 0.25, [0.48, 0.34, 0.22, 1.0], 7);
+        }
+    }
+    if let Some(sep) = septic_design(project)
+        && let Some(at) = project.plumbing.septic.as_ref().and_then(|s| s.tank_at)
+    {
+        let a = Vec3::from_plan(at, base_z - sep.depth_m.max(1.2));
+        let b = Vec3::from_plan(at, base_z - 0.05);
+        push_hex_tube_segment(
+            &mut mb,
+            a,
+            b,
+            (sep.width_m.max(0.9) * 0.5) as f32,
+            [0.42, 0.32, 0.24, 1.0],
+            7,
+        );
+    }
+    if let Some(rain) = rainwater(project) {
+        let eave_z = base_z + project.wall_height.max(2.6);
+        for g in &rain.gutters {
+            let a = Vec3::from_plan(g.from, eave_z);
+            let b = Vec3::from_plan(g.to, eave_z - 0.02);
+            push_hex_tube_segment(
+                &mut mb,
+                a,
+                b,
+                ((g.gutter_mm * 0.5) / 1000.0).max(0.04) as f32,
+                [0.14, 0.68, 0.54, 1.0],
+                7,
+            );
+            for dp in &g.downpipes {
+                let d0 = Vec3::from_plan(*dp, eave_z - 0.02);
+                let d1 = Vec3::from_plan(*dp, base_z - 0.35);
+                push_hex_tube_segment(
+                    &mut mb,
+                    d0,
+                    d1,
+                    ((g.downpipe_mm * 0.5) / 1000.0).max(0.035) as f32,
+                    [0.14, 0.68, 0.54, 1.0],
+                    7,
+                );
+            }
+        }
+    }
+    if let Some(fire) = hydrant_design(project) {
+        for node in &fire.hydrants {
+            let a = Vec3::from_plan(node.at, base_z + 0.85);
+            let b = Vec3::from_plan(node.at, base_z + 1.55);
+            push_hex_tube_segment(&mut mb, a, b, 0.22, [0.85, 0.14, 0.14, 1.0], 7);
+        }
+    }
+    if !has_baked_pipes {
+        for run in preview_plumbing_runs(project) {
+            let diam_m = run
+                .params
+                .get("dn_mm")
+                .and_then(|v| v.as_f64())
+                .map_or(0.025, |d| (d / 1000.0).max(0.015));
+            let sys = run.system.to_lowercase();
+            let color = if sys.contains("incêndio") || sys.contains("incendio") {
+                [0.86, 0.15, 0.15, 1.0]
+            } else if sys.contains("quente") {
+                [0.88, 0.38, 0.14, 1.0]
+            } else if sys.contains("esgoto") {
+                [0.54, 0.36, 0.20, 1.0]
+            } else if sys.contains("pluvi") {
+                [0.12, 0.64, 0.50, 1.0]
+            } else {
+                [0.16, 0.52, 0.88, 1.0]
+            };
+            let a = Vec3::from_plan(run.start, base_z + run.offset_m);
+            let b = Vec3::from_plan(run.end, base_z + run.end_offset_m.unwrap_or(run.offset_m));
+            push_hex_tube_segment(&mut mb, a, b, (diam_m * 0.55) as f32, color, 7);
+        }
+    }
+
+    mb.finish(key, fingerprint, None, DisciplineFilter3D::Plumbing)
 }
 
 fn build_circulation_fragment(

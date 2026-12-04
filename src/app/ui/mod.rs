@@ -40,6 +40,7 @@ mod phasing;
 pub(in crate::app) use phasing::PhasingDraft;
 mod families;
 mod location_map;
+mod plumbing;
 mod print;
 mod publishing;
 mod shortcuts_dialog;
@@ -199,6 +200,7 @@ impl FloorPlanApp {
         self.library_dialog(&context);
         self.ergonomics_dialog(&context);
         self.electrical_dialog(&context);
+        self.plumbing_dialog(&context);
         self.structure_dialog(&context);
         self.safety_dialog(&context);
         self.quantities_dialog(&context);

@@ -62,6 +62,12 @@ pub struct ColdWater {
     pub tank_base_m: f64,
     pub tank_base_given: bool,
     pub network: Network,
+    /// Reservoir compartmentalization & upper/lower split advice (NBR 5626).
+    pub compartments: u32,
+    pub lower_l: f64,
+    pub upper_l: f64,
+    pub pumps: u32,
+    pub refill_flow_l_min: f64,
     /// The base height that gives every fixture its least pressure, m.
     pub needed_base_m: f64,
     /// … and every shower a good bath, m.
@@ -349,8 +355,26 @@ pub fn cold_water(project: &Project) -> Option<ColdWater> {
             decimal(project.wall_height, 2)
         ));
     }
+    let split = reservoir.split_advice(tank_l, daily_l, project.floors.levels.len().max(1) as u8);
+    if split.lower_l > 0.0 {
+        notes.push(format!(
+            "Reservatório dividido em {} compartimentos: inferior {} L ({}%), superior {} L, recalque {:.1} L/min com {} bomba(s) (1 reserva, NBR 5626).",
+            split.compartments,
+            decimal(split.lower_l, 0),
+            decimal(reservoir.usual_lower_percent, 0),
+            decimal(split.upper_l, 0),
+            split.refill_flow_l_min,
+            split.pumps
+        ));
+    } else if split.compartments >= 2 {
+        notes.push(format!(
+            "Reservatório superior em {} compartimentos interligados ({} L totais) para limpeza sem interromper o abastecimento.",
+            split.compartments,
+            decimal(tank_l, 0)
+        ));
+    }
     notes.push(
-        "Vazão provável Q = 0,3·√ΣP; tubos de PVC soldável com velocidade até 3 m/s; perdas por Darcy-Weisbach com os comprimentos equivalentes das conexões e registros."
+        "Vazão provável Q = 0,3·√ΣP (limitada à soma das vazões); PVC soldável até 3 m/s; perda Darcy-Weisbach com atrito de Colebrook e comprimentos equivalentes."
             .to_owned(),
     );
 
@@ -369,6 +393,11 @@ pub fn cold_water(project: &Project) -> Option<ColdWater> {
         tank_base_m,
         tank_base_given: settings.tank_base_m.is_some(),
         network,
+        compartments: split.compartments,
+        lower_l: split.lower_l,
+        upper_l: split.upper_l,
+        pumps: split.pumps,
+        refill_flow_l_min: split.refill_flow_l_min,
         needed_base_m,
         comfort_base_m,
         warnings,

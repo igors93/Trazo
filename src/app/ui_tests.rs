@@ -207,6 +207,7 @@ fn critical_dialogs_render_headlessly_without_panics() {
     let dialogs = [
         (DocDialog::Structure, "Gerar estrutura"),
         (DocDialog::Electrical, "Gerar pontos mínimos"),
+        (DocDialog::Plumbing, "Gerar tubos 3D"),
         (DocDialog::Safety, "Exportar memorial (PDF)"),
         (DocDialog::Sheet, "Imprimir em escala..."),
         (DocDialog::Quantities, "Exportar CSV"),

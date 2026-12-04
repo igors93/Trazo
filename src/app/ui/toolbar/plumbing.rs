@@ -54,8 +54,22 @@ impl FloorPlanApp {
         vertical_divider(ui, RIBBON_PANEL_HEIGHT);
         ribbon_panel(ui, "Projeto", |ui| {
             if tip(
+                ribbon_button(
+                    ui,
+                    Icon::Table,
+                    "Dimensionar",
+                    self.active_doc_dialog == super::super::super::DocDialog::Plumbing,
+                    false,
+                ),
+                "Dimensionamento NBR 5626 / 8160 / 10844, hidrantes IT-22 e topologia 3D",
+            )
+            .clicked()
+            {
+                self.active_doc_dialog = super::super::super::DocDialog::Plumbing;
+            }
+            if tip(
                 ribbon_button(ui, Icon::ExportPdf, "Projeto PDF", false, false),
-                "Pranchas A3 do projeto hidrossanitário: pontos de água, esgoto e gás com legenda e quadro de aparelhos",
+                "Pranchas A3 do projeto hidrossanitário: pontos de água, esgoto, pluvial e incêndio IT-22",
             )
             .clicked()
             {

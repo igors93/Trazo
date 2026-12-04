@@ -279,6 +279,14 @@ impl FloorPlanApp {
             },
             PaletteItem {
                 category: "Engenharia",
+                label: "Instalações Hidrossanitárias e Incêndio (NBR 5626 / IT-22)".to_owned(),
+                shortcut: "",
+                keywords: "hidraulica hidrossanitario agua fria quente esgoto pluvial cisterna hidrante incendio it22 colebrook",
+                icon: Icon::Table,
+                action: PaletteAction::Dialog(DocDialog::Plumbing),
+            },
+            PaletteItem {
+                category: "Engenharia",
                 label: "Semáforo de segurança e limites".to_owned(),
                 shortcut: "",
                 keywords: "safety seguranca semaforo alerta crea cau revisao",

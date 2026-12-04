@@ -16,7 +16,9 @@ use super::rules::{ColdWaterRules, FixtureTable};
 /// Standard gravity, m/s²: kPa = m of water × 9.80665.
 pub const GRAVITY: f64 = 9.80665;
 /// Kinematic viscosity of water at 20 °C, m²/s.
-const WATER_VISCOSITY: f64 = 1.01e-6;
+const WATER_VISCOSITY: f64 = 1.004e-6;
+/// Kinematic viscosity of hot water at 60 °C, m²/s.
+const WATER_VISCOSITY_HOT: f64 = 4.75e-7;
 /// Pressure an electric shower needs for a good bath, metres of water.
 /// Below it the shower runs, but weakly.
 pub const SHOWER_COMFORT_M: f64 = 2.0;
@@ -119,6 +121,8 @@ pub struct Pipe {
     pub path: Vec<Node>,
     /// Sum of the weights of the fixtures after it.
     pub weight: f64,
+    /// Sum of individual fixture design flows downstream, L/s.
+    pub sum_flow_l_s: f64,
     /// Probable flow, L/s.
     pub flow_l_s: f64,
     pub dn: f64,
@@ -139,6 +143,7 @@ impl Pipe {
         group: usize,
         path: Vec<Node>,
         weight: f64,
+        sum_flow_l_s: f64,
         fittings: Vec<Fitting>,
     ) -> Self {
         let length_m = path
@@ -153,6 +158,7 @@ impl Pipe {
             group,
             path,
             weight,
+            sum_flow_l_s,
             flow_l_s: 0.0,
             dn: role.least_dn(),
             inner_mm: 0.0,
@@ -164,9 +170,16 @@ impl Pipe {
         }
     }
 
-    /// Flow, speed and loss for its current DN.
-    fn compute(&mut self, rules: &ColdWaterRules) {
-        self.flow_l_s = rules.flow_coefficient * self.weight.max(0.0).sqrt();
+    /// Flow, speed and Darcy-Weisbach + Colebrook loss for its current DN.
+    fn compute(&mut self, rules: &ColdWaterRules, nu: f64) {
+        let weighted = rules.flow_coefficient * self.weight.max(0.0).sqrt();
+        self.flow_l_s = if rules.is_sum_method() && self.sum_flow_l_s > 0.0 {
+            self.sum_flow_l_s
+        } else if self.sum_flow_l_s > 0.0 {
+            weighted.min(self.sum_flow_l_s)
+        } else {
+            weighted
+        };
         self.inner_mm = rules.inner_mm(self.dn);
         let d = self.inner_mm / 1000.0;
         let area = std::f64::consts::PI * d * d / 4.0;
@@ -180,17 +193,17 @@ impl Pipe {
             .iter()
             .map(|f| rules.equivalent_m(self.dn, f.key()))
             .sum();
-        self.loss_m = loss_per_m(self.speed_m_s, d, rules.roughness / 1000.0)
+        self.loss_m = loss_per_m(self.speed_m_s, d, rules.roughness / 1000.0, nu)
             * (self.length_m + self.equivalent_m);
     }
 
     /// The smallest DN that keeps the speed under the limit.
-    fn size(&mut self, rules: &ColdWaterRules) {
+    fn size(&mut self, rules: &ColdWaterRules, nu: f64) {
         let dns = rules.dns();
         let least = self.role.least_dn();
         for dn in dns.iter().copied().filter(|d| *d >= least - 1e-9) {
             self.dn = dn;
-            self.compute(rules);
+            self.compute(rules, nu);
             if self.speed_m_s <= rules.max_speed + 1e-9 {
                 return;
             }
@@ -198,7 +211,7 @@ impl Pipe {
     }
 
     /// One commercial size up, if the role allows it.
-    fn grow(&mut self, rules: &ColdWaterRules) -> bool {
+    fn grow(&mut self, rules: &ColdWaterRules, nu: f64) -> bool {
         let Some(next) = rules
             .dns()
             .into_iter()
@@ -207,24 +220,36 @@ impl Pipe {
             return false;
         };
         self.dn = next;
-        self.compute(rules);
+        self.compute(rules, nu);
         true
     }
 }
 
-/// Head loss per metre of pipe (Darcy-Weisbach, Swamee-Jain friction).
-fn loss_per_m(speed: f64, d: f64, roughness: f64) -> f64 {
+/// Iterative Colebrook-White friction factor.
+fn colebrook(re: f64, rel_roughness: f64) -> f64 {
+    if re < 2300.0 {
+        return 64.0 / re;
+    }
+    let mut f = 0.25 / (rel_roughness / 3.7 + 5.74 / re.powf(0.9)).log10().powi(2);
+    for _ in 0..60 {
+        let inv_sqrt = -2.0 * (rel_roughness / 3.7 + 2.51 / (re * f.sqrt())).log10();
+        let next = 1.0 / (inv_sqrt * inv_sqrt);
+        if (next - f).abs() < 1e-14 {
+            f = next;
+            break;
+        }
+        f = next;
+    }
+    f
+}
+
+/// Head loss per metre of pipe (Darcy-Weisbach, Colebrook-White friction).
+fn loss_per_m(speed: f64, d: f64, roughness: f64, nu: f64) -> f64 {
     if speed <= 0.0 || d <= 0.0 {
         return 0.0;
     }
-    let re = speed * d / WATER_VISCOSITY;
-    let f = if re < 2300.0 {
-        64.0 / re
-    } else {
-        0.25 / (roughness / (3.7 * d) + 5.74 / re.powf(0.9))
-            .log10()
-            .powi(2)
-    };
+    let re = speed * d / nu.max(1e-8);
+    let f = colebrook(re, roughness / d);
     f / d * speed * speed / (2.0 * GRAVITY)
 }
 
@@ -373,7 +398,33 @@ pub fn build_network(
     table: &FixtureTable,
     rules: &ColdWaterRules,
 ) -> Network {
+    build_network_with_temp(points, source, head_z, prefix, table, rules, false)
+}
+
+pub fn build_network_with_temp(
+    points: &[&PlumbingPoint],
+    source: Node,
+    head_z: f64,
+    prefix: &str,
+    table: &FixtureTable,
+    rules: &ColdWaterRules,
+    hot: bool,
+) -> Network {
+    let nu = if hot {
+        WATER_VISCOSITY_HOT
+    } else {
+        WATER_VISCOSITY
+    };
     let weight = |p: &PlumbingPoint| table.figures(p.fixture).map_or(0.3, |f| f.weight);
+    let q_ind = |p: &PlumbingPoint| {
+        table.figures(p.fixture).map_or(0.15, |f| {
+            if hot {
+                f.hot_flow.unwrap_or(f.cold_flow)
+            } else {
+                f.cold_flow
+            }
+        })
+    };
     // One group per room; a fixture outside every room stands alone.
     let mut rooms: Vec<(Option<String>, Option<u64>, Vec<&PlumbingPoint>)> = Vec::new();
     for point in points {
@@ -411,6 +462,7 @@ pub fn build_network(
             .map_or(source.at, |p| p.at);
         let z_branch = pts.iter().map(|p| p.height_m).fold(0.3, f64::max) + BRANCH_ABOVE_OUTLET_M;
         let room_weight: f64 = pts.iter().map(|p| weight(p)).sum();
+        let room_q_sum: f64 = pts.iter().map(|p| q_ind(p)).sum();
         network.groups.push(Group {
             label: format!("{prefix}-{}", index + 1),
             room: room.clone(),
@@ -434,6 +486,7 @@ pub fn build_network(
                 index,
                 header,
                 room_weight,
+                room_q_sum,
                 fittings,
             ));
             trunk.push(network.pipes.len() - 1);
@@ -443,6 +496,7 @@ pub fn build_network(
             index,
             vec![Node::new(riser, source.z), Node::new(riser, z_branch)],
             room_weight,
+            room_q_sum,
             vec![Fitting::Elbow90],
         ));
         trunk.push(network.pipes.len() - 1);
@@ -453,6 +507,7 @@ pub fn build_network(
         let count = ordered.len();
         for (k, point) in ordered.iter().enumerate() {
             let downstream: f64 = ordered[k..].iter().map(|p| weight(p)).sum();
+            let downstream_q: f64 = ordered[k..].iter().map(|p| q_ind(p)).sum();
             let (branch, turns) = l_path(previous, point.at, z_branch);
             let mut branch_fittings = vec![if k + 1 < count {
                 Fitting::TeeThrough
@@ -477,6 +532,7 @@ pub fn build_network(
                     index,
                     branch,
                     downstream,
+                    downstream_q,
                     branch_fittings,
                 ));
                 trunk.push(network.pipes.len() - 1);
@@ -489,6 +545,7 @@ pub fn build_network(
                 index,
                 vec![Node::new(point.at, z_branch), node],
                 weight(point),
+                q_ind(point),
                 drop_fittings,
             ));
             let mut path = trunk.clone();
@@ -509,17 +566,17 @@ pub fn build_network(
     }
 
     for pipe in &mut network.pipes {
-        pipe.size(rules);
+        pipe.size(rules, nu);
     }
     network.update_outlets();
-    improve_pressures(&mut network, rules);
+    improve_pressures(&mut network, rules, nu);
     network
 }
 
 /// Grows the pipe that loses the most on the path of the weakest outlet
 /// that a larger pipe can still help, until every outlet that can reach
 /// its pressure does.
-fn improve_pressures(network: &mut Network, rules: &ColdWaterRules) {
+fn improve_pressures(network: &mut Network, rules: &ColdWaterRules, nu: f64) {
     let min_m = network.min_m;
     let mut stuck: Vec<usize> = Vec::new();
     for _ in 0..60 {
@@ -544,7 +601,9 @@ fn improve_pressures(network: &mut Network, rules: &ColdWaterRules) {
                 .loss_m
                 .total_cmp(&network.pipes[*a].loss_m)
         });
-        let grown = candidates.into_iter().any(|i| network.pipes[i].grow(rules));
+        let grown = candidates
+            .into_iter()
+            .any(|i| network.pipes[i].grow(rules, nu));
         if !grown {
             stuck.push(outlet);
         }

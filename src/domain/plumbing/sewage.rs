@@ -120,6 +120,13 @@ pub struct Sewage {
     /// The main at the outfall: DN and the units it takes at its slope.
     pub main_dn: f64,
     pub main_capacity_uhc: f64,
+    /// Minimum soil stack DN (NBR 8160 Tabela 6).
+    pub stack_dn: f64,
+    /// Minimum vent stack DN (NBR 8160 Tabela 2).
+    pub vent_stack_dn: f64,
+    /// Maximum fixture drain / trap-to-vent distance found (m) and allowed cap (NBR 8160 Tabela 1).
+    pub max_trap_dist_m: f64,
+    pub max_trap_allowed_m: f64,
     pub warnings: Vec<String>,
     pub notes: Vec<String>,
 }
@@ -659,6 +666,31 @@ pub fn sewage(project: &Project) -> Option<Sewage> {
         )),
     }
 
+    let floors = project.floors.levels.len().max(1) as u8;
+    let stack_dn = rules.stack_dn(total_uhc, floors);
+    let height_m = f64::from(floors) * project.wall_height.max(2.6);
+    let vent_stack_dn = rules.vent_stack_dn(stack_dn, total_uhc, height_m);
+    let mut max_trap_dist_m = 0.0_f64;
+    let mut max_trap_allowed_m = 2.4_f64;
+    for drain in out_drains.iter().filter(|d| d.role == DrainRole::Fixture) {
+        if drain.length_m > max_trap_dist_m {
+            max_trap_dist_m = drain.length_m;
+            if let Some(limit) = rules.max_trap_to_vent_m(drain.dn) {
+                max_trap_allowed_m = limit;
+            }
+        }
+    }
+    if max_trap_dist_m > max_trap_allowed_m + 1e-3 {
+        warnings.push(format!(
+            "Ramal de descarga de {:.2} m excede distância máx. desconector-ventilação de {:.2} m (NBR 8160 Tabela 1).",
+            max_trap_dist_m, max_trap_allowed_m
+        ));
+    }
+    notes.push(format!(
+        "Tubo de queda mín. DN {:.0} (Tabela 6) · coluna de ventilação mín. DN {:.0} (Tabela 2, H = {:.1} m).",
+        stack_dn, vent_stack_dn, height_m
+    ));
+
     Some(Sewage {
         drains: out_drains,
         devices,
@@ -669,6 +701,10 @@ pub fn sewage(project: &Project) -> Option<Sewage> {
         exit_depth_m,
         main_dn,
         main_capacity_uhc: main_capacity,
+        stack_dn,
+        vent_stack_dn,
+        max_trap_dist_m,
+        max_trap_allowed_m,
         warnings,
         notes,
     })

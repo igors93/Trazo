@@ -400,6 +400,17 @@ impl FloorPlanApp {
             self.active_doc_dialog = DocDialog::Electrical;
             ui.close();
         }
+        if menu_item(
+            ui,
+            Some(Icon::Table),
+            "Hidrossanitário e Incêndio (IT-22)...",
+            "",
+        )
+        .clicked()
+        {
+            self.active_doc_dialog = DocDialog::Plumbing;
+            ui.close();
+        }
         if menu_item(ui, Some(Icon::Warning), "Semáforo de segurança...", "").clicked() {
             self.active_doc_dialog = DocDialog::Safety;
             ui.close();

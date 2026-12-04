@@ -1983,6 +1983,108 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
         }
     }
 
+    // 4B. Plumbing, Storm (2/3-full horizontal) & Fire Hydrants (CBPMESP IT-22).
+    if let Some(cold) = crate::domain::plumbing::cold_water::cold_water(project) {
+        pages.heading("4B. Resultados · instalações hidrossanitárias e incêndio");
+        pages.paragraph(
+            &format!(
+                "Água fria (NBR 5626, Colebrook-White): {} morador(es), reserva total de {} L ({} L/dia), caixa comercial de {} L em {} compartimento(s){}.",
+                cold.residents,
+                decimal(cold.reserve_l, 0),
+                decimal(cold.daily_l, 0),
+                decimal(cold.tank_l, 0),
+                cold.compartments,
+                if cold.lower_l > 0.0 {
+                    format!(
+                        " (inferior {} L / superior {} L, {} bombas, recalque {:.1} L/min)",
+                        decimal(cold.lower_l, 0),
+                        decimal(cold.upper_l, 0),
+                        cold.pumps,
+                        cold.refill_flow_l_min
+                    )
+                } else {
+                    String::new()
+                }
+            ),
+            3.0,
+            INK,
+        );
+        if let Some(hot) = crate::domain::plumbing::hot_water::hot_water(project) {
+            pages.paragraph(
+                &format!(
+                    "Água quente: {} ({} L/dia a 40 °C, viscosidade a 60 °C no dimensionamento).",
+                    hot.heater.label(),
+                    decimal(hot.daily_l, 0)
+                ),
+                3.0,
+                INK,
+            );
+        }
+        if let Some(sew) = crate::domain::plumbing::sewage::sewage(project) {
+            pages.paragraph(
+                &format!(
+                    "Esgoto (NBR 8160): {} UHC totais · coletor predial DN {} · tubo de queda DN {} · ventilação DN {} · prof. saída {} m.",
+                    decimal(sew.total_uhc, 0),
+                    decimal(sew.main_dn, 0),
+                    decimal(sew.stack_dn, 0),
+                    decimal(sew.vent_stack_dn, 0),
+                    decimal(sew.exit_depth_m, 2)
+                ),
+                3.0,
+                INK,
+            );
+        }
+        if let Some(rain) = crate::domain::plumbing::rainwater::rainwater(project) {
+            pages.paragraph(
+                &format!(
+                    "Águas pluviais (NBR 10844 / 15527): área {} m², vazão {} L/min · condutor horizontal DN {} a {:.1}% (lâmina {:.0}% <= 66,7% = 2/3, v = {} m/s) · cisterna {} L.",
+                    decimal(rain.roof_area_m2, 1),
+                    decimal(rain.total_flow_l_min, 0),
+                    decimal(rain.horizontal_drain_mm, 0),
+                    rain.horizontal_slope * 100.0,
+                    rain.horizontal_fill_ratio * 100.0,
+                    decimal(rain.horizontal_velocity_m_s, 2),
+                    decimal(rain.cistern_l, 0)
+                ),
+                3.0,
+                INK,
+            );
+        }
+        if let Some(fire) = crate::domain::plumbing::hydrant::hydrant_design(project) {
+            pages.paragraph(
+                &format!(
+                    "Incêndio · Hidrantes (CBPMESP IT-22): Tipo {} (col. {}) · RTI {} m³ · 2 jatos = {} L/min · DN {} ({}, C = {}, v = {} m/s, alt. manom. {} mca).",
+                    fire.system_type,
+                    fire.occupation_col,
+                    decimal(fire.reserve_m3, 0),
+                    decimal(fire.design_flow_l_min, 0),
+                    decimal(fire.main_dn_mm, 0),
+                    fire.pipe_material,
+                    decimal(fire.hazen_c, 0),
+                    decimal(fire.velocity_m_s, 2),
+                    decimal(fire.required_head_mca, 1),
+                ),
+                3.0,
+                INK,
+            );
+        }
+        let topo = crate::domain::plumbing::topology::validate_plumbing_runs(project);
+        if topo.run_count > 0 {
+            pages.paragraph(
+                &format!(
+                    "Topologia 3D hidráulica: {} trecho(s) ({} m), {} conexões/tês, {} contra-declive(s), {} ponto(s) isolado(s).",
+                    topo.run_count,
+                    decimal(topo.total_length_m, 1),
+                    topo.junction_fittings + topo.tee_fittings,
+                    topo.slope_violations,
+                    topo.disconnected_endpoints / 2,
+                ),
+                3.0,
+                INK,
+            );
+        }
+    }
+
     // 5. Every check.
     pages.heading("5. Verificações (semáforo)");
     pages.paragraph(
