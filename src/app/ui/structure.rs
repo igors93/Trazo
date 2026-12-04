@@ -1602,14 +1602,18 @@ impl FloorPlanApp {
                                             ui.label("—");
                                         }
                                         if let Some(sb) = report.steel_beams.iter().find(|b| b.beam_id == span.beam) {
-                                            ui.label(format!(
-                                                "M {:.1}/{:.1} · V {:.1}/{:.1} ({:.0}%)",
-                                                sb.msd_knm,
-                                                sb.mrd_knm,
-                                                sb.vsd_kn,
-                                                sb.vrd_kn,
-                                                sb.max_utilization() * 100.0
-                                            ));
+                                            if let Some(reason) = &sb.out_of_scope {
+                                                ui.label("Fora do escopo da NBR 8800").on_hover_text(reason);
+                                            } else {
+                                                ui.label(format!(
+                                                    "M {:.1}/{:.1} · V {:.1}/{:.1} ({:.0}%)",
+                                                    sb.msd_knm,
+                                                    sb.mrd_knm,
+                                                    sb.vsd_kn,
+                                                    sb.vrd_kn,
+                                                    sb.max_utilization() * 100.0
+                                                ));
+                                            }
                                             status(ui, sb.ok());
                                         } else {
                                             ui.label("Concreto armado");

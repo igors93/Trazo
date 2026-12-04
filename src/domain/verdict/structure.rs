@@ -1,6 +1,7 @@
 //! Structural engineering safety verdicts (slabs, beams, columns, footings,
 //! balance beams, wall foundations, masonry, roofs, timber posts and wind).
 
+use crate::domain::steel_profiles::nbr8800::{BucklingRegime, FlexureMode};
 use crate::domain::{model::Project, structure::StructureReport};
 
 use super::{Check, Discipline, Light, Verdict, cm, decimal, limit_detail};
@@ -437,8 +438,16 @@ fn sized_structure_verdicts(
                 format!("Viga {}", line.label)
             };
             if let Some(sb) = report.steel_beams.iter().find(|b| b.beam_id == span.beam) {
-                let mut checks = vec![
-                    Check::new(
+                let flexure = match &sb.out_of_scope {
+                    Some(reason) => Check::fail(
+                        "Flexão (NBR 8800)",
+                        reason.clone(),
+                        format!(
+                            "{} ({}): flexão não verificada. O método cobre perfis I/H e U laminados e tubos retangulares ou circulares (NBR 8800 Anexo G).",
+                            sb.profile_name, sb.grade_label
+                        ),
+                    ),
+                    None => Check::new(
                         "Flexão (NBR 8800)",
                         sb.flexure_ratio,
                         if sb.flexure_ratio <= 1.0 + 1e-9 {
@@ -446,6 +455,13 @@ fn sized_structure_verdicts(
                                 "{} ({}) atende à flexão (Msd = {} ≤ MRd = {} kN·m).",
                                 sb.profile_name,
                                 sb.grade_label,
+                                decimal(sb.msd_knm, 1),
+                                decimal(sb.mrd_knm, 1)
+                            )
+                        } else if sb.governing == FlexureMode::LateralTorsional {
+                            format!(
+                                "{} excede MRd ({} > {} kN·m) por flambagem lateral: trave a mesa comprimida ou escolha um perfil mais robusto.",
+                                sb.profile_name,
                                 decimal(sb.msd_knm, 1),
                                 decimal(sb.mrd_knm, 1)
                             )
@@ -458,17 +474,21 @@ fn sized_structure_verdicts(
                             )
                         },
                         format!(
-                            "NBR 8800 (γa1 = 1,10, seção {}): Msd = {} kN·m, MRd = {} kN·m ({}).",
+                            "NBR 8800 Anexo G (γa1 = 1,10, seção {}): Msd = {} kN·m, MRd = {} kN·m, governado por {} ({}).",
                             if sb.compact {
                                 "compacta"
                             } else {
-                                "semi-compacta"
+                                "não compacta"
                             },
                             decimal(sb.msd_knm, 1),
                             decimal(sb.mrd_knm, 1),
+                            sb.governing.label(),
                             sb.profile_name
                         ),
                     ),
+                };
+                let mut checks = vec![
+                    flexure,
                     Check::new(
                         "Cortante (NBR 8800)",
                         sb.shear_ratio,
@@ -508,14 +528,39 @@ fn sized_structure_verdicts(
                         ),
                     ),
                 ];
-                if sb.ltb_warning {
+                if let Some(ltb) = &sb.ltb {
                     checks.push(Check::new(
                         "Flambagem lateral (FLT)",
-                        0.92,
-                        "Mesa comprimida exige travamento lateral por laje/terças ao longo do vão."
-                            .to_owned(),
+                        ltb.ratio,
+                        if ltb.ratio > 1.0 + 1e-9 {
+                            format!(
+                                "A mesa comprimida flamba lateralmente com {} m sem travamento (Msd = {} > MRd,FLT = {} kN·m): trave-a com laje conectada, terças ou escoras, ou escolha perfil com mesa mais larga.",
+                                decimal(ltb.lb_m, 2),
+                                decimal(sb.msd_knm, 1),
+                                decimal(ltb.mrd_knm, 1)
+                            )
+                        } else if ltb.regime == BucklingRegime::Plastic {
+                            format!(
+                                "Trecho sem travamento de {} m ≤ Lp = {} m: a flambagem lateral não reduz a resistência.",
+                                decimal(ltb.lb_m, 2),
+                                decimal(ltb.lp_m, 2)
+                            )
+                        } else {
+                            format!(
+                                "Com {} m sem travamento, a flambagem lateral limita a resistência a {} kN·m; Msd = {} kN·m cabe.",
+                                decimal(ltb.lb_m, 2),
+                                decimal(ltb.mrd_knm, 1),
+                                decimal(sb.msd_knm, 1)
+                            )
+                        },
                         format!(
-                            "Comprimento destravado acima de Lp para {} — MRd já minorado de forma conservadora.",
+                            "NBR 8800 Anexo G, FLT em regime {}: Lb = {} m (mesa comprimida tomada sem travamento ao longo do trecho), Lp = {} m, Lr = {} m, Cb = {} (sem gradiente de momento, a favor da segurança), MRd,FLT = {} kN·m ({}).",
+                            ltb.regime.label(),
+                            decimal(ltb.lb_m, 2),
+                            decimal(ltb.lp_m, 2),
+                            decimal(ltb.lr_m, 2),
+                            decimal(ltb.cb, 2),
+                            decimal(ltb.mrd_knm, 1),
                             sb.profile_name
                         ),
                     ));

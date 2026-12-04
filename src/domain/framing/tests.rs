@@ -175,6 +175,23 @@ fn steel_profiles_drive_report_frame2d_verdicts_and_skip_rebar() {
             .iter()
             .any(|v| { v.checks.iter().any(|c| c.name.contains("NBR 8800")) })
     );
+    // The FLT check reports each beam's own Msd / MRd,FLT, not a fixed indicator.
+    let flt: Vec<f64> = verdicts
+        .iter()
+        .flat_map(|v| &v.checks)
+        .filter(|c| c.name == "Flambagem lateral (FLT)")
+        .map(|c| c.utilisation)
+        .collect();
+    assert_eq!(flt.len(), report.steel_beams.len());
+    for u in &flt {
+        assert!(
+            report
+                .steel_beams
+                .iter()
+                .any(|b| b.ltb.as_ref().is_some_and(|l| (l.ratio - u).abs() < 1e-12)),
+            "FLT utilisation {u} matches no beam's Msd / MRd,FLT"
+        );
+    }
     let summary = safety_summary(&project);
     assert_eq!(
         summary.red,

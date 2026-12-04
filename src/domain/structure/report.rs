@@ -1028,7 +1028,11 @@ impl Project {
                         span_deflection_mm,
                         spec.unbraced_fraction,
                     );
-                    if !check.ok() {
+                    if let Some(reason) = &check.out_of_scope {
+                        report
+                            .warnings
+                            .push(format!("{} (aço): {reason}", line.label));
+                    } else if !check.ok() {
                         report.warnings.push(format!(
                             "{} (aço {}): utilização NBR 8800 em {:.0}% — aumente o perfil.",
                             line.label,

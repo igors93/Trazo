@@ -123,11 +123,6 @@ impl Shape {
         }
     }
 
-    pub fn is_hollow(self) -> bool {
-        matches!(self, Self::Rhs | Self::Chs)
-    }
-
-    #[allow(dead_code)]
     pub fn is_cold_formed(self) -> bool {
         matches!(self, Self::Ue)
     }
@@ -573,6 +568,69 @@ impl SectionProfile {
 
     pub fn r_min_m(&self) -> f64 {
         self.rx_mm().min(self.ry_mm()) * 1e-3
+    }
+
+    /// Folded thin-sheet sections (ABNT NBR 6355 / NBR 14762): the lipped `Ue` and the plain LSF
+    /// `U`, which the catalogue describes by one sheet `thickness_mm` (rolled channels leave it 0).
+    pub fn is_cold_formed(&self) -> bool {
+        self.shape.is_cold_formed() || (self.shape == Shape::U && self.thickness_mm > 0.0)
+    }
+
+    /// Saint-Venant torsion constant `J` (mm⁴) from the thin-walled plates. Root fillets are
+    /// ignored, which slightly underestimates `J` and so the lateral-torsional resistance.
+    pub fn torsion_j_mm4(&self) -> f64 {
+        let (b, h) = (self.width_mm, self.depth_mm);
+        let t = self.effective_thickness_mm();
+        match self.shape {
+            Shape::I => {
+                let (tf, tw) = (self.flange_mm, self.web_mm);
+                (2.0 * b * tf.powi(3) + (h - tf) * tw.powi(3)) / 3.0
+            }
+            Shape::U => {
+                let (tf, tw) = (self.flange_mm, self.web_mm);
+                (2.0 * (b - 0.5 * tw) * tf.powi(3) + (h - tf) * tw.powi(3)) / 3.0
+            }
+            Shape::Ue => {
+                let lip = self.lip_mm.clamp(0.0, (h - 2.0 * t) * 0.45);
+                let developed = (h - t) + 2.0 * (b - t) + 2.0 * (lip - 0.5 * t).max(0.0);
+                developed * t.powi(3) / 3.0
+            }
+            Shape::L => (b + h - t) * t.powi(3) / 3.0,
+            Shape::T => {
+                let (tf, tw) = (self.flange_mm, self.web_mm);
+                (b * tf.powi(3) + (h - 0.5 * tf) * tw.powi(3)) / 3.0
+            }
+            Shape::Rhs => {
+                // Bredt: J = 4·Am² / ∮ds/t on the wall centreline.
+                let (bm, hm) = ((b - t).max(0.0), (h - t).max(0.0));
+                if bm + hm <= 0.0 {
+                    0.0
+                } else {
+                    2.0 * t * (bm * hm).powi(2) / (bm + hm)
+                }
+            }
+            Shape::Chs => 2.0 * self.ix_mm4(),
+        }
+    }
+
+    /// Warping constant `Cw` (mm⁶) of the doubly symmetric I/H and of the rolled channel `U`
+    /// (NBR 8800 Tabela G.1); zero for sections whose warping this library does not model.
+    pub fn warping_cw_mm6(&self) -> f64 {
+        match self.shape {
+            Shape::I => self.iy_mm4() * (self.depth_mm - self.flange_mm).powi(2) / 4.0,
+            Shape::U => {
+                let (tf, tw) = (self.flange_mm, self.web_mm);
+                let b = self.width_mm - 0.5 * tw;
+                let h = self.depth_mm - tf;
+                let den = 6.0 * b * tf + h * tw;
+                if den <= 0.0 {
+                    0.0
+                } else {
+                    tf * b.powi(3) * h.powi(2) / 12.0 * (3.0 * b * tf + 2.0 * h * tw) / den
+                }
+            }
+            Shape::Ue | Shape::L | Shape::T | Shape::Rhs | Shape::Chs => 0.0,
+        }
     }
 
     /// `(cx, cy, width, height)` in mm for non-circular profiles.

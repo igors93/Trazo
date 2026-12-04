@@ -1818,19 +1818,30 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
             let mut rows = Vec::new();
             for sb in &report.steel_beams {
                 let name = format!("Viga {}", sb.label);
+                let (moment, utilisation) = if sb.out_of_scope.is_some() {
+                    (
+                        format!("{}/—", decimal(sb.msd_knm, 1)),
+                        "fora do escopo".to_owned(),
+                    )
+                } else {
+                    (
+                        format!("{}/{}", decimal(sb.msd_knm, 1), decimal(sb.mrd_knm, 1)),
+                        format!("{:.0}%", sb.max_utilization() * 100.0),
+                    )
+                };
                 rows.push((
                     light_of.get(&name).copied(),
                     vec![
                         name,
                         sb.profile_name.clone(),
-                        format!("{}/{}", decimal(sb.msd_knm, 1), decimal(sb.mrd_knm, 1)),
+                        moment,
                         format!("{}/{}", decimal(sb.vsd_kn, 1), decimal(sb.vrd_kn, 1)),
                         format!(
                             "{}/{} mm",
                             decimal(sb.deflection_mm, 1),
                             decimal(sb.deflection_limit_mm, 1)
                         ),
-                        format!("{:.0}%", sb.max_utilization() * 100.0),
+                        utilisation,
                     ],
                 ));
             }
