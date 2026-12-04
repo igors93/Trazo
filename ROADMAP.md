@@ -1,6 +1,6 @@
 # Trazo Roadmap
 
-*Last updated 2026-11-26. This update reframes Trazo around its mission (see [the proposal](docs/proposta.md)): the first user is the family that builds without a professional. It adds milestone [M0: Protection for self-builders](#m0-protection-for-self-builders) as the first priority.*
+*Last updated 2026-11-26. This update reframes Trazo around its [project mission](docs/mission.md): the first user is the family that builds without a professional. It adds milestone [M0: Protection for self-builders](#m0-protection-for-self-builders) as the first priority.*
 
 This is the plan for what comes next. Work through it **milestone by milestone, in order**: each milestone builds on the previous one and ends with a concrete test of "done". [Next up](#next-up) lists the first ten items on that path, and [Bug assessment](#bug-assessment) lists what to fix along the way. Everything already shipped is in the [changelog](CHANGELOG.md).
 
@@ -32,7 +32,7 @@ Most homes in Brazil's favelas, peripheries and poorer neighbourhoods are built 
 
 Trazo is not the engineer, and never pretends to be. **Professionals are allies:** Trazo prepares exact drawings, a calculation report and a review box so that an engineer or architect, often a volunteer or a public technical-assistance service, can review a family's project quickly and cheaply. When a decision has to choose between the family and the specialist, Trazo chooses the family.
 
-The full proposal, written for everyone in Portuguese, is in [docs/proposta.md](docs/proposta.md).
+The full [project mission](docs/mission.md) is written for everyone planning, building, or reviewing a home.
 
 ### Principles
 

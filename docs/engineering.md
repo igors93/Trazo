@@ -4,14 +4,14 @@ This guide documents every engineering calculation in Trazo: the formula, the st
 
 > **Pre-sizing, not design.** Every result here is a first estimate to guide decisions and the conversation with a licensed professional. Building requires a professional's responsibility (ART or RRT) and the municipal permits.
 
-> **Who reads these results.** Trazo is built for families who build without an engineer (see [the proposal](proposta.md)). For many of them, these methods are the only check their house will get. That is why they are conservative, why they refuse instead of extrapolating outside their limits, why every result carries a plain sentence before the formula, and why red is never hidden.
+> **Who reads these results.** Trazo is built for families who build without an engineer (see the [project mission](mission.md)). For many of them, these methods are the only check their house will get. That is why they are conservative, why they refuse instead of extrapolating outside their limits, why every result carries a plain sentence before the formula, and why red is never hidden.
 
 > **Hypotheses are inputs to contest, not to trust.** With MCP at the centre of Trazo, an AI assistant may set the inputs of these methods. The methods are only as safe as their hypotheses: a soil pressure, concrete strength or live load chosen without evidence could turn a red result green. So every hypothesis records who set it and on what evidence (#168, `src/domain/protection/hypotheses.rs`); a value more favourable than the one Trazo can stand behind (soil 100 kPa without a survey, fck 20 MPa, usual finish and masonry weights, V0 45 m/s while the city is unknown) is contested without evidence, and values below NBR 6120 live loads, the city's wind or the survey's soil pressure are contested whatever the evidence (#169). Contested hypotheses are red, and every green structural check turns yellow. An assistant's favourable change waits for the person to confirm it with evidence (#171). This is rule 10 of the [safety contract](../ROADMAP.md#engineering-in-trazo-the-safety-contract).
 
-> **Normative edition notice (2026).** The structural methods already present in Trazo were implemented and traced against ABNT NBR 6118:2023. The ABNT catalogue now lists NBR 6118:2026. The new edition has not yet received a clause-by-clause audit in Trazo, so no output claims compliance with the 2026 edition; every structural result remains explicitly preliminary until that audit and professional review are complete.
+> **Normative edition notice (2026).** The structural methods already present in Trazo were implemented and traced against ABNT NBR 6118:2023. The [ABNT catalogue](https://abntcatalogo.com.br/) now lists NBR 6118:2026. The new edition has not yet received a clause-by-clause audit in Trazo, so no output claims compliance with the 2026 edition; every structural result remains explicitly preliminary until that audit and professional review are complete.
 
 - [Conventions](#conventions)
-- [Loads](#loads)
+- [Loads and combinations](#loads-combinations-and-building-wind-105)
 - [Slabs](#slabs)
 - [Concentrated loads](#concentrated-loads)
 - [Beams](#beams)

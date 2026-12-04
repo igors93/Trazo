@@ -1,61 +1,41 @@
-# Baseline de desempenho (T-07)
+# Performance baseline (T-07)
 
-> **Por que o desempenho importa.** O Trazo é feito para famílias que vão construir a própria casa com poucos recursos (veja [a proposta](proposta.md)). Muitas delas usam computadores antigos ou modestos, então o Trazo precisa abrir e responder bem num notebook com 4 GB de RAM e vídeo integrado (item #164 do [roadmap](../ROADMAP.md)). Estas medições servem para garantir isso.
->
-> **Modo leve.** Em computadores com até cerca de 4 GB de RAM, o Trazo liga sozinho o *Modo leve* (menu *Exibir*): sem animações contínuas (o pulso do destaque da IA e o caminho das cargas animado) e com 32 MiB para desfazer, em vez de 128 MiB. A pessoa pode ligar ou desligar e a escolha fica salva.
+Trazo is intended to remain usable on modest computers. This baseline records the cost of representative model, analysis, file, and export operations. It is diagnostic evidence, not a release speed guarantee. The [project mission](mission.md) explains why this matters to the people Trazo serves.
 
-O comando `trazo --bench` executa um cenário sintético e determinístico, sem abrir
-janela ou carregar arquivos do usuário. O modelo contém três pavimentos, 585
-paredes no total (195 no pavimento ativo), 4 cômodos, 88 aberturas e 414 objetos.
-Ele mede construção do modelo, índice espacial, consultas de snap e seleção,
-edição incremental, undo/redo, análise estrutural, quantitativos, gravação e
-leitura do contêiner ZIP e exportação vetorial SVG.
+On computers with about 4 GB of RAM or less, the application enables a lighter mode automatically. It removes continuous animations and reduces undo memory from 128 MiB to 32 MiB. A person can change that setting, and Trazo remembers the choice.
+
+## Reproduce the benchmark
+
+`trazo --bench` runs a deterministic synthetic scenario without opening a window or reading a person's project files. The model contains three floors, 585 walls in total (195 on the active floor), four rooms, 88 openings, and 414 objects. The benchmark measures model construction, spatial indexing, snapping and selection, incremental editing, undo and redo, structural analysis, quantities, ZIP project save and load, and SVG generation.
 
 ```sh
 cargo run -- --bench
 cargo run -- --bench --bench-out target/bench.json
 ```
 
-`--bench-out` grava os mesmos resultados em JSON para comparação automatizada.
-Falhas de execução ou gravação retornam código de saída diferente de zero.
-Os tempos são diagnósticos, não limites rígidos de CI: compare sempre no mesmo
-equipamento, perfil de compilação e versão do Rust.
+`--bench-out` writes the same results as JSON for automated comparison. Execution and write failures return a nonzero exit code. Compare timings only on the same machine, build profile, and Rust version; they are not hard CI limits.
 
-## Medição inicial — 24/11/2026
+## Initial measurement — 24 November 2026
 
-Mediana de três execuções consecutivas após o build, no perfil `dev`, com
-`CARGO_INCREMENTAL=0`. Máquina: AMD Athlon 3000G (2 núcleos / 4 threads), 15,9 GiB
-de RAM, Windows 11 Pro 10.0.26300, `rustc 1.99.1`.
+Median of three consecutive runs after the build, using the `dev` profile and `CARGO_INCREMENTAL=0`. Machine: AMD Athlon 3000G (2 cores, 4 threads), 15.9 GiB RAM, Windows 11 Pro 10.0.26300, `rustc 1.99.1`.
 
-| Etapa | Mediana |
+| Operation | Median |
 | --- | ---: |
-| Construção do modelo | 473,56 ms |
-| Índice espacial XY | 2,34 ms |
-| Snap + picking (20 consultas) | 23,33 ms (1,17 ms/consulta) |
-| Edição e validação incremental | 4,36 ms |
-| Undo + redo com compartilhamento estrutural | 3,87 ms |
-| Relatório estrutural | 301,75 ms |
-| Quantitativos dos três pavimentos | 3,80 ms |
-| Salvar `.trazo` ZIP | 115,14 ms |
-| Abrir `.trazo` ZIP | 64,17 ms |
-| Exportação SVG vetorial | 24,53 ms |
+| Build model | 473.56 ms |
+| XY spatial index | 2.34 ms |
+| Snap and pick, 20 queries | 23.33 ms (1.17 ms/query) |
+| Incremental edit and validation | 4.36 ms |
+| Undo and redo with structural sharing | 3.87 ms |
+| Structural report | 301.75 ms |
+| Three-floor quantities | 3.80 ms |
+| Save `.trazo` ZIP | 115.14 ms |
+| Load `.trazo` ZIP | 64.17 ms |
+| Generate vector SVG | 24.53 ms |
 
-O JSON do modelo tem 229.691 bytes; o contêiner `.trazo` tem 48.625 bytes
-(redução de 4,72 vezes). A exportação SVG mede a geração do desenho vetorial,
-não o tempo de pintura da GPU na janela.
+The model JSON measured 229,691 bytes; its `.trazo` container measured 48,625 bytes, a 4.72× size reduction. SVG timing covers vector generation, not GPU presentation in the window.
 
-## Regressões e ritmo de frames
+## Regression coverage and frame pacing
 
-`cargo test --all-targets --all-features` inclui os testes headless com
-`egui_kittest` para Página Inicial, Estrutura, simulador “E se?”, Elétrica,
-Segurança, Prancha, Quantitativos e Modelos. Também inclui a varredura hostil
-de todas as ferramentas MCP com entradas inválidas e o teste do cenário de
-585 paredes. Esses testes rodam na CI nas três plataformas.
+`cargo test --all-targets --all-features` includes headless `egui_kittest` coverage for the start page, structure, What-if simulation, electrical design, safety, sheets, quantities, and templates. It also includes a hostile-input sweep across MCP tools and the 585-wall scenario. CI runs these tests on the configured platforms.
 
-No aplicativo, animações contínuas pedem repintura pelo `FramePacer`; eventos
-de entrada continuam acordando a interface imediatamente. O driver mantém
-vsync por padrão. `TRAZO_VSYNC=0` o desativa para diagnóstico;
-`TRAZO_MAX_FPS=30` limita a cadência das animações; `TRAZO_RENDERER=llvmpipe`
-(ou `WARP`, por exemplo) ativa a redução de carga para renderizadores por
-software. A medição do pacer considera o custo da UI na CPU, não o tempo de
-apresentação da GPU.
+Continuous animations request repaints through `FramePacer`; input events wake the interface immediately. Vsync is on by default. `TRAZO_VSYNC=0` disables it for diagnostics, `TRAZO_MAX_FPS=30` limits animation cadence, and `TRAZO_RENDERER=llvmpipe` (or `WARP`) reduces load for software rendering. The pacer measurement covers UI work on the CPU, not GPU presentation time.

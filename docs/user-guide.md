@@ -4,7 +4,7 @@ This guide walks through Trazo's interface and workflow. The application interfa
 
 ## Before you start
 
-Trazo is built for people who will build or extend their own home without an engineer or an architect, often with little money (see [the proposal](proposta.md), in Portuguese). Keep three things in mind:
+Trazo is built for people who will build or extend their own home without an engineer or an architect, often with little money (see the [project mission](mission.md)). Keep three things in mind:
 
 1. **You do not need to learn the tools to start.** The easiest way in is to connect an AI assistant ([MCP guide](mcp.md)) and describe the house you want: the assistant draws, checks and explains, and this guide is there for when you want to adjust something by hand.
 2. **Read the traffic light** (*Segurança*, see [Safety and limits](#safety-and-limits)). Red means stop: never build an element that is red, and never accept a green that depends on a soil, concrete or load value nobody can back with data.
@@ -368,7 +368,7 @@ In the *Estrutura* ribbon's **Simulação na planta** group, you can overlay liv
 
 On a wall along the lot line, columns and footings stand flush inside the lot, so the footing is off centre from its column. **Vigas alavanca** ties each such footing to the nearest interior column with a balance beam: the footing is then centred under the lever's reaction, the interior column is relieved, and the beam is sized with its top steel. If the interior column is too light, the traffic light shows that the beam would lift it.
 
-Warnings name each element that needs attention, including a support that a short span next to a long one would lift. Sheets that show the structure add a *Quadro de pilares e sapatas* table. This is pre-sizing for a first layout: the structural design belongs to a licensed engineer. If the family cannot pay for one, free technical assistance (ATHIS, Lei 11.888/2008) is available through the municipality, CAU or CREA; see [where to find free help](proposta.md#onde-encontrar-ajuda-gratuita).
+Warnings name each element that needs attention, including a support that a short span next to a long one would lift. Sheets that show the structure add a *Quadro de pilares e sapatas* table. This is pre-sizing for a first layout: the structural design belongs to a licensed engineer. If the family cannot pay for one, free technical assistance (ATHIS, Law 11.888/2008) is available through the municipality, CAU or CREA; see [where to find assistance](mission.md#where-to-find-assistance).
 
 ### Materials catalogue and construction planning
 

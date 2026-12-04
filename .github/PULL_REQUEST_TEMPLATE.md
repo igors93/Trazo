@@ -15,7 +15,7 @@ Roadmap: #<!-- item number, if any -->
 
 ## Who does this protect?
 
-<!-- Trazo is built for families who build without an engineer (docs/proposta.md). How does this change make a self-built house safer, or easier to plan safely, for someone with no engineering training? -->
+<!-- Trazo is built for families who build without an engineer (docs/mission.md). How does this change make a self-built house safer, or easier to plan safely, for someone with no engineering training? -->
 
 ## Checklist
 

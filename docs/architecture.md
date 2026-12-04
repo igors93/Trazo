@@ -1,8 +1,8 @@
 # Architecture
 
-Trazo is a single Rust crate (edition 2024). It builds one native executable with no runtime services. This document maps the code for contributors.
+Trazo is a single Rust 2024 crate that builds a native executable. Its MCP server runs inside the application; ordinary use needs no separate service. This document maps the code for contributors.
 
-Trazo exists so that a lack of money and technical knowledge does not leave a family unprotected against the risks of building its own home (see [the proposal](proposta.md)). Its first users have never studied engineering or used a CAD, and an AI assistant connected through MCP does the intellectual work of design for them. The architecture follows from that.
+Trazo helps people plan a home when professional guidance is hard to reach (see the [project mission](mission.md)). Many people it serves have never used CAD or studied engineering. The architecture lets an assistant work on their behalf while keeping the model, checks, and review information under Trazo's control.
 
 ## Design principles
 
@@ -13,7 +13,7 @@ Trazo exists so that a lack of money and technical knowledge does not leave a fa
 5. **One engine, one file.** Simple and advanced workflows edit the same project, with the same real measurements.
 6. **The domain has no UI.** Everything in `src/domain` is plain Rust with no egui types, so the canvas, the exporters and the AI tools share the same rules. The room-label placement in `domain/label_layout.rs` is an example: one rule serves both the screen and the PDF.
 7. **Every edit is transactional.** Changes run on a copy of the project; if a rule rejects the result (an overlap, a broken constraint, the buildable limit), the copy is dropped and the project is untouched.
-8. **Code in English, interface in Portuguese.** Identifiers, comments and technical docs are in English (the proposal, `docs/proposta.md`, is in Portuguese for the families it is written for); text shown to users and returned by MCP tools is in Brazilian Portuguese.
+8. **English documentation, Portuguese interface.** Identifiers, comments and documentation are in English. The current interface and MCP messages are in Brazilian Portuguese; English guides quote exact labels where needed.
 
 ## Layers
 
@@ -110,7 +110,7 @@ do not add a physical bracing restraint to the frame model.
 
 ## Project files
 
-Projects are JSON produced by `serde`. `io/project_file.rs` writes to a temporary file and renames it over the old one, keeping a `.trazo.bak`. Older schemas are migrated on load, and migrations are covered by tests. New fields must use `#[serde(default)]` so older files keep opening.
+Projects use a `.trazo` ZIP container with JSON model data produced by `serde`. `io/project_file.rs` writes to a temporary file and renames it over the old one, keeping a `.trazo.bak`. Older schemas are migrated on load, and migrations are covered by tests. New fields must use `#[serde(default)]` so older files keep opening.
 
 ## Quality gates
 

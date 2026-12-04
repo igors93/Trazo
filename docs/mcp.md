@@ -1,6 +1,6 @@
 # Working with AI assistants (MCP)
 
-Trazo includes a [Model Context Protocol](https://modelcontextprotocol.io) server. Claude, ChatGPT and any other MCP client can read and edit the plan that is open on screen from plain instructions, such as *"quero uma casa de dois quartos num terreno de 5 por 25 metros, com laje para subir um andar depois"*.
+Trazo includes a [Model Context Protocol](https://modelcontextprotocol.io) server. Claude, ChatGPT and any other MCP client can read and edit the plan that is open on screen from plain instructions, such as *"Plan a two-bedroom home on a 5 × 25 m lot, with a slab for a future upper floor."*
 
 Everything the assistant does appears live in the window. Each tool call is one undo step, so `Ctrl+Z` takes it back.
 
@@ -19,7 +19,7 @@ Everything the assistant does appears live in the window. Each tool call is one 
 
 ## MCP at the centre of Trazo
 
-Trazo exists so that a lack of money and technical knowledge does not leave a family unprotected against the risks of building its own home (see [the proposal](proposta.md)). Most of the people it serves have never used a CAD and never studied engineering. For them, **MCP is Trazo's operational centre**: the assistant does the intellectual work of design, and the family receives clear instructions to build.
+Trazo exists so that a lack of money and technical knowledge does not leave a family unprotected against the risks of building its own home (see the [project mission](mission.md)). Most of the people it serves have never used a CAD and never studied engineering. For them, **MCP is Trazo's operational centre**: the assistant does the intellectual work of design, and the family receives clear instructions to build.
 
 | The assistant does | Trazo does | The person does |
 | --- | --- | --- |
@@ -107,7 +107,7 @@ Create a connector with that address and no authentication; in ChatGPT this is d
 
 ## Tools
 
-Trazo exposes 68 tools. Their names and messages are in Portuguese, like the interface.
+Trazo's tool catalogue is defined in `src/mcp/protocol.rs`. Tool names and messages are in Brazilian Portuguese, like the application interface.
 
 | Group | Tools |
 | --- | --- |

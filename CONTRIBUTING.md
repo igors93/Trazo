@@ -6,7 +6,7 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Who we build for
 
-Read [the proposal](docs/proposta.md) first. Trazo exists so that a lack of money and technical knowledge does not leave a family unprotected against the risks of building its own home. Its first users are families, bricklayers and community groups who build without an engineer, not engineers who already know how to design. Every contribution is judged by one question: **does it make a self-built house safer, or easier to plan safely, for someone with no engineering training?**
+Read the [project mission](docs/mission.md) first. Trazo exists so that a lack of money and technical knowledge does not leave a family unprotected against the risks of building its own home. Its first users are families, bricklayers and community groups who build without an engineer, not engineers who already know how to design. Every contribution is judged by one question: **does it make a self-built house safer, or easier to plan safely, for someone with no engineering training?**
 
 Four rules follow from that:
 
@@ -20,7 +20,7 @@ Four rules follow from that:
 - **Tell us about a real building site.** What went wrong, what was confusing, which mistakes you see most. Open a [feature request](https://github.com/igors93/Trazo/issues/new?template=feature_request.yml) and choose *Families building their own home* as the audience.
 - **Report a bug** with the [bug report form](https://github.com/igors93/Trazo/issues/new?template=bug_report.yml). Steps to reproduce and a screenshot or a small project file help a lot.
 - **Suggest a feature** with the [feature request form](https://github.com/igors93/Trazo/issues/new?template=feature_request.yml). Check the [roadmap](ROADMAP.md) first; your idea may already have an item number.
-- **Improve the docs and the interface text**: [the proposal](docs/proposta.md), the [user guide](docs/user-guide.md), the [MCP guide](docs/mcp.md) and the [architecture notes](docs/architecture.md). Simpler wording in the interface is as valuable as new code.
+- **Improve the docs and the interface text**: the [project mission](docs/mission.md), [user guide](docs/user-guide.md), the [MCP guide](docs/mcp.md) and the [architecture notes](docs/architecture.md). Simpler wording in the interface is as valuable as new code.
 - **Write code**: pick a roadmap item or an issue labelled `good first issue`.
 - **Report a vulnerability** privately, as described in [SECURITY.md](SECURITY.md). Never in a public issue.
 
@@ -51,8 +51,8 @@ To understand the code base, start with [docs/architecture.md](docs/architecture
 
 ### Language
 
-- Code, identifiers, comments, commit messages, technical docs and issues are in **English**. Issues in Portuguese are welcome too, especially from people building their own home.
-- Text shown to users, the names and messages of MCP tools, the MCP server instructions and [the proposal](docs/proposta.md) are in **Brazilian Portuguese**. Use correct accents (`Cômodo`, not `Comodo`) and plain words: write for someone who never studied engineering.
+- Code, identifiers, comments, commit messages and documentation are in **English**. Issues in Portuguese are welcome, especially from people building their own home.
+- Text shown in the application, MCP tool names and messages, and MCP server instructions are currently in **Brazilian Portuguese**. Use correct accents and plain words for someone who has never studied engineering. Quote exact interface labels when an English guide needs to identify a control.
 
 ### Code
 
