@@ -150,15 +150,18 @@ impl FloorPlanApp {
         ui.add_enabled_ui(pasting, |ui| {
             ui.menu_button("Colar especial", |ui| {
                 use crate::app::tools::PasteMode;
-                if ui.button("No cursor").clicked() {
+                if ui.button(crate::i18n::tr("No cursor")).clicked() {
                     self.paste_special(PasteMode::Manual);
                     ui.close();
                 }
-                if ui.button("No centro da vista atual").clicked() {
+                if ui
+                    .button(crate::i18n::tr("No centro da vista atual"))
+                    .clicked()
+                {
                     self.paste_special(PasteMode::CurrentView);
                     ui.close();
                 }
-                if ui.button("No mesmo lugar").clicked() {
+                if ui.button(crate::i18n::tr("No mesmo lugar")).clicked() {
                     self.paste_special(PasteMode::SamePlace);
                     ui.close();
                 }
@@ -171,14 +174,17 @@ impl FloorPlanApp {
                     .collect();
                 if !floors.is_empty() {
                     ui.separator();
-                    ui.label("Alinhado ao pavimento (mesmo lugar):");
+                    ui.label(crate::i18n::tr("Alinhado ao pavimento (mesmo lugar):"));
                     for (id, name) in &floors {
                         if ui.button(name).clicked() {
                             self.paste_special(PasteMode::ClickedLevel(vec![*id]));
                             ui.close();
                         }
                     }
-                    if ui.button("Em todos os pavimentos").clicked() {
+                    if ui
+                        .button(crate::i18n::tr("Em todos os pavimentos"))
+                        .clicked()
+                    {
                         let all = floors.iter().map(|(id, _)| *id).collect();
                         self.paste_special(PasteMode::Floors(all));
                         ui.close();
@@ -194,7 +200,7 @@ impl FloorPlanApp {
                     .collect();
                 if !views.is_empty() {
                     ui.separator();
-                    ui.label("Alinhado à vista:");
+                    ui.label(crate::i18n::tr("Alinhado à vista:"));
                     for (id, name) in &views {
                         if ui.button(name).clicked() {
                             self.paste_special(PasteMode::Views(vec![*id]));

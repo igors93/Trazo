@@ -201,7 +201,7 @@ impl FloorPlanApp {
 
                 // Header
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Trazo").font(strong(26.0)).color(TEXT));
+                    ui.label(RichText::new(crate::i18n::tr("Trazo")).font(strong(26.0)).color(TEXT));
                     ui.with_layout(
                         egui::Layout::right_to_left(egui::Align::Center),
                         |ui| {
@@ -213,7 +213,7 @@ impl FloorPlanApp {
                 });
                 ui.add(
                     egui::Label::new(
-                        RichText::new("Planeje sua casa com mais segurança: o Trazo confere os riscos e mostra quando pedir ajuda")
+                        RichText::new(crate::i18n::tr("Planeje sua casa com mais segurança: o Trazo confere os riscos e mostra quando pedir ajuda"))
                             .size(13.0)
                             .color(MUTED),
                     )
@@ -302,7 +302,7 @@ impl FloorPlanApp {
                 if !shown_templates.is_empty() {
                     ui.add_space(20.0);
                     ui.label(
-                        RichText::new("MEUS MODELOS (.TRAZOT)")
+                        RichText::new(crate::i18n::tr("MEUS MODELOS (.TRAZOT)"))
                             .font(strong(11.0))
                             .color(MUTED),
                     );
@@ -330,7 +330,7 @@ impl FloorPlanApp {
                 // Recent files grid with PNG thumbnails (responsive 1 / 2 / 3 columns)
                 ui.add_space(22.0);
                 ui.label(
-                    RichText::new("PROJETOS RECENTES")
+                    RichText::new(crate::i18n::tr("PROJETOS RECENTES"))
                         .font(strong(11.0))
                         .color(MUTED),
                 );

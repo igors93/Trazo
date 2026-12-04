@@ -59,7 +59,7 @@ fn app_bar_icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, active: bool) -> 
 }
 
 fn app_bar_menu_button(ui: &mut Ui, title: &str, add_contents: impl FnOnce(&mut Ui)) {
-    ui.menu_button(title, |ui| {
+    ui.menu_button(crate::i18n::tr(title), |ui| {
         // Restore light popup text color inside dark app-bar menus.
         ui.visuals_mut().override_text_color = None;
         add_contents(ui);
@@ -364,6 +364,11 @@ impl FloorPlanApp {
             self.export_menu(ui);
         });
         menu_separator(ui);
+        if menu_item(ui, Some(Icon::Settings), "Configurações...", "Ctrl+,").clicked() {
+            self.active_doc_dialog = DocDialog::Shortcuts;
+            ui.close();
+        }
+        menu_separator(ui);
         if menu_item(ui, Some(Icon::Close), "Sair", "Alt+F4").clicked() {
             self.request_close(ui.ctx());
             ui.close();
@@ -607,11 +612,21 @@ impl FloorPlanApp {
             self.ribbon_collapsed = !self.ribbon_collapsed;
         }
         if menu_check(ui, "Modo leve (computador simples)", "", self.light_mode)
-            .on_hover_text("Sem animações contínuas e com menos memória para desfazer, para notebooks com 4 GB de RAM.")
+            .on_hover_text(crate::i18n::tr("Sem animações contínuas e com menos memória para desfazer, para notebooks com 4 GB de RAM."))
             .clicked()
         {
             self.set_light_mode(!self.light_mode);
         }
+        submenu(ui, Icon::Globe, "Idioma", |ui| {
+            for language in crate::i18n::Language::ALL {
+                if menu_check(ui, language.native_name(), "", self.language == language).clicked() {
+                    if language != self.language {
+                        self.set_language(language);
+                    }
+                    ui.close();
+                }
+            }
+        });
         menu_separator(ui);
         submenu(ui, Icon::Plan, "Disciplina ativa", |ui| {
             use crate::domain::discipline::Discipline;
@@ -785,7 +800,7 @@ impl FloorPlanApp {
         }
         menu_separator(ui);
         if menu_item(ui, Some(Icon::ExportPdf), "Conjunto para obra A3 (PDF)...", "")
-            .on_hover_text("Planta cotada, locação, primeira fiada, elevações das paredes, cobertura e quantitativos, numerados, num só PDF")
+            .on_hover_text(crate::i18n::tr("Planta cotada, locação, primeira fiada, elevações das paredes, cobertura e quantitativos, numerados, num só PDF"))
             .clicked()
         {
             self.export_construction_set();

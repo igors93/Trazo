@@ -61,10 +61,14 @@ fn divider(ui: &mut Ui) {
 }
 
 fn caption(ui: &mut Ui, text: &str) {
+    let text_tr = crate::i18n::tr_text(text);
+    let text: &str = &text_tr;
     ui.label(RichText::new(text).color(MUTED).size(12.0));
 }
 
 fn chip(ui: &mut Ui, text: &str) -> egui::Response {
+    let text_tr = crate::i18n::tr_text(text);
+    let text: &str = &text_tr;
     egui::Frame::new()
         .fill(PANEL_ALT)
         .stroke(Stroke::new(1.0, BORDER))
@@ -192,7 +196,7 @@ impl FloorPlanApp {
                                     }
                                     Tool::Room => self.masonry_options(ui),
                                     Tool::Draw(kind) => self.draw_options(ui, kind),
-                                    Tool::Markup(_) => { ui.label("Marque, comente e acompanhe as pendências da planta."); },
+                                    Tool::Markup(_) => { ui.label(crate::i18n::tr("Marque, comente e acompanhe as pendências da planta.")); },
                                     Tool::Modify(kind) => self.modify_options(ui, kind),
                                     Tool::Constrain(kind) => self.constrain_options(ui, kind),
                                     Tool::RoomPolygon => {
@@ -496,7 +500,9 @@ impl FloorPlanApp {
                 .replace(".0 ", " ")
                 .replace('.', ","),
         )
-        .on_hover_text("Espessura acabada: bloco + reboco nas duas faces");
+        .on_hover_text(crate::i18n::tr(
+            "Espessura acabada: bloco + reboco nas duas faces",
+        ));
         divider(ui);
         caption(ui, "Referência");
         egui::ComboBox::from_id_salt("wall_reference")
@@ -553,7 +559,7 @@ impl FloorPlanApp {
             chip(ui, &format!("{:.2} m²", w * h).replace('.', ","));
         } else {
             ui.label(
-                RichText::new("Use valores entre 0,25 e 10.000 m.")
+                RichText::new(crate::i18n::tr("Use valores entre 0,25 e 10.000 m."))
                     .color(DANGER)
                     .size(12.0),
             );

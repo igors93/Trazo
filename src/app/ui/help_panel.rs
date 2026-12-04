@@ -13,7 +13,7 @@ use crate::domain::protection::help::{HELP_PATHS, clean_contacts};
 pub(super) fn show(ui: &mut Ui, project: &Project, urgent: bool) -> Option<Vec<String>> {
     let mut save = None;
     egui::CollapsingHeader::new(
-        RichText::new("Onde buscar ajuda")
+        RichText::new(crate::i18n::tr("Onde buscar ajuda"))
             .font(strong(13.0))
             .color(if urgent { DANGER } else { TEXT }),
     )
@@ -33,14 +33,14 @@ pub(super) fn show(ui: &mut Ui, project: &Project, urgent: bool) -> Option<Vec<S
             ui.label(RichText::new(format!("{} {}", path.what, path.how)).size(11.5).color(TEXT_2));
             ui.add_space(3.0);
         }
-        ui.label(RichText::new("Contatos locais (um por linha)").font(strong(12.0)));
+        ui.label(RichText::new(crate::i18n::tr("Contatos locais (um por linha)")).font(strong(12.0)));
         let id = egui::Id::unique("safety_help_contacts");
         let mut text: String = ui
             .data(|d| d.get_temp(id))
             .unwrap_or_else(|| project.protection.help_contacts.join("\n"));
         ui.add(
             egui::TextEdit::multiline(&mut text)
-                .hint_text("Prefeitura: secretaria de habitação, telefone…\nEscritório modelo da universidade…")
+                .hint_text(crate::i18n::tr("Prefeitura: secretaria de habitação, telefone…\nEscritório modelo da universidade…"))
                 .desired_rows(3)
                 .desired_width(f32::INFINITY),
         );

@@ -196,11 +196,14 @@ Clique para ver como conectar uma IA."
                     vec2(room, 20.0),
                     egui::Layout::left_to_right(Align::Center),
                     |ui| {
+                        // Messages are written in the source language and
+                        // shown in the interface's (templates fill values in).
+                        let message = crate::i18n::tr_text(&self.message);
                         ui.add(
-                            egui::Label::new(RichText::new(&self.message).color(msg_color))
+                            egui::Label::new(RichText::new(message.as_ref()).color(msg_color))
                                 .truncate(),
                         )
-                        .on_hover_text(&self.message);
+                        .on_hover_text(message.as_ref());
                     },
                 );
             });

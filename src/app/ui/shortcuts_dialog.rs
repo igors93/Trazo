@@ -1,12 +1,21 @@
-//! "Atalhos e interface" (T-21): the two-letter codes, editable and saved,
-//! the interface scale, the minimap and the floating properties panel.
-//! There is no dark theme: Trazo keeps its light white and blue look.
+//! Settings (T-21): the interface language, the interface scale, the
+//! minimap, the floating properties panel and the two-letter codes, editable
+//! and saved. There is no dark theme: Trazo keeps its light white and blue
+//! look.
 
 use eframe::egui::{self, RichText};
 
 use super::super::{DocDialog, FloorPlanApp, theme::*};
 use super::icons::Icon;
 use super::widgets::{primary_button, secondary_button};
+use crate::i18n::{Language, tr};
+
+/// A section heading inside the settings dialog.
+fn settings_heading(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(4.0);
+    ui.label(RichText::new(tr(title)).font(strong(13.0)).color(TEXT));
+    ui.add_space(2.0);
+}
 
 impl FloorPlanApp {
     pub(super) fn shortcuts_dialog(&mut self, ctx: &egui::Context) {
@@ -15,6 +24,7 @@ impl FloorPlanApp {
         }
         let mut close = false;
         let mut save = false;
+        let mut pick_language: Option<Language> = None;
         let response = egui::Modal::new(egui::Id::unique("shortcuts_dialog"))
             .frame(super::dialogs::dialog_frame())
             .backdrop_color(super::dialogs::backdrop())
@@ -23,15 +33,37 @@ impl FloorPlanApp {
                 super::dialogs::dialog_title(
                     ui,
                     Icon::Layers,
-                    "Atalhos e interface",
-                    "Códigos de 2 letras (digite as duas letras na planta), escala da interface, minimapa e painel de propriedades.",
+                    "Configurações",
+                    "Idioma, escala da interface, minimapa, painel de propriedades e códigos de 2 letras.",
                 );
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Escala").size(12.0).color(TEXT_2));
-                    ui.add(egui::Slider::new(&mut self.ui_scale, 0.8..=1.6).step_by(0.05));
-                    ui.checkbox(&mut self.show_minimap, "Minimapa");
-                    ui.checkbox(&mut self.properties_floating, "Propriedades em janela flutuante");
+                settings_heading(ui, "Idioma");
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr("Idioma da interface")).size(12.0).color(TEXT_2));
+                    egui::ComboBox::from_id_salt("settings_language")
+                        .selected_text(self.language.native_name())
+                        .width(220.0)
+                        .show_ui(ui, |ui| {
+                            for language in Language::ALL {
+                                if ui
+                                    .selectable_label(self.language == language, language.native_name())
+                                    .on_hover_text(language.info().english_name)
+                                    .clicked()
+                                {
+                                    pick_language = Some(language);
+                                }
+                            }
+                        });
                 });
+                ui.add_space(6.0);
+                settings_heading(ui, "Interface");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(tr("Escala")).size(12.0).color(TEXT_2));
+                    ui.add(egui::Slider::new(&mut self.ui_scale, 0.8..=1.6).step_by(0.05));
+                    ui.checkbox(&mut self.show_minimap, tr("Minimapa"));
+                    ui.checkbox(&mut self.properties_floating, tr("Propriedades em janela flutuante"));
+                });
+                ui.add_space(6.0);
+                settings_heading(ui, "Atalhos de 2 letras");
                 ui.add_space(6.0);
                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                     egui::Grid::new("keymap_grid").striped(true).num_columns(2).show(ui, |ui| {
@@ -83,6 +115,11 @@ impl FloorPlanApp {
                     Err(error) => format!("Não foi possível salvar os atalhos: {error}"),
                 }
             };
+        }
+        if let Some(language) = pick_language
+            && language != self.language
+        {
+            self.set_language(language);
         }
         if close || response.should_close() {
             self.active_doc_dialog = DocDialog::None;

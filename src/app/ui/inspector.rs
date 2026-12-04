@@ -72,7 +72,7 @@ fn action_bar_icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, danger: bool) 
         accent,
     );
     response
-        .on_hover_text(tooltip)
+        .on_hover_text(crate::i18n::tr_text(tooltip))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -85,7 +85,7 @@ fn metres_field(ui: &mut Ui, text: &mut String) -> Response {
                 .desired_width(92.0)
                 .align(egui::Align2::RIGHT_CENTER),
         );
-        ui.label(RichText::new("m").color(MUTED));
+        ui.label(RichText::new(crate::i18n::tr("m")).color(MUTED));
         response
     })
     .inner
@@ -93,6 +93,10 @@ fn metres_field(ui: &mut Ui, text: &mut String) -> Response {
 
 /// The card at the top of the panel that says what is selected.
 pub(super) fn type_card(ui: &mut Ui, icon: Icon, title: &str, subtitle: &str) {
+    let title_tr = crate::i18n::tr_text(title);
+    let title: &str = &title_tr;
+    let subtitle_tr = crate::i18n::tr_text(subtitle);
+    let subtitle: &str = &subtitle_tr;
     egui::Frame::new()
         .inner_margin(Margin {
             left: 12,
@@ -426,6 +430,8 @@ impl FloorPlanApp {
     }
 
     fn missing(ui: &mut Ui, text: &str) {
+        let text_tr = crate::i18n::tr_text(text);
+        let text: &str = &text_tr;
         egui::Frame::new()
             .inner_margin(Margin::same(14))
             .show(ui, |ui| hint(ui, Icon::Warning, text, DANGER));
@@ -477,7 +483,7 @@ impl FloorPlanApp {
 
                 property_label(ui, "Desnível");
                 changed |= ui
-                    .checkbox(&mut sloped, "Extremidade independente")
+                    .checkbox(&mut sloped, crate::i18n::tr("Extremidade independente"))
                     .changed();
                 ui.end_row();
 
@@ -510,7 +516,7 @@ impl FloorPlanApp {
 
                 property_label(ui, "Mitragem");
                 changed |= ui
-                    .checkbox(&mut join, "Unir cantos automaticamente")
+                    .checkbox(&mut join, crate::i18n::tr("Unir cantos automaticamente"))
                     .changed();
                 ui.end_row();
 
@@ -665,7 +671,7 @@ impl FloorPlanApp {
                                     .desired_width(92.0)
                                     .align(egui::Align2::RIGHT_CENTER),
                             );
-                            ui.label(RichText::new("kN").color(MUTED));
+                            ui.label(RichText::new(crate::i18n::tr("kN")).color(MUTED));
                             response
                         })
                         .inner;
@@ -720,7 +726,10 @@ impl FloorPlanApp {
                         .width(ui.available_width())
                         .show_ui(ui, |ui| {
                             if ui
-                                .selectable_label(current.is_none(), "Concreto armado (padrão)")
+                                .selectable_label(
+                                    current.is_none(),
+                                    crate::i18n::tr("Concreto armado (padrão)"),
+                                )
                                 .clicked()
                             {
                                 next_spec = Some(None);
@@ -760,7 +769,9 @@ impl FloorPlanApp {
                                 });
                             ui.end_row();
                             property_label(ui, "Topo rotulado");
-                            modified |= ui.checkbox(&mut spec.pinned_ends, "rótula").changed();
+                            modified |= ui
+                                .checkbox(&mut spec.pinned_ends, crate::i18n::tr("rótula"))
+                                .changed();
                             ui.end_row();
                         });
                         if modified {
@@ -882,7 +893,10 @@ impl FloorPlanApp {
                 .width(ui.available_width())
                 .show_ui(ui, |ui| {
                     if ui
-                        .selectable_label(wall.assembly.is_none(), "Alvenaria simples (padrão)")
+                        .selectable_label(
+                            wall.assembly.is_none(),
+                            crate::i18n::tr("Alvenaria simples (padrão)"),
+                        )
                         .clicked()
                     {
                         next_assembly = Some(None);
@@ -935,7 +949,10 @@ impl FloorPlanApp {
                 .width(ui.available_width())
                 .show_ui(ui, |ui| {
                     if ui
-                        .selectable_label(wall.framing.is_none(), "Alvenaria / sem framing")
+                        .selectable_label(
+                            wall.framing.is_none(),
+                            crate::i18n::tr("Alvenaria / sem framing"),
+                        )
                         .clicked()
                     {
                         next_framing = Some(None);
@@ -951,7 +968,7 @@ impl FloorPlanApp {
                 let mut sp_cm = spec.spacing_m * 100.0;
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Espaçamento:").color(TEXT_2));
+                    ui.label(RichText::new(crate::i18n::tr("Espaçamento:")).color(TEXT_2));
                     if ui
                         .add(
                             egui::DragValue::new(&mut sp_cm)
@@ -1225,7 +1242,7 @@ impl FloorPlanApp {
         section(ui, "room_finishes", "Revestimentos e acabamentos", |ui| {
             egui::ComboBox::from_id_salt(("room_finish_preset", id))
                 .width(ui.available_width())
-                .selected_text("Aplicar pacote de acabamento...")
+                .selected_text(crate::i18n::tr("Aplicar pacote de acabamento..."))
                 .show_ui(ui, |ui| {
                     for preset in crate::domain::finishes::RoomFinishPreset::ALL {
                         if ui.selectable_label(false, preset.label()).clicked() {
@@ -1241,7 +1258,7 @@ impl FloorPlanApp {
                     .add(
                         egui::TextEdit::singleline(&mut updated_finishes.floor)
                             .desired_width(w)
-                            .hint_text("Porcelanato 60×60"),
+                            .hint_text(crate::i18n::tr("Porcelanato 60×60")),
                     )
                     .changed();
                 ui.end_row();
@@ -1251,7 +1268,7 @@ impl FloorPlanApp {
                     .add(
                         egui::TextEdit::singleline(&mut updated_finishes.wall)
                             .desired_width(w)
-                            .hint_text("Pintura acrílica"),
+                            .hint_text(crate::i18n::tr("Pintura acrílica")),
                     )
                     .changed();
                 ui.end_row();
@@ -1261,7 +1278,7 @@ impl FloorPlanApp {
                     .add(
                         egui::TextEdit::singleline(&mut updated_finishes.ceiling)
                             .desired_width(w)
-                            .hint_text("Forro de gesso"),
+                            .hint_text(crate::i18n::tr("Forro de gesso")),
                     )
                     .changed();
                 ui.end_row();
@@ -1271,7 +1288,7 @@ impl FloorPlanApp {
                     .add(
                         egui::TextEdit::singleline(&mut updated_finishes.baseboard)
                             .desired_width(w)
-                            .hint_text("Poliestireno"),
+                            .hint_text(crate::i18n::tr("Poliestireno")),
                     )
                     .changed();
                 ui.end_row();
@@ -1291,7 +1308,7 @@ impl FloorPlanApp {
                     .add(
                         egui::TextEdit::singleline(&mut updated_finishes.notes)
                             .desired_width(w)
-                            .hint_text("Especificações técnicas"),
+                            .hint_text(crate::i18n::tr("Especificações técnicas")),
                     )
                     .changed();
                 ui.end_row();
@@ -1628,7 +1645,7 @@ impl FloorPlanApp {
                         );
                     }
                     None => {
-                        ui.label(RichText::new("Valores inválidos").color(DANGER));
+                        ui.label(RichText::new(crate::i18n::tr("Valores inválidos")).color(DANGER));
                     }
                 }
                 ui.end_row();
@@ -1831,7 +1848,7 @@ impl FloorPlanApp {
                 if ui
                     .add(
                         egui::TextEdit::singleline(&mut self.project.name)
-                            .hint_text("Nome do projeto")
+                            .hint_text(crate::i18n::tr("Nome do projeto"))
                             .desired_width(w),
                     )
                     .changed()
@@ -1846,9 +1863,11 @@ impl FloorPlanApp {
                 ui.end_row();
                 property_label(ui, "Situação");
                 if self.dirty {
-                    ui.label(RichText::new("Alterações não salvas").color(WARNING));
+                    ui.label(
+                        RichText::new(crate::i18n::tr("Alterações não salvas")).color(WARNING),
+                    );
                 } else {
-                    ui.label(RichText::new("Salvo").color(SUCCESS));
+                    ui.label(RichText::new(crate::i18n::tr("Salvo")).color(SUCCESS));
                 }
                 ui.end_row();
             });
@@ -1890,8 +1909,8 @@ impl FloorPlanApp {
                 property_value(ui, &area(summary.projection));
                 ui.end_row();
                 if summary.uncovered > 0.0 {
-                    ui.label(RichText::new("Áreas descobertas").color(MUTED))
-                        .on_hover_text("Piscina, quintal, jardim, deck e outras áreas a céu aberto: ficam fora da área construída e da ocupação.");
+                    ui.label(RichText::new(crate::i18n::tr("Áreas descobertas")).color(MUTED))
+                        .on_hover_text(crate::i18n::tr("Piscina, quintal, jardim, deck e outras áreas a céu aberto: ficam fora da área construída e da ocupação."));
                     property_value(ui, &area(summary.uncovered));
                     ui.end_row();
                 }
@@ -2039,19 +2058,28 @@ impl FloorPlanApp {
                 ui.end_row();
                 property_label(ui, "Grade");
                 let mut grid_on = self.show_grid;
-                if ui.checkbox(&mut grid_on, "Visível (F7)").changed() {
+                if ui
+                    .checkbox(&mut grid_on, crate::i18n::tr("Visível (F7)"))
+                    .changed()
+                {
                     self.toggle_grid();
                 }
                 ui.end_row();
                 property_label(ui, "Encaixe");
                 let mut snap = self.snap_enabled;
-                if ui.checkbox(&mut snap, "Ativo (F3)").changed() {
+                if ui
+                    .checkbox(&mut snap, crate::i18n::tr("Ativo (F3)"))
+                    .changed()
+                {
                     self.toggle_snap();
                 }
                 ui.end_row();
                 property_label(ui, "Orto");
                 let mut ortho = self.ortho_enabled;
-                if ui.checkbox(&mut ortho, "Ativo (F8)").changed() {
+                if ui
+                    .checkbox(&mut ortho, crate::i18n::tr("Ativo (F8)"))
+                    .changed()
+                {
                     self.toggle_ortho();
                 }
                 ui.end_row();

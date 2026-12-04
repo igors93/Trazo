@@ -85,6 +85,13 @@ impl FloorPlanApp {
         } else {
             settings::load()
         };
+        // Tests keep the language their thread already shows (the source).
+        let language = if cfg!(test) {
+            crate::i18n::language()
+        } else {
+            preferences.language
+        };
+        crate::i18n::set_language(language);
         let tunnel_token = mcp::server::TunnelToken::new();
         let mcp_events = mcp::events::EventHub::new();
         let (mcp_calls, mcp_status) = if cfg!(test) {
@@ -167,6 +174,7 @@ impl FloorPlanApp {
             deferred_key: None,
             editing_group: None,
             show_minimap: preferences.show_minimap,
+            language,
             ui_scale: (f32::from(preferences.ui_scale_percent) / 100.0).clamp(0.8, 1.6),
             properties_floating: preferences.properties_floating,
             palette_recent: Vec::new(),
@@ -436,6 +444,7 @@ impl FloorPlanApp {
             follow_ai: self.follow_ai,
             check_updates: self.check_updates_on_start,
             light_mode: self.light_mode_chosen,
+            language: self.language,
         }
     }
 

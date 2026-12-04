@@ -596,7 +596,7 @@ impl FloorPlanApp {
                                         ui.label(RichText::new(err).size(12.0).color(DANGER));
                                     } else {
                                         ui.label(
-                                            RichText::new("Gerando prévia da prancha...")
+                                            RichText::new(crate::i18n::tr("Gerando prévia da prancha..."))
                                                 .size(12.0)
                                                 .color(MUTED),
                                         );
@@ -795,7 +795,7 @@ impl FloorPlanApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("Pranchas a imprimir")
+                        RichText::new(crate::i18n::tr("Pranchas a imprimir"))
                             .font(strong(13.0))
                             .color(TEXT),
                     );
@@ -880,13 +880,13 @@ impl FloorPlanApp {
                                 &mut self.print_state.multi_discipline,
                                 "Selecionar várias pranchas",
                             );
-                            if ui.small_button("Todas").clicked() {
+                            if ui.small_button(crate::i18n::tr("Todas")).clicked() {
                                 *selected = Discipline::ALL.to_vec();
                                 self.print_state.multi_discipline = true;
                                 self.print_state.preview_sheet_index = 0;
                                 self.print_state.preview_tile_index = None;
                             }
-                            if ui.small_button("Só aba atual").clicked() {
+                            if ui.small_button(crate::i18n::tr("Só aba atual")).clicked() {
                                 *selected = vec![self.discipline];
                                 self.print_state.multi_discipline = false;
                                 self.print_state.preview_sheet_index = 0;
@@ -897,7 +897,7 @@ impl FloorPlanApp {
                         if self.project.floors.levels.len() > 1 {
                             ui.add_space(4.0);
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new("Pavimento:").size(12.0).color(TEXT_2));
+                                ui.label(RichText::new(crate::i18n::tr("Pavimento:")).size(12.0).color(TEXT_2));
                                 let active_floor_name = self
                                     .project
                                     .active_floor()
@@ -987,13 +987,13 @@ impl FloorPlanApp {
                         }
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            if ui.small_button("Marcar todas").clicked() {
+                            if ui.small_button(crate::i18n::tr("Marcar todas")).clicked() {
                                 *selected_ids = sheets.iter().map(|(id, _)| *id).collect();
                                 self.print_state.preview_sheet_index = 0;
                                 self.print_state.preview_tile_index = None;
                             }
                             if let Some((first_id, _)) = sheets.first()
-                                && ui.small_button("Só primeira").clicked()
+                                && ui.small_button(crate::i18n::tr("Só primeira")).clicked()
                             {
                                 *selected_ids = vec![*first_id];
                                 self.print_state.preview_sheet_index = 0;
@@ -1013,7 +1013,7 @@ impl FloorPlanApp {
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.label(
-                    RichText::new("Papel e escala")
+                    RichText::new(crate::i18n::tr("Papel e escala"))
                         .font(strong(13.0))
                         .color(TEXT),
                 );
@@ -1180,7 +1180,7 @@ impl FloorPlanApp {
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.label(
-                    RichText::new("Mosaico em folhas menores (sem recortar)")
+                    RichText::new(crate::i18n::tr("Mosaico em folhas menores (sem recortar)"))
                         .font(strong(13.0))
                         .color(TEXT),
                 );
@@ -1216,7 +1216,7 @@ impl FloorPlanApp {
 
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Papel da impressora:").size(11.5).color(TEXT_2));
+                    ui.label(RichText::new(crate::i18n::tr("Papel da impressora:")).size(11.5).color(TEXT_2));
                     for paper in TilePaper::ALL {
                         if toggle_pill(ui, paper.short_name(), tiling.paper == paper, paper.label())
                             .clicked()
@@ -1226,7 +1226,7 @@ impl FloorPlanApp {
                         }
                     }
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Peças:").size(11.5).color(TEXT_2));
+                    ui.label(RichText::new(crate::i18n::tr("Peças:")).size(11.5).color(TEXT_2));
                     for orient in TileOrientation::ALL {
                         if toggle_pill(
                             ui,
@@ -1244,7 +1244,7 @@ impl FloorPlanApp {
 
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Montagem:").size(11.5).color(TEXT_2));
+                    ui.label(RichText::new(crate::i18n::tr("Montagem:")).size(11.5).color(TEXT_2));
                     for mode in TileJoinMode::ALL {
                         if toggle_pill(ui, mode.label(), tiling.join_mode == mode, mode.hint())
                             .clicked()
@@ -1260,7 +1260,7 @@ impl FloorPlanApp {
                 ui.horizontal_wrapped(|ui| {
                     if tiling.join_mode == TileJoinMode::GlueOverlap {
                         ui.label(
-                            RichText::new("Faixa de cola:")
+                            RichText::new(crate::i18n::tr("Faixa de cola:"))
                                 .size(11.5)
                                 .color(TEXT_2),
                         );
@@ -1321,8 +1321,8 @@ impl FloorPlanApp {
                     self.print_state.preview_tile_index = None;
                 }
                 ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut tiling.alignment_marks, "Marcas de alinhamento");
-                    ui.checkbox(&mut tiling.show_minimap, "Mini-mapa em cada folha");
+                    ui.checkbox(&mut tiling.alignment_marks, crate::i18n::tr("Marcas de alinhamento"));
+                    ui.checkbox(&mut tiling.show_minimap, crate::i18n::tr("Mini-mapa em cada folha"));
                 });
                 if ui
                     .checkbox(
@@ -1380,13 +1380,17 @@ impl FloorPlanApp {
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.label(
-                    RichText::new("Impressora e qualidade")
+                    RichText::new(crate::i18n::tr("Impressora e qualidade"))
                         .font(strong(13.0))
                         .color(TEXT),
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Impressora:").size(12.0).color(TEXT_2));
+                    ui.label(
+                        RichText::new(crate::i18n::tr("Impressora:"))
+                            .size(12.0)
+                            .color(TEXT_2),
+                    );
                     let current_label = self
                         .print_state
                         .options
@@ -1413,12 +1417,20 @@ impl FloorPlanApp {
                 });
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Cópias:").size(12.0).color(TEXT_2));
+                    ui.label(
+                        RichText::new(crate::i18n::tr("Cópias:"))
+                            .size(12.0)
+                            .color(TEXT_2),
+                    );
                     ui.add(
                         egui::DragValue::new(&mut self.print_state.options.copies).range(1..=99),
                     );
                     ui.add_space(12.0);
-                    ui.label(RichText::new("Resolução:").size(12.0).color(TEXT_2));
+                    ui.label(
+                        RichText::new(crate::i18n::tr("Resolução:"))
+                            .size(12.0)
+                            .color(TEXT_2),
+                    );
                     for dpi in [150u32, 300u32] {
                         if toggle_pill(
                             ui,

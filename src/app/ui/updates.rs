@@ -39,8 +39,10 @@ impl FloorPlanApp {
                         ui.horizontal(|ui| {
                             ui.spinner();
                             ui.label(
-                                RichText::new("Consultando novas versões no GitHub...")
-                                    .color(TEXT_2),
+                                RichText::new(crate::i18n::tr(
+                                    "Consultando novas versões no GitHub...",
+                                ))
+                                .color(TEXT_2),
                             );
                         });
                     }
@@ -52,9 +54,11 @@ impl FloorPlanApp {
                             .inner_margin(Margin::symmetric(12, 10))
                             .show(ui, |ui| {
                                 ui.label(
-                                    RichText::new("Você já está usando a versão mais recente.")
-                                        .font(strong(13.0))
-                                        .color(SUCCESS),
+                                    RichText::new(crate::i18n::tr(
+                                        "Você já está usando a versão mais recente.",
+                                    ))
+                                    .font(strong(13.0))
+                                    .color(SUCCESS),
                                 );
                             });
                     }

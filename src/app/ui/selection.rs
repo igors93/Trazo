@@ -120,7 +120,7 @@ impl FloorPlanApp {
                 )
             })
             .inner
-            .on_hover_text("Mesmo tipo do elemento selecionado: portas da mesma medida, objetos iguais, paredes da mesma espessura...")
+            .on_hover_text(crate::i18n::tr("Mesmo tipo do elemento selecionado: portas da mesma medida, objetos iguais, paredes da mesma espessura..."))
             .clicked()
         {
             self.select_similar();
@@ -221,7 +221,7 @@ impl FloorPlanApp {
                     let field = ui.add(
                         eframe::egui::TextEdit::singleline(&mut self.group_name_text)
                             .desired_width(w)
-                            .hint_text("Nome do grupo"),
+                            .hint_text(crate::i18n::tr("Nome do grupo")),
                     );
                     rename = field.lost_focus()
                         && ui.input(|input| input.key_pressed(eframe::egui::Key::Enter));

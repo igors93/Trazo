@@ -221,6 +221,7 @@ impl FloorPlanApp {
                 mirror_up_down: shifted(Key::H),
                 save: shortcut(Key::S, false) && free,
                 print: shortcut(Key::P, false) && free,
+                settings: shortcut(Key::Comma, false) && free,
                 open: shortcut(Key::O, false) && free,
                 new: (shortcut(Key::N, false) || shortcut(Key::T, false)) && free,
                 new_window: shortcut(Key::N, true) && free,
@@ -271,6 +272,9 @@ impl FloorPlanApp {
         }
         if actions.print {
             self.open_print_dialog();
+        }
+        if actions.settings {
+            self.active_doc_dialog = super::DocDialog::Shortcuts;
         }
         if actions.open {
             self.request_open();
@@ -440,6 +444,8 @@ impl FloorPlanApp {
 struct ShortcutActions {
     save: bool,
     print: bool,
+    /// `Ctrl+,`: the settings (language, interface, shortcuts).
+    settings: bool,
     open: bool,
     new: bool,
     new_window: bool,

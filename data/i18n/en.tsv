@@ -1,0 +1,1359 @@
+# Trazo — English interface catalog.
+#
+# One entry per line: the Portuguese text as written in the source code, a
+# tab, the English text. "{}" marks a value filled in at run time and must
+# appear the same number of times on both sides. \n, \t and \\ are escapes.
+# Lines starting with # are comments. See src/i18n/mod.rs.
+
+# Menus, app bar and commands
+Arquivo	File
+Editar	Edit
+Desenhar	Draw
+Engenharia	Engineering
+Exibir	View
+Ajuda	Help
+Salvar	Save
+Idioma	Language
+Idioma da interface	Interface language
+Idioma da interface: {}.	Interface language: {}.
+Idioma, escala da interface, minimapa, painel de propriedades e códigos de 2 letras.	Language, interface scale, minimap, properties panel and two-letter codes.
+Idioma, escala da interface, minimapa, painéis e atalhos de 2 letras (WA, DR, VV, MA, PN...) (Ctrl+,)	Language, interface scale, minimap, panels and two-letter shortcuts (WA, DR, VV, MA, PN...) (Ctrl+,)
+Interface	Interface
+Escala	Scale
+Minimapa	Minimap
+Propriedades em janela flutuante	Properties in a floating window
+Restaurar padrões	Restore defaults
+Salvar atalhos	Save shortcuts
+Fechar	Close
+Parede criada ({}).	Wall created ({}).
+Parede criada.	Wall created.
+
+# A
+ (alterações não salvas)	 (unsaved changes)
+ [visão sincronizada]	 [synced view]
+ · peitoril {}	 · sill {}
+1 canto	1 corner
+1 ponto	1 point
+1ª fiada	1st course
+3D Vinculado	Linked 3D
+A camada deste elemento está bloqueada.	This element's layer is locked.
+A cota já tinha esse valor.	The dimension already had that value.
+A estrutura já cobre todas as paredes e cômodos.	The structure already covers every wall and room.
+A linha tracejada laranja mostra a faixa edificável e também limita novas paredes.	The dashed orange line shows the buildable zone and also limits new walls.
+A parede deve caber dentro do terreno e ter pelo menos 0,25 m.	The wall must fit inside the lot and be at least 0.25 m long.
+A planta precisa caber no terreno para ser centralizada.	The plan must fit inside the lot to be centred.
+A seleção não está em nenhum grupo.	The selection is not in any group.
+A seleção não tem restrições.	The selection has no constraints.
+Aba fechada.	Tab closed.
+Aba: {}.	Tab: {}.
+Abas e janelas	Tabs and windows
+Abertura	Opening
+Abertura ajustada diretamente no corte.	Opening adjusted directly in the section.
+Abertura da folha	Leaf swing
+Abertura não encontrada.	Opening not found.
+Aberturas	Openings
+Abra outra aba ou crie uma visão vinculada para ver lado a lado.	Open another tab or create a linked view to see them side by side.
+Abrindo o túnel...	Opening the tunnel...
+Abrir	Open
+Abrir biblioteca completa e personalizável de móveis, equipamentos e símbolos	Open the full, customisable library of furniture, equipment and symbols
+Abrir no GitHub	Open on GitHub
+Abrir pasta de logs	Open logs folder
+Abrir projeto	Open project
+Abrir projeto ou modelo (Ctrl+O)	Open project or template (Ctrl+O)
+Abrir projeto ou modelo...	Open project or template...
+Abrir projeto...	Open project...
+Abrir página de versões	Open releases page
+Abrir túnel	Open tunnel
+Abrir vista 3D nativa acelerada na GPU (wgpu 5-pass + seleção BVH)	Open the native GPU-accelerated 3D view (5-pass wgpu + BVH picking)
+Abrir...	Open...
+Acabamentos aplicados: {}.	Finishes applied: {}.
+Acompanhar a IA	Follow the AI
+Adiar	Later
+Adiciona o que a NBR 5410 exige e falta em cada cômodo: ponto de luz, tomadas distribuídas nas paredes, interruptor junto à porta e TUE no chuveiro	Adds what NBR 5410 requires and each room lacks: a light point, outlets spread along the walls, a switch by the door and a dedicated outlet for the shower
+Afastar a vista	Zoom out
+Agora clique no segundo ponto para concluir. Esc cancela.	Now click the second point to finish. Esc cancels.
+Agrupa a seleção: um clique pega o grupo todo, Ctrl+clique um elemento só (Ctrl+G)	Groups the selection: one click picks the whole group, Ctrl+click a single element (Ctrl+G)
+Agrupar	Group
+Agrupar (Shift: desagrupar)	Group (Shift: ungroup)
+Ajustar	Adjust
+Ajustar sapatas	Resize footings
+Ajustar toda a planta na janela (F)	Fit the whole plan in the window (F)
+Alimentação: {}.	Supply: {}.
+Alinha pelas bordas ou pelo centro da seleção	Aligns by the edges or the centre of the selection
+Alinhado ao pavimento (mesmo lugar):	Aligned to the storey (same place):
+Alinhado à vista:	Aligned to the view:
+Alinhamento Z	Z justification
+Alinhar	Align
+Alinhar em cima	Align top
+Alinhar embaixo	Align bottom
+Alinhar à direita	Align right
+Alinhar à esquerda	Align left
+Alinhar ▾	Align ▾
+Alt. rodapé	Skirting height
+Alterar as medidas move as paredes do cômodo, preservando portas e janelas.	Changing the dimensions moves the room's walls and keeps doors and windows.
+Alterações não salvas	Unsaved changes
+Alterna diagramas sobre as vigas na planta e no papel: Desligado → Momento fletor (M) → Cortante (V)	Toggles diagrams over the beams on screen and on paper: Off → Bending moment (M) → Shear (V)
+Alternar cotas automáticas	Toggle automatic dimensions
+Alternar encaixe magnético (OSNAP)	Toggle object snap (OSNAP)
+Alturas diferentes no início e no fim inclinam o topo (oitão de meia-água, muro de divisa mais alto para ventilar). A altura entra na alvenaria, no peso sobre vigas e baldrames e na altura dos pilares da parede.	Different heights at the start and the end slope the top (a lean-to gable, a taller boundary wall for ventilation). The height feeds the masonry, the load on beams and ground beams and the height of the wall's columns.
+Alvenaria	Masonry
+Alvenaria / sem framing	Masonry / no framing
+Alvenaria simples (padrão)	Plain masonry (default)
+Ampliar	Zoom in
+Analogia de grelha acoplada (lajes + vigas, incluindo lajes em L e irregulares) com mapa de flechas e momentos	Coupled grillage analogy (slabs + beams, L-shaped and irregular slabs included) with deflection and moment maps
+Anexar referências externas (.trazo / .dxf) com atualização automática ao vivo	Attach external references (.trazo / .dxf) with live automatic updates
+Aparar	Trim
+Aparelhos	Fixtures
+Aplicar altura	Apply height
+Aplicar boneca	Apply jamb offset
+Aplicar o material a todas as paredes	Apply the material to every wall
+Aplicar pacote de acabamento...	Apply finish package...
+Aproxima a vista do que a IA cria ou altera quando está fora da tela	Zooms to what the AI creates or changes when it is off screen
+Aproximar	Zoom to
+Aproximar a vista	Zoom in
+Aproximar a vista de todos os selecionados	Zoom to everything selected
+Aproximar a vista deste elemento	Zoom to this element
+Aproximar da seleção	Zoom to selection
+Aproximar do elemento selecionado	Zoom to the selected element
+Aproximar elemento	Zoom to element
+Aquecedor a gás de passagem: água quente na pia, no lavatório e no chuveiro	Gas instantaneous heater: hot water at the sink, the basin and the shower
+Aquecimento	Heating
+Aquecimento da água: {}.	Water heating: {}.
+Arandela	Wall light
+Arco	Arc
+Arco (3 pontos)	Arc (3 points)
+Armário	Cabinet
+Arquitetura	Architecture
+Arquivo grande demais (mais de 8 MB).	File too large (over 8 MB).
+Arranque (ferro)	Starter bars
+Arranque ≥ 1,50 m dentro da broca ancora a tração de vento (NBR 6122). Broca manual só em solo seco.	Starter bars ≥ 1.50 m into the bored pile anchor the wind uplift (NBR 6122). Hand-bored piles only in dry soil.
+Arrastar ←	Drag ←
+Arrastar →	Drag →
+Arraste a abertura ou clique nas cotas temporárias na planta para ajustar as bonecas.	Drag the opening or click the temporary dimensions on the plan to adjust the jamb offsets.
+Arraste o vértice para editar a geometria.	Drag the vertex to edit the geometry.
+Arraste para mover (passos de 5 cm com encaixe) ou use as setas.	Drag to move (5 cm steps with snap) or use the arrow keys.
+Arraste para redimensionar os lados · duplo clique volta para 50/50	Drag to resize the sides · double-click returns to 50/50
+Arraste qualquer um deles para mover todos; setas deslocam 0,25 m (Shift: 1 m). Shift+clique adiciona ou retira.	Drag any of them to move them all; arrow keys move 0.25 m (Shift: 1 m). Shift+click adds or removes.
+As restrições mantiveram a geometria como estava; remova a restrição para fazer essa mudança.	The constraints kept the geometry as it was; remove the constraint to make that change.
+As sapatas já têm o tamanho que o solo pede.	The footings already have the size the soil requires.
+As vistas escolhidas não têm pavimento.	The chosen views have no storey.
+Atalhos	Shortcuts
+Atalhos de 2 letras	Two-letter shortcuts
+Atalhos de teclado e guia rápido	Keyboard shortcuts and quick guide
+Atalhos de teclado e guia rápido (F1)	Keyboard shortcuts and quick guide (F1)
+Atalhos e guia rápido	Shortcuts and quick guide
+Atalhos salvos.	Shortcuts saved.
+Ativar todos	Turn all on
+Ativar/desativar caixa de corte 3D de 6 faces com hachura	Toggle the 6-face 3D section box with hatching
+Ative uma vista de planta para ocultar nela.	Activate a plan view to hide in it.
+Ativo (F3)	On (F3)
+Ativo (F8)	On (F8)
+Atualizações do Trazo	Trazo updates
+Aço	Steel
+Ação cancelada.	Action cancelled.
+Ação desfeita.	Action undone.
+Ação refeita.	Action redone.
+Ações da IA	AI actions
+Backspace desfaz o último ponto · Esc cancela	Backspace undoes the last point · Esc cancels
+Baixa	Low
+Baixar nova versão	Download new version
+Baldrames	Ground beams
+Bancada	Counter
+Banheira	Bathtub
+Banheiro	Bathroom
+Basculante	Hopper
+Bay window (projetada)	Bay window (projecting)
+Biblioteca	Library
+Biblioteca de móveis e blocos...	Furniture and block library...
+Biblioteca de móveis, blocos e símbolos	Library of furniture, blocks and symbols
+Bloco	Block
+Bloco '{}' criado com {} elemento(s) e {} atributo(s).	Block '{}' created with {} element(s) and {} attribute(s).
+Bloco '{}' inserido na planta.	Block '{}' inserted in the plan.
+Bloco '{}' salvo na biblioteca pessoal compartilhada.	Block '{}' saved to the shared personal library.
+Bloco sobre broca	Pile cap on bored pile
+Bloco sobre broca (Estaca / Agulha)	Pile cap on bored pile (pile / needle)
+Bloco/broca	Cap/pile
+Blocos (estim.)	Blocks (est.)
+Blocos, meios-blocos, canaletas, vergas, argamassa, reboco e acabamentos por ambiente	Blocks, half blocks, channel blocks, lintels, mortar, plaster and finishes per room
+Boneca (fim)	Jamb offset (end)
+Boneca (início)	Jamb offset (start)
+Boneca ajustada para {}.	Jamb offset set to {}.
+Buscar comandos, cômodos e pavimentos	Search commands, rooms and storeys
+Buscar comandos...	Search commands...
+Buscar qualquer comando, ferramenta, cálculo ou cômodo (Ctrl+K)	Search any command, tool, calculation or room (Ctrl+K)
+Cada código tem 2 letras.	Each code has 2 letters.
+Cadeia	Chain
+Cadeira de sol	Sun lounger
+Caixa-d'água	Water tank
+Calibração de escala cancelada.	Scale calibration cancelled.
+Calibração de escala: clique no 1º ponto de referência sobre a imagem (Esc cancela).	Scale calibration: click the 1st reference point on the image (Esc cancels).
+Calibração de escala: clique no 2º ponto de referência (Esc cancela).	Scale calibration: click the 2nd reference point (Esc cancels).
+Cama	Bed
+Cama de casal	Double bed
+Cama de solteiro	Single bed
+Camada "{}" criada.	Layer "{}" created.
+Camadas	Layers
+Camadas (Layers)	Layers
+Camadas (Layers)...	Layers...
+Caminhar em primeira pessoa pelo projeto em 3D (WASD/QE + roda velocidade)	Walk through the project in first person in 3D (WASD/QE + wheel for speed)
+Caminho cargas	Load path
+Cancelar	Cancel
+Cancelar ação ou limpar seleção	Cancel the action or clear the selection
+Canto desfeito; {} no desenho.	Corner undone; {} in the drawing.
+Cantos	Corners
+Carga característica	Characteristic load
+Cargas	Loads
+Carro	Car
+Centralizar	Centre
+Centralizar a planta dentro do terreno	Centre the plan inside the lot
+Centralizar na horizontal	Centre horizontally
+Centralizar na vertical	Centre vertically
+Centralizar planta	Centre plan
+Centralizar planta no terreno	Centre plan on the lot
+Centro	Centre
+ChatGPT e Claude na web	ChatGPT and Claude on the web
+Churrasqueira	Barbecue grill
+Chuveiro	Shower
+Chuveiro elétrico em cada banheiro: sem tubos de água quente	Electric shower in each bathroom: no hot-water pipes
+Cima e baixo, no lugar (Shift+H)	Top and bottom, in place (Shift+H)
+Circuitos	Circuits
+Circulação	Circulation
+Circulação e interferências...	Circulation and clashes...
+Clique	Click
+Clique de novo para recolher ou expandir a faixa de opções	Click again to collapse or expand the ribbon
+Clique em dois pontos · F8 orto · Esc limpa.	Click two points · F8 ortho · Esc clears.
+Clique na parede ou desenho a deslocar (paredes: de eixo a eixo)	Click the wall or drawing to offset (walls: axis to axis)
+Clique no lado para onde deslocar {}.	Click the side to offset {} towards.
+Clique no lado para onde deslocar · Esc escolhe outro elemento	Click the side to offset towards · Esc picks another element
+Clique no segundo ponto ou digite a medida (ex.: 3,47 · 3,5<45 · 3x4) e Enter.	Click the second point or type the length (e.g. 3,47 · 3,5<45 · 3x4) and press Enter.
+Clique no segundo ponto ou digite a medida (ex.: 3,47 · 3,5<45) e Enter.	Click the second point or type the length (e.g. 3,47 · 3,5<45) and press Enter.
+Clique no trecho a remover; o corte vai até as paredes, desenhos ou divisas mais próximas.	Click the stretch to remove; the cut runs to the nearest walls, drawings or boundaries.
+Clique ou solte o elemento sobre uma parede.	Click or drop the element on a wall.
+Clique para selecionar · Shift+clique soma · arraste no vazio: → janela, ← cruzamento.	Click to select · Shift+click adds · drag on empty space: → window, ← crossing.
+Clique para voltar a 100%	Click to return to 100%
+Clique perto da ponta a estender até a próxima parede, desenho ou divisa.	Click near the end to extend to the next wall, drawing or boundary.
+Clique sobre uma parede ou um desenho 2D.	Click a wall or a 2D drawing.
+Coincidentes	Coincident
+Colada geometricamente à parede #{}.	Geometrically glued to wall #{}.
+Colar	Paste
+Colar no cursor	Paste at cursor
+Colar o que foi copiado; pelo teclado cola sob o cursor (Ctrl+V)	Paste what was copied; from the keyboard it pastes under the cursor (Ctrl+V)
+Coletor solar com reservatório: água quente na pia, no lavatório e no chuveiro	Solar collector with storage tank: hot water at the sink, the basin and the shower
+Colore lajes, vigas, pilares e sapatas pelo aproveitamento (verde ≤ 85 %, amarelo ≤ 100 %, vermelho > 100 %) na tela e no papel	Colours slabs, beams, columns and footings by utilisation (green ≤ 85 %, yellow ≤ 100 %, red > 100 %) on screen and on paper
+Comando desconhecido: {}.	Unknown command: {}.
+Como usar	How to use
+Comparar	Compare
+Comparar versões do projeto	Compare project versions
+Comparar versões...	Compare versions...
+Comparar visualmente duas versões do projeto (adições, remoções e alterações)	Visually compare two versions of the project (additions, removals and changes)
+Comparação visual desativada.	Visual comparison turned off.
+Comprimento	Length
+Comprimento da parede alterado para {} m.	Wall length changed to {} m.
+Comprimento total	Total length
+Comprimentos em múltiplos de meio bloco (bloco + junta)	Lengths in multiples of half a block (block + joint)
+Concreto armado (padrão)	Reinforced concrete (default)
+Conecta automaticamente a próxima parede no fim da anterior (Esc encerra)	Automatically starts the next wall at the end of the previous one (Esc ends)
+Conectar IA	Connect AI
+Conectar uma IA	Connect an AI
+Conectar uma IA (MCP)	Connect an AI (MCP)
+Conectar uma IA (MCP)...	Connect an AI (MCP)...
+Configurar Claude Desktop	Set up Claude Desktop
+Configurar encaixes avançados (ponta, meio, interseção, centro, perpendicular, tangente e prolongamento)	Set up object snaps (endpoint, midpoint, intersection, centre, perpendicular, tangent and extension)
+Configurar prancha (A4–A0), escala exata e carimbo	Set up the sheet (A4–A0), exact scale and title block
+Configurar quadros de áreas, esquadrias e ambientes	Set up area, door/window and room schedules
+Configurações	Settings
+Configurações...	Settings...
+Configurações: idioma, interface e atalhos	Settings: language, interface and shortcuts
+Conforto e desempenho (NBR 15575)...	Comfort and performance (NBR 15575)...
+Conforto e desempenho (sol, sombras e NBR 15575)	Comfort and performance (sun, shadows and NBR 15575)
+Conjunto de pranchas	Sheet set
+Conjunto de pranchas e revisões	Sheet set and revisions
+Conjunto de pranchas e revisões...	Sheet set and revisions...
+Conjunto para obra A3 (PDF)...	A3 construction set (PDF)...
+Conjuntos de impressão e o pacote da obra (PDF/A, DXF, XLSX, memorial) num clique	Print sets and the construction package (PDF/A, DXF, XLSX, report) in one click
+Construir	Build
+Consultando novas versões no GitHub...	Checking GitHub for new versions...
+Contatos de ajuda salvos no projeto.	Help contacts saved in the project.
+Contatos locais (um por linha)	Local contacts (one per line)
+Continua do último ponto · Esc encerra · Backspace desfaz	Continues from the last point · Esc ends · Backspace undoes
+Contorno de paredes fechado. Use Detectar cômodos ou clique para iniciar nova parede.	Wall outline closed. Use Detect rooms or click to start a new wall.
+Coordenadas do cursor (Y para cima, em metros)	Cursor coordinates (Y up, in metres)
+Copiar	Copy
+Copiar GUID completo (UUID v4)	Copy full GUID (UUID v4)
+Copiar IFC GlobalId	Copy IFC GlobalId
+Copiar a seleção (Ctrl+C)	Copy the selection (Ctrl+C)
+Copiar diagnóstico	Copy diagnostics
+Copiar seleção	Copy selection
+Cores semáforo	Traffic-light colours
+Correr	Sliding
+Correr embutida	Pocket sliding
+Corta a parede ou o desenho clicado em partes do mesmo comprimento	Splits the clicked wall or drawing into parts of equal length
+Corta a parede ou o desenho em dois onde você clicar	Splits the wall or drawing in two where you click
+Cortante (V)	Shear (V)
+Corte exportado em {}.	Section exported to {}.
+Cortes e fachadas	Sections and elevations
+Cortes, fachadas e detalhes	Sections, elevations and details
+Cortes, fachadas e detalhes...	Sections, elevations and details...
+Cota ajustada para {}.	Dimension set to {}.
+Cota alinhada adicionada à parede.	Aligned dimension added to the wall.
+Cota travada em {}: destrave-a (Lock) nas cotas associativas para digitar outro valor.	Dimension locked at {}: unlock it (Lock) in the associative dimensions to type another value.
+Cota vertical adicionada ao corte.	Vertical dimension added to the section.
+Cotas	Dimensions
+Cotas (cm)	Dimensions (cm)
+Cotas associativas	Associative dimensions
+Cotas associativas...	Associative dimensions...
+Cotas em cm em volta da construção	Dimensions in cm around the building
+Cozinha	Kitchen
+Cozinha e churrasco	Kitchen and barbecue
+Criar ambientes automaticamente a partir de paredes fechadas	Create rooms automatically from closed walls
+Criar cômodo	Create room
+Criar cômodo retangular: arraste ou clique em dois cantos (C)	Create a rectangular room: drag or click two corners (C)
+Criar e exportar cortes, fachadas e chamadas de detalhe	Create and export sections, elevations and detail callouts
+Criar ou dimensionar o terreno: arraste ou clique em dois cantos (T)	Create or size the lot: drag or click two corners (T)
+Criar projeto a partir de modelos ou exemplos prontos	Create a project from templates or ready examples
+Criação do cômodo cancelada.	Room creation cancelled.
+Ctrl+C; Ctrl+V cola no cursor	Ctrl+C; Ctrl+V pastes at the cursor
+Cálculo e verificação	Calculation and checks
+Câmera 3D salva na planta (exportável para prancha PDF).	3D camera saved in the plan (can be exported to a PDF sheet).
+Círculo	Circle
+Cópia independente de "{}" aberta numa nova aba.	Independent copy of "{}" opened in a new tab.
+Cópia paralela criada a {}. Clique em outro elemento ou Esc.	Parallel copy created at {}. Click another element or Esc.
+Cópias em linhas e colunas, ou em volta de um centro	Copies in rows and columns, or around a centre
+Cômodo	Room
+Cômodo de forma livre	Free-form room
+Cômodo em L, U ou de qualquer forma: clique em cada canto e feche no primeiro (L)	L, U or any-shaped room: click each corner and close on the first (L)
+Cômodo em polígono livre	Free polygon room
+Cômodo livre	Free room
+Cômodo livre (L, U...)	Free room (L, U...)
+Cômodo não encontrado.	Room not found.
+Cômodo possui paredes compartilhadas. Mova as paredes individualmente para ajustar a planta.	The room has shared walls. Move the walls one by one to adjust the plan.
+Cômodo retangular	Rectangular room
+Cômodo {} criado.	Room {} created.
+Cômodos	Rooms
+DP: ative uma vista de planta para duplicá-la.	DP: activate a plan view to duplicate it.
+DWG ({}) importado via {}: {}	DWG ({}) imported via {}: {}
+Dados/TV	Data/TV
+Defina o primeiro ponto (ou digite coordenadas X;Y) antes da distância ou ângulo.	Set the first point (or type X;Y coordinates) before the distance or angle.
+Defina o terreno antes de desmembrar.	Set the lot before subdividing it.
+Deformada	Deflected shape
+Deixe o Trazo aberto enquanto usa a IA. Tudo o que ela faz aparece ao vivo na planta e pode ser desfeito com Ctrl+Z.	Keep Trazo open while you use the AI. Everything it does appears live on the plan and can be undone with Ctrl+Z.
+Deixe vazio para usar o nome automático	Leave empty to use the automatic name
+Desagrupar	Ungroup
+Desativar todos	Turn all off
+Descartar	Discard
+Descreva brevemente o que aconteceu antes do erro...	Briefly describe what happened before the error...
+Deseja salvar antes de continuar? As alterações não salvas serão perdidas se você descartá-las.	Save before continuing? Unsaved changes will be lost if you discard them.
+Desenhar parede: arraste ou clique em dois pontos (P)	Draw a wall: drag or click two points (P)
+Desenhe as paredes antes de gerar a estrutura.	Draw the walls before generating the structure.
+Desenho	Drafting
+Desenho 2D	2D drawing
+Desenho DWG (AutoCAD)...	DWG drawing (AutoCAD)...
+Desenho DXF (AutoCAD)...	DXF drawing (AutoCAD)...
+Desenho SVG editável...	Editable SVG drawing...
+Desenho cancelado.	Drawing cancelled.
+Desenho não encontrado.	Drawing not found.
+Desenhos 2D são só traço: não viram paredes nem entram nas áreas.	2D drawings are linework only: they do not become walls or count in the areas.
+Desfaz os grupos da seleção (Ctrl+Shift+G)	Ungroups the selection (Ctrl+Shift+G)
+Desfazer	Undo
+Desfazer (Ctrl+Z)	Undo (Ctrl+Z)
+Desfazer o último ponto	Undo the last point
+Deslocar	Offset
+Deslocar (offset)	Offset
+Desnível	Level change
+Detalhe repetido criado ao longo da linha (tijolos de 20 cm).	Repeating detail created along the line (20 cm bricks).
+Detectar cômodos	Detect rooms
+Detectar cômodos automaticamente	Detect rooms automatically
+Diagnóstico copiado para a área de transferência.	Diagnostics copied to the clipboard.
+Diagramas (M/V)	Diagrams (M/V)
+Digitar distância, ângulo (3<45), medidas (3x4) ou X;Y	Type a distance, angle (3<45), size (3x4) or X;Y
+Digite a nova medida em metros e tecle Enter (Esc cancela).	Type the new length in metres and press Enter (Esc cancels).
+Digite o nome do cômodo para concluir.	Type the room name to finish.
+Digite o novo valor da cota em metros e tecle Enter (Esc cancela); o outro lado fica parado.	Type the new dimension value in metres and press Enter (Esc cancels); the other side stays put.
+Dimensionamento NBR 5626 / 8160 / 10844, hidrantes IT-22 e topologia 3D	NBR 5626 / 8160 / 10844 sizing, IT-22 hydrants and 3D topology
+Dimensionar	Size
+Dimensões	Dimensions
+
+# part2.tsv
+Dimensões do cômodo muito pequenas para a referência escolhida.	Room dimensions too small for the chosen reference.
+Dimensões do cômodo muito pequenas. Mínimo 0,50 m.	Room dimensions too small. Minimum 0.50 m.
+Dimensões do terreno muito pequenas. Mínimo 0,25 m.	Lot dimensions too small. Minimum 0.25 m.
+Disciplina	Discipline
+Disciplina ativa	Active discipline
+Disciplina desta aba	This tab's discipline
+Disciplina: Arquitetura	Discipline: Architecture
+Disciplina: Elétrica	Discipline: Electrical
+Disciplina: Estrutura	Discipline: Structure
+Distribui os pontos em circuitos: iluminação separada das tomadas, cozinha e serviço em circuitos próprios e um circuito por TUE	Distributes the points into circuits: lighting apart from outlets, kitchen and laundry on their own circuits and one circuit per dedicated outlet
+Distribuidora: {}.	Utility: {}.
+Distribuir	Distribute
+Distribuir na horizontal	Distribute horizontally
+Distribuir na vertical	Distribute vertically
+Distribuir ▾	Distribute ▾
+Distância	Distance
+Distância de deslocamento: {}.	Offset distance: {}.
+Distância de deslocamento: {}. Clique na parede ou desenho.	Offset distance: {}. Click the wall or drawing.
+Distância fixa	Fixed distance
+Distância fixada em {}.	Distance fixed at {}.
+Distância inválida: use metros, ex.: 0,15.	Invalid distance: use metres, e.g. 0,15.
+Dividido em {} partes. Clique em outro ou Esc.	Split into {} parts. Click another or Esc.
+Dividir	Split
+Dividir (no ponto ou em partes)	Split (at a point or into parts)
+Dividir horizontalmente	Split horizontally
+Dividir verticalmente	Split vertically
+Diâmetro	Diameter
+Dobradiça	Hinge
+Documentação	Documentation
+Documentação ABNT	ABNT documentation
+Documento PDF (aba atual)...	PDF document (current tab)...
+Documento PDF (todas as abas)...	PDF document (all tabs)...
+Documento PDF...	PDF document...
+Dupla	Double
+Duplicar	Duplicate
+Duplicar (Ctrl+D)	Duplicate (Ctrl+D)
+Duplicar como cópia independente	Duplicate as an independent copy
+Duplicar seleção	Duplicate selection
+E se?	What if?
+Edifício e biblioteca	Building and library
+Editando o grupo "{}": o resto fica isolado; Ctrl+clique escolhe um membro, HR termina.	Editing group "{}": everything else is isolated; Ctrl+click picks a member, HR finishes.
+Edição	Editing
+Edição de cota cancelada.	Dimension edit cancelled.
+Eixo	Axis
+Elementos	Elements
+Elementos estruturais devem ser inseridos na aba Estrutura ou Fundações (não aparecem na Visão geral).	Structural elements must be placed in the Structure or Foundations tab (they do not appear in the Overview).
+Elementos mostrados de novo na vista.	Elements shown again in the view.
+Eles rodam na nuvem e precisam de um endereço público https até o seu computador.	They run in the cloud and need a public https address to your computer.
+Eletrodutos	Conduits
+Elétrica	Electrical
+Em partes iguais	Into equal parts
+Em todos os pavimentos	On every storey
+Em torno do centro da seleção (G)	Around the selection's centre (G)
+Em torno do centro da seleção (Shift+G)	Around the selection's centre (Shift+G)
+Emenda '{}' adicionada.	Splice '{}' added.
+Emenda '{}' removida.	Splice '{}' removed.
+Encaixa nos encontros e eixos das paredes.	Snaps to wall junctions and axes.
+Encaixe	Snap
+Encaixe ativado: grade de 0,25 m e extremidades de paredes.	Snap on: 0.25 m grid and wall ends.
+Encaixe automático no centro e bonecas (10/15 cm).	Automatic snap to the centre and jamb offsets (10/15 cm).
+Encaixe desativado.	Snap off.
+Encaixe magnético	Snap
+Encaixe magnético (F3)	Snap (F3)
+Encaixe magnético (OSNAP)	Object snap (OSNAP)
+Encaixe magnético: grade e encaixes geométricos OSNAP (F3)	Snap: grid and OSNAP object snaps (F3)
+Encaixes avançados (OSNAP)	Object snaps (OSNAP)
+Encosta automaticamente na face da parede ({} cm).	Automatically sits against the wall face ({} cm).
+Endereço protegido por token automático: cole no ChatGPT (modo desenvolvedor) ou no Claude na web, sem configurar autenticação extra.	Address protected by an automatic token: paste it into ChatGPT (developer mode) or Claude on the web, with no extra authentication to set up.
+Enquadrar	Fit
+Enquadrar tudo	Fit all
+Enquadrar tudo (F)	Fit all (F)
+Enquadrar tudo na tela	Fit everything on screen
+Enter ou duplo clique termina · 1º ponto fecha · Backspace desfaz	Enter or double-click finishes · 1st point closes · Backspace undoes
+Entrada "{}" inválida. Use ex.: 3,47 · 3,5<45 · 3,5x4,0 · @2;1 · 1,5;2,0	Invalid input "{}". Use e.g. 3,47 · 3,5<45 · 3,5x4,0 · @2;1 · 1,5;2,0
+Entrada numérica limpa.	Numeric input cleared.
+Envie um relato no GitHub já preenchido com versão, sistema e log de falha.	Send a report on GitHub already filled in with the version, system and crash log.
+Equipamento	Equipment
+Equipamento pesado	Heavy equipment
+Erro ao detalhar elemento: {}	Error detailing element: {}
+Erro ao exportar lista mestra: {}	Error exporting master list: {}
+Erro ao exportar prancha: {}	Error exporting sheet: {}
+Erro ao exportar quadros: {}	Error exporting schedules: {}
+Erro ao exportar vista: {}	Error exporting view: {}
+Erro ao importar SINAPI: {}	Error importing SINAPI: {}
+Erro ao ler arquivo SINAPI: {}	Error reading SINAPI file: {}
+Erro ao salvar PNG 3D: {}	Error saving 3D PNG: {}
+Escadas	Stairs
+Escadas, rampas NBR 9050, patamares, guarda-corpos e desníveis	Stairs, NBR 9050 ramps, landings, guardrails and level changes
+Escadas, rampas e desníveis	Stairs, ramps and level changes
+Escadas, rampas e desníveis...	Stairs, ramps and level changes...
+Escolha duas vigas principais diferentes.	Pick two different main beams.
+Escolha um ponto diferente do primeiro.	Pick a point different from the first.
+Escritório	Office
+Escrivaninha	Desk
+Esforços	Internal forces
+Esmaece a arquitetura e o mobiliário para destacar os aparelhos e os pontos de água, esgoto e gás	Fades the architecture and furniture to highlight fixtures and water, sewage and gas points
+Esmaece arquitetura e mobiliário para destacar a instalação elétrica	Fades architecture and furniture to highlight the electrical installation
+Espaçamento:	Spacing:
+Espaços iguais entre três ou mais elementos	Equal gaps between three or more elements
+Especificações técnicas	Technical specifications
+Espelhar	Mirror
+Espelhar a seleção da esquerda para a direita, no lugar (H)	Mirror the selection left to right, in place (H)
+Espelhar horizontal	Mirror horizontally
+Espelhar ↔	Mirror ↔
+Espelhar ↔ (Shift: ↕)	Mirror ↔ (Shift: ↕)
+Espelhar ↕	Mirror ↕
+Espessura	Thickness
+Espessura acabada: bloco + reboco nas duas faces	Finished thickness: block + plaster on both faces
+Esquadria	Door/window
+Esquerda e direita, no lugar (H)	Left and right, in place (H)
+Esse projeto já estava aberto (use 'Nova visão vinculada' para abrir outra disciplina).	That project was already open (use 'New linked view' to open another discipline).
+Esta ajuda	This help
+Esta parede já possui cadeia de aberturas.	This wall already has an opening dimension chain.
+Estaca / Broca	Pile / bored pile
+Estender	Extend
+Estimativa: comprimento das paredes × pé-direito, menos portas e janelas. Troque o material na barra de opções da ferramenta Parede.	Estimate: wall length × storey height, minus doors and windows. Change the material in the Wall tool's options bar.
+Estrutura	Structure
+Estrutura gerada: {} pilar(es), {} viga(s), {} laje(s) e {} sapata(s). Veja o pré-dimensionamento.{}	Structure generated: {} column(s), {} beam(s), {} slab(s) and {} footing(s). See the preliminary sizing.{}
+Ex.: Suíte, escritório, sala de estar	E.g. Suite, office, living room
+Excluir	Delete
+Excluir (Delete)	Delete (Delete)
+Excluir do grupo	Remove from group
+Excluir o elemento selecionado (Delete)	Delete the selected element (Delete)
+Excluir seleção	Delete selection
+Excluir terreno	Delete lot
+Excluir todos	Delete all
+Excluir todos os selecionados (Delete)	Delete everything selected (Delete)
+Exibe a linha elástica exagerada sobre as vigas na planta e no papel com flecha máxima (L/xxx)	Shows the exaggerated deflected shape over the beams on screen and on paper with the maximum deflection (L/xxx)
+Exibição	Display
+Expandir a faixa de opções	Expand the ribbon
+Exportar	Export
+Exportar DXF (AutoCAD)	Export DXF (AutoCAD)
+Exportar PDF	Export PDF
+Exportar SVG editável	Export editable SVG
+Exportar a planta como imagem PNG em alta resolução	Export the plan as a high-resolution PNG image
+Exportar a planta da aba atual como PDF vetorial	Export the current tab's plan as a vector PDF
+Exportar a planta e seus dados em PNG, PDF, SVG, DXF ou CSV	Export the plan and its data as PNG, PDF, SVG, DXF or CSV
+Exportar a planta em formato AutoCAD DWG	Export the plan in AutoCAD DWG format
+Exportar a planta em formato AutoCAD DXF	Export the plan in AutoCAD DXF format
+Exportar imagem PNG	Export PNG image
+Exportar quantitativos CSV	Export quantities CSV
+Exportar somente a aba ativa como PDF vetorial	Export only the active tab as a vector PDF
+Exportar textos e formas como elementos SVG editáveis	Export texts and shapes as editable SVG elements
+Exportar todas as abas abertas deste projeto em um único PDF	Export every open tab of this project into a single PDF
+Exportar áreas, esquadrias e quantitativos para planilha CSV	Export areas, doors/windows and quantities to a CSV spreadsheet
+Extensão	Extension
+Extremidade (ponta)	Endpoint
+Extremidade independente	Independent end
+Face externa	Exterior face
+Face interna	Interior face
+Face revestida com '{}' (Shift+clique remove).	Face finished with '{}' (Shift+click removes).
+Faixa de opções (Ribbon)	Ribbon
+Família copiada para o projeto: edite pelo assistente (MCP familias).	Family copied into the project: edit it through the assistant (MCP familias).
+Famílias paramétricas	Parametric families
+Fases da reforma e opções de projeto	Renovation phases and design options
+Fases e opções	Phases and options
+Fechado	Closed
+Fechar (Esc)	Close (Esc)
+Fechar aba	Close tab
+Fechar túnel	Close tunnel
+Fechar vista 3D vinculada (TD)	Close linked 3D view (TD)
+Feche no 1º canto ou Enter · Backspace desfaz	Close on the 1st corner or Enter · Backspace undoes
+Feche outras janelas do Trazo (só uma pode atender a IA) e abra o Trazo de novo. Para usar outra porta, defina a variável TRAZO_MCP_PORT.	Close other Trazo windows (only one can serve the AI) and open Trazo again. To use another port, set the TRAZO_MCP_PORT variable.
+Ferramentas	Tools
+Ferramentas de modificação	Modify tools
+Filtrar elementos	Filter elements
+Filtro de seleção	Selection filter
+Filtro de seleção: todos os tipos.	Selection filter: every kind.
+Filtro de seleção: {} {}.	Selection filter: {} {}.
+Fim	End
+Fim Z	End Z
+Fixa	Fixed
+Fly Mode 3D (FY) ativado: WASD/QE + arraste para olhar + roda velocidade.	3D Fly Mode (FY) on: WASD/QE + drag to look + wheel for speed.
+Fly Mode 3D (FY) desativado.	3D Fly Mode (FY) off.
+Fogão	Stove
+Fogão a lenha	Wood stove
+Formulário de problema aberto no navegador.	Problem form opened in the browser.
+Forro de gesso	Plasterboard ceiling
+Framing (Wood Frame / LSF)	Framing (wood frame / LSF)
+Frontal	Front
+Fundação das paredes: {} viga(s) baldrame e {} sapata(s) corrida(s). Use Ajustar sapatas para incluir o peso das paredes.	Wall foundations: {} ground beam(s) and {} strip footing(s). Use Resize footings to include the weight of the walls.
+Fundação de todas as paredes do térreo: viga baldrame sobre as sapatas onde a parede vai de pilar a pilar, sapata corrida nas demais (como as paredes internas dos banheiros)	Foundations for every ground-floor wall: a ground beam on the footings where the wall runs from column to column, a strip footing under the rest (such as the bathrooms' inner walls)
+Fundações	Foundations
+Fundo	Back
+Fundos	Rear
+GE: selecione um membro do grupo.	GE: select a member of the group.
+Garagem e lazer	Garage and leisure
+Geladeira	Fridge
+Geometria	Geometry
+Gerar	Generate
+Gerar estrutura	Generate structure
+Gerar pontos	Generate points
+Gerar token para túnel manual	Generate token for a manual tunnel
+Gerenciar camadas (cor, espessura, tipo de linha, visibilidade e bloqueio)	Manage layers (colour, weight, linetype, visibility and lock)
+Gerenciar camadas CAD, cores e penas	Manage CAD layers, colours and pens
+Gerenciar conjunto de pranchas, paginação e revisões	Manage the sheet set, numbering and revisions
+Gerenciar cotas associativas na planta	Manage associative dimensions on the plan
+Gerenciar pavimentos (subsolo, térreo, superior), níveis, pé-direito e underlay	Manage storeys (basement, ground, upper), levels, storey height and underlay
+Gira o objeto selecionado, ou o próximo a ser colocado (G)	Rotates the selected object, or the next one to be placed (G)
+Gira o próximo objeto colocado longe das paredes	Rotates the next object placed away from walls
+Girar	Rotate
+Girar (G)	Rotate (G)
+Girar 90°	Rotate 90°
+Girar 90° (G)	Rotate 90° (G)
+Girar 90° (horário)	Rotate 90° (clockwise)
+Girar 90° ↺	Rotate 90° ↺
+Girar 90° ↻	Rotate 90° ↻
+Girar a seleção 90° no sentido anti-horário (Shift+G)	Rotate the selection 90° counter-clockwise (Shift+G)
+Girar a seleção 90° no sentido horário, em torno do centro (G)	Rotate the selection 90° clockwise about its centre (G)
+Girar seleção 90° ↻ (Shift: ↺)	Rotate selection 90° ↻ (Shift: ↺)
+Giratória	Pivot
+Giro	Rotation
+Grade	Grid
+Grelha	Grillage
+Grupo	Group
+Grupo renomeado para "{}".	Group renamed to "{}".
+Grupos	Groups
+Gráficos da vista	View graphics
+Gráficos da vista (penas, estilos, intervalo)	View graphics (pens, styles, range)
+Guarda-roupa	Wardrobe
+Guarda-sol	Parasol
+Guias	Guides
+Guias angulares 5°/15°/30°/45°/90°, paralelas e perpendiculares, com régua (F9)	Angle guides 5°/15°/30°/45°/90°, parallel and perpendicular, with a ruler (F9)
+Guias angulares desligadas.	Angle guides off.
+Guias angulares ligadas: 5°/15°/30°/45°/90°, paralelas e perpendiculares, com régua.	Angle guides on: 5°/15°/30°/45°/90°, parallel and perpendicular, with a ruler.
+Guias magnéticas de ângulo (5°/15°/30°/45°/90°) e régua graduada (F9)	Magnetic angle guides (5°/15°/30°/45°/90°) and graduated ruler (F9)
+Hachura atualizada: {}.	Hatch updated: {}.
+Hachura dupla (.pat)	Two-layer hatch (.pat)
+Hachura e material	Hatch and material
+Hidrossanitário e Incêndio (IT-22)...	Plumbing and fire (IT-22)...
+Hidráulica	Plumbing
+Há códigos repetidos.	There are repeated codes.
+Há paredes fora do limite de implantação configurado.	Some walls are outside the configured setback limit.
+Há paredes ou cômodos fora do terreno. Use Centralizar planta.	Some walls or rooms are outside the lot. Use Centre plan.
+IA	AI
+Identificação	Identification
+Identificação BIM	BIM identification
+Iluminação e comando	Lighting and switching
+Imagem / PDF de fundo (Underlay)	Background image / PDF (underlay)
+Imagem / PDF de fundo (Underlay)...	Background image / PDF (underlay)...
+Imagem PNG...	PNG image...
+Importar .pat...	Import .pat...
+Importar DWG (AutoCAD)...	Import DWG (AutoCAD)...
+Importar DXF (AutoCAD)...	Import DXF (AutoCAD)...
+Importar e referências	Import and references
+Importar imagem ou PDF de fundo com calibração por 2 pontos, opacidade e bloqueio	Import a background image or PDF with 2-point calibration, opacity and lock
+Imprimir	Print
+Imprimir em escala...	Print to scale...
+Imprimir prancha em escala exata com pré-visualização (Ctrl+P)	Print a sheet at exact scale with a preview (Ctrl+P)
+Inclinação	Slope
+Incluir todos os tipos	Include every kind
+Informações gravadas nos carimbos de todas as pranchas.	Information written in the title block of every sheet.
+Informe a distância de deslocamento (ex.: 0,15) na barra de opções.	Enter the offset distance (e.g. 0,15) in the options bar.
+Informe a distância em metros (ex.: 1,20).	Enter the distance in metres (e.g. 1,20).
+Informe a distância real entre os dois pontos clicados.	Enter the real distance between the two points you clicked.
+Informe as alturas em metros (ex: 4,30).	Enter the heights in metres (e.g. 4,30).
+Informe as medidas do bloco em centímetros (ex.: 14 e 39).	Enter the block size in centimetres (e.g. 14 and 39).
+Informe largura e comprimento válidos em metros.	Enter a valid width and length in metres.
+Informe largura e profundidade válidas em metros.	Enter a valid width and depth in metres.
+Informe medidas de pelo menos 0,25 m.	Enter sizes of at least 0.25 m.
+Informe medidas válidas de pelo menos 0,25 m.	Enter valid sizes of at least 0.25 m.
+Informe o raio em metros.	Enter the radius in metres.
+Informe uma boneca válida em metros (ex: 0,15).	Enter a valid jamb offset in metres (e.g. 0,15).
+Informe uma carga entre 0,1 e 2.000 kN.	Enter a load between 0.1 and 2,000 kN.
+Informe uma largura válida em metros.	Enter a valid width in metres.
+Informe uma medida válida em metros (ex: 3,50).	Enter a valid length in metres (e.g. 3,50).
+Informe valores entre 0,25 e 10.000 m.	Enter values between 0.25 and 10,000 m.
+Inserir porta vai-e-vem: clique numa parede para colocar	Insert a saloon door: click a wall to place it
+Inserir portão: clique numa parede para colocar	Insert a gate: click a wall to place it
+Inserir textos, chamadas e símbolos técnicos	Insert texts, callouts and technical symbols
+Inserir vão livre: clique numa parede para colocar	Insert an open span: click a wall to place it
+Instalar cloudflared	Install cloudflared
+Instalação elétrica	Electrical installation
+Instalações Hidrossanitárias e Incêndio (NBR 5626 / IT-22)	Plumbing and fire installations (NBR 5626 / IT-22)
+Interiores	Interiors
+Intermediário	Intermediate
+Interruptor	Switch
+Interruptor intermediário	Intermediate switch
+Interruptor paralelo	Two-way switch
+Interruptor simples	One-way switch
+Interseção	Intersection
+Intervalo de vista aplicado.	View range applied.
+Intervalo de vista, estilos de objeto, penas por escala, padrões de linha e linework	View range, object styles, pens by scale, line patterns and linework
+Inverte o lado de abertura da porta antes de clicar (Shift+I troca a dobradiça)	Flips the door's swing side before clicking (Shift+I swaps the hinge)
+Inverter	Flip
+Inverter (Espaço)	Flip (Space)
+Inverter (I)	Flip (I)
+Inverter lado da folha (I)	Flip leaf side (I)
+Inverter seleção	Invert selection
+Invertido	Flipped
+Início	Start
+Início Z	Start Z
+Ir para a planta	Go to the plan
+Ir para cômodo	Go to room
+Item '{}' adicionado à biblioteca.	Item '{}' added to the library.
+Item '{}' inserido na planta.	Item '{}' inserted in the plan.
+Item '{}' salvo na biblioteca pessoal compartilhada.	Item '{}' saved to the shared personal library.
+Item '{}' salvo no projeto e na biblioteca pessoal.	Item '{}' saved in the project and the personal library.
+Janela	Window
+Janela basculante	Hopper window
+Janela de abrir (2 folhas)	Casement window (2 leaves)
+Janela de correr	Sliding window
+Janela maxim-ar	Top-hung window
+Janela oscilo-batente	Tilt-and-turn window
+Janelas	Windows
+Já existe parede em todo esse trecho; nada foi duplicado.	There is already a wall along that whole stretch; nothing was duplicated.
+Já há uma publicação em andamento.	A publication is already in progress.
+Lado	Side
+Lado a lado	Side by side
+Lado a lado: arraste a divisória para redimensionar; clique no outro lado para editá-lo.	Side by side: drag the divider to resize; click the other side to edit it.
+Lado do fim	End side
+Lado do início	Start side
+Lajes, vigas, pilares e sapatas com cargas, seções mínimas e alertas, e os materiais e cargas do cálculo	Slabs, beams, columns and footings with loads, minimum sections and warnings, and the calculation's materials and loads
+Lança pilares nos encontros e nas pontas das paredes (e a cada 4,5 m nas longas, longe de portas e janelas), vigas sobre as paredes, lajes treliçadas nos cômodos e sapatas dimensionadas pelas cargas	Places columns at wall junctions and ends (and every 4.5 m on long walls, away from doors and windows), beams over the walls, lattice-joist slabs over the rooms and footings sized by the loads
+Largura	Width
+Largura da abertura alterada para {} m.	Opening width changed to {} m.
+Largura/altura em cm. Esquadrias iguais têm o mesmo código.	Width/height in cm. Identical doors and windows share a code.
+Laterais	Sides
+Lavadora	Washing machine
+Lavatório	Washbasin
+Liga ao quadro (QD) os pontos que ainda não chegam a ele: eletrodutos no teto entre o quadro e as luzes, e da luz do cômodo a cada tomada e interruptor, com fase, neutro, retorno e terra de cada trecho	Connects to the panel (QD) the points that do not reach it yet: ceiling conduits between the panel and the lights, and from each room's light to every outlet and switch, with the phase, neutral, switched return and earth of each run
+Liga cada pilar de divisa, cuja sapata fica fora do centro para não sair do lote, ao pilar interno mais próximo por uma viga alavanca, que centra a sapata e descarrega o momento	Ties each boundary column, whose footing is off-centre so it stays inside the lot, to the nearest inner column with a balance beam that centres the footing and relieves the moment
+Liga por eletrodutos os pontos elétricos selecionados, na ordem em que foram escolhidos (Shift+clique)	Connects the selected electrical points with conduits, in the order they were picked (Shift+click)
+Liga por vigas os pilares selecionados, na ordem em que foram escolhidos (Shift+clique), com altura de um décimo do vão	Connects the selected columns with beams, in the order they were picked (Shift+click), one tenth of the span deep
+Ligado: cria uma cópia girada ou espelhada e mantém os originais	On: creates a rotated or mirrored copy and keeps the originals
+Ligar pilares	Connect columns
+Ligar pontos	Connect points
+Limites	Limits
+Limpar	Clear
+Limpar filtro	Clear filter
+Limpar logs	Clear logs
+Limpar seleção	Clear selection
+Linework aplicado à seleção nas pranchas.	Linework applied to the selection on the sheets.
+Linha	Line
+Linha de detalhe adicionada ao corte.	Detail line added to the section.
+Linhas finas desligadas: a tela volta às espessuras.	Thin lines off: the screen shows line weights again.
+Linhas finas na tela: todas as linhas com 1 px (as pranchas mantêm as penas).	Thin lines on screen: every line 1 px (sheets keep their pens).
+
+# part3.tsv
+Linhas finas na tela: todas as linhas com 1 px; as pranchas mantêm as penas	Thin lines on screen: every line 1 px; sheets keep their pens
+Lista de marcações	Markup list
+Lista mestra exportada em {}	Master list exported to {}
+Local atualizado para {} / {} (V0 = {} m/s sincronizado com vento estrutural).	Location updated to {} / {} (V0 = {} m/s synced with the structural wind).
+Local da obra (mapa offline)	Site location (offline map)
+Local da obra: {}. Clima e georreferenciamento atualizados.	Site location: {}. Climate and georeferencing updated.
+Localização	Location
+Logs de falha removidos.	Crash logs removed.
+Lote do projeto	Project lot
+Luz teto	Ceiling light
+MA: com Shift+clique, junte à seleção os elementos que recebem as propriedades.	MA: Shift+click to add the elements that receive the properties to the selection.
+MA: selecione a origem e, com Shift, os destinos.	MA: select the source and, with Shift, the targets.
+MEUS MODELOS (.TRAZOT)	MY TEMPLATES (.TRAZOT)
+Manter original	Keep original
+Marcação M{} criada. Abra Lista e comentários para acrescentar detalhes.	Markup M{} created. Open List and comments to add details.
+Marcação M{} vinculada à seleção.	Markup M{} linked to the selection.
+Marcação atualizada.	Markup updated.
+Marcações	Markups
+Marcações e lembretes	Markups and reminders
+Marque, comente e acompanhe as pendências da planta.	Mark, comment on and track the plan's open items.
+Material	Material
+Material '{}' restaurado ao padrão.	Material '{}' restored to the default.
+Material atual	Current material
+Maxim-ar	Top-hung
+Medida ajustada para {}.	Length set to {}.
+Medida: {}{}. Meça de novo ou Esc para limpar.	Measurement: {}{}. Measure again or Esc to clear.
+Medidas	Dimensions
+Medidas apagadas.	Measurements cleared.
+Medidas de bloco inválidas: largura de 4 a 50 cm, comprimento de 5 a 100 cm, junta até 5 cm e reboco até 8 cm.	Invalid block size: width 4 to 50 cm, length 5 to 100 cm, joint up to 5 cm and plaster up to 8 cm.
+Medidas do cômodo alteradas para {} × {} m.	Room size changed to {} × {} m.
+Medir	Measure
+Medir (régua)	Measure (ruler)
+Medir distância (Régua)	Measure distance (ruler)
+Medir distâncias	Measure distances
+Membro excluído do grupo.	Member removed from the group.
+Mesa	Table
+Mesa de jantar	Dining table
+Mesmo tipo do elemento selecionado: portas da mesma medida, objetos iguais, paredes da mesma espessura...	Same type as the selected element: doors of the same size, identical objects, walls of the same thickness...
+Metros (m)	Metres (m)
+Minimizar / expandir Faixa de Opções (Ribbon)	Minimise / expand the ribbon
+Mitragem	Mitring
+Mobiliário	Furniture
+Modelagem	Modelling
+Modelo	Template
+Modelo carregado: {}	Template loaded: {}
+Modelo salvo em {}.	Template saved to {}.
+Modelos	Templates
+Modelos e IA	Templates and AI
+Modelos e exemplos...	Templates and examples...
+Modificar	Modify
+Modo essencial	Essential mode
+Modo leve (computador simples)	Light mode (modest computer)
+Modo leve desligado.	Light mode off.
+Modo leve ligado: sem animações contínuas e com menos memória para desfazer.	Light mode on: no continuous animations and less memory for undo.
+Modo orto	Ortho mode
+Modo orto (F8)	Ortho mode (F8)
+Modo orto ativado: paredes apenas horizontais ou verticais.	Ortho mode on: walls only horizontal or vertical.
+Modo orto desativado.	Ortho mode off.
+Modulação	Modular grid
+Momento (M)	Moment (M)
+Momento fletor, cortante, reações e flecha de cada viga contínua, para exportar em PDF ou SVG	Bending moment, shear, reactions and deflection of each continuous beam, to export as PDF or SVG
+Mostra o fluxo de cargas da laje → viga → pilar → sapata/solo (animado na tela e com setas no papel)	Shows the load flow slab → beam → column → footing/soil (animated on screen and with arrows on paper)
+Mostra ou oculta a camada Estrutura	Shows or hides the Structure layer
+Mostra ou oculta a camada Instalações elétricas	Shows or hides the Electrical installations layer
+Mostra ou oculta a camada Instalações hidrossanitárias	Shows or hides the Plumbing installations layer
+Mostrar / ocultar Navegador do Projeto	Show / hide Project Browser
+Mostrar / ocultar Propriedades	Show / hide Properties
+Mostrar a grade (F7)	Show the grid (F7)
+Mostrar ao lado	Show alongside
+Mostrar as cotas em cm em volta da construção (faces das paredes e total)	Show dimensions in cm around the building (wall faces and total)
+Mostrar elétrica	Show electrical
+Mostrar estrutura	Show structure
+Mostrar grade	Show grid
+Mostrar hidráulica	Show plumbing
+Mostrar ou ocultar a grade (F7)	Show or hide the grid (F7)
+Mostrar ou ocultar o navegador do projeto	Show or hide the project browser
+Mostrar ou ocultar o painel de propriedades	Show or hide the properties panel
+Motor de códigos de obra (Base → Emendas → Projeto), local/clima e verificação normativa	Building-code engine (Base → Amendments → Project), location/climate and code checks
+Mourão	Post
+Mourão de madeira	Timber post
+Mover	Move
+Mover Vista 3D para janela flutuante	Move the 3D view to a floating window
+Mover seleção 0,25 m	Move selection 0.25 m
+Mover seleção 1 m	Move selection 1 m
+Máquina de lavar	Washing machine
+Média	Medium
+Na aba {} o mobiliário da visão geral é somente referência. Troque para Visão geral ou Arquitetura para inserir {}.	In the {} tab the overview's furniture is only a reference. Switch to Overview or Architecture to insert {}.
+Na seleção	In the selection
+Nada a selecionar com o filtro atual.	Nothing to select with the current filter.
+Nada copiado ainda: selecione e use Ctrl+C.	Nothing copied yet: select and use Ctrl+C.
+Nada mudou: sem espaço nessa direção dentro do terreno.	Nothing changed: no room in that direction inside the lot.
+Nada tocado pela seleção por cruzamento.	Nothing touched by the crossing selection.
+Navegador	Browser
+Navegador do projeto	Project browser
+Navegar	Navigate
+Nenhum elemento inteiro dentro da janela (arraste da direita para a esquerda para selecionar por cruzamento).	No element wholly inside the window (drag from right to left to select by crossing).
+Nenhum novo ambiente fechado foi encontrado.	No new closed room was found.
+Nenhuma parede possui aberturas para cotar.	No wall has openings to dimension.
+Nenhuma sapata de divisa fora do centro do pilar (ou todas já têm viga alavanca).	No boundary footing is off its column's centre (or they all have a balance beam already).
+Nenhuma viga alavanca nova necessária.	No new balance beam needed.
+No centro da vista atual	At the centre of the current view
+No cursor	At the cursor
+No fim	At the end
+No início	At the start
+No mesmo lugar	In the same place
+No ponto clicado	At the clicked point
+Nome	Name
+Nome da guia atualizado.	Tab name updated.
+Nome do cômodo	Room name
+Nome do cômodo alterado para "{}".	Room name changed to "{}".
+Nome do grupo	Group name
+Nome do projeto	Project name
+Nome e medidas do cômodo alterados para {} × {} m.	Room name and size changed to {} × {} m.
+Nome exibido nesta guia	Name shown on this tab
+Nome vazio restaura o título automático.	An empty name restores the automatic title.
+Norma base de {} definida para '{}'.	Base code for {} set to '{}'.
+Normas	Codes
+Normas e Clima	Codes and climate
+Notas	Notes
+Notas e símbolos	Notes and symbols
+Nova aba (Ctrl+T)	New tab (Ctrl+T)
+Nova aba com um projeto em branco.	New tab with a blank project.
+Nova janela	New window
+Nova planta	New plan
+Nova planta criada.	New plan created.
+Nova planta em branco	New blank plan
+Nova planta em nova aba (Ctrl+N)	New plan in a new tab (Ctrl+N)
+Nova versão disponível: Trazo {} (Ajuda → Verificar atualizações).	New version available: Trazo {} (Help → Check for updates).
+Nova visão vinculada (mesmo projeto)	New linked view (same project)
+Nova visão vinculada ({}): alterações aqui e nas outras abas compartilham o mesmo projeto.	New linked view ({}): changes here and in the other tabs share the same project.
+Nova visão vinculada do mesmo projeto (outra disciplina sincronizada)	New linked view of the same project (another discipline, kept in sync)
+Novas paredes: {} (parede acabada de {}).	New walls: {} (finished wall {}).
+Novo a partir de modelo ou exemplo	New from template or example
+Novo a partir de modelo...	New from template...
+Novo cômodo	New room
+Novo projeto criado a partir do modelo "{}".	New project created from template "{}".
+Novo terreno com medidas exatas	New lot with exact dimensions
+Novo token	New token
+Não	No
+Não foi possível abrir o projeto: {}	Could not open the project: {}
+Não foi possível importar DWG: {}	Could not import DWG: {}
+Não foi possível importar DXF: {}	Could not import DXF: {}
+Não foi possível ler o arquivo de norma selecionado.	Could not read the selected code file.
+Não foi possível limpar os logs: {}	Could not clear the logs: {}
+Não foi possível proteger o rascunho das abas: {}	Could not protect the tabs' draft: {}
+Não foi possível proteger o rascunho: {}	Could not protect the draft: {}
+Não foi possível salvar o modelo: {}	Could not save the template: {}
+Não foi possível salvar os atalhos: {}	Could not save the shortcuts: {}
+Não foi possível salvar: {}	Could not save: {}
+Não há espaço para mover a seleção nessa direção dentro do terreno.	There is no room to move the selection in that direction inside the lot.
+Não há pontos de luz ou tomadas para distribuir.	There are no light points or outlets to distribute.
+Não há {} na planta.	There is no {} on the plan.
+O comprimento muda na direção da parede, respeitando os limites do terreno.	The length changes along the wall, within the lot's limits.
+O cômodo ficou pequeno demais para a referência de parede escolhida.	The room became too small for the chosen wall reference.
+O cômodo precisa de pelo menos 0,25 m².	The room needs at least 0.25 m².
+O elemento já estava nessa medida.	The element already had that size.
+O elemento não está em um grupo.	The element is not in a group.
+O modelo da biblioteca tem dimensões inválidas.	The library model has invalid dimensions.
+O objeto precisa ficar dentro do terreno.	The object must stay inside the lot.
+O projeto já possui todas as cotas internas e cadeias de aberturas.	The project already has every interior dimension and opening chain.
+O projeto possui alterações que ainda não foram salvas.	The project has changes that have not been saved yet.
+O túnel usa o cloudflared, gratuito.	The tunnel uses cloudflared, which is free.
+Objeto com {} × {} m.	Object {} × {} m.
+Objeto girado 90°.	Object rotated 90°.
+Objeto não encontrado.	Object not found.
+Objeto · equipamento	Object · equipment
+Objetos	Objects
+Ocultar elétrica	Hide electrical
+Ocultar estrutura	Hide structure
+Ocultar hidráulica	Hide plumbing
+Ocultar o navegador	Hide the browser
+Ocultar propriedades	Hide properties
+Ocultar/isolar temporário desfeito.	Temporary hide/isolate reset.
+Ocupação	Site coverage
+Onde buscar ajuda	Where to find help
+Operação cancelada.	Operation cancelled.
+Organizar	Arrange
+Orto	Ortho
+Os lados do cômodo se cruzam; desfaça o último canto (Backspace).	The room's sides cross; undo the last corner (Backspace).
+Os três pontos estão em linha: o arco não existe.	The three points are in line: there is no arc.
+Oscilo-batente	Tilt-and-turn
+Ou abra o túnel manualmente num terminal e acrescente o caminho com token ao endereço que aparecer:	Or open the tunnel manually in a terminal and add the token path to the address that appears:
+Outro cômodo	Other room
+PDF aba atual	PDF current tab
+PROJETOS RECENTES	RECENT PROJECTS
+Pacote de normas exportado em {}.	Code package exported to {}.
+Padrão	Default
+Padrão de linha salvo.	Line pattern saved.
+Para IAs gratuitas ou modelos locais: oferece só as 16 ferramentas essenciais para projetar, conferir e entregar o guia de obra. Reconecte a IA depois de mudar.	For free AIs or local models: offers only the 16 essential tools to design, check and deliver the construction guide. Reconnect the AI after changing it.
+Paralelas	Parallel
+Paralelo	Parallel
+Parede	Wall
+Parede acabada	Finished wall
+Parede avulsa	Standalone wall
+Parede com {} de altura.	Wall {} high.
+Parede criada (modo cadeia: clique no próximo ponto ou Esc para encerrar).	Wall created (chain mode: click the next point or Esc to finish).
+Parede de 12 cm (sem material definido)	12 cm wall (no material set)
+Parede não encontrada.	Wall not found.
+Paredes	Walls
+Paredes e desenhos 2D	Walls and 2D drawings
+Paredes em linha ou desenhos que se tocam pelas pontas (U)	Walls in line or drawings that touch end to end (U)
+Paredes mantêm cômodos, portas e janelas; o corte não passa por uma abertura.	Walls keep their rooms, doors and windows; the cut does not pass through an opening.
+Paredes multicamadas	Multi-layer walls
+Partes	Parts
+Parâmetros	Parameters
+Parâmetros customizados por GUID, dicionários e informações do projeto nos carimbos	Custom parameters by GUID, dictionaries and project information in the title blocks
+Parâmetros da simulação E se? aplicados ao projeto.	What-if parameters applied to the project.
+Parâmetros e informações do projeto	Parameters and project information
+Passa os eletrodutos entre os pontos selecionados para o piso (tracejado) ou de volta para o teto	Moves the conduits between the selected points to the floor (dashed) or back to the ceiling
+Pavimento	Storey
+Pavimento ativo: {}	Active storey: {}
+Pavimentos	Storeys
+Pavimentos e níveis	Storeys and levels
+Pavimentos e níveis...	Storeys and levels...
+Peitoril	Sill
+Perfil metálico (NBR 8800)	Steel profile (NBR 8800)
+Perpendiculares	Perpendicular
+Perímetro	Perimeter
+Pia	Sink
+Pilar	Column
+Pintar Face (PT)	Paint face (PT)
+Pintar Face 3D (PT) ativado: clique numa face 3D para revestir.	3D Paint face (PT) on: click a 3D face to finish it.
+Pintar Face 3D (PT) desativado.	3D Paint face (PT) off.
+Pintura acrílica	Acrylic paint
+Pintura removida da face.	Paint removed from the face.
+Piscina, quintal, jardim, deck e outras áreas a céu aberto: ficam fora da área construída e da ocupação.	Pool, yard, garden, deck and other open-air areas: they stay out of the built area and the site coverage.
+Piso	Floor
+Piso (+10%): {} m² · Paredes: {} m² · Rodapé: {} m	Floor (+10%): {} m² · Walls: {} m² · Skirting: {} m
+Piso / teto	Floor / ceiling
+Pivotante	Pivot
+Planeje sua casa com mais segurança: o Trazo confere os riscos e mostra quando pedir ajuda	Plan your house more safely: Trazo checks the risks and shows when to ask for help
+Planilha CSV	CSV spreadsheet
+Planta	Plan
+Planta (sem vista)	Plan (no view)
+Planta 2D + Vista 3D lado a lado ao vivo (atalho TD)	2D plan + live 3D view side by side (shortcut TD)
+Planta centralizada no terreno.	Plan centred on the lot.
+Planta cotada, locação, primeira fiada, elevações das paredes, cobertura e quantitativos, numerados, num só PDF	Dimensioned plan, setting-out, first course, wall elevations, roof and quantities, numbered, in one PDF
+Planta de cobertura (PDF)...	Roof plan (PDF)...
+Planta de forma: esmaece a arquitetura, oculta o mobiliário e a elétrica e destaca a estrutura	Framing plan: fades the architecture, hides the furniture and electrical and highlights the structure
+Planta de locação (PDF)...	Setting-out plan (PDF)...
+Poliestireno	Polystyrene
+Polilinha	Polyline
+Poltrona	Armchair
+Ponta estendida. Clique em outra ou Esc.	End extended. Click another or Esc.
+Ponto de dados/TV	Data/TV point
+Ponto de luz no teto	Ceiling light point
+Ponto desfeito; restam {}.	Point undone; {} left.
+Ponto médio	Midpoint
+Pontos	Points
+Pontos elétricos devem ser inseridos na aba Elétrica.	Electrical points must be placed in the Electrical tab.
+Pontos gerados: {} luz(es), {} tomada(s), {} interruptor(es), {} TUE. Use Circuitos para numerá-los.	Points generated: {} light(s), {} outlet(s), {} switch(es), {} dedicated outlet(s). Use Circuits to number them.
+Porcelanato 60×60	Porcelain tile 60×60
+Porta	Door
+Porta de correr	Sliding door
+Porta de correr embutida	Pocket sliding door
+Porta de giro (1 folha)	Swing door (1 leaf)
+Porta dupla (2 folhas)	Double door (2 leaves)
+Porta giratória	Revolving door
+Porta pivotante	Pivot door
+Porta sanfonada / camarão	Folding door
+Porta vai-e-vem	Saloon door
+Porta: abrir para o outro lado	Door: open to the other side
+Porta: trocar a dobradiça	Door: swap the hinge
+Portas	Doors
+Portas e janelas no trecho a aparar impedem o corte; pontas ligadas a outras paredes não são estendidas.	Doors and windows in the stretch to trim prevent the cut; ends joined to other walls are not extended.
+Portão	Gate
+Posição	Position
+Posição livre · clique para inserir · G gira.	Free position · click to insert · G rotates.
+Prancha	Sheet
+Prancha 3D PDF salva em {}.	3D PDF sheet saved to {}.
+Prancha técnica (A4–A0)...	Technical sheet (A4–A0)...
+Prancha técnica (A4–A0, carimbo ABNT)	Technical sheet (A4–A0, ABNT title block)
+Prancha {} exportada em {}	Sheet {} exported to {}
+Pranchas A3 do projeto hidrossanitário: pontos de água, esgoto, pluvial e incêndio IT-22	A3 plumbing sheets: water, sewage, rainwater and IT-22 fire points
+Prateleira	Shelves
+Preencha colunas, linhas e espaçamentos com números (ex.: 3 e 1,50).	Fill in columns, rows and spacings with numbers (e.g. 3 and 1,50).
+Preencha quantidade, ângulo e centro com números.	Fill in the count, angle and centre with numbers.
+Prefeitura: secretaria de habitação, telefone…\nEscritório modelo da universidade…	City hall: housing department, phone…\nUniversity community design office…
+Preset Brasil ativado para verificação de códigos de obra.	Brazil preset turned on for building-code checks.
+Preset normativo aplicado: {}.	Code preset applied: {}.
+Previsão de cargas por cômodo, circuitos com corrente, fio e disjuntor, e alertas	Load forecast per room, circuits with current, wire and breaker, and warnings
+Preços unitários restaurados para a referência SINAPI padrão.	Unit prices restored to the default SINAPI reference.
+Primeira fiada e paginação (PDF)...	First course and coursing (PDF)...
+Profundidade	Depth
+Projeto	Project
+Projeto (NBR 5410)	Design (NBR 5410)
+Projeto (NBR 6118)	Design (NBR 6118)
+Projeto PDF	Project PDF
+Projeto aberto com avisos: {}	Project opened with warnings: {}
+Projeto aberto com sucesso.	Project opened.
+Projeto de exemplo carregado: {}	Example project loaded: {}
+Projeto elétrico e Quadro de cargas (NBR 5410)	Electrical design and load schedule (NBR 5410)
+Projeto elétrico e quadro (NBR 5410)...	Electrical design and panel (NBR 5410)...
+Projeto hidrossanitário (PDF)...	Plumbing design (PDF)...
+Projeto salvo com sucesso.	Project saved.
+Prolongamento	Extension
+Proposta do Solver aplicada à escada ({} espelhos, piso {} cm).	Solver proposal applied to the stair ({} risers, {} cm going).
+Propriedades	Properties
+Propriedades do projeto	Project properties
+Propriedades igualadas em {} elemento(s).	Properties matched on {} element(s).
+Pré-dimensionamento estrutural (Vigas, Pilares, Lajes, Fundações, Telhado, What-if)	Preliminary structural sizing (beams, columns, slabs, foundations, roof, what-if)
+Pré-dimensionamento estrutural...	Preliminary structural sizing...
+Pré-dimensionar	Pre-size
+Próximo objeto girado para {}° (longe das paredes).	Next object rotated to {}° (away from walls).
+Publicar	Publish
+Publicar (conjuntos de impressão)	Publish (print sets)
+Página inicial	Start page
+Página inicial (Recentes e modelos)	Start page (recent and templates)
+Página inicial (recentes e modelos)	Start page (recent and templates)
+Pé-direito	Storey height
+Pé-direito deve estar entre 1,50 e 10,00 m.	Storey height must be between 1.50 and 10.00 m.
+Qtd. brocas	No. of piles
+Quadro	Panel
+Quadro de cargas	Load schedule
+Quadro de distribuição	Distribution panel
+Quadro de distribuição: fases balanceadas, queda de tensão, demanda, padrão de entrada e o diagrama unifilar, para exportar em PDF ou SVG	Distribution panel: balanced phases, voltage drop, demand, service entrance and the single-line diagram, to export as PDF or SVG
+Quadro de esquadrias	Door and window schedule
+Quadro de áreas	Area schedule
+Quadro e dados	Panel and data
+Quadros exportados em {}	Schedules exported to {}
+Quadros técnicos	Technical schedules
+Quadros técnicos (Esquadrias, Áreas, Cômodos)	Technical schedules (doors/windows, areas, rooms)
+Quadros técnicos...	Technical schedules...
+Quantitativos	Quantities
+Quantitativos CSV...	Quantities CSV...
+Quantitativos da obra (Blocos, Argamassa, Acabamentos)	Construction quantities (blocks, mortar, finishes)
+Quantitativos da obra...	Construction quantities...
+Quarto	Bedroom
+
+# part4.tsv
+RP: selecione uma linha desenhada; ela vira um detalhe repetido de tijolos.	RP: select a drawn line; it becomes a repeating brick detail.
+Rack / TV	TV stand
+Raio	Radius
+Raio alterado para {}.	Radius changed to {}.
+Rascunho automático descartado.	Automatic draft discarded.
+Rascunho recuperado. Salve o projeto para mantê-lo.	Draft recovered. Save the project to keep it.
+Reboco	Plaster
+Recortar	Cut
+Recortar a seleção (Ctrl+X)	Cut the selection (Ctrl+X)
+Recortar seleção	Cut selection
+Recuos e limite de implantação	Setbacks and building limit
+Recuperar	Recover
+Recuperação adiada; o rascunho permanece salvo em disco.	Recovery postponed; the draft stays saved on disk.
+Redimensiona as sapatas pela carga de cada pilar e pela tensão admissível do solo	Resizes the footings by each column's load and the soil's allowable bearing pressure
+Reduzir	Zoom out
+Refazer	Redo
+Refazer (Ctrl+Y)	Redo (Ctrl+Y)
+Referência	Reference
+Referência '{}' recarregada.	Reference '{}' reloaded.
+Referência '{}' vinculada ao projeto ({} elemento(s) incorporados).	Reference '{}' bound into the project ({} element(s) incorporated).
+Referência da parede: {} (Tab alterna).	Wall reference: {} (Tab switches).
+Referência externa '{}' anexada com atualização automática ao vivo.	External reference '{}' attached with live automatic updates.
+Referência externa atualizada ao vivo: {}.	External reference updated live: {}.
+Referência externa desanexada.	External reference detached.
+Referências	References
+Referências externas (XREF)	External references (XREF)
+Referências externas (XREF)...	External references (XREF)...
+Referências externas recarregadas.	External references reloaded.
+Reforma: existente, demolir (DW) e construir; opções de projeto para comparar	Renovation: existing, demolish (DW) and new; design options to compare
+Registro #{} adicionado ao diário de obra.	Entry #{} added to the site log.
+Registro #{} removido do diário de obra.	Entry #{} removed from the site log.
+Relatar problema	Report a problem
+Relatar problema...	Report a problem...
+Relações	Relationships
+Remove as restrições das paredes e desenhos selecionados (a geometria fica como está)	Removes the constraints of the selected walls and drawings (the geometry stays as it is)
+Remove as vigas entre os pilares selecionados (ou todas as de um pilar)	Removes the beams between the selected columns (or all of one column's)
+Remove os eletrodutos entre os pontos selecionados (ou todos os de um ponto)	Removes the conduits between the selected points (or all of one point's)
+Remover	Remove
+Remover restrições da seleção	Remove the selection's constraints
+Remover vigas	Remove beams
+Renomear guia	Rename tab
+Repetir...	Array...
+Restringe a parede à horizontal ou vertical (F8)	Restricts the wall to horizontal or vertical (F8)
+Restrição criada: {}. Ela é mantida nas próximas edições.	Constraint created: {}. It is kept through later edits.
+Restrição removida.	Constraint removed.
+Restrições	Constraints
+Resumo do problema (opcional)	Problem summary (optional)
+Retângulo	Rectangle
+Revestimentos e acabamentos	Finishes
+Revestir faces individuais em 3D com materiais e texturas reais	Finish individual 3D faces with real materials and textures
+Revisão {} registrada.	Revision {} recorded.
+Revogar token	Revoke token
+Roda ↑	Wheel ↑
+Roda ↓	Wheel ↓
+Rodapé	Skirting
+Rode este comando no terminal uma vez.	Run this command in the terminal once.
+Rotação	Rotation
+Régua: mede entre dois pontos sem alterar nada (M)	Ruler: measures between two points without changing anything (M)
+SVG editável	Editable SVG
+Sair	Exit
+Sala	Living room
+Sala de jantar	Dining room
+Salvar alterações?	Save changes?
+Salvar como modelo (.trazot)...	Save as template (.trazot)...
+Salvar contatos	Save contacts
+Salvar nome	Save name
+Salvar projeto	Save project
+Salvar projeto (Ctrl+S)	Save project (Ctrl+S)
+Salvo	Saved
+Sanfonada	Folding
+Sapata	Footing
+Saída	Output
+Section Box 3D (BX) ativado.	3D Section Box (BX) on.
+Section Box 3D (BX) desativado.	3D Section Box (BX) off.
+Seguir o pé-direito	Follow the storey height
+Segurança	Safety
+Seleciona juntos todos os elementos que o filtro mostra	Selects together every element the filter shows
+Seleciona todos os elementos que o filtro deixa passar (Ctrl+A)	Selects every element the filter lets through (Ctrl+A)
+Selecionado em 3D ({} m, {} m, z={} m).	Selected in 3D ({} m, {} m, z={} m).
+Selecionado:	Selected:
+Selecionados:	Selected:
+Selecionar	Select
+Selecionar / Mover	Select / Move
+Selecionar e mover	Select and move
+Selecionar e mover elementos da planta (V)	Select and move plan elements (V)
+Selecionar o que não está selecionado (segue o filtro)	Select what is not selected (follows the filter)
+Selecionar os elementos do mesmo tipo do selecionado	Select the elements of the same type as the selected one
+Selecionar por tipo	Select by type
+Selecionar semelhantes	Select similar
+Selecionar tudo	Select all
+Selecionar tudo (segue o filtro)	Select all (follows the filter)
+Selecionar tudo o que o filtro deixa passar (Ctrl+A)	Select everything the filter lets through (Ctrl+A)
+Selecione algo para espelhar.	Select something to mirror.
+Selecione algo para girar.	Select something to rotate.
+Selecione algo primeiro.	Select something first.
+Selecione dois ou mais pilares (Shift+clique) para ligá-los por vigas.	Select two or more columns (Shift+click) to connect them with beams.
+Selecione dois ou mais pontos elétricos (Shift+clique) para ligá-los por eletrodutos.	Select two or more electrical points (Shift+click) to connect them with conduits.
+Selecione elementos da planta antes de abrir Marcações.	Select plan elements before opening Markups.
+Selecione o que demolir (DW).	Select what to demolish (DW).
+Selecione o que fixar ou soltar.	Select what to pin or unpin.
+Selecione o que isolar (HI).	Select what to isolate (HI).
+Selecione o que ocultar temporariamente (HH).	Select what to hide temporarily (HH).
+Selecione o que quer repetir.	Select what you want to array.
+Selecione o terreno e arraste seus vértices para criar divisas inclinadas.	Select the lot and drag its vertices to create slanted boundaries.
+Selecione os pilares nas pontas da viga (ou um pilar para todas as suas).	Select the columns at the beam's ends (or one column for all of its beams).
+Selecione os pontos nas pontas do eletroduto (ou um ponto para todos os seus).	Select the points at the conduit's ends (or one point for all of its conduits).
+Selecione primeiro o que quer {} (V) e escolha a ferramenta de novo.	First select what you want to {} (V) and pick the tool again.
+Selecione um elemento para buscar os semelhantes.	Select an element to find similar ones.
+Selecione uma porta para inverter.	Select a door to flip.
+Seleção	Selection
+Seleção 3D ({}): {} elemento(s).	3D selection ({}): {} element(s).
+Seleção limpa.	Selection cleared.
+Seleção movida {}. Setas: 0,25 m · Shift+setas: 1 m.	Selection moved {}. Arrows: 0.25 m · Shift+arrows: 1 m.
+Seleção múltipla	Multiple selection
+Seleção por cruzamento (o que tocar)	Crossing selection (whatever it touches)
+Seleção por janela (inteiros dentro)	Window selection (wholly inside)
+Seleção por janela cancelada.	Window selection cancelled.
+Sem animações contínuas e com menos memória para desfazer, para notebooks com 4 GB de RAM.	No continuous animations and less memory for undo, for laptops with 4 GB of RAM.
+Sem espaço suficiente nesta parede.	Not enough room on this wall.
+Semelhantes	Similar
+Semáforo de segurança e limites	Safety traffic light and limits
+Semáforo de segurança...	Safety traffic light...
+Semáforo de todas as verificações: verde com folga, amarelo no limite, vermelho não atende, com o que mudar	Traffic light of every check: green with margin, yellow at the limit, red fails, with what to change
+Semáforo unificado de estrutura, elétrica e códigos de obra	Unified traffic light for structure, electrical and building codes
+Sequência de linhas encerrada.	Line sequence ended.
+Servidor ativo	Server running
+Servidor desligado.	Server off.
+Seta	Arrow
+Setas	Arrows
+Sim	Yes
+Simulador interativo (What-if): controles deslizantes de vão, seção, carga e material com faixa segura em tempo real	Interactive what-if simulator: sliders for span, section, load and material with the safe range in real time
+Simulação na planta	Simulation on the plan
+Sistema	System
+Situação	Status
+Situação da prancha: {}.	Sheet status: {}.
+Sofá	Sofa
+Somar ou retirar da seleção	Add to or remove from the selection
+São necessários pelo menos {} pontos.	At least {} points are needed.
+Símbolo "{}" adicionado.	Symbol "{}" added.
+Só a seleção na tela; HR mostra tudo de novo.	Only the selection on screen; HR shows everything again.
+Só elétrica	Electrical only
+Só estrutura	Structure only
+Só hidráulica	Plumbing only
+Só portas mudam de lado.	Only doors change side.
+TUE	Dedicated outlet
+Tabela SINAPI '{}' importada: {} preços atualizados ({} ignorados).	SINAPI table '{}' imported: {} prices updated ({} skipped).
+Tamanho	Size
+Tangente	Tangent
+Taxa de ocupação	Site coverage ratio
+Tensão do solo: {} kPa, da sondagem.	Soil bearing pressure: {} kPa, from the soil survey.
+Tensão dos circuitos: {} V.	Circuit voltage: {} V.
+Tensão fase-neutro dos circuitos de iluminação e tomadas. Clique para alternar entre 127 V e 220 V	Phase-to-neutral voltage of the lighting and outlet circuits. Click to switch between 127 V and 220 V
+Tensão {} V	Voltage {} V
+Tentar de novo	Try again
+Terminar polilinha ou spline	Finish polyline or spline
+Terreno	Lot
+Terreno / Lote	Lot
+Terreno criado. Ajuste as medidas à direita se desejar.	Lot created. Adjust the dimensions on the right if you wish.
+Terreno desmembrado em dois lotes com áreas conservadas.	Lot subdivided into two lots with their areas kept.
+Terreno {}: {} m².	Lot {}: {} m².
+Teto	Ceiling
+Textos, notas e símbolos técnicos	Texts, notes and technical symbols
+Textos, notas e símbolos...	Texts, notes and symbols...
+Tipo	Type
+Tipologia da janela	Window type
+Tipos de elemento que a seleção por janela, por cruzamento e Ctrl+A pegam	Element kinds that window selection, crossing selection and Ctrl+A pick
+Todas as paredes com aberturas já possuem cadeias de cotas.	Every wall with openings already has dimension chains.
+Todas as paredes do térreo já têm fundação (ou você está num pavimento superior).	Every ground-floor wall already has a foundation (or you are on an upper storey).
+Todos os cômodos já atendem ao mínimo da NBR 5410.	Every room already meets the NBR 5410 minimum.
+Todos os cômodos já possuem cotas internas.	Every room already has interior dimensions.
+Todos os pontos já chegam ao quadro por eletrodutos.	Every point already reaches the panel through conduits.
+Tomada alta	High outlet
+Tomada baixa	Low outlet
+Tomada de uso específico (TUE)	Dedicated-use outlet
+Tomada média	Mid-height outlet
+Tomadas	Outlets
+Topo inclinado: {} no início e {} no fim.	Sloped top: {} at the start and {} at the end.
+Topo rotulado	Labelled top
+Trabalhe mais rápido com o teclado · pressione Ctrl+K para buscar qualquer comando.	Work faster with the keyboard · press Ctrl+K to search any command.
+Transformar	Transform
+Traço livre	Freehand
+Trecho aparado. Clique em outro ou Esc.	Stretch trimmed. Click another or Esc.
+Trecho linear 3D	3D linear run
+Trecho linear não encontrado.	Linear run not found.
+Trocar (Shift+I)	Swap (Shift+I)
+Trocar lado da dobradiça (Shift+I)	Swap hinge side (Shift+I)
+Um clique adiciona o Trazo às configurações; depois feche e abra o Claude Desktop.	One click adds Trazo to the configuration; then close and reopen Claude Desktop.
+Um clique passa a pegar todos juntos (Ctrl+G)	One click now picks them all together (Ctrl+G)
+Um clique seleciona o grupo todo; Ctrl+clique seleciona só um elemento.	One click selects the whole group; Ctrl+click selects a single element.
+Um cômodo precisa de pelo menos 3 cantos.	A room needs at least 3 corners.
+Um elemento só de um grupo	A single element of a group
+Um novo token secreto é gerado cada vez que o túnel abre e revogado ao fechar.	A new secret token is generated each time the tunnel opens and revoked when it closes.
+Uma cópia 1 m abaixo e à direita (Ctrl+D)	A copy 1 m down and to the right (Ctrl+D)
+Uma cópia da seleção 1 m abaixo e à direita (Ctrl+D)	A copy of the selection 1 m down and to the right (Ctrl+D)
+Une paredes em linha que se tocam, ou desenhos que se tocam pelas pontas (U)	Joins walls in line that touch, or drawings that touch end to end (U)
+Unidade	Unit
+Unifilar	Single-line diagram
+Unir	Join
+Unir cantos automaticamente	Join corners automatically
+Unir paredes ou desenhos	Join walls or drawings
+Usar o Trazo pelo ChatGPT, Claude ou outro assistente (MCP)	Use Trazo from ChatGPT, Claude or another assistant (MCP)
+Usar o material atual nesta parede	Use the current material on this wall
+Use o Trazo pelo ChatGPT, Claude ou outro assistente compatível com MCP.	Use Trazo from ChatGPT, Claude or another MCP-compatible assistant.
+Use valores entre 0,25 e 10.000 m.	Use values between 0.25 and 10,000 m.
+Vai-e-vem	Saloon
+Valor inválido: digite metros, por exemplo 0,15 ou 3,50.	Invalid value: type metres, for example 0,15 or 3,50.
+Valor inválido: digite metros, por exemplo 3,50.	Invalid value: type metres, for example 3,50.
+Valores inválidos	Invalid values
+Vaso	Toilet
+Vaso sanitário	Toilet
+Verificar agora	Check now
+Verificar atualizações...	Check for updates...
+Verificar circulação, ergonomia e interferências	Check circulation, ergonomics and clashes
+Verificar circulação, interferências, raio de portas e áreas de uso do mobiliário	Check circulation, clashes, door swings and furniture use zones
+Versão instalada: v{}	Installed version: v{}
+Vidro fixo	Fixed glass
+Viga secundária {} apoiada nas vigas {} e {}; as reações entram nelas como cargas concentradas.	Secondary beam {} supported on beams {} and {}; its reactions act on them as point loads.
+Vigas	Beams
+Vigas alavanca	Balance beams
+Vista	View
+Vista 3D	3D view
+Vista 3D Vinculada (TD) ativada lado a lado com a planta 2D.	Linked 3D view (TD) on, side by side with the 2D plan.
+Vista 3D Vinculada (TD) desativada.	Linked 3D view (TD) off.
+Vista 3D Vinculada (ao vivo)	Linked 3D view (live)
+Vista 3D salva em {}.	3D view saved to {}.
+Vista Geral (todas as disciplinas)	Overview (every discipline)
+Vista duplicada (sem cotas e notas).	View duplicated (without dimensions and notes).
+Vista e precisão	View and precision
+Vista exportada em {}	View exported to {}
+Vista única.	Single view.
+Visão fechada (o projeto continua aberto nas outras abas vinculadas).	View closed (the project stays open in the other linked tabs).
+Visão geral	Overview
+Visível (F7)	Visible (F7)
+Você já está usando a versão mais recente.	You are already using the latest version.
+Você também pode desenhar o terreno na grade: arraste ou clique em dois cantos.	You can also draw the lot on the grid: drag or click two corners.
+Voltar para a planta	Back to the plan
+Voltar à seleção (V)	Back to selection (V)
+Vão livre	Open span
+Vãos livres	Open spans
+"{}" criado: um clique seleciona o grupo todo; Ctrl+clique, só o elemento.	"{}" created: one click selects the whole group; Ctrl+click, just the element.
+face ext.	ext. face
+face int.	int. face
+informe um valor maior que zero	enter a value greater than zero
+nenhum canto	no corners
+nenhum ponto	no points
+nova!	new!
+parede {} cm	wall {} cm
+rótula	hinge
+{} × {} cm, junta {}	{} × {} cm, joint {}
+{} cantos	{} corners
+{} pontos	{} points
+{} blocos inteiros	{} whole blocks
+{} inteiros + 1 cortado de {} cm	{} whole + 1 cut to {} cm
+{} a {}	{} to {}
+{} circuito(s) distribuído(s). Veja o Quadro de cargas.	{} circuit(s) distributed. See the Load schedule.
+{} construída(s) com {}.	{} built with {}.
+{} copiado para a área de transferência.	{} copied to the clipboard.
+{} cota(s) da cadeia adicionada(s) na parede.	{} chain dimension(s) added to the wall.
+{} cota(s) de abertura gerada(s) em {} parede(s).	{} opening dimension(s) generated on {} wall(s).
+{} cota(s) em partes iguais (EQ); elas se mantêm assim nas próximas edições.	{} dimension(s) in equal parts (EQ); they stay that way through later edits.
+{} cota(s) gerada(s) ({} interna(s), {} de abertura em {} parede(s)).	{} dimension(s) generated ({} interior, {} for openings on {} wall(s)).
+{} cota(s) interna(s) associativa(s) criada(s).	{} associative interior dimension(s) created.
+{} criado(a). Continue desenhando ou Esc.	{} created. Keep drawing or Esc.
+{} cópia(s) criada(s).	{} copy(ies) created.
+{} elemento(s) colados no mesmo lugar em {} pavimento(s).	{} element(s) pasted in the same place on {} storey(s).
+{} elemento(s) copiado(s). Ctrl+V cola no cursor, Ctrl+D duplica.	{} element(s) copied. Ctrl+V pastes at the cursor, Ctrl+D duplicates.
+{} elemento(s) fixado(s): não se movem nem se apagam até soltar (UP).	{} element(s) pinned: they cannot be moved or deleted until unpinned (UP).
+{} elemento(s) ocultos nesta vista.	{} element(s) hidden in this view.
+{} elemento(s) ocultos só na tela; HR mostra de novo (o projeto não muda).	{} element(s) hidden on screen only; HR shows them again (the project does not change).
+{} elemento(s) recortado(s). Ctrl+V cola no cursor.	{} element(s) cut. Ctrl+V pastes at the cursor.
+{} elemento(s) solto(s).	{} element(s) unpinned.
+{} elemento(s) {}.	{} element(s) {}.
+{} elementos	{} elements
+{} eletroduto(s) agora no {}.	{} conduit(s) now on the {}.
+{} eletroduto(s) lançado(s) a partir do quadro, com a fiação de cada trecho.	{} conduit(s) laid from the panel, with the wiring of each run.
+{} eletroduto(s) ligando os pontos selecionados.	{} conduit(s) connecting the selected points.
+{} eletroduto(s) removido(s).	{} conduit(s) removed.
+{} grupo(s) desfeito(s); os elementos continuam selecionados.	{} group(s) ungrouped; the elements stay selected.
+{} inserido(a). Clique de novo para outro, ou Esc.	{} inserted. Click again for another, or Esc.
+{} movidos {}. Setas: 0,25 m · Shift+setas: 1 m.	{} moved {}. Arrows: 0.25 m · Shift+arrows: 1 m.
+{} pacote(s) de norma importado(s) e ativado(s).	{} code package(s) imported and activated.
+{} padrão(ões) .pat importados.	{} .pat pattern(s) imported.
+{} parede(s) ajustada(s) ao telhado.	{} wall(s) fitted to the roof.
+{} parâmetro(s) adicionados, {} atualizados, {} ignorados.	{} parameter(s) added, {} updated, {} skipped.
+{} parâmetro(s) sem uso removidos.	{} unused parameter(s) removed.
+{} pilar(es) de divisa sem pilar interno a até 10 m para ancorar uma viga alavanca.	{} boundary column(s) without an inner column within 10 m to anchor a balance beam.
+{} pilar(es) de divisa sem pilar interno para ancorar.	{} boundary column(s) without an inner column to anchor.
+{} ponto(s). Enter ou duplo clique termina; clique no primeiro ponto para fechar.	{} point(s). Enter or double-click finishes; click the first point to close.
+{} removidos.	{} removed.
+{} restrição(ões) na planta	{} constraint(s) on the plan
+{} restrição(ões) removida(s).	{} constraint(s) removed.
+{} sapata(s) redimensionada(s) pelas cargas.	{} footing(s) resized by their loads.
+{} trecho(s) hidráulicos 3D gerados/atualizados no modelo.	{} 3D plumbing run(s) generated/updated in the model.
+{} viga(s) alavanca lançada(s).	{} balance beam(s) placed.
+{} viga(s) alavanca lançada(s): as sapatas de divisa ficam centradas.{}	{} balance beam(s) placed: the boundary footings are centred.{}
+{} viga(s) ligando os pilares selecionados.	{} beam(s) connecting the selected columns.
+{} viga(s) removida(s).	{} beam(s) removed.
+{} · {}. Clique para posicionar; G gira.	{} · {}. Click to place; G rotates.
+Área	Area
+Área construída	Built area
+Área de parede	Wall area
+Área de projeção	Footprint area
+Área de transferência	Clipboard
+Área do terreno	Lot area
+Área livre	Free area
+Área molhada (impermeabilização)	Wet area (waterproofing)
+Área útil	Usable area
+Áreas descobertas	Uncovered areas
+Áreas descobertas (fora da construída)	Uncovered areas (outside the built area)
+Ângulo	Angle
+Ângulo "{}" inválido. Use graus, ex.: 45 ou -90.	Invalid angle "{}". Use degrees, e.g. 45 or -90.
+Paredes:	Walls:
+Visão geral (todas as disciplinas)	Overview (every discipline)
+Fundações (sapatas e baldrames)	Foundations (footings and ground beams)

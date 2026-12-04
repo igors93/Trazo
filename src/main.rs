@@ -5,6 +5,7 @@
 mod app;
 mod bench;
 mod domain;
+mod i18n;
 mod io;
 mod mcp;
 

@@ -129,7 +129,9 @@ impl FloorPlanApp {
                 let active = self.ribbon_tab == tab;
                 let font = if active { strong(12.5) } else { regular(12.5) };
                 let color = if active { ACCENT_TEXT } else { TEXT_2 };
-                let galley = ui.painter().layout_no_wrap(label.to_owned(), font, color);
+                let galley =
+                    ui.painter()
+                        .layout_no_wrap(crate::i18n::tr(label).to_owned(), font, color);
                 let (rect, response) =
                     ui.allocate_exact_size(vec2(galley.size().x + 26.0, 27.0), Sense::click());
                 let painter = ui.painter();
@@ -984,11 +986,11 @@ impl FloorPlanApp {
                 if tip(
                     ribbon_small(
                         ui,
-                        Icon::Layers,
-                        "Atalhos",
+                        Icon::Settings,
+                        "Configurações",
                         self.active_doc_dialog == super::super::DocDialog::Shortcuts,
                     ),
-                    "Atalhos de 2 letras (WA, DR, VV, MA, PN...), escala da interface, minimapa e painéis",
+                    "Idioma, escala da interface, minimapa, painéis e atalhos de 2 letras (WA, DR, VV, MA, PN...) (Ctrl+,)",
                 )
                 .clicked()
                 {
@@ -1138,6 +1140,19 @@ impl FloorPlanApp {
             || response.drag_stopped()
         {
             self.opening_drag = Some(kind);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::i18n::{Language, translate};
+
+    #[test]
+    fn every_ribbon_tab_has_an_english_label() {
+        for (_, label) in super::TABS {
+            let english = translate(Language::English, label);
+            assert_ne!(english, label, "ribbon tab {label:?} has no English label");
         }
     }
 }

@@ -57,7 +57,7 @@ impl FloorPlanApp {
 
                 ui.add_space(12.0);
                 ui.label(
-                    RichText::new("Resumo do problema (opcional)")
+                    RichText::new(crate::i18n::tr("Resumo do problema (opcional)"))
                         .font(strong(12.5))
                         .color(TEXT_2),
                 );
@@ -66,7 +66,9 @@ impl FloorPlanApp {
                     egui::TextEdit::multiline(&mut self.report_summary)
                         .desired_rows(3)
                         .desired_width(f32::INFINITY)
-                        .hint_text("Descreva brevemente o que aconteceu antes do erro..."),
+                        .hint_text(crate::i18n::tr(
+                            "Descreva brevemente o que aconteceu antes do erro...",
+                        )),
                 );
 
                 ui.add_space(12.0);

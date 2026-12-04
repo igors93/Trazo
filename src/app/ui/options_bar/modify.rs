@@ -56,7 +56,7 @@ impl FloorPlanApp {
                 }
                 None => {
                     ui.label(
-                        egui::RichText::new("informe um valor maior que zero")
+                        egui::RichText::new(crate::i18n::tr("informe um valor maior que zero"))
                             .size(12.0)
                             .color(DANGER),
                     );

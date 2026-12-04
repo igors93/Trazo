@@ -339,7 +339,10 @@ impl FloorPlanApp {
                                 .selected_text(egui::RichText::new(label).size(11.5))
                                 .show_ui(ui, |ui| {
                                     if ui
-                                        .selectable_label(active.is_none(), "Planta (sem vista)")
+                                        .selectable_label(
+                                            active.is_none(),
+                                            crate::i18n::tr("Planta (sem vista)"),
+                                        )
                                         .clicked()
                                     {
                                         pick = Some(None);
@@ -354,7 +357,8 @@ impl FloorPlanApp {
                             if self.editing_group.is_some()
                                 && ui
                                     .small_button(
-                                        egui::RichText::new("Excluir do grupo").size(11.0),
+                                        egui::RichText::new(crate::i18n::tr("Excluir do grupo"))
+                                            .size(11.0),
                                     )
                                     .on_hover_text(
                                         "Tira o membro selecionado do grupo em edição (GE)",

@@ -81,21 +81,23 @@ impl FloorPlanApp {
                 |ui| {
                     ui.horizontal_centered(|ui| {
                         ui.label(
-                            egui::RichText::new("Vista 3D Vinculada (ao vivo)")
+                            egui::RichText::new(crate::i18n::tr("Vista 3D Vinculada (ao vivo)"))
                                 .font(strong(12.0))
                                 .color(ACCENT_TEXT),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui
                                 .small_button("×")
-                                .on_hover_text("Fechar vista 3D vinculada (TD)")
+                                .on_hover_text(crate::i18n::tr("Fechar vista 3D vinculada (TD)"))
                                 .clicked()
                             {
                                 close_linked = true;
                             }
                             if ui
                                 .small_button("Destacar janela")
-                                .on_hover_text("Mover Vista 3D para janela flutuante")
+                                .on_hover_text(crate::i18n::tr(
+                                    "Mover Vista 3D para janela flutuante",
+                                ))
                                 .clicked()
                             {
                                 self.view3d.linked_split = false;

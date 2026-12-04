@@ -23,6 +23,8 @@ pub(super) fn backdrop() -> egui::Color32 {
 
 /// A dialog's title row: an icon tile, a title and a line under it.
 pub(super) fn dialog_title(ui: &mut Ui, icon: Icon, title: &str, subtitle: &str) {
+    let (title_tr, subtitle_tr) = (crate::i18n::tr_text(title), crate::i18n::tr_text(subtitle));
+    let (title, subtitle): (&str, &str) = (&title_tr, &subtitle_tr);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
         let (tile, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
@@ -66,7 +68,7 @@ impl FloorPlanApp {
                 };
                 let edit = ui.add(
                     egui::TextEdit::singleline(&mut rename.text)
-                        .hint_text("Deixe vazio para usar o nome automático")
+                        .hint_text(crate::i18n::tr("Deixe vazio para usar o nome automático"))
                         .margin(Margin::symmetric(8, 6))
                         .desired_width(f32::INFINITY),
                 );
@@ -75,7 +77,10 @@ impl FloorPlanApp {
                     rename.focus = false;
                 }
                 ui.add_space(8.0);
-                ui.label(RichText::new("Nome vazio restaura o título automático.").color(MUTED));
+                ui.label(
+                    RichText::new(crate::i18n::tr("Nome vazio restaura o título automático."))
+                        .color(MUTED),
+                );
                 ui.add_space(18.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if primary_button(ui, "Salvar nome").clicked() {
@@ -137,11 +142,11 @@ impl FloorPlanApp {
                     })
                     .unwrap_or_default();
                 dialog_title(ui, Icon::Room, "Novo cômodo", &size);
-                ui.label(RichText::new("Nome do cômodo").color(TEXT_2));
+                ui.label(RichText::new(crate::i18n::tr("Nome do cômodo")).color(TEXT_2));
                 ui.add_space(4.0);
                 let edit = ui.add(
                     egui::TextEdit::singleline(&mut self.room_name)
-                        .hint_text("Ex.: Suíte, escritório, sala de estar")
+                        .hint_text(crate::i18n::tr("Ex.: Suíte, escritório, sala de estar"))
                         .margin(Margin::symmetric(8, 6))
                         .desired_width(f32::INFINITY),
                 );
@@ -212,7 +217,7 @@ impl FloorPlanApp {
                     "O projeto possui alterações que ainda não foram salvas.",
                 );
                 ui.label(
-                    RichText::new("Deseja salvar antes de continuar? As alterações não salvas serão perdidas se você descartá-las.")
+                    RichText::new(crate::i18n::tr("Deseja salvar antes de continuar? As alterações não salvas serão perdidas se você descartá-las."))
                         .color(TEXT_2),
                 );
                 ui.add_space(18.0);
@@ -379,7 +384,7 @@ impl FloorPlanApp {
                             .inner_margin(Margin::same(12))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
-                                ui.label(RichText::new("Como usar").font(strong(13.0)).color(TEXT));
+                                ui.label(RichText::new(crate::i18n::tr("Como usar")).font(strong(13.0)).color(TEXT));
                                 ui.add_space(4.0);
                                 for tip in [
                                     "Terreno, Parede e Cômodo: arraste, ou clique no primeiro e no segundo ponto.",
@@ -404,6 +409,8 @@ impl FloorPlanApp {
 }
 
 fn shortcut_group(ui: &mut Ui, title: &str, entries: &[(&[&str], &str)]) {
+    let title_tr = crate::i18n::tr_text(title);
+    let title: &str = &title_tr;
     ui.label(RichText::new(title).font(strong(13.0)).color(TEXT));
     ui.add_space(4.0);
     egui::Grid::new(("shortcut_group", title))
@@ -421,7 +428,9 @@ fn shortcut_group(ui: &mut Ui, title: &str, entries: &[(&[&str], &str)]) {
                         key_cap(ui, key);
                     }
                 });
-                ui.add(egui::Label::new(RichText::new(*action).color(TEXT_2)).wrap());
+                ui.add(
+                    egui::Label::new(RichText::new(crate::i18n::tr(action)).color(TEXT_2)).wrap(),
+                );
                 ui.end_row();
             }
         });

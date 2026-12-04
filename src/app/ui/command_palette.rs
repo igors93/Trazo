@@ -368,10 +368,10 @@ impl FloorPlanApp {
             },
             PaletteItem {
                 category: "Interface",
-                label: "Atalhos de 2 letras e interface".to_owned(),
-                shortcut: "",
-                keywords: "atalhos shortcuts keymap teclado escala minimapa paineis interface",
-                icon: Icon::Layers,
+                label: "Configurações: idioma, interface e atalhos".to_owned(),
+                shortcut: "Ctrl+,",
+                keywords: "configurações configuracoes settings preferências preferencias options opções idioma language english inglês português portuguese atalhos shortcuts keymap teclado escala minimapa paineis interface",
+                icon: Icon::Settings,
                 action: PaletteAction::Dialog(DocDialog::Shortcuts),
             },
             PaletteItem {

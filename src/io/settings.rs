@@ -43,6 +43,8 @@ pub struct Settings {
     pub show_minimap: bool,
     /// The properties panel floating in its own window (T-21).
     pub properties_floating: bool,
+    /// The interface language; English unless the person picks another.
+    pub language: crate::i18n::Language,
 }
 
 impl Default for Settings {
@@ -66,6 +68,7 @@ impl Default for Settings {
             ui_scale_percent: 100,
             show_minimap: true,
             properties_floating: false,
+            language: crate::i18n::Language::default(),
         }
     }
 }
@@ -127,6 +130,35 @@ mod tests {
         save_to(&settings, &path).unwrap();
         assert_eq!(load_from(&path), settings);
         assert!(!path.with_extension("json.tmp").exists());
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn the_interface_language_is_saved_and_older_files_default_to_english() {
+        use crate::i18n::Language;
+        let path = temp_path("language");
+        let settings = Settings {
+            language: Language::Portuguese,
+            ..Default::default()
+        };
+        save_to(&settings, &path).unwrap();
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .contains("\"language\": \"pt-BR\"")
+        );
+        assert_eq!(load_from(&path).language, Language::Portuguese);
+
+        // A file written before languages existed, or with an unknown code,
+        // keeps its other preferences and shows the interface in English.
+        fs::write(&path, r#"{ "show_grid": false }"#).unwrap();
+        let older = load_from(&path);
+        assert_eq!(older.language, Language::English);
+        assert!(!older.show_grid);
+        fs::write(&path, r#"{ "show_grid": false, "language": "tlh" }"#).unwrap();
+        let unknown = load_from(&path);
+        assert_eq!(unknown.language, Language::English);
+        assert!(!unknown.show_grid);
         let _ = fs::remove_file(&path);
     }
 

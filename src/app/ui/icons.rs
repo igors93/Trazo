@@ -67,6 +67,10 @@ pub enum Icon {
     SaloonDoor,
     Gap,
     Ruler,
+    /// A gear: the settings.
+    Settings,
+    /// A globe: the interface language.
+    Globe,
     /// The plan symbol of a fixture, as the ribbon shows it.
     Fixture(FixtureKind),
     /// An icon of the drafting and editing tools (see `glyphs`).
@@ -632,6 +636,26 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32, accent: Co
             pen.line(&[(6.5, 6.5), (17.5, 17.5)]);
             pen.line(&[(17.5, 6.5), (6.5, 17.5)]);
         }
+        Icon::Settings => {
+            // Eight teeth around a ring, the hub in the accent colour.
+            for tooth in 0..8 {
+                let angle = tooth as f32 * std::f32::consts::FRAC_PI_4;
+                let (sin, cos) = angle.sin_cos();
+                pen.line(&[
+                    (12.0 + 6.8 * cos, 12.0 + 6.8 * sin),
+                    (12.0 + 9.4 * cos, 12.0 + 9.4 * sin),
+                ]);
+            }
+            pen.circle(12.0, 12.0, 6.8, ink_s);
+            pen.circle(12.0, 12.0, 2.6, acc_s);
+        }
+        Icon::Globe => {
+            pen.circle(12.0, 12.0, 9.0, ink_s);
+            // A meridian drawn as two arcs meeting at the poles.
+            pen.arc(21.5, 12.0, 12.5, PI - 0.8, PI + 0.8, ink_s);
+            pen.arc(2.5, 12.0, 12.5, -0.8, 0.8, ink_s);
+            pen.accent_line(&[(3.0, 12.0), (21.0, 12.0)]);
+        }
         Icon::Info => {
             pen.circle(12.0, 12.0, 9.0, ink_s);
             pen.accent_line(&[(12.0, 11.0), (12.0, 16.5)]);
@@ -974,6 +998,8 @@ mod tests {
             Icon::SaloonDoor,
             Icon::Gap,
             Icon::Ruler,
+            Icon::Settings,
+            Icon::Globe,
         ];
         icons.extend(Glyph::ALL.iter().copied().map(Icon::Glyph));
         for side in [16.0, 24.0] {

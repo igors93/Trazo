@@ -164,6 +164,14 @@ impl FloorPlanApp {
         };
     }
 
+    /// Shows the interface in `language` from the next frame on and keeps
+    /// the choice with the preferences.
+    pub(super) fn set_language(&mut self, language: crate::i18n::Language) {
+        self.language = language;
+        crate::i18n::set_language(language);
+        self.message = crate::i18n::trf("Idioma da interface: {}.", &[&language.native_name()]);
+    }
+
     /// Applies light mode to what it changes outside the frame loop.
     pub(super) fn apply_light_mode(&self) {
         crate::domain::history::set_history_budget(if self.light_mode {

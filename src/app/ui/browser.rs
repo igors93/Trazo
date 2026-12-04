@@ -239,7 +239,9 @@ impl FloorPlanApp {
                             super::widgets::secondary_button(ui, &label)
                         })
                         .inner
-                        .on_hover_text("Seleciona juntos todos os elementos que o filtro mostra")
+                        .on_hover_text(crate::i18n::tr(
+                            "Seleciona juntos todos os elementos que o filtro mostra",
+                        ))
                         .clicked()
                     {
                         self.select_many(found, false);
@@ -293,7 +295,7 @@ impl FloorPlanApp {
                 let width = (ui.available_width() - if has_text { 28.0 } else { 0.0 }).max(32.0);
                 ui.add(
                     egui::TextEdit::singleline(&mut self.browser_filter)
-                        .hint_text("Filtrar elementos")
+                        .hint_text(crate::i18n::tr("Filtrar elementos"))
                         .frame(egui::Frame::NONE)
                         .desired_width(width),
                 );

@@ -11,6 +11,10 @@ use crate::mcp::{
 use eframe::egui::{self, Margin, Pos2, Rect, RichText, Sense, Stroke, Ui, vec2};
 
 fn step_title(ui: &mut Ui, number: usize, title: &str, subtitle: &str) {
+    let title_tr = crate::i18n::tr_text(title);
+    let title: &str = &title_tr;
+    let subtitle_tr = crate::i18n::tr_text(subtitle);
+    let subtitle: &str = &subtitle_tr;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         let (badge, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
@@ -67,7 +71,7 @@ impl FloorPlanApp {
                             });
                         }
                         ui.label(
-                            RichText::new("O túnel usa o cloudflared, gratuito.")
+                            RichText::new(crate::i18n::tr("O túnel usa o cloudflared, gratuito."))
                                 .size(12.0)
                                 .color(MUTED),
                         );
@@ -77,14 +81,14 @@ impl FloorPlanApp {
             Some(TunnelState::Starting) => {
                 ui.horizontal(|ui| {
                     ui.add(egui::Spinner::new().size(16.0).color(ACCENT));
-                    ui.label(RichText::new("Abrindo o túnel...").color(TEXT_2));
+                    ui.label(RichText::new(crate::i18n::tr("Abrindo o túnel...")).color(TEXT_2));
                 });
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(400));
             }
             Some(TunnelState::Ready(address)) => {
                 ui.label(
-                    RichText::new("Endereço protegido por token automático: cole no ChatGPT (modo desenvolvedor) ou no Claude na web, sem configurar autenticação extra.")
+                    RichText::new(crate::i18n::tr("Endereço protegido por token automático: cole no ChatGPT (modo desenvolvedor) ou no Claude na web, sem configurar autenticação extra."))
                         .size(12.0)
                         .color(TEXT_2),
                 );
@@ -103,7 +107,7 @@ impl FloorPlanApp {
                         self.tunnel = None;
                     }
                     ui.label(
-                        RichText::new("Um novo token secreto é gerado cada vez que o túnel abre e revogado ao fechar.")
+                        RichText::new(crate::i18n::tr("Um novo token secreto é gerado cada vez que o túnel abre e revogado ao fechar."))
                             .size(11.5)
                             .color(MUTED),
                     );
@@ -219,7 +223,7 @@ impl FloorPlanApp {
                     );
                     match &self.mcp_status {
                         McpStatus::Listening(_) => {
-                            ui.label(RichText::new("Servidor ativo").font(strong(13.0)).color(TEXT));
+                            ui.label(RichText::new(crate::i18n::tr("Servidor ativo")).font(strong(13.0)).color(TEXT));
                             ui.label(
                                 RichText::new(format!(
                                     "· {} ação(ões) da IA nesta sessão",
@@ -236,7 +240,7 @@ impl FloorPlanApp {
                             );
                         }
                         McpStatus::Off => {
-                            ui.label(RichText::new("Servidor desligado.").color(DANGER));
+                            ui.label(RichText::new(crate::i18n::tr("Servidor desligado.")).color(DANGER));
                         }
                     }
                 });
@@ -346,7 +350,7 @@ impl FloorPlanApp {
                 ui.add_space(8.0);
                 let active_token = self.tunnel_token.current();
                 ui.label(
-                    RichText::new("Ou abra o túnel manualmente num terminal e acrescente o caminho com token ao endereço que aparecer:")
+                    RichText::new(crate::i18n::tr("Ou abra o túnel manualmente num terminal e acrescente o caminho com token ao endereço que aparecer:"))
                         .size(12.0)
                         .color(MUTED),
                 );
@@ -400,7 +404,7 @@ impl FloorPlanApp {
     /// the view follows it.
     fn ai_log_section(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Ações da IA").font(strong(13.0)).color(TEXT));
+            ui.label(RichText::new(crate::i18n::tr("Ações da IA")).font(strong(13.0)).color(TEXT));
             let live = self.mcp_events.listeners();
             if live > 0 {
                 ui.label(

@@ -48,6 +48,8 @@ pub fn truncated_galley(
 
 /// The tooltip shows whether or not the widget is enabled.
 pub fn tip(response: Response, text: &str) -> Response {
+    let text_tr = crate::i18n::tr_text(text);
+    let text: &str = &text_tr;
     response.on_hover_text(text).on_disabled_hover_text(text)
 }
 
@@ -142,6 +144,8 @@ pub fn ribbon_button(
     selected: bool,
     draggable: bool,
 ) -> Response {
+    let label_tr = crate::i18n::tr_text(label);
+    let label: &str = &label_tr;
     let enabled = ui.is_enabled();
     let color = if !enabled {
         FAINT
@@ -206,6 +210,8 @@ pub fn ribbon_button(
 /// A compact ribbon row: crisp 14 px icon and label, stacked up to three high
 /// with comfortable vertical room (`20.67 px` per row) and uniform stack width.
 pub fn ribbon_small(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Response {
+    let label_tr = crate::i18n::tr_text(label);
+    let label: &str = &label_tr;
     let enabled = ui.is_enabled();
     let color = if !enabled {
         FAINT
@@ -249,6 +255,8 @@ pub fn ribbon_small(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Res
 
 /// A ribbon group: its buttons, with its subtle title underneath.
 pub fn ribbon_panel<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let title_tr = crate::i18n::tr_text(title);
+    let title: &str = &title_tr;
     let title_galley = ui
         .painter()
         .layout_no_wrap(title.to_owned(), regular(10.5), MUTED);
@@ -303,6 +311,10 @@ fn menu_row(
     has_submenu_arrow: bool,
     paint_slot: impl FnOnce(&Painter, Rect, bool),
 ) -> Response {
+    let label_tr = crate::i18n::tr_text(label);
+    let label: &str = &label_tr;
+    let shortcut_tr = crate::i18n::tr_text(shortcut);
+    let shortcut: &str = &shortcut_tr;
     let enabled = ui.is_enabled();
     let (rect, response) = ui.allocate_exact_size(vec2(MENU_WIDTH, 26.0), Sense::click());
     let painter = ui.painter();
@@ -432,6 +444,8 @@ pub fn menu_separator(ui: &mut Ui) {
 
 /// Subtle uppercase section label inside menus for clear scannability.
 pub fn menu_section_label(ui: &mut Ui, label: &str) {
+    let label_tr = crate::i18n::tr_text(label);
+    let label: &str = &label_tr;
     let (rect, _) = ui.allocate_exact_size(vec2(MENU_WIDTH, 20.0), Sense::hover());
     let painter = ui.painter();
     let galley = caps_galley(painter, label, 9.5, MUTED);
@@ -456,6 +470,8 @@ struct ActionButtonStyle {
 }
 
 fn styled_action_button(ui: &mut Ui, label: &str, style: ActionButtonStyle) -> Response {
+    let label_tr = crate::i18n::tr_text(label);
+    let label: &str = &label_tr;
     let enabled = ui.is_enabled();
     let fg = if enabled { style.text } else { FAINT };
     let font = if style.bold {
@@ -558,6 +574,10 @@ pub fn danger_button(ui: &mut Ui, label: &str) -> Response {
 /// The title row of a side panel: caps title truncated safely clear of the
 /// right-side close button, with an optional muted count.
 pub fn panel_header(ui: &mut Ui, title: &str, trailing: &str) -> Rect {
+    let title_tr = crate::i18n::tr_text(title);
+    let title: &str = &title_tr;
+    let trailing_tr = crate::i18n::tr_text(trailing);
+    let trailing: &str = &trailing_tr;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
     let painter = ui.painter();
     painter.line_segment(
@@ -599,6 +619,8 @@ pub fn panel_header(ui: &mut Ui, title: &str, trailing: &str) -> Rect {
 /// A full-width collapsible section of the properties panel with a single clean
 /// top hairline (no double borders or white gaps between collapsed sections).
 pub fn section(ui: &mut Ui, id_salt: &str, title: &str, body: impl FnOnce(&mut Ui)) {
+    let title_tr = crate::i18n::tr_text(title);
+    let title: &str = &title_tr;
     let id = ui.make_persistent_id(("property_section", id_salt));
     let mut open = ui.data_mut(|data| *data.get_temp_mut_or(id, true));
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
@@ -672,6 +694,10 @@ pub fn section(ui: &mut Ui, id_salt: &str, title: &str, body: impl FnOnce(&mut U
 
 /// A status-bar switch in capitals, lit while on (like CAD drafting aids).
 pub fn toggle_pill(ui: &mut Ui, label: &str, on: bool, tooltip: &str) -> Response {
+    let label_tr = crate::i18n::tr_text(label);
+    let label: &str = &label_tr;
+    let tooltip_tr = crate::i18n::tr_text(tooltip);
+    let tooltip: &str = &tooltip_tr;
     let color = if on { ACCENT_TEXT } else { MUTED };
     let galley = caps_galley(ui.painter(), label, 10.0, color);
     let (rect, response) =
@@ -741,6 +767,8 @@ pub fn key_cap(ui: &mut Ui, key: &str) {
 
 /// A muted label for the left column of property grids.
 pub fn property_label(ui: &mut Ui, text: &str) {
+    let text_tr = crate::i18n::tr_text(text);
+    let text: &str = &text_tr;
     ui.label(RichText::new(text).color(MUTED));
 }
 
@@ -792,6 +820,8 @@ pub fn code_block(ui: &mut Ui, code: &str) -> bool {
 
 /// A boxed hint line with an icon, for guidance under a form.
 pub fn hint(ui: &mut Ui, icon: Icon, text: &str, tone: Color32) {
+    let text_tr = crate::i18n::tr_text(text);
+    let text: &str = &text_tr;
     egui::Frame::new()
         .fill(PANEL_ALT)
         .stroke(Stroke::new(1.0, BORDER))

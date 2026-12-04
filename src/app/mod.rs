@@ -5,6 +5,8 @@ mod creation;
 mod documents;
 mod edit_commands;
 mod exports;
+#[cfg(test)]
+mod i18n_tests;
 mod interaction;
 mod key_sequences;
 mod lifecycle;
@@ -278,6 +280,9 @@ pub struct FloorPlanApp {
     /// The group being edited in isolation (`GE`).
     editing_group: Option<u64>,
     show_minimap: bool,
+    /// The interface language, applied to this thread with
+    /// [`crate::i18n::set_language`] and saved with the preferences.
+    language: crate::i18n::Language,
     ui_scale: f32,
     properties_floating: bool,
     /// The palette's latest commands, newest first.
