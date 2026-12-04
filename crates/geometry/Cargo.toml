@@ -1,0 +1,15 @@
+[package]
+name = "trazo-geometry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Geometry primitives and algorithms for Trazo"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

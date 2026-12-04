@@ -1,0 +1,10 @@
+[package]
+name = "trazo-engineering"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Preliminary engineering calculations for Trazo"
+publish = false
+
+[lints]
+workspace = true

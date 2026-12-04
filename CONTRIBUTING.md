@@ -72,8 +72,8 @@ To understand the code base, start with [docs/architecture.md](docs/architecture
 
   ```sh
   cargo fmt --all
-  cargo clippy --all-targets --all-features -- -D warnings
-  cargo test --all-targets --all-features
+  cargo clippy --workspace --all-targets --all-features -- -D warnings
+  cargo test --workspace --all-targets --all-features
   ```
 
 ### Commits

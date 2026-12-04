@@ -1423,15 +1423,7 @@ pub fn png_preview_for_view(
 }
 
 pub(crate) fn write_single_svg_pdf(markup: &str, path: &Path) -> Result<(), String> {
-    let options = svg2pdf_options();
-    let tree =
-        svg2pdf::usvg::Tree::from_str(markup, &options).map_err(|error| error.to_string())?;
-    let pdf = svg2pdf::to_pdf(
-        &tree,
-        svg2pdf::ConversionOptions::default(),
-        svg2pdf::PageOptions { dpi: options.dpi },
-    )
-    .map_err(|error| error.to_string())?;
+    let pdf = trazo_documentation::pdf::svg_to_pdf(markup, &svg2pdf_options())?;
     fs::write(path, pdf).map_err(|error| error.to_string())
 }
 

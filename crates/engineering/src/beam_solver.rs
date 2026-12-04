@@ -29,9 +29,8 @@ fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
 }
 
 /// End moments (sagging positive, kN·m) of a continuous beam on pinned
-/// supports, by the slope-deflection (stiffness) method: `spans` gives each
-/// span's length, uniform load and EI.
-#[cfg(test)]
+/// supports, by the slope-deflection method. Each entry in `spans` is
+/// `(length_m, uniform_load_kn_per_m, ei_kn_m2)`.
 pub fn continuous_beam(spans: &[(f64, f64, f64)]) -> Vec<(f64, f64)> {
     let empty: Vec<Vec<(f64, f64)>> = vec![Vec::new(); spans.len()];
     continuous_beam_with_point_loads(spans, &empty)
@@ -188,9 +187,9 @@ pub fn effective_beam_stiffness(
     }
 }
 
-/// Largest deflection of a span with end moments and a uniform load, by
-/// integrating the curvature twice; same units as `ei`.
-#[cfg(test)]
+/// Largest deflection in metres of a span with end moments and a uniform
+/// load, computed by integrating the curvature twice. Use metres for
+/// `length`, kN/m for `load`, kN·m for end moments and kN·m² for `ei`.
 pub fn span_deflection(length: f64, load: f64, left: f64, right: f64, ei: f64) -> f64 {
     span_deflection_with_point_loads(length, load, &[], left, right, ei)
 }

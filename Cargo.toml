@@ -1,15 +1,29 @@
 [package]
 name = "trazo"
-version = "0.3.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 description = "Desktop building-design workspace with a shared project model, preliminary engineering checks, technical outputs and MCP-assisted workflows"
-license = "MIT OR Apache-2.0"
+license.workspace = true
 repository = "https://github.com/igors93/Trazo"
 readme = "README.md"
 keywords = ["cad", "floor-plan", "architecture", "egui", "mcp"]
 categories = ["graphics", "gui"]
 
+[workspace]
+members = ["crates/documentation", "crates/engineering", "crates/geometry", "crates/mcp"]
+resolver = "3"
+
+[workspace.package]
+version = "0.3.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
 [dependencies]
+trazo-documentation = { path = "crates/documentation" }
+trazo-engineering = { path = "crates/engineering" }
+trazo-geometry = { path = "crates/geometry" }
+trazo-mcp = { path = "crates/mcp" }
+
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "x11", "wayland"] }
 bytemuck = { version = "1", features = ["derive"] }
 rfd = "0.18"
@@ -42,10 +56,13 @@ proptest = "1"
 [build-dependencies]
 winresource = "0.1"
 
-[lints.rust]
+[lints]
+workspace = true
+
+[workspace.lints.rust]
 unsafe_code = "forbid"
 
-[lints.clippy]
+[workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"

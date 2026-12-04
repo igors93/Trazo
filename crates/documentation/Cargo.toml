@@ -1,0 +1,13 @@
+[package]
+name = "trazo-documentation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Document rendering for Trazo projects"
+
+[dependencies]
+pdf-writer = "0.12"
+svg2pdf = "0.13"
+
+[lints]
+workspace = true

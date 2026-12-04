@@ -2,7 +2,6 @@
 //! and slabs over rooms, plus pre-sizing by the usual Brazilian engineering
 //! rules (NBR 6118, NBR 6120, NBR 6122) and continuous-beam analysis.
 
-mod beam_solver;
 mod footing_check;
 mod layout;
 mod marks;
@@ -22,12 +21,6 @@ use crate::domain::geometry::Point;
 /// Unit weight of reinforced concrete, kN/m³ (NBR 6120).
 pub const CONCRETE_KN_M3: f64 = 25.0;
 
-#[cfg(test)]
-pub use beam_solver::{continuous_beam, span_deflection};
-pub use beam_solver::{
-    continuous_beam_with_end_moments, continuous_beam_with_point_loads, effective_beam_stiffness,
-    span_deflection_with_point_loads,
-};
 pub use footing_check::check_footing;
 pub use marks::StructureMarksScope;
 pub(super) use marks::symbol;
@@ -44,6 +37,12 @@ pub use results::{
     StructureReport, UPLIFT_SOIL_KN_M3, beam_moment_at, beam_shear_at,
 };
 pub use slab_geometry::{decompose_slab_panels, yield_line_shares};
+#[cfg(test)]
+pub use trazo_engineering::beam_solver::{continuous_beam, span_deflection};
+pub use trazo_engineering::beam_solver::{
+    continuous_beam_with_end_moments, continuous_beam_with_point_loads, effective_beam_stiffness,
+    span_deflection_with_point_loads,
+};
 
 pub(crate) fn round_up(value: f64, step: f64) -> f64 {
     (value / step - 1e-9).ceil() * step

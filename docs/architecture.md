@@ -1,16 +1,16 @@
 # Architecture
 
-Trazo is a single Rust 2024 crate that builds a native executable. Its MCP server runs inside the application; ordinary use needs no separate service. This document maps the code for contributors.
+Trazo is a Rust 2024 workspace. The root package builds the native desktop executable and links the local libraries in `crates/`. The desktop application runs its MCP server and owns the open project.
 
 Trazo connects architectural modelling, preliminary engineering, and project documentation (see the [project principles](mission.md)). Its architecture keeps the model and validation rules consistent across desktop interaction, exports, and assistant-driven changes.
 
 ## Design principles
 
 1. **MCP is the operational centre.** Every capability is reachable as an MCP tool that runs against the open project (`app/mcp_tools`). The interface is where the person sees, confirms and adjusts what the assistant did; a feature that only exists behind a button is unfinished.
-2. **The domain contests the AI.** The assistant supplies inputs, never results: every check is computed by the deterministic rules in `src/domain` (`verdict`, `limits`, `structure`, …), which no tool can bypass. Hypotheses (soil, concrete, loads, wind) are inputs to contest, not to trust: recording their origin and refusing green for favourable hypotheses without evidence belongs in the domain too (rule 10 of the [safety contract](../ROADMAP.md#engineering-in-trazo-the-safety-contract), #168–#172).
+2. **The domain contests the AI.** The assistant supplies inputs. The deterministic rules in `src/domain` (`verdict`, `limits`, `structure`, …) and its libraries compute the results. The domain records the origin of hypotheses (soil, concrete, loads, wind) and refuses green for favourable hypotheses without evidence (rule 10 of the [safety contract](../ROADMAP.md#engineering-in-trazo-the-safety-contract), #168–#172).
 3. **Protection before features.** Results show a traffic light and a plain sentence before the formula; outside a method's limits the domain refuses instead of extrapolating.
 4. **Architecture, not just lines.** The model knows what a wall, a room and a door are and how they relate. Moving a wall between two rooms updates both rooms, their openings and the dimensions.
-5. **One engine, one file.** Simple and advanced workflows edit the same project, with the same real measurements.
+5. **One project model, one file.** Simple and advanced workflows edit the same project, with the same real measurements.
 6. **The domain has no UI.** Everything in `src/domain` is plain Rust with no egui types, so the canvas, the exporters and the AI tools share the same rules. The room-label placement in `domain/label_layout.rs` is an example: one rule serves both the screen and the PDF.
 7. **Every edit is transactional.** Changes run on a copy of the project; if a rule rejects the result (an overlap, a broken constraint, the buildable limit), the copy is dropped and the project is untouched.
 8. **English documentation, localized interface.** Identifiers, comments and documentation are in English. The current interface and MCP messages use Portuguese labels; English guides quote them where needed.
@@ -21,11 +21,15 @@ Trazo connects architectural modelling, preliminary engineering, and project doc
 flowchart LR
     UI["app/ui<br/>ribbon, panels, dialogs"] --> APP
     Canvas["app/canvas<br/>plan rendering"] --> APP
-    MCP["mcp<br/>JSON-RPC server, stdio bridge, tunnel"] -- "tool calls (channel)" --> APP
+    MCP["mcp<br/>tool catalogue, server, stdio bridge, tunnel"] -- "tool calls (channel)" --> APP
     APP["app<br/>FloorPlanApp: state, tools, history,<br/>selection, MCP tool runner"] --> Domain
     IO["io<br/>project files, recovery, settings, export"] --> Domain
     APP --> IO
     Domain["domain<br/>Project model, geometry, rules"]
+    Domain --> Geometry["trazo-geometry"]
+    Domain --> Engineering["trazo-engineering"]
+    IO --> Documentation["trazo-documentation"]
+    MCP --> Protocol["trazo-mcp"]
 ```
 
 - **`domain`** owns the `Project` and every architectural rule. It never touches files, windows or the network.
@@ -33,13 +37,24 @@ flowchart LR
 - **`io`** reads and writes project files, the recovery draft, settings, and exports (SVG, then PDF and PNG).
 - **`mcp`** runs the MCP server on background threads. Tool calls reach the UI thread through a channel and run in `app/mcp_tools.rs`, so the AI edits exactly the project the person sees.
 
+## Workspace libraries
+
+| Package | Responsibility | Desktop integration |
+| --- | --- | --- |
+| [`trazo-geometry`](../crates/geometry/src/lib.rs) | Points, line and segment queries, polygon measurements and triangulation | `src/domain/geometry.rs` exposes the shared geometry and supplies editor defaults. |
+| [`trazo-engineering`](../crates/engineering/src/lib.rs) | Continuous beam calculations and effective stiffness | `src/domain/structure` derives inputs from the project and applies engineering checks to the results. |
+| [`trazo-documentation`](../crates/documentation/src/lib.rs) | Vector PDF conversion and multi-page PDF assembly from SVG | `src/io` builds drawings and reports from the project, configures fonts and writes the files. |
+| [`trazo-mcp`](../crates/mcp/src/lib.rs) | JSON-RPC messages, tool-call validation and MCP results | `src/mcp` supplies the Trazo tool catalogue, sessions and transport. `src/app/mcp_tools` executes commands against the open project. |
+
+Each library can be tested with `cargo test -p <package>` without building the desktop app. Project edits, undo and validation are coordinated through the shared `Project` model.
+
 ## Source map
 
 ### `src/domain`
 
 | Module | Responsibility |
 | --- | --- |
-| `geometry.rs`, `geometry/` | `f64` points, distances, projections, polygons (ear-clipping triangulation), interior boxes; property tests in `geometry/property_tests.rs` |
+| `geometry.rs` | Access to `trazo-geometry`, editor defaults and formatting in metres |
 | `model.rs` | `Project`, lot, walls, rooms, openings and fixtures, with validation and core operations |
 | `model/` | Element picks and bulk edits (`elements`), copy/paste fragments (`fragment`), offset/trim/extend (`modify`), divide/join/align/distribute/repeat (`arrange`), groups, constraints and their solver, shared walls, room detection (`auto_rooms`), vertices, lot subdivision (`site`), drawings, and change sets for MCP revisions (`changes`) |
 | `element.rs` | References to elements, element kinds and the selection filter |
@@ -118,8 +133,8 @@ CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) runs on every push 
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --all-targets --all-features -- -D warnings
-cargo test --all-targets --all-features
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-targets --all-features
 ```
 
 Unit tests live next to the code they test (`#[cfg(test)] mod tests`). Geometry uses `proptest` property tests. UI behaviour is tested by driving `FloorPlanApp` directly, for example running MCP tools and checking the project and the undo history.

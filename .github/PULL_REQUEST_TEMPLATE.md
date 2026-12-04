@@ -22,7 +22,7 @@ Roadmap: #<!-- item number, if any -->
 - [ ] Findings are concise, with technical inputs and limits available for review
 - [ ] No check, limit or refusal is weakened, and no red result can be hidden or turned green without evidence (by a person or an AI assistant)
 - [ ] The capability is usable through MCP, not only through the interface
-- [ ] `cargo fmt --all`, `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test` pass
+- [ ] `cargo fmt --all`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo test --workspace` pass
 - [ ] New behaviour has tests, and bug fixes have a test that fails without the fix
 - [ ] Interface text follows the current locale; code, comments and documentation are in English
 - [ ] Saved project files stay compatible (`#[serde(default)]`, migration tested if needed)

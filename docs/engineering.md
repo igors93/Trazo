@@ -610,7 +610,7 @@ These values are conservative choices for houses and small buildings, not values
 
 ## Validation suite
 
-The suite lives in `src/domain/validation.rs` and runs with `cargo test` on Windows, Linux and macOS in CI. Each test reproduces a published result.
+The beam reference tests live in [`crates/engineering/tests/beam_validation.rs`](../crates/engineering/tests/beam_validation.rs). The desktop validation tests live in `src/domain/validation.rs`. CI runs both on Windows, Linux and macOS with `cargo test --workspace`.
 
 | Test | Reference | Expected | Tolerance |
 | --- | --- | --- | --- |

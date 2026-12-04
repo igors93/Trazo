@@ -3246,7 +3246,39 @@ dependencies = [
  "svg2pdf",
  "sysinfo",
  "tiny_http",
+ "trazo-documentation",
+ "trazo-engineering",
+ "trazo-geometry",
+ "trazo-mcp",
  "winresource",
+]
+
+[[package]]
+name = "trazo-documentation"
+version = "0.3.0"
+dependencies = [
+ "pdf-writer",
+ "svg2pdf",
+]
+
+[[package]]
+name = "trazo-engineering"
+version = "0.3.0"
+
+[[package]]
+name = "trazo-geometry"
+version = "0.3.0"
+dependencies = [
+ "proptest",
+ "serde",
+]
+
+[[package]]
+name = "trazo-mcp"
+version = "0.3.0"
+dependencies = [
+ "base64 0.23.1",
+ "serde_json",
 ]
 
 [[package]]

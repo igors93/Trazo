@@ -1,8 +1,10 @@
-//! JSON-RPC 2.0 messages of the Model Context Protocol and the catalogue of
-//! Trazo's tools. Transport-agnostic: the HTTP server and the stdio bridge
-//! both hand their text here.
+//! Trazo's MCP methods, tool catalogue, prompts and plan resource.
+//! Both the HTTP server and the stdio bridge use this dispatch layer.
 
 use serde_json::{Value, json};
+use trazo_mcp::{json_rpc, tools::call_tool};
+
+pub use trazo_mcp::{json_rpc::error_response, tools::ToolRunner};
 
 pub const SERVER_NAME: &str = "trazo";
 
@@ -88,74 +90,26 @@ antes de cada nova rodada de edições, chame mudancas_desde com ela para ver o 
 (origem 'usuario' ou outra aba). Clientes que assinam o recurso trazo://planta recebem um \
 aviso a cada mudança.";
 
-/// Runs a tool by name with its arguments and returns the `CallToolResult`.
-pub type ToolRunner<'a> = dyn FnMut(&str, &Value) -> Value + 'a;
-
-/// Answers one transport message: a single JSON-RPC message or a batch.
-const MAX_BATCH_MESSAGES: usize = 64;
-
-/// Returns `None` when there is nothing to send back (only notifications).
+/// Answers one transport message using Trazo's MCP methods.
 pub fn handle_text(text: &str, run: &mut ToolRunner) -> Option<String> {
-    let parsed: Value = match serde_json::from_str(text) {
-        Ok(value) => value,
-        Err(error) => {
-            return Some(
-                error_response(Value::Null, -32700, &format!("JSON inválido: {error}")).to_string(),
-            );
-        }
-    };
-    match parsed {
-        Value::Array(messages) if messages.is_empty() => {
-            Some(error_response(Value::Null, -32600, "Lote vazio").to_string())
-        }
-        Value::Array(messages) if messages.len() > MAX_BATCH_MESSAGES => Some(
-            error_response(
-                Value::Null,
-                -32600,
-                &format!("Lote excede o limite de {MAX_BATCH_MESSAGES} mensagens."),
-            )
-            .to_string(),
-        ),
-        Value::Array(messages) => {
-            let responses: Vec<Value> = messages
-                .iter()
-                .filter_map(|message| handle_message(message, run))
-                .collect();
-            (!responses.is_empty()).then(|| Value::Array(responses).to_string())
-        }
-        message => handle_message(&message, run).map(|response| response.to_string()),
-    }
+    json_rpc::handle_text(text, &mut |method, params| dispatch(method, params, run))
 }
 
-/// Answers one JSON-RPC message; `None` for notifications and responses.
+#[cfg(test)]
 pub fn handle_message(message: &Value, run: &mut ToolRunner) -> Option<Value> {
-    let Some(object) = message.as_object() else {
-        return Some(error_response(
-            Value::Null,
-            -32600,
-            "Mensagem JSON-RPC inválida",
-        ));
-    };
-    let id = object.get("id").cloned().filter(|id| !id.is_null());
-    let Some(method) = object.get("method").and_then(Value::as_str) else {
-        // A response to a request we never send, or a malformed message.
-        let is_response = object.contains_key("result") || object.contains_key("error");
-        return id
-            .filter(|_| !is_response)
-            .map(|id| error_response(id, -32600, "Falta o método"));
-    };
-    // Notifications (no id) such as notifications/initialized need no answer.
-    let id = id?;
-    let params = object.get("params").cloned().unwrap_or_else(|| json!({}));
-    let outcome = match method {
-        "initialize" => Ok(initialize(&params)),
+    json_rpc::handle_message(message, &mut |method, params| dispatch(method, params, run))
+}
+
+fn dispatch(method: &str, params: &Value, run: &mut ToolRunner) -> Result<Value, (i64, String)> {
+    match method {
+        "initialize" => Ok(initialize(params)),
         "ping" | "logging/setLevel" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools() })),
-        "tools/call" => call_tool(&params, run),
+        "tools/call" => call_tool(params, |name| tool_names().contains(&name), run),
         // The open plan as a resource; a subscriber hears when it changes
         // on the event stream (see `super::events`).
         "resources/list" => Ok(json!({ "resources": [plan_resource()] })),
-        "resources/read" => read_resource(&params, run),
+        "resources/read" => read_resource(params, run),
         "resources/subscribe" | "resources/unsubscribe" => {
             match params.get("uri").and_then(Value::as_str) {
                 Some(super::events::PLAN_URI) => Ok(json!({})),
@@ -166,21 +120,9 @@ pub fn handle_message(message: &Value, run: &mut ToolRunner) -> Option<Value> {
         "resources/templates/list" => Ok(json!({ "resourceTemplates": [] })),
         // The guided design workflow (#166).
         "prompts/list" => Ok(prompts::prompts_list()),
-        "prompts/get" => prompts::prompts_get(&params),
+        "prompts/get" => prompts::prompts_get(params),
         _ => Err((-32601, format!("Método desconhecido: {method}"))),
-    };
-    Some(match outcome {
-        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Err((code, message)) => error_response(id, code, &message),
-    })
-}
-
-pub fn error_response(id: Value, code: i64, message: &str) -> Value {
-    json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "error": { "code": code, "message": message },
-    })
+    }
 }
 
 fn initialize(params: &Value) -> Value {
@@ -247,22 +189,6 @@ fn read_resource(params: &Value, run: &mut ToolRunner) -> Result<Value, (i64, St
             "text": plan.to_string(),
         }],
     }))
-}
-
-fn call_tool(params: &Value, run: &mut ToolRunner) -> Result<Value, (i64, String)> {
-    let name = params
-        .get("name")
-        .and_then(Value::as_str)
-        .ok_or((-32602, "Falta o nome da ferramenta".to_owned()))?;
-    if !tool_names().contains(&name) {
-        return Err((-32602, format!("Ferramenta desconhecida: {name}")));
-    }
-    let arguments = match params.get("arguments") {
-        None | Some(Value::Null) => json!({}),
-        Some(arguments) if arguments.is_object() => arguments.clone(),
-        Some(_) => return Err((-32602, "Os argumentos devem ser um objeto JSON".to_owned())),
-    };
-    Ok(run(name, &arguments))
 }
 
 /// The keys of `extra` added to the object `base`, for schemas too large
@@ -2252,24 +2178,8 @@ mod tests {
     }
 
     #[test]
-    fn notifications_batches_and_bad_json_are_handled() {
+    fn dispatches_catalogue_and_rejects_unknown_methods() {
         let mut run = no_tools;
-        assert_eq!(
-            handle_text(
-                r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-                &mut run
-            ),
-            None
-        );
-        let batch = handle_text(
-            r#"[{"jsonrpc":"2.0","id":1,"method":"ping"},{"jsonrpc":"2.0","method":"notifications/initialized"}]"#,
-            &mut run,
-        )
-        .unwrap();
-        let batch: Value = serde_json::from_str(&batch).unwrap();
-        assert_eq!(batch.as_array().unwrap().len(), 1);
-        let bad: Value = serde_json::from_str(&handle_text("{oops", &mut run).unwrap()).unwrap();
-        assert_eq!(bad["error"]["code"], -32700);
         let unknown = handle_message(
             &json!({ "jsonrpc": "2.0", "id": 9, "method": "sampling/createMessage" }),
             &mut run,
@@ -2378,16 +2288,5 @@ mod resource_tests {
                 kind.key()
             );
         }
-    }
-
-    #[test]
-    fn oversized_json_rpc_batch_is_rejected() {
-        let batch: Vec<Value> = (0..=MAX_BATCH_MESSAGES)
-            .map(|i| json!({ "jsonrpc": "2.0", "id": i, "method": "ping" }))
-            .collect();
-        let raw = Value::Array(batch).to_string();
-        let reply = handle_text(&raw, &mut |_, _| panic!("must not execute")).unwrap();
-        let parsed: Value = serde_json::from_str(&reply).unwrap();
-        assert_eq!(parsed["error"]["code"], -32600);
     }
 }

@@ -1,0 +1,13 @@
+[package]
+name = "trazo-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Transport-independent MCP message handling and tool results for Trazo"
+
+[dependencies]
+base64 = "0.23"
+serde_json = "1"
+
+[lints]
+workspace = true

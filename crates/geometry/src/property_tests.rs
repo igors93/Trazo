@@ -1,6 +1,6 @@
 use proptest::prelude::*;
 
-use super::*;
+use super::{point::STEPS_PER_METRE, *};
 
 fn triangle_area(triangle: &[Point; 3]) -> f64 {
     triangle[1]

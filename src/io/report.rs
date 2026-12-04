@@ -2214,50 +2214,7 @@ pub fn drawing_pages(project: &Project) -> Vec<String> {
 
 /// Joins SVG pages (each with its own size) into one PDF.
 pub fn pages_to_pdf(pages: &[String]) -> Result<Vec<u8>, String> {
-    use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref};
-    let options = super::export::svg2pdf_options();
-    let mut alloc = Ref::new(1);
-    let catalog_id = alloc.bump();
-    let tree_id = alloc.bump();
-    let mut pdf = Pdf::new();
-    let mut kids = Vec::new();
-    let mut chunks = Vec::new();
-    for markup in pages {
-        let tree = svg2pdf::usvg::Tree::from_str(markup, &options).map_err(|e| e.to_string())?;
-        let (chunk, svg_id) = svg2pdf::to_chunk(&tree, svg2pdf::ConversionOptions::default())
-            .map_err(|e| e.to_string())?;
-        let mut map = HashMap::new();
-        let chunk = chunk.renumber(|old| *map.entry(old).or_insert_with(|| alloc.bump()));
-        let svg_id = map[&svg_id];
-        // usvg sizes are CSS pixels (96 per inch); PDF uses points (72).
-        let (w, h) = (
-            tree.size().width() * 72.0 / 96.0,
-            tree.size().height() * 72.0 / 96.0,
-        );
-        let page_id = alloc.bump();
-        let content_id = alloc.bump();
-        kids.push(page_id);
-        let mut page = pdf.page(page_id);
-        page.media_box(Rect::new(0.0, 0.0, w, h));
-        page.parent(tree_id);
-        page.contents(content_id);
-        page.resources().x_objects().pair(Name(b"S"), svg_id);
-        page.finish();
-        let mut content = Content::new();
-        content
-            .transform([w, 0.0, 0.0, h, 0.0, 0.0])
-            .x_object(Name(b"S"));
-        pdf.stream(content_id, &content.finish());
-        chunks.push(chunk);
-    }
-    pdf.catalog(catalog_id).pages(tree_id);
-    pdf.pages(tree_id)
-        .kids(kids.iter().copied())
-        .count(kids.len() as i32);
-    for chunk in &chunks {
-        pdf.extend(chunk);
-    }
-    Ok(pdf.finish())
+    trazo_documentation::pdf::pages_to_pdf(pages, &super::export::svg2pdf_options())
 }
 
 /// Today's date as dd/mm/aaaa (UTC), for the cover.

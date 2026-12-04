@@ -1,7 +1,63 @@
-//! Polygons drawn corner by corner: cleaning them up, checking that their
-//! sides do not cross, and finding room inside them for a label.
+//! Polygon measurements, validation and interior bounds.
 
-use super::{POINT_TOLERANCE, Point, distance_to_segment, polygon_centroid, segments_cross};
+use super::{POINT_TOLERANCE, Point, distance_to_segment, segment::segments_cross};
+
+pub fn polygon_area(vertices: &[Point]) -> f64 {
+    if vertices.len() < 3 {
+        return 0.0;
+    }
+    let mut area = 0.0;
+    let n = vertices.len();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        area += vertices[i].x * vertices[j].y - vertices[j].x * vertices[i].y;
+    }
+    (area / 2.0).abs()
+}
+
+pub fn polygon_centroid(vertices: &[Point]) -> Point {
+    if vertices.len() < 3 {
+        return Point::ORIGIN;
+    }
+    let mut signed_area = 0.0;
+    let mut cx = 0.0;
+    let mut cy = 0.0;
+    let n = vertices.len();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let factor = vertices[i].x * vertices[j].y - vertices[j].x * vertices[i].y;
+        signed_area += factor;
+        cx += (vertices[i].x + vertices[j].x) * factor;
+        cy += (vertices[i].y + vertices[j].y) * factor;
+    }
+    signed_area *= 0.5;
+    if signed_area.abs() < 1e-4 {
+        let sum_x: f64 = vertices.iter().map(|p| p.x).sum();
+        let sum_y: f64 = vertices.iter().map(|p| p.y).sum();
+        return Point::new(sum_x / n as f64, sum_y / n as f64);
+    }
+    Point::new(cx / (6.0 * signed_area), cy / (6.0 * signed_area))
+}
+
+pub fn polygon_contains_point(vertices: &[Point], point: Point) -> bool {
+    if vertices.len() < 3 {
+        return false;
+    }
+    let mut inside = false;
+    let n = vertices.len();
+    let mut j = n - 1;
+    for i in 0..n {
+        let pi = vertices[i];
+        let pj = vertices[j];
+        if ((pi.y > point.y) != (pj.y > point.y))
+            && (point.x < (pj.x - pi.x) * (point.y - pi.y) / (pj.y - pi.y) + pi.x)
+        {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
 
 /// The polygon without repeated corners, a repeated closing point or
 /// corners that sit on a straight edge (such as where a wall was split).
@@ -137,7 +193,6 @@ pub fn interior_box(vertices: &[Point]) -> Option<(Point, f64, f64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::geometry::polygon_contains_point;
 
     #[test]
     fn polygons_are_simplified_checked_and_labelled_inside() {
