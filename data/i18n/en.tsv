@@ -1358,3 +1358,5 @@ Paredes:	Walls:
 Visão geral (todas as disciplinas)	Overview (every discipline)
 Fundações (sapatas e baldrames)	Foundations (footings and ground beams)
 Apoiada em {} sapata(s) corrida(s): {}.	Resting on {} strip footing(s): {}.
+Margem de encadernação (25 mm à esquerda, ABNT)	Binding margin (25 mm on the left, ABNT)
+Desligue para folhas que não vão ser furadas e arquivadas: a margem esquerda fica igual às outras e o desenho ganha a largura.	Turn off for sheets that will not be punched and filed: the left margin matches the others and the drawing gains the width.

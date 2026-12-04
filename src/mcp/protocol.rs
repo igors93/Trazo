@@ -2015,6 +2015,7 @@ fn catalogue() -> Vec<Tool> {
                 "largura_mm": number("Para formato personalizado: largura em mm."),
                 "altura_mm": number("Para formato personalizado: altura em mm."),
                 "orientacao": { "type": "string", "enum": ["paisagem", "retrato"], "description": "Orientação da folha." },
+                "encadernacao": boolean("Margem de encadernação ABNT (25 mm à esquerda); false deixa a margem esquerda igual às outras para folhas que não serão encadernadas."),
                 "escala": string("Escala do desenho: 1:25, 1:50, 1:75, 1:100, 1:200, 1:N ou 'melhor' (ajuste automático)."),
                 "titulo": string("Título do desenho no carimbo."),
                 "cliente": string("Nome do cliente."),

@@ -106,17 +106,31 @@ impl Default for SheetMargins {
 }
 
 impl SheetMargins {
+    /// ABNT NBR 16752 margins for `size`, with the 25 mm binding margin.
     pub fn abnt_for(size: PaperSize) -> Self {
+        Self::for_size(size, true)
+    }
+
+    /// The margins for `size`: the ABNT ones with the 25 mm binding margin on
+    /// the left, or, for sheets that will not be bound, the same narrow margin
+    /// on every side (7 mm on A4–A2, 10 mm on A1–A0), so the drawing gets the
+    /// paper back.
+    pub fn for_size(size: PaperSize, binding: bool) -> Self {
         let other = match size {
             PaperSize::A1 | PaperSize::A0 => 10.0,
             _ => 7.0,
         };
         Self {
-            left_mm: 25.0,
+            left_mm: if binding { 25.0 } else { other },
             right_mm: other,
             top_mm: other,
             bottom_mm: other,
         }
+    }
+
+    /// Whether the left margin leaves room for binding.
+    pub fn has_binding(&self) -> bool {
+        self.left_mm > self.right_mm + 1.0
     }
 }
 
@@ -344,6 +358,22 @@ impl SheetLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn margins_without_binding_give_the_left_strip_back() {
+        let bound = SheetMargins::for_size(PaperSize::A4, true);
+        let loose = SheetMargins::for_size(PaperSize::A4, false);
+        assert_eq!(bound, SheetMargins::abnt_for(PaperSize::A4));
+        assert!(bound.has_binding() && !loose.has_binding());
+        assert_eq!(loose.left_mm, 7.0);
+        assert_eq!(SheetMargins::for_size(PaperSize::A0, false).left_mm, 10.0);
+        let mut layout = SheetLayout::standard(PaperSize::A4, Orientation::Portrait);
+        let (_, _, bound_w, _) = layout.printable_rect_mm();
+        layout.margins = loose;
+        let (left, _, loose_w, _) = layout.printable_rect_mm();
+        assert_eq!(left, 7.0);
+        assert!((loose_w - bound_w - 18.0).abs() < 1e-9);
+    }
 
     #[test]
     fn iso_paper_sizes_orientations_and_abnt_margins_are_exact() {

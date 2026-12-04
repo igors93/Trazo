@@ -33,6 +33,8 @@ impl FloorPlanApp {
                 "largura_mm": round2(w),
                 "altura_mm": round2(h),
                 "area_util_mm": [round2(pw), round2(ph)],
+                "encadernacao": sheet.margins.has_binding(),
+                "margem_esquerda_mm": round2(sheet.margins.left_mm),
                 "orientacao": match sheet.orientation {
                     Orientation::Landscape => "paisagem",
                     Orientation::Portrait => "retrato",
@@ -164,7 +166,12 @@ impl FloorPlanApp {
                         }
                     };
                     next.size = size;
-                    next.margins = SheetMargins::abnt_for(size);
+                    next.margins = SheetMargins::for_size(size, next.margins.has_binding());
+                }
+                // Without binding the left margin matches the others and the
+                // drawing gets the width back.
+                if let Some(binding) = args.get("encadernacao").and_then(Value::as_bool) {
+                    next.margins = SheetMargins::for_size(next.size, binding);
                 }
                 if let Some(raw) = text(args, "orientacao") {
                     next.orientation = match raw.to_lowercase().as_str() {

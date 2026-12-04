@@ -1039,12 +1039,31 @@ impl FloorPlanApp {
                         {
                             let prev = self.project.clone();
                             self.project.sheet.size = standard;
-                            self.project.sheet.margins = SheetMargins::abnt_for(standard);
+                            self.project.sheet.margins = SheetMargins::for_size(
+                                standard,
+                                self.project.sheet.margins.has_binding(),
+                            );
                             self.record_change(prev);
                             self.print_state.preview_tile_index = None;
                         }
                     }
                 });
+                ui.add_space(4.0);
+                let mut binding = self.project.sheet.margins.has_binding();
+                if ui
+                    .checkbox(
+                        &mut binding,
+                        crate::i18n::tr("Margem de encadernação (25 mm à esquerda, ABNT)"),
+                    )
+                    .on_hover_text(crate::i18n::tr("Desligue para folhas que não vão ser furadas e arquivadas: a margem esquerda fica igual às outras e o desenho ganha a largura."))
+                    .changed()
+                {
+                    let prev = self.project.clone();
+                    self.project.sheet.margins =
+                        SheetMargins::for_size(self.project.sheet.size, binding);
+                    self.record_change(prev);
+                    self.print_state.preview_tile_index = None;
+                }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     for orient in [Orientation::Landscape, Orientation::Portrait] {
