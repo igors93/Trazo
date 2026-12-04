@@ -177,6 +177,8 @@ pub struct ConstructionTakeoff {
     pub steel_profiles_m: f64,
     pub steel_profiles_kg: f64,
     pub framing: super::framing::ProjectFramingReport,
+    pub structural: super::reinforcement::quantities_struct::StructuralTakeoff,
+    pub rebar_cut_plan: super::reinforcement::cut_plan::RebarCutPlanReport,
 }
 
 fn course_height(masonry: &Masonry) -> f64 {
@@ -545,6 +547,11 @@ impl Project {
                 out.steel_profiles_m += h;
                 out.steel_profiles_kg += h * profile.mass_kg_m();
             }
+        }
+        if !self.structure.beams.is_empty() || !self.fixtures.is_empty() {
+            let reinf = self.cached_reinforcement_report();
+            out.structural = reinf.takeoff.clone();
+            out.rebar_cut_plan = reinf.cut_plan.clone();
         }
         out
     }
@@ -945,6 +952,121 @@ pub fn takeoff_tables_for(t: &ConstructionTakeoff) -> Vec<ScheduleTable> {
         });
     }
 
+    if !t.structural.elements.is_empty() {
+        let st = &t.structural;
+        let struct_rows: Vec<Vec<String>> = st
+            .elements
+            .iter()
+            .map(|e| {
+                vec![
+                    e.label.clone(),
+                    e.category.clone(),
+                    decimal(e.gross_concrete_m3, 3),
+                    decimal(e.deduction_m3, 3),
+                    decimal(e.net_concrete_m3, 3),
+                    decimal(e.net_formwork_m2, 2),
+                    decimal(e.rebar_kg, 1),
+                    e.steel_ratio_kg_m3
+                        .map_or_else(|| "—".to_owned(), |r| format!("{} kg/m³", decimal(r, 1))),
+                ]
+            })
+            .collect();
+        tables.push(ScheduleTable {
+            title: "Estrutura de Concreto · Volumes líquidos, fôrmas e taxa de aço".to_owned(),
+            headers: [
+                "Elemento",
+                "Categoria",
+                "Bruto (m³)",
+                "Desconto (m³)",
+                "Concreto líq. (m³)",
+                "Fôrma líq. (m²)",
+                "Aço (kg)",
+                "Taxa",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            rows: struct_rows,
+            footer: Some(vec![
+                "Total".to_owned(),
+                format!("{} elem.", st.elements.len()),
+                decimal(st.total_gross_concrete_m3, 3),
+                decimal(
+                    (st.total_gross_concrete_m3 - st.total_net_concrete_m3).max(0.0),
+                    3,
+                ),
+                decimal(st.total_net_concrete_m3, 3),
+                decimal(st.total_net_formwork_m2, 2),
+                decimal(st.total_rebar_kg, 1),
+                st.steel_ratio_kg_m3
+                    .map_or_else(|| "—".to_owned(), |r| format!("{} kg/m³", decimal(r, 1))),
+            ]),
+        });
+    }
+
+    if !t.rebar_cut_plan.groups.is_empty() {
+        let cp = &t.rebar_cut_plan;
+        let cut_rows: Vec<Vec<String>> = cp
+            .groups
+            .iter()
+            .map(|g| {
+                let supply = if g.supplied_as_coil {
+                    "Rolo".to_owned()
+                } else {
+                    format!("Barra {} m", decimal(g.stock_bar_length_m, 0))
+                };
+                vec![
+                    format!("{} Ø{} mm", g.grade, decimal(g.diameter_mm, 1)),
+                    supply,
+                    g.piece_count.to_string(),
+                    if g.supplied_as_coil {
+                        "—".to_owned()
+                    } else {
+                        g.stock_bars_needed.to_string()
+                    },
+                    decimal(g.net_length_m, 2),
+                    decimal(g.bought_length_m, 2),
+                    decimal(g.reusable_offcut_m, 2),
+                    format!("{}%", decimal(g.waste_percent, 1)),
+                    decimal(g.net_mass_kg, 1),
+                ]
+            })
+            .collect();
+        tables.push(ScheduleTable {
+            title: "Armaduras · Plano de corte otimizado (barras 12 m / rolos)".to_owned(),
+            headers: [
+                "Aço / Bitola",
+                "Fornec.",
+                "Peças",
+                "Barras",
+                "Líquido (m)",
+                "Bruto (m)",
+                "Sobra útil (m)",
+                "Perda",
+                "Massa líq. (kg)",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            rows: cut_rows,
+            footer: Some(vec![
+                "Total".to_owned(),
+                format!("<= {} mm rolo", decimal(cp.coil_to_mm, 1)),
+                "—".to_owned(),
+                cp.total_stock_bars.to_string(),
+                "—".to_owned(),
+                "—".to_owned(),
+                "—".to_owned(),
+                format!("{} kg perda", decimal(cp.total_waste_kg, 1)),
+                format!(
+                    "{} kg ({} kg br.)",
+                    decimal(cp.total_net_kg, 1),
+                    decimal(cp.total_bought_kg, 1)
+                ),
+            ]),
+        });
+    }
+
     tables
 }
 
@@ -1016,6 +1138,39 @@ pub fn build_quantities_schedule(project: &Project) -> ScheduleTable {
                 "{} barra(s) · perda {} %",
                 cp.bars.len(),
                 decimal(cp.waste_percent, 1)
+            ),
+        ]);
+    }
+    if t.structural.total_net_concrete_m3 > 1e-4 {
+        let st = &t.structural;
+        rows.push(vec![
+            "Concreto armado (com descontos)".to_owned(),
+            format!(
+                "{} m³ · fôrma {} m²",
+                decimal(st.total_net_concrete_m3, 2),
+                decimal(st.total_net_formwork_m2, 1)
+            ),
+            format!(
+                "Aço {} kg · taxa {}",
+                decimal(st.total_rebar_kg, 1),
+                st.steel_ratio_kg_m3
+                    .map_or_else(|| "—".to_owned(), |r| format!("{} kg/m³", decimal(r, 1)))
+            ),
+        ]);
+    }
+    if !t.rebar_cut_plan.groups.is_empty() {
+        let cp = &t.rebar_cut_plan;
+        rows.push(vec![
+            "Armaduras (plano 12 m / rolos)".to_owned(),
+            format!(
+                "{} barra(s) · {} kg",
+                cp.total_stock_bars,
+                decimal(cp.total_bought_kg, 1)
+            ),
+            format!(
+                "Líq. {} kg · perda {} kg",
+                decimal(cp.total_net_kg, 1),
+                decimal(cp.total_waste_kg, 1)
             ),
         ]);
     }

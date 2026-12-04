@@ -132,6 +132,31 @@ impl FloorPlanApp {
                             self.record_change(prev);
                         }
                     }
+                    let rebar_hosts = crate::domain::reinforcement::detail::detailable_hosts(
+                        &self.project.cached_reinforcement_report(),
+                    );
+                    if !rebar_hosts.is_empty() {
+                        egui::ComboBox::from_id_salt("sheet_set_add_rebar_detail")
+                            .selected_text("+ Armadura...")
+                            .width(120.0)
+                            .show_ui(ui, |ui| {
+                                for (host_id, label, kind) in rebar_hosts {
+                                    if ui
+                                        .selectable_label(false, format!("{label} ({kind})"))
+                                        .clicked()
+                                    {
+                                        let prev = self.project.clone();
+                                        let base = self.project.sheet.clone();
+                                        self.project.sheet_set.add_sheet(
+                                            &format!("Armadura {label}"),
+                                            SheetContent::RebarDetail { host_id },
+                                            &base,
+                                        );
+                                        self.record_change(prev);
+                                    }
+                                }
+                            });
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if !self.project.sheet_set.is_empty()
                             && secondary_button(ui, "Lista Mestra CSV...").clicked()

@@ -4,7 +4,11 @@
 
 mod bond;
 mod csv;
+pub mod cut_plan;
 mod design;
+pub mod detail;
+pub mod model3d;
+pub mod quantities_struct;
 mod sizing;
 mod svg;
 
@@ -231,6 +235,10 @@ pub struct ReinforcementReport {
     pub footings: Vec<FootingReinforcement>,
     pub schedule: Vec<SteelScheduleRow>,
     pub by_diameter: Vec<SteelDiameterSummary>,
+    pub bars3d: Vec<model3d::RebarBar3D>,
+    pub marks: Vec<cut_plan::RebarMarkEntry>,
+    pub cut_plan: cut_plan::RebarCutPlanReport,
+    pub takeoff: quantities_struct::StructuralTakeoff,
     pub warnings: Vec<String>,
 }
 

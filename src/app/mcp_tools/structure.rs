@@ -1275,8 +1275,108 @@ impl FloorPlanApp {
                 ))
                 .with_structured(data))
             }
+            "armaduras_3d" => {
+                let reinf = self.project.cached_reinforcement_report();
+                let hosts = crate::domain::reinforcement::detail::detailable_hosts(&reinf);
+                let data = json!({
+                    "barras_count": reinf.bars3d.len(),
+                    "posicoes_count": reinf.marks.len(),
+                    "elementos": hosts.iter().map(|(id, l, k)| json!({"id": id, "rotulo": l, "tipo": k})).collect::<Vec<_>>(),
+                    "posicoes": reinf.marks,
+                    "barras": reinf.bars3d,
+                });
+                Ok(ToolOutput::ok(format!(
+                    "Armaduras 3D: {} barra(s) em {} posição(ões) canônica(s) N1..Nn ({} elemento(s)).",
+                    reinf.bars3d.len(),
+                    reinf.marks.len(),
+                    hosts.len()
+                ))
+                .with_structured(data))
+            }
+            "plano_corte_aco" => {
+                let reinf = self.project.cached_reinforcement_report();
+                let data = serde_json::to_value(&reinf.cut_plan)
+                    .map_err(|e| format!("Falha ao serializar plano de corte do aço: {e}"))?;
+                Ok(ToolOutput::ok(format!(
+                    "Plano de corte CA-50/CA-60: {} barra(s) de 12 m · líquido {:.1} kg · comprado {:.1} kg · perda {:.1} kg.",
+                    reinf.cut_plan.total_stock_bars,
+                    reinf.cut_plan.total_net_kg,
+                    reinf.cut_plan.total_bought_kg,
+                    reinf.cut_plan.total_waste_kg,
+                ))
+                .with_structured(data))
+            }
+            "quantitativo_estrutural" => {
+                let reinf = self.project.cached_reinforcement_report();
+                let data = serde_json::to_value(&reinf.takeoff)
+                    .map_err(|e| format!("Falha ao serializar quantitativo estrutural: {e}"))?;
+                Ok(ToolOutput::ok(format!(
+                    "Concreto armado (com descontos): líquido {:.3} m³ (bruto {:.3} m³), fôrma {:.2} m², aço {:.1} kg ({} kg/m³).",
+                    reinf.takeoff.total_net_concrete_m3,
+                    reinf.takeoff.total_gross_concrete_m3,
+                    reinf.takeoff.total_net_formwork_m2,
+                    reinf.takeoff.total_rebar_kg,
+                    reinf.takeoff.steel_ratio_kg_m3.map_or_else(|| "—".to_owned(), |r| format!("{r:.1}")),
+                ))
+                .with_structured(data))
+            }
+            "detalhe_armadura" => {
+                let st = self.project.cached_structure_report();
+                let reinf = self.project.cached_reinforcement_report();
+                let hosts = crate::domain::reinforcement::detail::detailable_hosts(&reinf);
+                let Some(id_val) = args.get("id").and_then(Value::as_u64) else {
+                    let list: Vec<_> = hosts
+                        .iter()
+                        .map(|(id, label, kind)| json!({"id": id, "rotulo": label, "tipo": kind}))
+                        .collect();
+                    return Ok(ToolOutput::ok(format!(
+                        "{} elemento(s) com armadura detalhável; informe 'id' para gerar a prancha A3 individual.",
+                        list.len()
+                    ))
+                    .with_structured(json!({"elementos": list})));
+                };
+                let stations: Vec<f64> = args
+                    .get("estacoes")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_f64)
+                            .take(crate::domain::reinforcement::detail::MAX_DETAIL_STATIONS)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let svg = crate::domain::reinforcement::detail::render_element_detail_svg(
+                    &self.project,
+                    &st,
+                    &reinf,
+                    &reinf.bars3d,
+                    id_val,
+                    &stations,
+                )?;
+                if let Some(raw_path) = text(args, "caminho") {
+                    let path = std::path::PathBuf::from(raw_path);
+                    let pdf = text(args, "formato")
+                        .as_deref()
+                        .is_some_and(|f| f.eq_ignore_ascii_case("pdf"));
+                    if pdf {
+                        crate::domain::views::export_view_pdf(&svg, &path)?;
+                    } else {
+                        crate::domain::views::export_view_svg(&svg, &path)?;
+                    }
+                    return Ok(ToolOutput::ok(format!(
+                        "Prancha A3 do elemento #{id_val} exportada em {}.",
+                        path.display()
+                    ))
+                    .with_structured(json!({"id": id_val, "arquivo": path.display().to_string()})));
+                }
+                Ok(ToolOutput::ok(format!(
+                    "Prancha vetorial A3 do elemento #{id_val} gerada ({} bytes SVG).",
+                    svg.len()
+                ))
+                .with_structured(json!({"id": id_val, "svg": svg})))
+            }
             _ => Err(
-                "Informe 'acao': gerar_estrutura, inserir_pilar, inserir_sapata, inserir_bloco_broca, editar_bloco_broca, inserir_carga, editar_carga, remover_carga, ligar_pilares, apoiar_em_viga, editar_viga, remover_viga, definir_laje, remover_laje, configurar, configurar_sobreposicao, simular_whatif, definir_balanco, remover_balanco, listar_perfis_aco, definir_perfil_aco, definir_framing, plano_corte_framing, ajustar_sapatas, gerar_vigas_alavanca, ligar_viga_alavanca, remover_viga_alavanca, gerar_fundacao_paredes, definir_fundacao_parede, remover_fundacao_paredes, definir_sondagem, remover_sondagem, definir_solo_provavel, remover_solo_provavel, configurar_piscina, simular_fundacoes, definir_telhado, remover_telhado, inserir_mourao, configurar_vento, ajustar_paredes_telhado ou vista.".to_owned(),
+                "Informe 'acao': gerar_estrutura, inserir_pilar, inserir_sapata, inserir_bloco_broca, editar_bloco_broca, inserir_carga, editar_carga, remover_carga, ligar_pilares, apoiar_em_viga, editar_viga, remover_viga, definir_laje, remover_laje, configurar, configurar_sobreposicao, simular_whatif, definir_balanco, remover_balanco, listar_perfis_aco, definir_perfil_aco, definir_framing, plano_corte_framing, armaduras_3d, plano_corte_aco, quantitativo_estrutural, detalhe_armadura, ajustar_sapatas, gerar_vigas_alavanca, ligar_viga_alavanca, remover_viga_alavanca, gerar_fundacao_paredes, definir_fundacao_parede, remover_fundacao_paredes, definir_sondagem, remover_sondagem, definir_solo_provavel, remover_solo_provavel, configurar_piscina, simular_fundacoes, definir_telhado, remover_telhado, inserir_mourao, configurar_vento, ajustar_paredes_telhado ou vista.".to_owned(),
             ),
         }
     }

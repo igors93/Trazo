@@ -72,6 +72,10 @@ pub enum SheetContent {
     PlanView {
         id: u64,
     },
+    /// Individual structural element rebar detail sheet with cut stations (T-38).
+    RebarDetail {
+        host_id: u64,
+    },
 }
 
 impl SheetContent {
@@ -82,6 +86,7 @@ impl SheetContent {
             Self::Elevation { .. } => "Fachada",
             Self::Detail { .. } => "Detalhamento",
             Self::PlanView { .. } => "Vista de planta",
+            Self::RebarDetail { .. } => "Detalhamento de armadura",
         }
     }
 }
@@ -105,6 +110,9 @@ pub struct SheetItem {
     /// The discipline the sheet shows (#96): its layers on paper.
     #[serde(default, skip_serializing_if = "super::discipline::Discipline::is_all")]
     pub discipline: super::discipline::Discipline,
+    /// Optional longitudinal cut stations (metres along host) for [`SheetContent::RebarDetail`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub detail_stations_m: Vec<f64>,
 }
 
 impl SheetItem {
@@ -165,6 +173,7 @@ impl SheetSet {
             }],
             release_review: None,
             discipline: super::discipline::Discipline::All,
+            detail_stations_m: Vec::new(),
         });
         self.active_sheet_id = Some(id);
         self.renumber_sheets();

@@ -783,6 +783,26 @@ pub(super) fn sync_scene(
                 rebuilt += 1;
             }
         }
+        if show_struct {
+            let reinf = project.cached_reinforcement_report();
+            if !reinf.bars3d.is_empty() {
+                let active_elev = project.active_floor().map_or(0.0, |f| f.elevation_m);
+                let rkey = FragmentKey::Rebars;
+                seen_keys.insert(rkey);
+                let r_fp = hash_rebars(&reinf.bars3d, active_elev);
+                if scene
+                    .fragments
+                    .get(&rkey)
+                    .is_some_and(|f| f.fingerprint == r_fp)
+                {
+                    reused += 1;
+                } else {
+                    let frag = build_rebars_fragment(rkey, r_fp, &reinf.bars3d, active_elev);
+                    scene.fragments.insert(rkey, frag);
+                    rebuilt += 1;
+                }
+            }
+        }
         for sroof in &project.skeleton_roofs {
             let key = FragmentKey::SkeletonRoof(sroof.id);
             seen_keys.insert(key);
@@ -1626,6 +1646,80 @@ fn build_framing_fragment(
         mb.quad(p[3], p[0], pt[0], pt[3], color, 0, false);
     }
     mb.finish(key, fingerprint, None, DisciplineFilter3D::Structure)
+}
+
+fn hash_rebars(bars: &[crate::domain::reinforcement::model3d::RebarBar3D], base_z: f64) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    base_z.to_bits().hash(&mut h);
+    bars.len().hash(&mut h);
+    for b in bars {
+        b.id.hash(&mut h);
+        b.diameter_mm.to_bits().hash(&mut h);
+        b.path.len().hash(&mut h);
+        for p in &b.path {
+            for c in p {
+                c.to_bits().hash(&mut h);
+            }
+        }
+    }
+    h.finish()
+}
+
+fn build_rebars_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    bars: &[crate::domain::reinforcement::model3d::RebarBar3D],
+    base_z: f64,
+) -> SceneFragment {
+    let mut mb = MeshBuilder::new(500_000);
+    for bar in bars {
+        let color = bar.role.color_rgba();
+        let radius = (bar.diameter_mm * 0.00055).max(0.004) as f32;
+        for w in bar.path.windows(2) {
+            let a = Vec3::from_plan(Point::new(w[0][0], w[0][1]), base_z + w[0][2]);
+            let b = Vec3::from_plan(Point::new(w[1][0], w[1][1]), base_z + w[1][2]);
+            push_hex_rebar_segment(&mut mb, a, b, radius, color);
+        }
+    }
+    mb.finish(key, fingerprint, None, DisciplineFilter3D::Structure)
+}
+
+fn push_hex_rebar_segment(mb: &mut MeshBuilder, a: Vec3, b: Vec3, radius: f32, color: [f32; 4]) {
+    let diff = b.sub(a);
+    let len = diff.length();
+    if len < 1e-4 {
+        return;
+    }
+    let dir = Vec3::new(diff.x / len, diff.y / len, diff.z / len);
+    let up = if dir.z.abs() < 0.9 {
+        Vec3::new(0.0, 0.0, 1.0)
+    } else {
+        Vec3::new(1.0, 0.0, 0.0)
+    };
+    let u = up.cross(dir).normalized();
+    let v = dir.cross(u).normalized();
+    const SIDES: usize = 6;
+    for i in 0..SIDES {
+        let t0 = (i as f32) * std::f32::consts::TAU / (SIDES as f32);
+        let t1 = ((i + 1) as f32) * std::f32::consts::TAU / (SIDES as f32);
+        let (s0, c0) = t0.sin_cos();
+        let (s1, c1) = t1.sin_cos();
+        let r0 = Vec3::new(
+            (u.x * c0 + v.x * s0) * radius,
+            (u.y * c0 + v.y * s0) * radius,
+            (u.z * c0 + v.z * s0) * radius,
+        );
+        let r1 = Vec3::new(
+            (u.x * c1 + v.x * s1) * radius,
+            (u.y * c1 + v.y * s1) * radius,
+            (u.z * c1 + v.z * s1) * radius,
+        );
+        let p0 = Vec3::new(a.x + r0.x, a.y + r0.y, a.z + r0.z);
+        let p1 = Vec3::new(a.x + r1.x, a.y + r1.y, a.z + r1.z);
+        let q1 = Vec3::new(b.x + r1.x, b.y + r1.y, b.z + r1.z);
+        let q0 = Vec3::new(b.x + r0.x, b.y + r0.y, b.z + r0.z);
+        mb.quad(p0, p1, q1, q0, color, 6, false);
+    }
 }
 
 fn build_circulation_fragment(

@@ -1718,6 +1718,101 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
                 pages.paragraph(&format!("• {warning}"), 2.7, "#8a5a00");
             }
         }
+        if !reinforcement.takeoff.elements.is_empty() {
+            let st_to = &reinforcement.takeoff;
+            pages.subheading("Concreto, fôrmas e taxa de aço (com descontos de interseções)");
+            let to_rows: Vec<_> = st_to
+                .elements
+                .iter()
+                .map(|e| {
+                    (
+                        None,
+                        vec![
+                            e.label.clone(),
+                            e.category.clone(),
+                            decimal(e.gross_concrete_m3, 3),
+                            decimal(e.deduction_m3, 3),
+                            decimal(e.net_concrete_m3, 3),
+                            decimal(e.net_formwork_m2, 2),
+                            decimal(e.rebar_kg, 1),
+                            e.steel_ratio_kg_m3
+                                .map_or_else(|| "—".to_owned(), |r| decimal(r, 1)),
+                        ],
+                    )
+                })
+                .collect();
+            pages.table(
+                &[
+                    "Elemento",
+                    "Tipo",
+                    "Bruto (m³)",
+                    "Desc. (m³)",
+                    "Líquido (m³)",
+                    "Fôrma (m²)",
+                    "Aço (kg)",
+                    "kg/m³",
+                ],
+                &[1.4, 1.1, 1.1, 1.1, 1.2, 1.1, 1.0, 1.0],
+                &to_rows,
+            );
+            pages.paragraph(
+                &format!(
+                    "Totais estruturais: concreto líquido {} m³ (bruto {} m³), fôrma líquida {} m², aço {} kg ({} kg/m³).",
+                    decimal(st_to.total_net_concrete_m3, 3),
+                    decimal(st_to.total_gross_concrete_m3, 3),
+                    decimal(st_to.total_net_formwork_m2, 2),
+                    decimal(st_to.total_rebar_kg, 1),
+                    st_to
+                        .steel_ratio_kg_m3
+                        .map_or_else(|| "—".to_owned(), |r| decimal(r, 1)),
+                ),
+                3.0,
+                INK,
+            );
+        }
+        if !reinforcement.cut_plan.groups.is_empty() {
+            let cp = &reinforcement.cut_plan;
+            pages.subheading("Plano de corte de armaduras (barras de 12 m e rolos)");
+            let cp_rows: Vec<_> = cp
+                .groups
+                .iter()
+                .map(|g| {
+                    let supply = if g.supplied_as_coil {
+                        "Rolo".to_owned()
+                    } else {
+                        format!("{} barra(s) 12 m", g.stock_bars_needed)
+                    };
+                    (
+                        None,
+                        vec![
+                            format!("{} Ø{} mm", g.grade, decimal(g.diameter_mm, 1)),
+                            supply,
+                            g.piece_count.to_string(),
+                            decimal(g.net_length_m, 2),
+                            decimal(g.bought_length_m, 2),
+                            decimal(g.reusable_offcut_m, 2),
+                            format!("{}%", decimal(g.waste_percent, 1)),
+                        ],
+                    )
+                })
+                .collect();
+            pages.table(
+                &[
+                    "Aço / Ø",
+                    "Fornecimento",
+                    "Peças",
+                    "Líq. (m)",
+                    "Bruto (m)",
+                    "Sobra útil (m)",
+                    "Perda",
+                ],
+                &[1.6, 1.6, 0.8, 1.2, 1.2, 1.4, 1.0],
+                &cp_rows,
+            );
+            for w in &cp.warnings {
+                pages.paragraph(&format!("• {w}"), 2.7, "#8a5a00");
+            }
+        }
         if !report.steel_beams.is_empty() || !report.steel_columns.is_empty() {
             pages.subheading("Perfis metálicos estruturais (ABNT NBR 8800)");
             let mut rows = Vec::new();

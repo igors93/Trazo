@@ -2603,6 +2603,19 @@ fn render_sheet_item(project: &Project, item: &SheetItem) -> RenderedSheet {
                 .ok_or_else(|| format!("Detalhe #{id} não encontrado no projeto."));
             render_embedded_view_sheet(&themed, item, "detalhe", embedded)
         }
+        SheetContent::RebarDetail { host_id } => {
+            let st = project.cached_structure_report();
+            let reinf = project.cached_reinforcement_report();
+            let embedded = crate::domain::reinforcement::detail::render_element_detail_svg(
+                project,
+                &st,
+                &reinf,
+                &reinf.bars3d,
+                host_id,
+                &item.detail_stations_m,
+            );
+            render_embedded_view_sheet(&themed, item, "armadura", embedded)
+        }
         SheetContent::FloorPlan | SheetContent::PlanView { .. } => {
             if item.discipline.focus().is_some() {
                 let underlay = themed.for_underlay(item.discipline, &[]);

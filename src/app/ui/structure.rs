@@ -241,6 +241,103 @@ fn reinforcement_tab(ui: &mut Ui, report: &ReinforcementReport) {
                     ui.end_row();
                 }
             });
+        if !report.takeoff.elements.is_empty() {
+            let st_to = &report.takeoff;
+            heading(
+                ui,
+                "Quantitativo estrutural (concreto líquido, fôrmas e taxa de aço)",
+            );
+            egui::Grid::new("structural_takeoff_grid")
+                .striped(true)
+                .spacing([12.0, 5.0])
+                .show(ui, |ui| {
+                    titles(
+                        ui,
+                        &[
+                            "Elemento",
+                            "Tipo",
+                            "Bruto (m³)",
+                            "Desc. (m³)",
+                            "Líquido (m³)",
+                            "Fôrma (m²)",
+                            "Aço (kg)",
+                            "kg/m³",
+                        ],
+                    );
+                    for e in &st_to.elements {
+                        ui.label(RichText::new(&e.label).font(strong(12.0)));
+                        ui.label(&e.category);
+                        ui.label(decimal(e.gross_concrete_m3, 3));
+                        ui.label(decimal(e.deduction_m3, 3));
+                        ui.label(decimal(e.net_concrete_m3, 3));
+                        ui.label(decimal(e.net_formwork_m2, 2));
+                        ui.label(decimal(e.rebar_kg, 1));
+                        ui.label(
+                            e.steel_ratio_kg_m3
+                                .map_or_else(|| "—".to_owned(), |r| decimal(r, 1)),
+                        );
+                        ui.end_row();
+                    }
+                });
+            ui.label(
+                RichText::new(format!(
+                    "Total líquido: {} m³ concreto · {} m² fôrmas · {} kg aço ({} kg/m³)",
+                    decimal(st_to.total_net_concrete_m3, 3),
+                    decimal(st_to.total_net_formwork_m2, 2),
+                    decimal(st_to.total_rebar_kg, 1),
+                    st_to
+                        .steel_ratio_kg_m3
+                        .map_or_else(|| "—".to_owned(), |r| decimal(r, 1)),
+                ))
+                .size(11.5)
+                .color(MUTED),
+            );
+        }
+        if !report.cut_plan.groups.is_empty() {
+            let cp = &report.cut_plan;
+            heading(
+                ui,
+                "Plano de corte otimizado (barras 12 m e rolos <= 6,3 mm)",
+            );
+            egui::Grid::new("rebar_cut_plan_grid")
+                .striped(true)
+                .spacing([12.0, 5.0])
+                .show(ui, |ui| {
+                    titles(
+                        ui,
+                        &[
+                            "Aço / Bitola",
+                            "Fornecimento",
+                            "Peças",
+                            "Líquido (m)",
+                            "Bruto (m)",
+                            "Sobra útil (m)",
+                            "Perda",
+                        ],
+                    );
+                    for g in &cp.groups {
+                        ui.label(
+                            RichText::new(format!("{} Ø{} mm", g.grade, decimal(g.diameter_mm, 1)))
+                                .font(strong(12.0)),
+                        );
+                        let supply = if g.supplied_as_coil {
+                            "Rolo contínuo".to_owned()
+                        } else {
+                            format!("{} barra(s) 12 m", g.stock_bars_needed)
+                        };
+                        ui.label(supply);
+                        ui.label(g.piece_count.to_string());
+                        ui.label(decimal(g.net_length_m, 2));
+                        ui.label(decimal(g.bought_length_m, 2));
+                        ui.label(decimal(g.reusable_offcut_m, 2));
+                        ui.label(format!("{}%", decimal(g.waste_percent, 1)));
+                        ui.end_row();
+                    }
+                });
+            for w in &cp.warnings {
+                ui.label(RichText::new(format!("• {w}")).size(11.0).color(WARNING));
+            }
+        }
         if !report.by_diameter.is_empty() {
             heading(ui, "Resumo por bitola (CA-50 · barras comerciais de 12 m)");
             egui::Grid::new("steel_diameter_summary")
@@ -592,6 +689,46 @@ impl FloorPlanApp {
         };
     }
 
+    fn export_element_rebar_detail(&mut self, host_id: u64, pdf: bool) {
+        let structure = self.project.cached_structure_report();
+        let report = self.project.cached_reinforcement_report();
+        let markup = match crate::domain::reinforcement::detail::render_element_detail_svg(
+            &self.project,
+            &structure,
+            &report,
+            &report.bars3d,
+            host_id,
+            &[],
+        ) {
+            Ok(svg) => svg,
+            Err(error) => {
+                self.message = format!("Erro ao detalhar elemento: {error}");
+                return;
+            }
+        };
+        let (label, ext) = if pdf {
+            ("Documento PDF", "pdf")
+        } else {
+            ("Desenho SVG", "svg")
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(label, &[ext])
+            .set_file_name(format!("armadura-{host_id}.{ext}"))
+            .save_file()
+        else {
+            return;
+        };
+        let result = if pdf {
+            crate::domain::views::export_view_pdf(&markup, &path)
+        } else {
+            crate::domain::views::export_view_svg(&markup, &path)
+        };
+        self.message = match result {
+            Ok(()) => format!("Detalhamento individual exportado em {}", path.display()),
+            Err(error) => format!("Erro ao exportar o detalhamento: {error}"),
+        };
+    }
+
     fn export_reinforcement_detail(&mut self, pdf: bool) {
         let structure = self.project.cached_structure_report();
         let report = self.project.cached_reinforcement_report();
@@ -632,6 +769,7 @@ impl FloorPlanApp {
         let mut export_grid = None;
         let mut export_steel = false;
         let mut export_detail = None;
+        let mut export_host_detail: Option<(u64, bool)> = None;
         let mut export_memorial = false;
         let mut edits: Vec<StructureEdit> = Vec::new();
         let tab_id = egui::Id::unique("trazo_structure_tab");
@@ -842,6 +980,29 @@ impl FloorPlanApp {
                         }
                         if secondary_button(ui, "Exportar memorial PDF").clicked() {
                             export_memorial = true;
+                        }
+                        let detail_hosts =
+                            crate::domain::reinforcement::detail::detailable_hosts(&reinforcement);
+                        if !detail_hosts.is_empty() {
+                            egui::ComboBox::from_id_salt("structure_rebar_host_export")
+                                .selected_text("Prancha elemento (PDF)...")
+                                .width(155.0)
+                                .show_ui(ui, |ui| {
+                                    for (host_id, label, kind) in detail_hosts {
+                                        if ui
+                                            .selectable_label(false, format!("{label} ({kind}) · PDF"))
+                                            .clicked()
+                                        {
+                                            export_host_detail = Some((host_id, true));
+                                        }
+                                        if ui
+                                            .selectable_label(false, format!("{label} ({kind}) · SVG"))
+                                            .clicked()
+                                        {
+                                            export_host_detail = Some((host_id, false));
+                                        }
+                                    }
+                                });
                         }
                     }
                 });
@@ -1643,6 +1804,9 @@ impl FloorPlanApp {
         }
         if let Some(pdf) = export_detail {
             self.export_reinforcement_detail(pdf);
+        }
+        if let Some((host_id, pdf)) = export_host_detail {
+            self.export_element_rebar_detail(host_id, pdf);
         }
         if export_memorial {
             self.export_presizing_report();

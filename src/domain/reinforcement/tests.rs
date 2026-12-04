@@ -491,3 +491,107 @@ fn nbr_6118_hook_cover_stirrup_overflow_and_slab_spacing_rules_hold() {
     let mesh = choose_mesh(1.5, 4.0, 4.0, 16.0);
     assert!(mesh.spacing_cm <= 16.0);
 }
+
+#[test]
+fn t38_3d_rebars_canonical_marks_cut_plan_takeoff_and_detail_sheet_integrate() {
+    use super::cut_plan::{RebarShape, pack_rebar_cut_plan};
+    use super::detail::{detailable_hosts, render_element_detail_svg};
+    use super::model3d::{RebarBar3D, RebarRole};
+    use crate::domain::sheet_set::SheetContent;
+    use crate::domain::view3d::{DisciplineFilter3D, FragmentKey, Scene3D};
+
+    // 1. Canonical RebarShape::key() invariance under reversal / translation.
+    let s1 = RebarShape::from_path_m(&[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 0.25]]);
+    let s2 = RebarShape::from_path_m(&[[5.0, 2.0, 1.25], [5.0, 2.0, 1.0], [4.0, 2.0, 1.0]]);
+    assert_eq!(s1.key(), s2.key());
+
+    // 2. Full project build: bars3d, marks (N1..Nn), 12m/coil cut plan, net structural takeoff.
+    let mut project = Project::default();
+    project.name = "Projeto T-38".to_owned();
+    project.set_terrain(Point::new(-2.0, -2.0), Point::new(12.0, 12.0));
+    project
+        .add_room(Point::new(0.0, 0.0), Point::new(4.5, 3.8), "Sala")
+        .unwrap();
+    project.generate_structure();
+
+    let structure = project.cached_structure_report();
+    let reinf = project.cached_reinforcement_report();
+    assert!(
+        !reinf.bars3d.is_empty(),
+        "3D rebar geometry must be generated"
+    );
+    assert!(
+        !reinf.marks.is_empty(),
+        "canonical N1..Nn marks must be assigned"
+    );
+    assert!(reinf.marks.iter().any(|m| m.mark == "N1"));
+    assert!(!reinf.cut_plan.groups.is_empty());
+    assert!(reinf.cut_plan.groups.iter().any(|g| g.supplied_as_coil));
+    assert!(reinf.cut_plan.groups.iter().any(|g| !g.supplied_as_coil));
+    assert!(reinf.takeoff.total_net_concrete_m3 > 0.0);
+    assert!(
+        reinf.takeoff.total_net_concrete_m3 <= reinf.takeoff.total_gross_concrete_m3,
+        "net concrete after deductions cannot exceed gross volume"
+    );
+    assert!(reinf.takeoff.steel_ratio_kg_m3.is_some());
+
+    // 3. Individual element detail SVG with cut stations & SheetContent::RebarDetail rendering.
+    let hosts = detailable_hosts(&reinf);
+    assert!(!hosts.is_empty());
+    let (host_id, host_label, _) = &hosts[0];
+    let svg = render_element_detail_svg(
+        &project,
+        &structure,
+        &reinf,
+        &reinf.bars3d,
+        *host_id,
+        &[0.5, 2.0],
+    )
+    .unwrap();
+    assert!(svg.contains(host_label));
+    assert!(svg2pdf::usvg::Tree::from_str(&svg, &svg2pdf::usvg::Options::default()).is_ok());
+
+    let mut set_project = project.clone();
+    let base = set_project.sheet.clone();
+    let sid = set_project.sheet_set.add_sheet(
+        &format!("Armadura {host_label}"),
+        SheetContent::RebarDetail { host_id: *host_id },
+        &base,
+    );
+    set_project
+        .sheet_set
+        .sheets
+        .last_mut()
+        .unwrap()
+        .detail_stations_m = vec![0.5, 2.0];
+    let item = set_project
+        .sheet_set
+        .sheets
+        .iter()
+        .find(|s| s.id == sid)
+        .unwrap()
+        .clone();
+    let rendered = crate::io::export::sheet::scaled_sheet_item_svg(&set_project, &item);
+    assert!(rendered.contains(host_label));
+
+    // 4. Construction takeoff & 3D scene inclusion.
+    let takeoff = project.construction_takeoff();
+    assert!(!takeoff.structural.elements.is_empty());
+    assert!(!takeoff.rebar_cut_plan.groups.is_empty());
+    let scene = Scene3D::build(&project, DisciplineFilter3D::Structure);
+    assert!(scene.fragments.contains_key(&FragmentKey::Rebars));
+
+    // 5. Cut-plan oversized warning > 12 m commercial bar.
+    let oversized = [RebarBar3D {
+        id: 1,
+        host_id: 99,
+        host_label: "V99".to_owned(),
+        role: RebarRole::Bottom,
+        grade: "CA-50".to_owned(),
+        diameter_mm: 12.5,
+        spacing_m: None,
+        path: vec![[0.0, 0.0, 0.0], [13.5, 0.0, 0.0]],
+    }];
+    let over_cp = pack_rebar_cut_plan(&oversized, 12.0, 6.3, 3.0, 0.30);
+    assert!(!over_cp.warnings.is_empty());
+}

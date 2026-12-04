@@ -80,7 +80,7 @@ Rendering is a view of the project model. It must not become an independent stor
 | --- | --- | --- |
 | T-36 | Complete | Shared run geometry for conduits, pipes, sloping beams, cable trays, and family connectors. |
 | T-37 | Complete | Steel profiles, timber and light-gauge framing, and cut lists. |
-| T-38 | Planned | 3D reinforcement, steel cutting, accurate concrete/formwork deductions, and detailing sheets. |
+| T-38 | Complete | 3D reinforcement, steel cutting, accurate concrete/formwork deductions, and detailing sheets. |
 | T-39 | Planned | Connected 3D plumbing and fire systems with hydraulic and drainage calculations. |
 | T-40 | Planned | Deeper NBR 5410 workflows, 3D cable trays, and editable distribution boards. |
 | T-41 | Planned | Lightning-protection discipline under NBR 5419. |

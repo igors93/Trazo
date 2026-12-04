@@ -694,6 +694,7 @@ pub enum FragmentKey {
     SkeletonRoof(u64),
     Beam(usize, u64),
     Framing,
+    Rebars,
     Stair(usize, u64),
     CurtainGlass(usize, u64),
     Run(usize, u64),

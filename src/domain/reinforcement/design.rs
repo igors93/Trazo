@@ -672,5 +672,12 @@ pub fn build_reinforcement_report(
     }
 
     out.by_diameter = summarize_by_diameter(&out.schedule);
+    out.bars3d = super::model3d::build_rebar_3d(project, structure, &out);
+    let (_mark_map, marks) = super::cut_plan::assign_marks(&out.bars3d);
+    out.marks = marks;
+    out.cut_plan =
+        super::cut_plan::pack_rebar_cut_plan(&out.bars3d, COMMERCIAL_BAR_LENGTH_M, 6.3, 3.0, 0.30);
+    out.takeoff =
+        super::quantities_struct::compute_structural_takeoff(project, structure, &out, &out.bars3d);
     out
 }
