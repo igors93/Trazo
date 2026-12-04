@@ -29,7 +29,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 skrifa = { version = "0.44", default-features = false, features = ["std"] }
 svg2pdf = "0.13"
 # Several SVG pages in one PDF (the pre-sizing report); the version svg2pdf uses.
-pdf-writer = "0.12"
+pdf-writer = "0.15"
 
 # Optional 3Dconnexion SpaceMouse 6-DOF HID input on Windows (pure Rust, MIT, zero unsafe).
 [target.'cfg(windows)'.dependencies]
