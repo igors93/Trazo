@@ -422,6 +422,7 @@ pub struct FramingMember {
 }
 
 impl FramingMember {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         host: impl Into<String>,
         spec: &FramingSpec,
@@ -580,10 +581,7 @@ pub(crate) fn grid_stations(start: f64, end: f64, spacing: f64, layout: FramingL
     stations
 }
 
-pub(crate) fn select_header<'a>(
-    spec: &'a FramingSpec,
-    clear_width_m: f64,
-) -> Option<&'a HeaderSpec> {
+pub(crate) fn select_header(spec: &FramingSpec, clear_width_m: f64) -> Option<&HeaderSpec> {
     spec.headers
         .iter()
         .find(|h| h.up_to_m.is_none_or(|limit| clear_width_m <= limit + EPS))

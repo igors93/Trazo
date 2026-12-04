@@ -1140,7 +1140,7 @@ impl Family {
                 out.symbol.push(([pa[0], pa[1]], [pb[0], pb[1]]));
             }
             for mut c in nested.connectors {
-                c.at_mm = c.at_mm.map(&place);
+                c.at_mm = c.at_mm.map(place);
                 c.direction = c.direction.map(|d| rotate_z(d, rot));
                 out.connectors.push(c);
             }

@@ -203,10 +203,7 @@ pub fn compute_structural_takeoff(
         let held: f64 = rc_slabs
             .iter()
             .filter(|s| point_in_poly(col.center, &s.poly))
-            .map(|s| {
-                let overlap = (top_z.min(s.top_z) - 0.0_f64.max(s.bot_z)).max(0.0);
-                overlap
-            })
+            .map(|s| (top_z.min(s.top_z) - 0.0_f64.max(s.bot_z)).max(0.0))
             .fold(0.0, f64::max)
             .min(h_gross);
         let h_net = (h_gross - held).max(0.0);

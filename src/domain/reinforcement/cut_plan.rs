@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 use super::bar_mass_kg_m;
 use super::model3d::RebarBar3D;
 
+/// A bar to cut: the bar, its length in metres and its mark.
+type SizedBar<'a> = (&'a RebarBar3D, f64, String);
+
 /// Minimum point distance threshold (m) when cleaning vertices of a bent bar path.
 const VERTEX_EPS_M: f64 = 1e-4;
 /// Maximum corners checked for cyclic symmetry on closed hoops.
@@ -367,7 +370,7 @@ pub fn pack_rebar_cut_plan(
     let min_keep_m = min_offcut_m.clamp(0.0, stock_m);
     let (bar_to_mark, _) = assign_marks(bars);
 
-    let mut by_size: BTreeMap<(String, i64), Vec<(&RebarBar3D, f64, String)>> = BTreeMap::new();
+    let mut by_size: BTreeMap<(String, i64), Vec<SizedBar<'_>>> = BTreeMap::new();
     for bar in bars {
         let len_m = bar.total_length_m();
         if !len_m.is_finite() || len_m <= 1e-4 {

@@ -27,15 +27,14 @@ struct WallJoinCaps {
 }
 
 fn wall_structure_band(wall: &Wall, spec: &FramingSpec) -> [f64; 2] {
-    if let Some(assembly) = &wall.assembly {
-        if let Some((a, b, _layer)) = assembly
+    if let Some(assembly) = &wall.assembly
+        && let Some((a, b, _layer)) = assembly
             .layer_offsets()
             .into_iter()
             .filter(|(_, _, l)| l.role == WallLayerRole::Structure)
             .max_by(|x, y| x.2.thickness_m.total_cmp(&y.2.thickness_m))
-        {
-            return [a, b];
-        }
+    {
+        return [a, b];
     }
     let half = wall.thickness().max(spec.member_depth_m) * 0.5;
     [-half, half]
@@ -133,15 +132,16 @@ fn square_caps_and_tees(
             let rel = o_pt.minus(wall.start);
             let s_here = rel.dot(u);
             let d_here = rel.dot(n).abs();
-            if s_here > 0.08 && s_here < len - 0.08 && d_here <= my_depth * 0.5 + 0.06 {
-                if caps.tee_count < caps.tee_joins.len()
-                    && !caps.tee_joins[..caps.tee_count]
-                        .iter()
-                        .any(|&x| (x - s_here).abs() < 0.02)
-                {
-                    caps.tee_joins[caps.tee_count] = s_here;
-                    caps.tee_count += 1;
-                }
+            if s_here > 0.08
+                && s_here < len - 0.08
+                && d_here <= my_depth * 0.5 + 0.06
+                && caps.tee_count < caps.tee_joins.len()
+                && !caps.tee_joins[..caps.tee_count]
+                    .iter()
+                    .any(|&x| (x - s_here).abs() < 0.02)
+            {
+                caps.tee_joins[caps.tee_count] = s_here;
+                caps.tee_count += 1;
             }
         }
     }

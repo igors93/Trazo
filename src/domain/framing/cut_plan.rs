@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{EPS, FramingMember, FramingSystem, Role};
 
+/// A stock bar being packed: its length, the length still free, the cuts
+/// placed on it and the length lost to saw kerf, metres.
+type PackedBar = (f64, f64, Vec<f64>, f64);
+
 /// Minimum remnant length considered reusable instead of scrap, metres.
 pub const REUSABLE_OFFCUT_M: f64 = 0.30;
 
@@ -248,7 +252,7 @@ pub fn pack_cut_plan(
         cuts.sort_by(|a, b| b.total_cmp(a));
         // Evaluate multi-stock BFD opening at each commercial bar length, shrinking partially filled
         // bars afterwards to the shortest fitting stock, and keep the lowest total stock length.
-        let mut best_bars: Option<Vec<(f64, f64, Vec<f64>, f64)>> = None;
+        let mut best_bars: Option<Vec<PackedBar>> = None;
         let mut best_total_stock = f64::INFINITY;
         let mut group_warnings = Vec::new();
         let mut recorded_warnings = false;

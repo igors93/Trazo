@@ -72,22 +72,24 @@ impl FloorPlanApp {
                 .runs
                 .iter()
                 .find(|r| r.id == id)
-                .is_some_and(|r| match (self.discipline, r.kind.style_category()) {
-                    (crate::domain::discipline::Discipline::All, _) => true,
-                    (
-                        crate::domain::discipline::Discipline::Structure
-                        | crate::domain::discipline::Discipline::Foundations,
-                        crate::domain::graphics::StyleCategory::Structure,
+                .is_some_and(|r| {
+                    matches!(
+                        (self.discipline, r.kind.style_category()),
+                        (crate::domain::discipline::Discipline::All, _)
+                            | (
+                                crate::domain::discipline::Discipline::Structure
+                                    | crate::domain::discipline::Discipline::Foundations,
+                                crate::domain::graphics::StyleCategory::Structure,
+                            )
+                            | (
+                                crate::domain::discipline::Discipline::Plumbing,
+                                crate::domain::graphics::StyleCategory::Plumbing,
+                            )
+                            | (
+                                crate::domain::discipline::Discipline::Electrical,
+                                crate::domain::graphics::StyleCategory::Electrical,
+                            )
                     )
-                    | (
-                        crate::domain::discipline::Discipline::Plumbing,
-                        crate::domain::graphics::StyleCategory::Plumbing,
-                    )
-                    | (
-                        crate::domain::discipline::Discipline::Electrical,
-                        crate::domain::graphics::StyleCategory::Electrical,
-                    ) => true,
-                    _ => false,
                 }),
         }
     }
