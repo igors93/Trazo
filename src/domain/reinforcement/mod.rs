@@ -19,7 +19,7 @@ use crate::domain::{frame2d::builder::FrameBeamEnvelope, structure::SlabKind};
 
 pub use bond::{BondZone, bar_area_cm2, bar_mass_kg_m, lap_splice_m};
 pub use csv::steel_schedule_csv;
-pub use design::build_reinforcement_report;
+pub use design::{build_reinforcement_report, design_reinforcement};
 pub use svg::reinforcement_detail_svg;
 
 pub const STEEL_DENSITY_KG_M3: f64 = 7_850.0;

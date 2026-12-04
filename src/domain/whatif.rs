@@ -12,7 +12,7 @@ use super::{
     geometry::Point,
     limits,
     model::Project,
-    reinforcement::build_reinforcement_report,
+    reinforcement::design_reinforcement,
     structure::{OccupancyClass, StructureReport},
     verdict::{Light, structure_verdicts},
 };
@@ -360,7 +360,8 @@ fn estimate_concrete_m3(project: &Project, report: &StructureReport) -> f64 {
 fn snapshot_project(project: &Project, report: &StructureReport) -> WhatIfSnapshot {
     let refused_reason = limits::structural_refusal(project);
     let verdicts = structure_verdicts(project, report);
-    let reinf = build_reinforcement_report(project, report);
+    // Only the steel mass is read: the design is enough, no 3D detailing.
+    let reinf = design_reinforcement(project, report);
 
     let mut overall = Light::Green;
     let mut max_util = 0.0_f64;

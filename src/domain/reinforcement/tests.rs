@@ -595,3 +595,18 @@ fn t38_3d_rebars_canonical_marks_cut_plan_takeoff_and_detail_sheet_integrate() {
     let over_cp = pack_rebar_cut_plan(&oversized, 12.0, 6.3, 3.0, 0.30);
     assert!(!over_cp.warnings.is_empty());
 }
+
+#[test]
+fn the_design_alone_matches_the_full_report_without_the_detailing() {
+    let project = frame_project();
+    let structure = project.structure_report();
+    let full = build_reinforcement_report(&project, &structure);
+    let design = design_reinforcement(&project, &structure);
+    assert!(full.total_mass_kg() > 0.0);
+    assert_eq!(design.schedule, full.schedule);
+    assert_eq!(design.by_diameter, full.by_diameter);
+    assert!((design.total_mass_kg() - full.total_mass_kg()).abs() < 1e-9);
+    // The costly detailing stays in the full report only.
+    assert!(!full.bars3d.is_empty());
+    assert!(design.bars3d.is_empty() && design.marks.is_empty());
+}

@@ -127,15 +127,50 @@ fn footing_column_dimensions(project: &Project, footing: &FootingResult) -> Opti
     }
 }
 
-/// Builds the reinforcement proposal from the structural analysis results.
+/// Builds the reinforcement proposal from the structural analysis results:
+/// the design of every element and its steel schedule, then the detailing
+/// (3D bars, bar marks, cut plan and structural takeoff).
 pub fn build_reinforcement_report(
     project: &Project,
     structure: &StructureReport,
 ) -> ReinforcementReport {
+    let (mut out, designed) = design_elements(project, structure);
+    if designed {
+        out.bars3d = super::model3d::build_rebar_3d(project, structure, &out);
+        let (_mark_map, marks) = super::cut_plan::assign_marks(&out.bars3d);
+        out.marks = marks;
+        out.cut_plan = super::cut_plan::pack_rebar_cut_plan(
+            &out.bars3d,
+            COMMERCIAL_BAR_LENGTH_M,
+            6.3,
+            3.0,
+            0.30,
+        );
+        out.takeoff = super::quantities_struct::compute_structural_takeoff(
+            project,
+            structure,
+            &out,
+            &out.bars3d,
+        );
+    }
+    out
+}
+
+/// The design of every element and the steel schedule, without the
+/// detailing: what the safety checks and the what-if simulator read. It
+/// skips the 3D bars and the cut-plan packing, the costly part of
+/// [`build_reinforcement_report`], so a slider move stays interactive.
+pub fn design_reinforcement(project: &Project, structure: &StructureReport) -> ReinforcementReport {
+    design_elements(project, structure).0
+}
+
+/// The element design; `false` when the structure was refused or a frame
+/// analysis failed, so there is nothing to detail.
+fn design_elements(project: &Project, structure: &StructureReport) -> (ReinforcementReport, bool) {
     let mut out = ReinforcementReport::default();
     if let Some(refusal) = limits::structural_refusal(project) {
         out.warnings.push(refusal);
-        return out;
+        return (out, false);
     }
     if !structure.frame_failures.is_empty() {
         for failure in &structure.frame_failures {
@@ -144,7 +179,7 @@ pub fn build_reinforcement_report(
                 failure.label, failure.reason
             ));
         }
-        return out;
+        return (out, false);
     }
     let fck = project.structure.settings.fck_mpa;
     let frame_beams: HashMap<_, _> = structure
@@ -672,12 +707,5 @@ pub fn build_reinforcement_report(
     }
 
     out.by_diameter = summarize_by_diameter(&out.schedule);
-    out.bars3d = super::model3d::build_rebar_3d(project, structure, &out);
-    let (_mark_map, marks) = super::cut_plan::assign_marks(&out.bars3d);
-    out.marks = marks;
-    out.cut_plan =
-        super::cut_plan::pack_rebar_cut_plan(&out.bars3d, COMMERCIAL_BAR_LENGTH_M, 6.3, 3.0, 0.30);
-    out.takeoff =
-        super::quantities_struct::compute_structural_takeoff(project, structure, &out, &out.bars3d);
-    out
+    (out, true)
 }

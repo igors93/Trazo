@@ -88,7 +88,8 @@ fn limited_structure_verdicts(project: &Project, report: &StructureReport) -> Ve
         }];
     }
     let elements = crate::domain::limits::element_violations(report);
-    let reinforcement = crate::domain::reinforcement::build_reinforcement_report(project, report);
+    // The checks read the element design, not the 3D detailing.
+    let reinforcement = crate::domain::reinforcement::design_reinforcement(project, report);
     let mut verdicts = sized_structure_verdicts(
         project,
         report,
