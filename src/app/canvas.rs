@@ -475,6 +475,7 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
         labels::paint_electrical_tags(painter, view, project);
     }
     plumbing::paint_plumbing(painter, view, project);
+    paint_runs(painter, view, project, marks);
     drawings::paint_drawings(painter, view, project, marks);
     // Arc walls (T-22) as bands with their door and window gaps, and the
     // top of slanted walls dashed.
@@ -930,6 +931,7 @@ pub fn paint_dynamic_overlays(
         labels::paint_electrical_tags(painter, view, project);
     }
     plumbing::paint_plumbing(painter, view, project);
+    paint_runs(painter, view, project, marks);
     drawings::paint_drawings(painter, view, project, marks);
 
     // Room separators, roofs, falls, shafts, site marks, parametric families, repeating details & markups.
@@ -1078,6 +1080,74 @@ pub fn paint_dynamic_overlays(
     }
     if let Some(ghost) = &options.ghost {
         paint_fixture(painter, view, ghost, FixtureTone::Ghost);
+    }
+}
+
+fn paint_runs(painter: &Painter, view: ViewTransform, project: &Project, marks: Marks<'_>) {
+    if project.runs.is_empty() {
+        return;
+    }
+    let base_z = project.active_floor_z_m();
+    for run in &project.runs {
+        if !project.element_visible(Selection::Run(run.id)) {
+            continue;
+        }
+        let ty = project.resolve_run_type(run);
+        let geom = crate::domain::runs::RunGeom::of(base_z, run, &ty);
+        let [r, g, b] = run.kind.default_color_rgb();
+        let active =
+            marks.selected(Selection::Run(run.id)) || marks.hovered(Selection::Run(run.id));
+        let ink = if active {
+            theme::ACCENT
+        } else {
+            Color32::from_rgb(r, g, b)
+        };
+        if geom.vertical() {
+            let center = view.to_screen(run.start);
+            let rad = view.pixels(ty.width_m * 0.5).clamp(4.0, 14.0);
+            painter.circle(
+                center,
+                rad,
+                Color32::from_rgba_unmultiplied(r, g, b, 40),
+                Stroke::new(1.8, ink),
+            );
+            painter.circle_filled(center, 2.0, ink);
+            continue;
+        }
+        let outline = crate::domain::runs::run_outline(
+            base_z,
+            run,
+            &ty,
+            &project.runs,
+            &project.walls,
+            &|other| project.resolve_run_type(other),
+        );
+        if outline.len() < 3 {
+            continue;
+        }
+        let overhead = geom.z_span().0 > base_z + 1.8;
+        let pts: Vec<Pos2> = outline.iter().map(|p| view.to_screen(*p)).collect();
+        let stroke = Stroke::new(if active { 2.0 } else { 1.3 }, ink);
+        if overhead {
+            let mut loop_pts = pts;
+            if let Some(&first) = loop_pts.first() {
+                loop_pts.push(first);
+            }
+            painter.extend(Shape::dashed_line(&loop_pts, stroke, 6.0, 4.0));
+        } else {
+            for tri in crate::domain::geometry::triangulate_polygon(&outline) {
+                painter.add(Shape::convex_polygon(
+                    vec![
+                        view.to_screen(tri[0]),
+                        view.to_screen(tri[1]),
+                        view.to_screen(tri[2]),
+                    ],
+                    Color32::from_rgba_unmultiplied(r, g, b, if active { 110 } else { 55 }),
+                    Stroke::NONE,
+                ));
+            }
+            painter.add(Shape::closed_line(pts, stroke));
+        }
     }
 }
 

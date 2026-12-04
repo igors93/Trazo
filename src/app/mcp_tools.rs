@@ -42,6 +42,7 @@ mod publishing;
 mod resources;
 mod roof_plan;
 mod rooms_walls;
+mod runs;
 mod schedules;
 mod spaces;
 mod stairs_advanced;
@@ -308,6 +309,7 @@ impl FloorPlanApp {
             "acabamentos_automaticos" => self.tool_auto_finishes(args),
             "escada_avancada" => self.tool_advanced_stair(args),
             "familias" => self.tool_families(args),
+            "trechos" => self.tool_runs(args),
             "componente_adaptativo" => self.tool_adaptive(args),
             "massa" => self.tool_mass(args),
             "relevo_terreno" => self.tool_terrain_3d(args),
@@ -373,6 +375,9 @@ impl FloorPlanApp {
                         }
                         Selection::Drawing(id) => {
                             project.delete_drawing(id);
+                        }
+                        Selection::Run(id) => {
+                            project.delete_run(id);
                         }
                     }
                     Ok(Change::new(format!("{label} {id} excluído(a).")))
@@ -590,6 +595,8 @@ impl FloorPlanApp {
             Ok(Selection::Fixture(id))
         } else if project.drawing(id).is_some() {
             Ok(Selection::Drawing(id))
+        } else if project.runs.iter().any(|run| run.id == id) {
+            Ok(Selection::Run(id))
         } else if project
             .terrain
             .as_ref()
@@ -628,6 +635,7 @@ impl FloorPlanApp {
             Selection::Terrain(_) => "Terreno",
             Selection::Fixture(_) => "Objeto",
             Selection::Drawing(_) => "Desenho",
+            Selection::Run(_) => "Trecho",
         }
     }
 }

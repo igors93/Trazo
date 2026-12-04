@@ -144,6 +144,14 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conduits: Vec<super::conduits::Conduit>,
 
+    /// Unified 3D MEP and structural linear runs on the active storey (T-36).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<super::runs::Run>,
+
+    /// Reusable cross-section and material types for [`Run`]s (T-36).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub run_types: Vec<super::runs::RunType>,
+
     /// Beams, slabs and the pre-sizing settings of the structure (#92).
     #[serde(
         default,
@@ -384,6 +392,10 @@ impl Default for Project {
 
             conduits: Vec::new(),
 
+            runs: Vec::new(),
+
+            run_types: Vec::new(),
+
             structure: super::structure::ProjectStructure::default(),
 
             electrical: super::electrical::ElectricalSettings::default(),
@@ -467,6 +479,8 @@ impl Project {
             blocks: self.blocks.clone(),
             block_instances: self.block_instances.clone(),
             conduits: Vec::new(),
+            runs: self.runs.clone(),
+            run_types: self.run_types.clone(),
             structure: self.structure.clone(),
             electrical: self.electrical,
             underlays: self.underlays.clone(),
@@ -538,6 +552,8 @@ impl Project {
             blocks,
             block_instances,
             conduits: _,
+            runs,
+            run_types,
             structure,
             electrical,
             underlays,
@@ -594,6 +610,8 @@ impl Project {
             && *library == other.library
             && *blocks == other.blocks
             && *block_instances == other.block_instances
+            && *runs == other.runs
+            && *run_types == other.run_types
             && *structure == other.structure
             && *electrical == other.electrical
             && *underlays == other.underlays
@@ -1568,6 +1586,12 @@ impl Project {
         for cond in &self.conduits {
             self.guids.ensure_element(cond.id, seed);
         }
+        for run in &self.runs {
+            self.guids.ensure_element(run.id, seed);
+        }
+        for fi in &self.family_instances {
+            self.guids.ensure_element(fi.id, seed);
+        }
         for b in &self.structure.beams {
             self.guids.ensure_element(b.id, seed);
         }
@@ -1619,6 +1643,12 @@ impl Project {
             }
             for cond in &floor.data.conduits {
                 self.guids.ensure_element(cond.id, seed);
+            }
+            for run in &floor.data.runs {
+                self.guids.ensure_element(run.id, seed);
+            }
+            for fi in &floor.data.family_instances {
+                self.guids.ensure_element(fi.id, seed);
             }
             for b in &floor.data.beams {
                 self.guids.ensure_element(b.id, seed);
@@ -2244,6 +2274,25 @@ impl Project {
         for conduit in &self.conduits {
             max_id = max_id.max(conduit.id);
         }
+        let orig_runs = self.runs.len();
+        self.runs.retain(|r| {
+            r.start.is_finite()
+                && r.end.is_finite()
+                && r.offset_m.is_finite()
+                && r.end_offset_m.is_none_or(f64::is_finite)
+        });
+        if self.runs.len() < orig_runs {
+            warnings.push(format!(
+                "{} trechos lineares com coordenadas inválidas foram removidos.",
+                orig_runs - self.runs.len()
+            ));
+        }
+        for run in &self.runs {
+            max_id = max_id.max(run.id);
+        }
+        for fi in &self.family_instances {
+            max_id = max_id.max(fi.id);
+        }
         for beam in &self.structure.beams {
             max_id = max_id.max(beam.id);
         }
@@ -2284,6 +2333,8 @@ impl Project {
                 &floor.data.markups,
                 &floor.data.circulations,
                 &floor.data.conduits,
+                &floor.data.runs,
+                &floor.data.family_instances,
                 &floor.data.beams,
                 &floor.data.slabs,
                 &floor.data.balance_beams,

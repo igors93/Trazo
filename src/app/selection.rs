@@ -38,6 +38,7 @@ fn counted(count: usize, kind: ElementKind) -> String {
         ElementKind::Opening => ("abertura", "aberturas"),
         ElementKind::Fixture => ("objeto", "objetos"),
         ElementKind::Drawing => ("desenho", "desenhos"),
+        ElementKind::Run => ("trecho", "trechos"),
         ElementKind::Terrain => ("terreno", "terrenos"),
     };
     format!("{count} {}", if count == 1 { one } else { many })

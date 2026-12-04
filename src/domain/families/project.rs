@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Detail, Evaluated, Family, FamilyCategory, catalog, csg::P3};
+use super::{Detail, Evaluated, Family, FamilyCategory, PlacedConnector, catalog, csg::P3};
 use crate::domain::{
     geometry::Point,
     model::{OpeningKind, Project},
@@ -61,6 +61,18 @@ pub struct FamilyRow {
     pub values: Vec<(String, f64)>,
 }
 
+/// World-space evaluated connector of a placed family instance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorldConnector {
+    pub placed: PlacedConnector,
+    /// Plan coordinates (metres) in the model's XY frame (`None` if no local `at`).
+    pub position_m: Option<Point>,
+    /// World elevation (metres, active floor base + local z), `None` if no local `at`.
+    pub z_m: Option<f64>,
+    /// Rotated direction vector in plan-world axes.
+    pub direction: Option<[f64; 3]>,
+}
+
 impl Project {
     /// The family called `name`: the project's own first, then the catalogue.
     pub fn family_definition(&self, name: &str) -> Option<Family> {
@@ -87,7 +99,11 @@ impl Project {
 
     /// Plan origin, elevation and rotation of an instance (hosted ones
     /// follow their opening).
-    fn instance_frame(&self, inst: &FamilyInstance, ev: &Evaluated) -> (Point, f64, f64) {
+    pub(crate) fn instance_frame(
+        &self,
+        inst: &FamilyInstance,
+        ev: &Evaluated,
+    ) -> (Point, f64, f64) {
         if let Some(opening) = inst
             .opening_id
             .and_then(|id| self.openings.iter().find(|o| o.id == id))
@@ -203,7 +219,7 @@ impl Project {
         let top = ev
             .triangles()
             .flat_map(|t| t.iter().map(|p| p[2]))
-            .chain(ev.connectors.iter().map(|c| c.2[2]))
+            .chain(ev.connectors.iter().filter_map(|c| c.at_mm.map(|p| p[2])))
             .fold(0.0, f64::max)
             / 1000.0;
         let (position, elevation, rotation) = match face {
@@ -311,10 +327,43 @@ impl Project {
         true
     }
 
-    fn to_world(origin: Point, rotation_deg: f64, x: f64, y: f64) -> Point {
+    pub(crate) fn to_world(origin: Point, rotation_deg: f64, x: f64, y: f64) -> Point {
         let (s, c) = rotation_deg.to_radians().sin_cos();
         let (x, y) = (x / 1000.0, y / 1000.0);
         Point::new(origin.x + x * c - y * s, origin.y + x * s + y * c)
+    }
+
+    /// Evaluates every typed connector of `inst` transformed into world metres.
+    pub fn instance_connectors(
+        &self,
+        inst: &FamilyInstance,
+    ) -> Result<Vec<WorldConnector>, String> {
+        let ev = self.evaluate_instance(inst, Detail::Coarse)?;
+        let (origin, elevation, rotation) = self.instance_frame(inst, &ev);
+        let floor_z = self.active_floor().map_or(0.0, |lvl| lvl.elevation_m);
+        let (s, c) = rotation.to_radians().sin_cos();
+        Ok(ev
+            .connectors
+            .into_iter()
+            .map(|placed| {
+                let (position_m, z_m) = match placed.at_mm {
+                    Some(p) => (
+                        Some(Self::to_world(origin, rotation, p[0], p[1])),
+                        Some(floor_z + elevation + p[2] / 1000.0),
+                    ),
+                    None => (None, None),
+                };
+                let direction = placed
+                    .direction
+                    .map(|d| [d[0] * c - d[1] * s, d[0] * s + d[1] * c, d[2]]);
+                WorldConnector {
+                    placed,
+                    position_m,
+                    z_m,
+                    direction,
+                }
+            })
+            .collect())
     }
 
     /// Plan symbols of every instance at `detail`.

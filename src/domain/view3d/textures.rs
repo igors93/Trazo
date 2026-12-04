@@ -316,6 +316,7 @@ pub fn element_paint_key(el: crate::domain::element::Element) -> String {
         crate::domain::element::Element::Fixture(id) => format!("fixture:{id}"),
         crate::domain::element::Element::Terrain(id) => format!("terrain:{id}"),
         crate::domain::element::Element::Drawing(id) => format!("drawing:{id}"),
+        crate::domain::element::Element::Run(id) => format!("run:{id}"),
     }
 }
 

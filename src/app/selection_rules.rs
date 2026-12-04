@@ -35,6 +35,9 @@ impl FloorPlanApp {
             Some(Selection::Drawing(_)) => {
                 "Desenho selecionado. Arraste ou use as setas para mover; Delete exclui."
             }
+            Some(Selection::Run(_)) => {
+                "Trecho linear selecionado. Arraste para mover; Delete exclui."
+            }
             None => "Clique em um elemento para selecionar.",
         }
     }
@@ -64,6 +67,28 @@ impl FloorPlanApp {
                 .iter()
                 .find(|fixture| fixture.id == id)
                 .is_some_and(|fixture| self.discipline.allows_fixture(fixture.kind)),
+            Selection::Run(id) => self
+                .project
+                .runs
+                .iter()
+                .find(|r| r.id == id)
+                .is_some_and(|r| match (self.discipline, r.kind.style_category()) {
+                    (crate::domain::discipline::Discipline::All, _) => true,
+                    (
+                        crate::domain::discipline::Discipline::Structure
+                        | crate::domain::discipline::Discipline::Foundations,
+                        crate::domain::graphics::StyleCategory::Structure,
+                    )
+                    | (
+                        crate::domain::discipline::Discipline::Plumbing,
+                        crate::domain::graphics::StyleCategory::Plumbing,
+                    )
+                    | (
+                        crate::domain::discipline::Discipline::Electrical,
+                        crate::domain::graphics::StyleCategory::Electrical,
+                    ) => true,
+                    _ => false,
+                }),
         }
     }
 
@@ -117,6 +142,24 @@ impl FloorPlanApp {
                 .project
                 .drawing(id)
                 .is_some_and(|d| self.project.is_drawing_locked(d)),
+            Selection::Run(id) => self
+                .project
+                .runs
+                .iter()
+                .find(|r| r.id == id)
+                .is_some_and(|r| {
+                    let cat = match r.kind.style_category() {
+                        crate::domain::graphics::StyleCategory::Structure => {
+                            LayerCategory::Structure
+                        }
+                        crate::domain::graphics::StyleCategory::Plumbing => LayerCategory::Plumbing,
+                        _ => LayerCategory::Electrical,
+                    };
+                    self.project.category_locked(cat)
+                        || r.layer_id
+                            .and_then(|lid| self.project.layer(lid))
+                            .is_some_and(|layer| layer.locked)
+                }),
         }
     }
 }

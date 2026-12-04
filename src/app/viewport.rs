@@ -101,6 +101,10 @@ impl FloorPlanApp {
                 let (low, high) = self.project.drawing(id)?.shape.bounds();
                 Some(span(&[low, high]))
             }
+            Selection::Run(id) => self
+                .project
+                .element_bounds(Selection::Run(id))
+                .map(|(low, high)| span(&[low, high])),
             Selection::Opening(id) => {
                 let opening = self.project.openings.iter().find(|o| o.id == id)?;
                 let center = self.opening_center(id)?;

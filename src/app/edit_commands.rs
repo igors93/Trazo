@@ -59,6 +59,7 @@ impl FloorPlanApp {
             Selection::Terrain(id) => self.project.move_terrain(id, delta),
             Selection::Fixture(id) => self.project.move_fixture(id, delta),
             Selection::Drawing(id) => self.project.move_drawing(id, delta),
+            Selection::Run(id) => self.project.move_run(id, delta),
             Selection::Opening(id) => {
                 if let Some(center) = self.opening_center(id) {
                     self.project.move_opening_along_wall(
@@ -213,6 +214,9 @@ impl FloorPlanApp {
                 Selection::Drawing(id) => {
                     self.project.delete_drawing(id);
                 }
+                Selection::Run(id) => {
+                    self.project.delete_run(id);
+                }
             }
             if !self.record_change(previous) {
                 return;
@@ -224,6 +228,7 @@ impl FloorPlanApp {
                 Selection::Opening(_) => "Abertura removida.",
                 Selection::Fixture(_) => "Objeto removido.",
                 Selection::Drawing(_) => "Desenho removido.",
+                Selection::Run(_) => "Trecho removido.",
             }
             .to_owned();
             self.sync_inspector_fields();

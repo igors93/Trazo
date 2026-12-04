@@ -61,6 +61,14 @@ fn meters_label(value: f32) -> String {
     }
 }
 
+/// Height of the scale bar's baseline above the bottom of the view.
+const SCALE_BAR_BASELINE: f32 = 22.0;
+/// How far the scale bar's plate rises above its baseline.
+const SCALE_BAR_PLATE_RISE: f32 = 30.0;
+/// Height of the top of the scale bar's plate above the bottom of the view:
+/// floating controls at the bottom left stay above it.
+pub const SCALE_BAR_TOP: f32 = SCALE_BAR_BASELINE + SCALE_BAR_PLATE_RISE;
+
 /// A four-part graphic scale at the bottom left of the view.
 pub fn paint_scale_bar(painter: &Painter, view: ViewTransform) {
     let meters = scale_bar_length(view.scale);
@@ -85,10 +93,10 @@ pub fn paint_scale_bar(painter: &Painter, view: ViewTransform) {
     const PAD: f32 = 10.0;
     let origin = Pos2::new(
         view.rect.left() + 12.0 + PAD + half_zero,
-        view.rect.bottom() - 22.0,
+        view.rect.bottom() - SCALE_BAR_BASELINE,
     );
     let plate = Rect::from_min_max(
-        Pos2::new(origin.x - half_zero - PAD, origin.y - 30.0),
+        Pos2::new(origin.x - half_zero - PAD, origin.y - SCALE_BAR_PLATE_RISE),
         Pos2::new(origin.x + length + half_end + PAD, origin.y + 10.0),
     );
     if !view.rect.contains_rect(plate) {

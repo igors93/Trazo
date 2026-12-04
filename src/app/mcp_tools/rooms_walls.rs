@@ -289,6 +289,7 @@ impl FloorPlanApp {
                     Selection::Terrain(id) => project.move_terrain(id, delta),
                     Selection::Fixture(id) => project.move_fixture(id, delta),
                     Selection::Drawing(id) => project.move_drawing(id, delta),
+                    Selection::Run(id) => project.move_run(id, delta),
                     Selection::Opening(id) => {
                         if let Some(target) = opening_target {
                             project.move_opening_along_wall(id, target);

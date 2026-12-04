@@ -670,6 +670,22 @@ impl FloorPlanApp {
                         .unwrap_or_default(),
                 )
             }
+            Selection::Run(id) => {
+                let run = self.project.runs.iter().find(|r| r.id == id);
+                (
+                    run.map_or("Trecho", |r| r.kind.label()),
+                    run.map(|r| {
+                        let ty = self.project.resolve_run_type(r);
+                        let g = crate::domain::runs::RunGeom::of(
+                            self.project.active_floor_z_m(),
+                            r,
+                            &ty,
+                        );
+                        format_meters(g.length())
+                    })
+                    .unwrap_or_default(),
+                )
+            }
             Selection::Fixture(id) => {
                 let fixture = self.project.fixtures.iter().find(|f| f.id == id);
                 (

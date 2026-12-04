@@ -87,6 +87,7 @@ impl Project {
             Element::Opening(id) => self.openings.iter().any(|opening| opening.id == id),
             Element::Fixture(id) => self.fixtures.iter().any(|fixture| fixture.id == id),
             Element::Drawing(id) => self.drawing(id).is_some(),
+            Element::Run(id) => self.runs.iter().any(|run| run.id == id),
             Element::Terrain(id) => self.terrain.as_ref().is_some_and(|t| t.id == id),
         }
     }
@@ -136,6 +137,24 @@ impl Project {
                 Some(rectangle(low, high))
             }
             Element::Drawing(id) => Some(self.drawing(id)?.shape.outline()),
+            Element::Run(id) => {
+                let run = self.runs.iter().find(|r| r.id == id)?;
+                let ty = self.resolve_run_type(run);
+                let mut outline = crate::domain::runs::run_outline(
+                    self.active_floor_z_m(),
+                    run,
+                    &ty,
+                    &self.runs,
+                    &self.walls,
+                    &|other| self.resolve_run_type(other),
+                );
+                if let Some(&first) = outline.first()
+                    && outline.len() >= 3
+                {
+                    outline.push(first);
+                }
+                Some(outline)
+            }
             Element::Terrain(id) => {
                 let terrain = self.terrain.as_ref().filter(|terrain| terrain.id == id)?;
                 let mut outline = terrain.outline();
@@ -191,6 +210,7 @@ impl Project {
             .chain(self.openings.iter().map(|o| Element::Opening(o.id)))
             .chain(self.fixtures.iter().map(|f| Element::Fixture(f.id)))
             .chain(self.drawings.iter().map(|d| Element::Drawing(d.id)))
+            .chain(self.runs.iter().map(|r| Element::Run(r.id)))
             .collect()
     }
 
@@ -223,6 +243,17 @@ impl Project {
             Element::Drawing(id) => self
                 .drawing(id)
                 .is_some_and(|drawing| self.is_drawing_visible(drawing)),
+            Element::Run(id) => self.runs.iter().find(|r| r.id == id).is_some_and(|r| {
+                let cat = match r.kind.style_category() {
+                    crate::domain::graphics::StyleCategory::Structure => LayerCategory::Structure,
+                    crate::domain::graphics::StyleCategory::Plumbing => LayerCategory::Plumbing,
+                    _ => LayerCategory::Electrical,
+                };
+                self.category_visible(cat)
+                    && r.layer_id
+                        .and_then(|lid| self.layer(lid))
+                        .is_none_or(|layer| layer.visible)
+            }),
         }
     }
 
@@ -307,6 +338,18 @@ impl Project {
                     .iter()
                     .filter(|d| d.shape.label() == label)
                     .map(|d| Element::Drawing(d.id))
+                    .collect()
+            }
+            Element::Run(id) => {
+                let Some(model) = self.runs.iter().find(|r| r.id == id) else {
+                    return Vec::new();
+                };
+                self.runs
+                    .iter()
+                    .filter(|r| {
+                        r.kind == model.kind && r.type_name.eq_ignore_ascii_case(&model.type_name)
+                    })
+                    .map(|r| Element::Run(r.id))
                     .collect()
             }
             Element::Terrain(id) => {
@@ -441,6 +484,12 @@ impl Project {
         for element in elements {
             match *element {
                 Element::Drawing(id) => tx.move_drawing(id, delta),
+                Element::Run(id) => {
+                    if let Some(run) = tx.runs.iter_mut().find(|r| r.id == id) {
+                        run.start = run.start.translated(delta).rounded();
+                        run.end = run.end.translated(delta).rounded();
+                    }
+                }
                 Element::Opening(id) => {
                     let Some(opening) = tx.openings.iter().find(|o| o.id == id) else {
                         continue;
@@ -472,7 +521,7 @@ impl Project {
         // Openings and loose items first, then rooms, walls and terrain.
         let rank = |element: &Element| match element {
             Element::Opening(_) => 0,
-            Element::Fixture(_) | Element::Drawing(_) => 1,
+            Element::Fixture(_) | Element::Drawing(_) | Element::Run(_) => 1,
             Element::Room(_) => 2,
             Element::Wall(_) => 3,
             Element::Terrain(_) => 4,
@@ -489,6 +538,10 @@ impl Project {
                 }
                 Element::Drawing(id) => {
                     self.delete_drawing(id);
+                }
+                Element::Run(id) => {
+                    self.runs.retain(|r| r.id != id);
+                    self.pinned.retain(|e| *e != Element::Run(id));
                 }
                 Element::Room(id) => {
                     self.delete_room(id);

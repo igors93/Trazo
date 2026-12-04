@@ -1517,6 +1517,7 @@ impl FloorPlanApp {
             Selection::Terrain(id) => self.project.move_terrain(id, delta),
             Selection::Fixture(id) => self.project.move_fixture(id, delta),
             Selection::Drawing(id) => self.project.move_drawing(id, delta),
+            Selection::Run(id) => self.project.move_run(id, delta),
             Selection::Opening(id) => {
                 let target = Point::new(point.x - drag.grab_offset.x, point.y - drag.grab_offset.y);
                 self.project.move_opening_along_wall(id, target);

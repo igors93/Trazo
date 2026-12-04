@@ -19,7 +19,11 @@ pub struct Group {
 fn groupable(element: Element) -> bool {
     matches!(
         element,
-        Element::Room(_) | Element::Wall(_) | Element::Fixture(_) | Element::Drawing(_)
+        Element::Room(_)
+            | Element::Wall(_)
+            | Element::Fixture(_)
+            | Element::Drawing(_)
+            | Element::Run(_)
     )
 }
 

@@ -443,6 +443,11 @@ impl Project {
                 .find(|room| room.id == id)
                 .map(|room| room.display_name().to_owned()),
             Element::Drawing(id) => self.drawing(id).map(|d| d.shape.label().to_owned()),
+            Element::Run(id) => self
+                .runs
+                .iter()
+                .find(|r| r.id == id)
+                .map(|r| format!("{} ({})", r.kind.label(), r.type_name)),
             Element::Terrain(_) => Some("Terreno".to_owned()),
         }?;
         Some(format!("{category}: {name}"))

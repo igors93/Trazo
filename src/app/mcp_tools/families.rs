@@ -146,12 +146,43 @@ impl FloorPlanApp {
             }
             "conectores" => {
                 let id = element_id(args, "id")?;
-                let inst = self.project.family_instances.iter().find(|i| i.id == id).ok_or("Instância não encontrada.")?;
-                let ev = self.project.evaluate_instance(inst, Detail::Coarse)?;
-                let list: Vec<Value> = ev
-                    .connectors
+                let inst = self
+                    .project
+                    .family_instances
                     .iter()
-                    .map(|(name, kind, at, dir, size)| json!({ "nome": name, "tipo": kind.label(), "local_mm": [round(at[0]), round(at[1]), round(at[2])], "direcao": dir, "bitola": size.map(round) }))
+                    .find(|i| i.id == id)
+                    .ok_or("Instância não encontrada.")?;
+                let list: Vec<Value> = self
+                    .project
+                    .instance_connectors(inst)?
+                    .iter()
+                    .map(|wc| {
+                        let c = &wc.placed;
+                        json!({
+                            "id": c.id,
+                            "nome": c.name,
+                            "tipo": c.kind.label(),
+                            "sistema": c.system.map(|s| s.label()),
+                            "dominio": c.domain.map(|d| d.label()),
+                            "fluxo": c.flow.label(),
+                            "local_mm": c.at_mm.map(|at| [round(at[0]), round(at[1]), round(at[2])]),
+                            "mundo_m": wc.position_m.zip(wc.z_m).map(|(p, z)| {
+                                let p_ext = super::from_model(p);
+                                [round(p_ext.0), round(p_ext.1), round(z)]
+                            }),
+                            "direcao": wc.direction.map(|d| [d[0], -d[1], d[2]]),
+                            "bitola": c.size_mm.map(round),
+                            "polos": c.poles,
+                            "tensao_v": c.voltage.map(round),
+                            "carga_va": c.load_va.map(round),
+                            "carga_por_fase_va": (!c.load_va_by_phase.is_empty()).then(|| {
+                                c.load_va_by_phase.iter().copied().map(round).collect::<Vec<_>>()
+                            }),
+                            "fp": c.power_factor.map(|v| (v * 1000.0).round() / 1000.0),
+                            "classificacao": (!c.classification.is_empty()).then_some(c.classification.as_str()),
+                            "pset_ifc": c.ifc_property_entries().into_iter().collect::<std::collections::BTreeMap<_, _>>(),
+                        })
+                    })
                     .collect();
                 Ok(ToolOutput::ok(format!("{} conector(es).", list.len())).with_structured(json!({ "conectores": list, "posicao": xy(inst.position) })))
             }

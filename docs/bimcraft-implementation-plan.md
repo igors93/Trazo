@@ -340,7 +340,7 @@ Ambos os projetos são escritos em **Rust puro + `egui`/`eframe`** com licença 
 
 ### FASE 6 — Disciplinas de Engenharia & MEP (Completando M5, M6 e M7)
 
-- [ ] **T-36 · Abstração Unificada `Run` (Condutos, Tubos, Vigas Inclinadas, Eletrocalhas) e Conectores em Famílias** *(Tamanho: M · Base de toda a Fase 6)*
+- [x] **T-36 · Abstração Unificada `Run` (Condutos, Tubos, Vigas Inclinadas, Eletrocalhas) e Conectores em Famílias** *(Tamanho: M · Base de toda a Fase 6)*
   - **Ref. BIMCraft:** `crates/core/src/runs.rs`, `glue.rs`, `fixtures.rs` (`ConnectorKind`).
   - **O que implementar:**
     - Criar primitiva linear 3D `Run` (`start`, `end`, `elevation_start`, `elevation_end`, inclinação até 75° ou prumada vertical, seção redonda/retangular/perfil, justificativa topo/centro/base, `system` nomeado e mitragem automática em encontros).

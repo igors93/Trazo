@@ -40,6 +40,8 @@ impl Project {
             before.fixtures.iter().map(|f| (f.id, f)).collect();
         let prev_drawings: HashMap<u64, &crate::domain::drawing::Drawing> =
             before.drawings.iter().map(|d| (d.id, d)).collect();
+        let prev_runs: HashMap<u64, &crate::domain::runs::Run> =
+            before.runs.iter().map(|r| (r.id, r)).collect();
 
         let mut changed_walls: HashSet<u64> = HashSet::new();
         let mut cur_walls: HashSet<u64> = HashSet::with_capacity(self.walls.len());
@@ -104,6 +106,16 @@ impl Project {
             }
         }
 
+        let mut cur_runs: HashSet<u64> = HashSet::with_capacity(self.runs.len());
+        for r in &self.runs {
+            cur_runs.insert(r.id);
+            match prev_runs.get(&r.id) {
+                None => changes.added.push(Element::Run(r.id)),
+                Some(&prev) if prev != r => changes.changed.push(Element::Run(r.id)),
+                Some(_) => {}
+            }
+        }
+
         if let Some(t) = &self.terrain {
             match &before.terrain {
                 Some(prev) if prev.id == t.id => {
@@ -139,6 +151,11 @@ impl Project {
         for d in &before.drawings {
             if !cur_drawings.contains(&d.id) {
                 changes.removed.push(Element::Drawing(d.id));
+            }
+        }
+        for r in &before.runs {
+            if !cur_runs.contains(&r.id) {
+                changes.removed.push(Element::Run(r.id));
             }
         }
         if let Some(prev) = &before.terrain

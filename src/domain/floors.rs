@@ -40,6 +40,8 @@ pub struct FloorPlanData {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conduits: Vec<super::conduits::Conduit>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<super::runs::Run>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub beams: Vec<super::structure::Beam>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub balance_beams: Vec<super::foundations::BalanceBeam>,
@@ -163,6 +165,7 @@ impl Project {
             markups: std::mem::take(&mut self.markups),
             circulations: std::mem::take(&mut self.circulations),
             conduits: std::mem::take(&mut self.conduits),
+            runs: std::mem::take(&mut self.runs),
             beams: std::mem::take(&mut self.structure.beams),
             balance_beams: std::mem::take(&mut self.structure.balance_beams),
             wall_foundations: std::mem::take(&mut self.structure.wall_foundations),
@@ -184,6 +187,7 @@ impl Project {
         self.markups = data.markups;
         self.circulations = data.circulations;
         self.conduits = data.conduits;
+        self.runs = data.runs;
         self.structure.beams = data.beams;
         self.structure.balance_beams = data.balance_beams;
         self.structure.wall_foundations = data.wall_foundations;

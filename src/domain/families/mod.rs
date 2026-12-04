@@ -214,35 +214,192 @@ fn zero() -> String {
     "0".to_owned()
 }
 
+/// An expression or literal coordinate/scalar in a family connector.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CoordExpr {
+    Num(f64),
+    Formula(String),
+}
+
+impl CoordExpr {
+    pub fn from_num(value: f64) -> Self {
+        Self::Num(value)
+    }
+
+    pub fn from_formula(text: impl Into<String>) -> Self {
+        Self::Formula(text.into())
+    }
+
+    pub fn eval_with(&self, eval: &impl Fn(&str) -> Result<f64, String>) -> Result<f64, String> {
+        match self {
+            Self::Num(v) => {
+                if v.is_finite() {
+                    Ok(*v)
+                } else {
+                    Err("Valor de conector não finito.".to_owned())
+                }
+            }
+            Self::Formula(text) => eval(text),
+        }
+    }
+}
+
+/// Pipe medium/domain for plumbing & fire connectors (T-36 / T-39).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipeDomain {
+    #[serde(alias = "cold_water")]
+    Cold,
+    #[serde(alias = "hot_water")]
+    Hot,
+    #[serde(alias = "sewage")]
+    Waste,
+    Vent,
+    #[serde(alias = "rain")]
+    Storm,
+    Gas,
+    Fire,
+}
+
+impl PipeDomain {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Cold => "água fria",
+            Self::Hot => "água quente",
+            Self::Waste => "esgoto",
+            Self::Vent => "ventilação",
+            Self::Storm => "águas pluviais",
+            Self::Gas => "gás",
+            Self::Fire => "incêndio",
+        }
+    }
+}
+
+/// Flow direction at a connector port.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorFlow {
+    In,
+    Out,
+    #[default]
+    Both,
+}
+
+impl ConnectorFlow {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::In => "entrada",
+            Self::Out => "saída",
+            Self::Both => "bidirecional",
+        }
+    }
+
+    fn is_both(&self) -> bool {
+        *self == Self::Both
+    }
+}
+
+/// Electrical circuit topology of a power/switch connector.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerSystem {
+    #[default]
+    #[serde(alias = "power-balanced")]
+    PowerBalanced,
+    #[serde(alias = "power-unbalanced")]
+    PowerUnbalanced,
+    Switch,
+}
+
+impl PowerSystem {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PowerBalanced => "força equilibrada",
+            Self::PowerUnbalanced => "força por fase",
+            Self::Switch => "comando/interruptor",
+        }
+    }
+}
+
+/// Apparent load per connector (single total or per-phase list in VA).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum LoadSpec {
+    One(CoordExpr),
+    PerPhase(Vec<CoordExpr>),
+}
+
 /// What a connector joins.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectorKind {
+    #[serde(alias = "electrical")]
+    Power,
+    Switch,
     Pipe,
     Duct,
-    Electrical,
+    Data,
+    Earthing,
     Structural,
 }
 
 impl ConnectorKind {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Power => "elétrico",
+            Self::Switch => "interruptor",
             Self::Pipe => "tubulação",
             Self::Duct => "duto",
-            Self::Electrical => "elétrico",
+            Self::Data => "dados/rede",
+            Self::Earthing => "aterramento/SPDA",
             Self::Structural => "estrutural",
         }
     }
 }
 
+fn default_one_u8() -> u8 {
+    1
+}
+
+fn is_one_u8(v: &u8) -> bool {
+    *v == 1
+}
+
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Connector {
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guid: Option<crate::domain::guid::Guid>,
     pub name: String,
     pub kind: ConnectorKind,
-    pub at: [String; 3],
-    pub direction: [f64; 3],
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub size: Option<String>,
+    pub system: Option<PowerSystem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain: Option<PipeDomain>,
+    #[serde(default, skip_serializing_if = "ConnectorFlow::is_both")]
+    pub flow: ConnectorFlow,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[CoordExpr; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<[CoordExpr; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<CoordExpr>,
+    #[serde(default = "default_one_u8", skip_serializing_if = "is_one_u8")]
+    pub poles: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voltage: Option<CoordExpr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_va: Option<LoadSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_factor: Option<CoordExpr>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub classification: String,
 }
 
 /// The hole a hosted family cuts in its wall (mm formulas).
@@ -288,8 +445,55 @@ fn format_version() -> u32 {
     1
 }
 
-/// A connector worked out: name, kind, position (mm), direction, size.
-pub type PlacedConnector = (String, ConnectorKind, P3, [f64; 3], Option<f64>);
+/// A worked-out connector on a family instance (local mm & engineering attributes).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedConnector {
+    pub id: u64,
+    pub guid: Option<crate::domain::guid::Guid>,
+    pub name: String,
+    pub kind: ConnectorKind,
+    pub system: Option<PowerSystem>,
+    pub domain: Option<PipeDomain>,
+    pub flow: ConnectorFlow,
+    pub at_mm: Option<P3>,
+    pub direction: Option<[f64; 3]>,
+    pub size_mm: Option<f64>,
+    pub poles: u8,
+    pub voltage: Option<f64>,
+    pub load_va: Option<f64>,
+    pub load_va_by_phase: Vec<f64>,
+    pub power_factor: Option<f64>,
+    pub classification: String,
+}
+
+impl PlacedConnector {
+    /// IFC property entries ready for Pset_ElectricalDeviceCommon / pipe port mapping.
+    pub fn ifc_property_entries(&self) -> Vec<(&'static str, String)> {
+        let mut out = Vec::new();
+        if let Some(sys) = self.system {
+            out.push(("System", sys.label().to_owned()));
+        }
+        if let Some(dom) = self.domain {
+            out.push(("Domain", dom.label().to_owned()));
+        }
+        if matches!(self.kind, ConnectorKind::Power | ConnectorKind::Switch) {
+            out.push(("NumberOfPoles", self.poles.to_string()));
+            if let Some(v) = self.voltage {
+                out.push(("RatedVoltage", format!("{v:.1}")));
+            }
+            if let Some(pf) = self.power_factor {
+                out.push(("PowerFactor", format!("{pf:.3}")));
+            }
+            if let Some(va) = self.load_va {
+                out.push(("LoadVA", format!("{va:.1}")));
+            }
+        }
+        if !self.classification.is_empty() {
+            out.push(("Classification", self.classification.clone()));
+        }
+        out
+    }
+}
 
 /// A family worked out for one type and instance.
 #[derive(Clone, Debug, Default)]
@@ -331,6 +535,107 @@ impl Family {
             return Err(
                 "Parâmetros e planos de referência precisam de nomes diferentes.".to_owned(),
             );
+        }
+        self.check_connectors()?;
+        Ok(())
+    }
+
+    fn check_connectors(&self) -> Result<(), String> {
+        let mut power_count = 0usize;
+        let mut conn_names: Vec<&str> = Vec::with_capacity(self.connectors.len());
+        for c in &self.connectors {
+            let label = c.name.trim();
+            if label.is_empty() {
+                return Err("Todo conector da família precisa de nome.".to_owned());
+            }
+            if conn_names.iter().any(|n| n.eq_ignore_ascii_case(label)) {
+                return Err(format!("Conector duplicado: '{label}'."));
+            }
+            conn_names.push(label);
+            match c.kind {
+                ConnectorKind::Power | ConnectorKind::Switch => {
+                    if c.kind == ConnectorKind::Power {
+                        power_count += 1;
+                        if power_count > 1 {
+                            return Err(
+                                "Uma família pode ter no máximo um conector elétrico de força."
+                                    .to_owned(),
+                            );
+                        }
+                        if c.system == Some(PowerSystem::Switch) {
+                            return Err(format!(
+                                "Conector '{label}': força não pode usar sistema 'interruptor'."
+                            ));
+                        }
+                    } else if matches!(
+                        c.system,
+                        Some(PowerSystem::PowerBalanced | PowerSystem::PowerUnbalanced)
+                    ) {
+                        return Err(format!(
+                            "Conector '{label}': interruptor deve usar sistema 'switch' ou padrão."
+                        ));
+                    }
+                    if c.domain.is_some() {
+                        return Err(format!(
+                            "Conector '{label}': conector elétrico não usa domínio hidráulico."
+                        ));
+                    }
+                    if c.size.is_some() {
+                        return Err(format!(
+                            "Conector '{label}': conector elétrico não define bitola (DN)."
+                        ));
+                    }
+                    if c.flow != ConnectorFlow::Both {
+                        return Err(format!(
+                            "Conector '{label}': conector elétrico deve ter fluxo bidirecional."
+                        ));
+                    }
+                    if !(1..=3).contains(&c.poles) {
+                        return Err(format!(
+                            "Conector '{label}': número de polos deve ser 1, 2 ou 3."
+                        ));
+                    }
+                    if let Some(LoadSpec::PerPhase(phases)) = &c.load_va {
+                        if c.system != Some(PowerSystem::PowerUnbalanced) {
+                            return Err(format!(
+                                "Conector '{label}': carga por fase exige sistema 'power_unbalanced'."
+                            ));
+                        }
+                        if phases.len() != usize::from(c.poles) {
+                            return Err(format!(
+                                "Conector '{label}': informe {} carga(s) para {} polo(s).",
+                                c.poles, c.poles
+                            ));
+                        }
+                    }
+                }
+                ConnectorKind::Pipe
+                | ConnectorKind::Duct
+                | ConnectorKind::Data
+                | ConnectorKind::Earthing
+                | ConnectorKind::Structural => {
+                    if c.system.is_some() {
+                        return Err(format!(
+                            "Conector '{label}': apenas conectores elétricos usam sistema de força/comando."
+                        ));
+                    }
+                    if c.load_va.is_some() {
+                        return Err(format!(
+                            "Conector '{label}': apenas conectores elétricos informam carga (VA)."
+                        ));
+                    }
+                    if matches!(
+                        c.kind,
+                        ConnectorKind::Pipe | ConnectorKind::Data | ConnectorKind::Earthing
+                    ) && c.at.is_none()
+                    {
+                        return Err(format!(
+                            "Conector '{label}' ({}) precisa de coordenadas locais [x, y, z].",
+                            c.kind.label()
+                        ));
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -677,19 +982,115 @@ impl Family {
                 ));
             }
         }
-        let mut connectors = Vec::new();
+        let mut connectors = Vec::with_capacity(self.connectors.len());
         for c in &self.connectors {
-            let size = match &c.size {
-                Some(s) => Some(eval(s)?),
+            let at_mm = match &c.at {
+                Some([x, y, z]) => Some([
+                    x.eval_with(&eval)?,
+                    y.eval_with(&eval)?,
+                    z.eval_with(&eval)?,
+                ]),
                 None => None,
             };
-            connectors.push((
-                c.name.clone(),
-                c.kind,
-                [eval(&c.at[0])?, eval(&c.at[1])?, eval(&c.at[2])?],
-                c.direction,
-                size,
-            ));
+            let mut direction = match &c.direction {
+                Some([x, y, z]) => Some([
+                    x.eval_with(&eval)?,
+                    y.eval_with(&eval)?,
+                    z.eval_with(&eval)?,
+                ]),
+                None => None,
+            };
+            if c.kind == ConnectorKind::Pipe
+                && let Some(dir) = direction
+            {
+                let norm = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+                if norm <= 1e-6 || !norm.is_finite() {
+                    return Err(format!(
+                        "Conector '{}': direção da tubulação não pode ser nula.",
+                        c.name
+                    ));
+                }
+                direction = Some([dir[0] / norm, dir[1] / norm, dir[2] / norm]);
+            }
+            let size_mm = match &c.size {
+                Some(s) => {
+                    let dn = s.eval_with(&eval)?;
+                    if dn <= 0.0 || dn > 2000.0 || !dn.is_finite() {
+                        return Err(format!(
+                            "Conector '{}': bitola fora da faixa (0 < DN ≤ 2000 mm).",
+                            c.name
+                        ));
+                    }
+                    Some(dn)
+                }
+                None => None,
+            };
+            let voltage = match &c.voltage {
+                Some(v) => {
+                    let val = v.eval_with(&eval)?;
+                    if val <= 0.0 || val > 100_000.0 || !val.is_finite() {
+                        return Err(format!("Conector '{}': tensão inválida ({val} V).", c.name));
+                    }
+                    Some(val)
+                }
+                None => None,
+            };
+            let power_factor = match &c.power_factor {
+                Some(pf) => {
+                    let val = pf.eval_with(&eval)?;
+                    if val <= 0.0 || val > 1.0 + 1e-9 || !val.is_finite() {
+                        return Err(format!(
+                            "Conector '{}': fator de potência inválido ({val}).",
+                            c.name
+                        ));
+                    }
+                    Some(val.min(1.0))
+                }
+                None => None,
+            };
+            let (load_va, load_va_by_phase) = match &c.load_va {
+                None => (None, Vec::new()),
+                Some(LoadSpec::One(expr)) => {
+                    let val = expr.eval_with(&eval)?;
+                    if val < 0.0 || val > 1e9 || !val.is_finite() {
+                        return Err(format!("Conector '{}': carga VA inválida ({val}).", c.name));
+                    }
+                    (Some(val), Vec::new())
+                }
+                Some(LoadSpec::PerPhase(list)) => {
+                    let mut phases = Vec::with_capacity(list.len());
+                    for expr in list {
+                        let val = expr.eval_with(&eval)?;
+                        if val < 0.0 || val > 1e9 || !val.is_finite() {
+                            return Err(format!(
+                                "Conector '{}': carga por fase inválida ({val}).",
+                                c.name
+                            ));
+                        }
+                        phases.push(val);
+                    }
+                    let total = phases.iter().sum();
+                    (Some(total), phases)
+                }
+            };
+            connectors.push(PlacedConnector {
+                id: c.id,
+                guid: c.guid,
+                name: c.name.clone(),
+                kind: c.kind,
+                system: c.system,
+                domain: c.domain,
+                flow: c.flow,
+                at_mm,
+                direction,
+                size_mm,
+                poles: c.poles,
+                voltage,
+                load_va,
+                load_va_by_phase,
+                power_factor,
+                classification: c.classification.clone(),
+            });
         }
         let cut = match &self.host_cut {
             Some(h) => Some((eval(&h.width)?, eval(&h.height)?, eval(&h.sill)?)),
@@ -738,9 +1139,10 @@ impl Family {
                 let (pa, pb) = (place([a[0], a[1], 0.0]), place([b[0], b[1], 0.0]));
                 out.symbol.push(([pa[0], pa[1]], [pb[0], pb[1]]));
             }
-            for (name, kind, p, d, size) in nested.connectors {
-                out.connectors
-                    .push((name, kind, place(p), rotate_z(d, rot), size));
+            for mut c in nested.connectors {
+                c.at_mm = c.at_mm.map(&place);
+                c.direction = c.direction.map(|d| rotate_z(d, rot));
+                out.connectors.push(c);
             }
         }
         if out.symbol.is_empty() {

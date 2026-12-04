@@ -571,6 +571,8 @@ impl Project {
             }
         }
 
+        crate::domain::glue::sync_glued_runs(self, previous);
+
         // 3. Track which disciplines have derived calculations invalidated.
         if !moved_walls.is_empty() || !deleted_wall_ids.is_empty() || self.rooms != previous.rooms {
             push_unique_discipline(

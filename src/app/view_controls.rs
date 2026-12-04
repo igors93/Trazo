@@ -315,8 +315,14 @@ impl FloorPlanApp {
         let active = self.project.graphics.active_view;
         let mut pick: Option<Option<u64>> = None;
         let mut command: Option<&str> = None;
+        // Anchored by its bottom edge just above the scale bar's plate, so
+        // the two never overlap whatever the bar's height.
         egui::Area::new(egui::Id::unique("trazo_view_control_bar"))
-            .fixed_pos(rect.left_bottom() + egui::vec2(10.0, -58.0))
+            .pivot(egui::Align2::LEFT_BOTTOM)
+            .fixed_pos(
+                rect.left_bottom()
+                    + egui::vec2(10.0, -(super::canvas::overlay::SCALE_BAR_TOP + 6.0)),
+            )
             .order(egui::Order::Middle)
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style())

@@ -195,6 +195,18 @@ impl FloorPlanApp {
                     )
                 })
                 .unwrap_or_else(|| "Desenho".to_owned()),
+            Selection::Run(id) => self
+                .project
+                .runs
+                .iter()
+                .find(|r| r.id == id)
+                .map(|r| {
+                    let ty = self.project.resolve_run_type(r);
+                    let g =
+                        crate::domain::runs::RunGeom::of(self.project.active_floor_z_m(), r, &ty);
+                    format!("{} · {}", r.kind.label(), format_meters(g.length()))
+                })
+                .unwrap_or_else(|| "Trecho".to_owned()),
             Selection::Fixture(id) => self
                 .project
                 .fixtures

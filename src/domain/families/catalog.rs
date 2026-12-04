@@ -5,8 +5,9 @@
 //! edited and saved like the person's own.
 
 use super::{
-    Connector, ConnectorKind, Detail, Family, FamilyCategory, FamilyParameter, FamilyType, HostCut,
-    SketchPlane, Solid, SolidShape, SymbolLine,
+    Connector, ConnectorFlow, ConnectorKind, CoordExpr, Detail, Family, FamilyCategory,
+    FamilyParameter, FamilyType, HostCut, LoadSpec, PipeDomain, PowerSystem, SketchPlane, Solid,
+    SolidShape, SymbolLine,
 };
 
 fn s(text: &str) -> String {
@@ -85,11 +86,29 @@ fn connector(
     size: Option<&str>,
 ) -> Connector {
     Connector {
+        id: 0,
+        guid: None,
         name: s(name),
         kind,
-        at: [s(at[0]), s(at[1]), s(at[2])],
-        direction,
-        size: size.map(s),
+        system: None,
+        domain: None,
+        flow: ConnectorFlow::Both,
+        at: Some([
+            CoordExpr::from_formula(at[0]),
+            CoordExpr::from_formula(at[1]),
+            CoordExpr::from_formula(at[2]),
+        ]),
+        direction: Some([
+            CoordExpr::from_num(direction[0]),
+            CoordExpr::from_num(direction[1]),
+            CoordExpr::from_num(direction[2]),
+        ]),
+        size: size.map(CoordExpr::from_formula),
+        poles: 1,
+        voltage: None,
+        load_va: None,
+        power_factor: None,
+        classification: String::new(),
     }
 }
 
@@ -483,20 +502,30 @@ fn toilet() -> Family {
         ),
     ];
     f.connectors = vec![
-        connector(
-            "Esgoto",
-            ConnectorKind::Pipe,
-            ["Largura / 2", "300", "0"],
-            [0.0, 0.0, -1.0],
-            Some("100"),
-        ),
-        connector(
-            "Água fria",
-            ConnectorKind::Pipe,
-            ["Largura / 2 + 120", "0", "200"],
-            [0.0, -1.0, 0.0],
-            Some("20"),
-        ),
+        Connector {
+            domain: Some(PipeDomain::Waste),
+            flow: ConnectorFlow::Out,
+            classification: s("Aparelho sanitário"),
+            ..connector(
+                "Esgoto",
+                ConnectorKind::Pipe,
+                ["Largura / 2", "300", "0"],
+                [0.0, 0.0, -1.0],
+                Some("100"),
+            )
+        },
+        Connector {
+            domain: Some(PipeDomain::Cold),
+            flow: ConnectorFlow::In,
+            classification: s("Ponto água fria"),
+            ..connector(
+                "Água fria",
+                ConnectorKind::Pipe,
+                ["Largura / 2 + 120", "0", "200"],
+                [0.0, -1.0, 0.0],
+                Some("20"),
+            )
+        },
     ];
     f
 }
@@ -545,20 +574,30 @@ fn washbasin() -> Family {
         },
     ];
     f.connectors = vec![
-        connector(
-            "Esgoto",
-            ConnectorKind::Pipe,
-            ["Largura / 2", "Profundidade / 2", "Altura - 150"],
-            [0.0, 0.0, -1.0],
-            Some("40"),
-        ),
-        connector(
-            "Água fria",
-            ConnectorKind::Pipe,
-            ["Largura / 2", "0", "Altura - 300"],
-            [0.0, -1.0, 0.0],
-            Some("20"),
-        ),
+        Connector {
+            domain: Some(PipeDomain::Waste),
+            flow: ConnectorFlow::Out,
+            classification: s("Ramal de descarga"),
+            ..connector(
+                "Esgoto",
+                ConnectorKind::Pipe,
+                ["Largura / 2", "Profundidade / 2", "Altura - 150"],
+                [0.0, 0.0, -1.0],
+                Some("40"),
+            )
+        },
+        Connector {
+            domain: Some(PipeDomain::Cold),
+            flow: ConnectorFlow::In,
+            classification: s("Ponto água fria"),
+            ..connector(
+                "Água fria",
+                ConnectorKind::Pipe,
+                ["Largura / 2", "0", "Altura - 300"],
+                [0.0, -1.0, 0.0],
+                Some("20"),
+            )
+        },
     ];
     f
 }
@@ -573,6 +612,8 @@ fn light() -> Family {
         param("Diâmetro", 400.0, true),
         param("Altura da cúpula", 220.0, false),
         param("Pendente", 600.0, true),
+        param("Potência VA", 18.0, true),
+        param("Tensão V", 127.0, true),
     ];
     f.types = vec![FamilyType {
         name: s("LED 18 W"),
@@ -592,13 +633,21 @@ fn light() -> Family {
             angle: s("360"),
         },
     )];
-    f.connectors = vec![connector(
-        "Alimentação",
-        ConnectorKind::Electrical,
-        ["0", "0", "[Altura da cúpula] + Pendente"],
-        [0.0, 0.0, 1.0],
-        None,
-    )];
+    f.connectors = vec![Connector {
+        system: Some(PowerSystem::PowerBalanced),
+        poles: 1,
+        voltage: Some(CoordExpr::from_formula("[Tensão V]")),
+        load_va: Some(LoadSpec::One(CoordExpr::from_formula("[Potência VA]"))),
+        power_factor: Some(CoordExpr::from_num(0.92)),
+        classification: s("Iluminação"),
+        ..connector(
+            "Alimentação",
+            ConnectorKind::Power,
+            ["0", "0", "[Altura da cúpula] + Pendente"],
+            [0.0, 0.0, 1.0],
+            None,
+        )
+    }];
     f
 }
 
@@ -630,13 +679,20 @@ fn panel() -> Family {
             "1500 + Altura",
         ),
     )];
-    f.connectors = vec![connector(
-        "Alimentação",
-        ConnectorKind::Electrical,
-        ["Largura / 2", "Profundidade / 2", "1500 + Altura"],
-        [0.0, 0.0, 1.0],
-        Some("Disjuntores"),
-    )];
+    f.connectors = vec![Connector {
+        system: Some(PowerSystem::PowerBalanced),
+        poles: 2,
+        voltage: Some(CoordExpr::from_num(220.0)),
+        power_factor: Some(CoordExpr::from_num(0.95)),
+        classification: s("Quadro de distribuição"),
+        ..connector(
+            "Alimentação",
+            ConnectorKind::Power,
+            ["Largura / 2", "Profundidade / 2", "1500 + Altura"],
+            [0.0, 0.0, 1.0],
+            None,
+        )
+    }];
     f
 }
 
@@ -665,20 +721,28 @@ fn valve() -> Family {
         },
     )];
     f.connectors = vec![
-        connector(
-            "Entrada",
-            ConnectorKind::Pipe,
-            ["-Corpo", "0", "0"],
-            [-1.0, 0.0, 0.0],
-            Some("Bitola"),
-        ),
-        connector(
-            "Saída",
-            ConnectorKind::Pipe,
-            ["Corpo", "0", "0"],
-            [1.0, 0.0, 0.0],
-            Some("Bitola"),
-        ),
+        Connector {
+            flow: ConnectorFlow::In,
+            classification: s("Registro hidráulico"),
+            ..connector(
+                "Entrada",
+                ConnectorKind::Pipe,
+                ["-Corpo", "0", "0"],
+                [-1.0, 0.0, 0.0],
+                Some("Bitola"),
+            )
+        },
+        Connector {
+            flow: ConnectorFlow::Out,
+            classification: s("Registro hidráulico"),
+            ..connector(
+                "Saída",
+                ConnectorKind::Pipe,
+                ["Corpo", "0", "0"],
+                [1.0, 0.0, 0.0],
+                Some("Bitola"),
+            )
+        },
     ];
     f
 }
@@ -734,13 +798,16 @@ fn air_terminal() -> Family {
             },
         ),
     ];
-    f.connectors = vec![connector(
-        "Descida",
-        ConnectorKind::Structural,
-        ["0", "0", "0"],
-        [0.0, 0.0, -1.0],
-        Some("Diâmetro"),
-    )];
+    f.connectors = vec![Connector {
+        classification: s("Captação SPDA"),
+        ..connector(
+            "Descida",
+            ConnectorKind::Earthing,
+            ["0", "0", "0"],
+            [0.0, 0.0, -1.0],
+            Some("Diâmetro"),
+        )
+    }];
     f
 }
 
@@ -764,13 +831,16 @@ fn data_outlet() -> Family {
             "[Altura de instalação] + 75",
         ),
     )];
-    f.connectors = vec![connector(
-        "Cabo",
-        ConnectorKind::Electrical,
-        ["57", "0", "[Altura de instalação]"],
-        [0.0, -1.0, 0.0],
-        None,
-    )];
+    f.connectors = vec![Connector {
+        classification: s("Cabeamento Estruturado"),
+        ..connector(
+            "Cabo",
+            ConnectorKind::Data,
+            ["57", "0", "[Altura de instalação]"],
+            [0.0, -1.0, 0.0],
+            None,
+        )
+    }];
     f
 }
 

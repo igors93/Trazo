@@ -90,10 +90,11 @@ impl FloorPlanApp {
                 "aberturas" | "abertura" => ElementKind::Opening,
                 "objetos" | "objeto" => ElementKind::Fixture,
                 "desenhos" | "desenho" => ElementKind::Drawing,
+                "trechos" | "trecho" | "runs" | "run" => ElementKind::Run,
                 "terreno" => ElementKind::Terrain,
                 other => {
                     return Err(format!(
-                        "Tipo '{other}' desconhecido: comodos, paredes, aberturas, objetos, desenhos ou terreno."
+                        "Tipo '{other}' desconhecido: comodos, paredes, aberturas, objetos, desenhos, trechos ou terreno."
                     ));
                 }
             };

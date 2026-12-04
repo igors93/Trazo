@@ -341,6 +341,7 @@ struct StoreySnapshot<'a> {
     walls: &'a [Wall],
     openings: &'a [Opening],
     roofs: &'a [Roof],
+    runs: &'a [super::runs::Run],
 }
 
 fn collect_storeys(project: &Project) -> Vec<StoreySnapshot<'_>> {
@@ -353,6 +354,7 @@ fn collect_storeys(project: &Project) -> Vec<StoreySnapshot<'_>> {
             walls: &project.walls,
             openings: &project.openings,
             roofs: &project.structure.roofs,
+            runs: &project.runs,
         }];
     }
     let active_id = project.floors.active_floor_id;
@@ -385,6 +387,11 @@ fn collect_storeys(project: &Project) -> Vec<StoreySnapshot<'_>> {
                     &project.structure.roofs
                 } else {
                     &lvl.data.roofs
+                },
+                runs: if is_active {
+                    &project.runs
+                } else {
+                    &lvl.data.runs
                 },
             }
         })
@@ -877,6 +884,165 @@ impl SectionWork {
                     dashed: false,
                     label: Some(roof.style.label().to_owned()),
                 });
+            }
+
+            // Slice & project linear 3D runs (`st.runs`): round runs intersected by cut plane render as rings.
+            for run in st.runs {
+                let ty = project.resolve_run_type(run);
+                let geom = super::runs::RunGeom::of(base_z, run, &ty);
+                let pa = geom.start_plan().minus(frame.origin);
+                let pb = geom.end_plan().minus(frame.origin);
+                let (au, an, az) = (pa.dot(frame.u_dir), pa.dot(frame.look_dir), geom.a[2]);
+                let (bu, bn, bz) = (pb.dot(frame.u_dir), pb.dot(frame.look_dir), geom.b[2]);
+                let min_n = an.min(bn);
+                let max_n = an.max(bn);
+                let (z_lo, z_hi) = geom.z_span();
+                let ru0 = au.min(bu) - geom.width_m * 0.5;
+                let ru1 = au.max(bu) + geom.width_m * 0.5;
+                if ru1 < u_min - 0.1 || ru0 > u_max + 0.1 || z_hi < z_min || z_lo > z_max {
+                    continue;
+                }
+                if max_n < -geom.width_m * 0.5 || frame.far_clip_m.is_some_and(|f| min_n > f) {
+                    continue;
+                }
+                let [r, g, b] = run.kind.default_color_rgb();
+                let cuts_plane = min_n <= geom.width_m * 0.5 && max_n >= -geom.width_m * 0.5;
+                if cuts_plane && !frame.is_elevation {
+                    let parallel_on_cut =
+                        (bn - an).abs() <= super::runs::TOL_M && an.abs() <= geom.width_m * 0.5;
+                    if parallel_on_cut {
+                        let hh = geom.half().max(ty.depth_m * 0.5);
+                        candidates.push(SolidCandidate {
+                            depth_m: 0.0,
+                            u0: au.min(bu),
+                            u1: au.max(bu),
+                            z0: z_lo,
+                            z1: z_hi,
+                            stamp_z1: z_hi,
+                            has_openings: false,
+                            is_cut: true,
+                            prim: SectionPrimitive {
+                                element: Some(Element::Run(run.id)),
+                                kind: SectionPrimKind::CutFill,
+                                depth_m: 0.0,
+                                points: vec![
+                                    [au, az - hh],
+                                    [bu, bz - hh],
+                                    [bu, bz + hh],
+                                    [au, az + hh],
+                                ],
+                                closed: true,
+                                fill_rgba: Some([r, g, b, 190]),
+                                stroke_rgba: Some([r, g, b, 255]),
+                                tint_rgba: None,
+                                stroke_px: 1.8,
+                                dashed: false,
+                                label: (!run.system.is_empty()).then(|| run.system.clone()),
+                            },
+                            openings: Vec::new(),
+                        });
+                    } else {
+                        let t = if (bn - an).abs() <= 1e-9 {
+                            0.5
+                        } else {
+                            (-an / (bn - an)).clamp(0.0, 1.0)
+                        };
+                        let uc = au + (bu - au) * t;
+                        let zc = az + (bz - az) * t;
+                        let hw = (ty.width_m * 0.5).max(0.015);
+                        let hh = (ty.depth_m * 0.5).max(0.015);
+                        let pts: Vec<[f64; 2]> = if ty.round {
+                            (0..super::runs::CIRCLE_SIDES)
+                                .map(|i| {
+                                    let ang = std::f64::consts::TAU * i as f64
+                                        / super::runs::CIRCLE_SIDES as f64;
+                                    [uc + hw * ang.cos(), zc + hw * ang.sin()]
+                                })
+                                .collect()
+                        } else {
+                            vec![
+                                [uc - hw, zc - hh],
+                                [uc + hw, zc - hh],
+                                [uc + hw, zc + hh],
+                                [uc - hw, zc + hh],
+                            ]
+                        };
+                        candidates.push(SolidCandidate {
+                            depth_m: 0.0,
+                            u0: uc - hw,
+                            u1: uc + hw,
+                            z0: zc - hh,
+                            z1: zc + hh,
+                            stamp_z1: zc + hh,
+                            has_openings: false,
+                            is_cut: true,
+                            prim: SectionPrimitive {
+                                element: Some(Element::Run(run.id)),
+                                kind: SectionPrimKind::CutFill,
+                                depth_m: 0.0,
+                                points: pts,
+                                closed: true,
+                                fill_rgba: Some(if ty.round {
+                                    [255, 255, 255, 235]
+                                } else {
+                                    [r, g, b, 210]
+                                }),
+                                stroke_rgba: Some([r, g, b, 255]),
+                                tint_rgba: None,
+                                stroke_px: 1.9,
+                                dashed: false,
+                                label: Some(run.kind.label().to_owned()),
+                            },
+                            openings: Vec::new(),
+                        });
+                    }
+                } else {
+                    let avg_n = ((an.max(0.0) + bn.max(0.0)) * 0.5).max(0.02);
+                    let hh = if geom.vertical() {
+                        0.0
+                    } else {
+                        geom.half().max(ty.depth_m * 0.5)
+                    };
+                    let hw = if geom.vertical() {
+                        ty.width_m * 0.5
+                    } else {
+                        0.0
+                    };
+                    let pts = if geom.vertical() {
+                        vec![
+                            [au - hw, az.min(bz)],
+                            [au + hw, az.min(bz)],
+                            [au + hw, az.max(bz)],
+                            [au - hw, az.max(bz)],
+                        ]
+                    } else {
+                        vec![[au, az - hh], [bu, bz - hh], [bu, bz + hh], [au, az + hh]]
+                    };
+                    candidates.push(SolidCandidate {
+                        depth_m: avg_n,
+                        u0: ru0.clamp(u_min, u_max),
+                        u1: ru1.clamp(u_min, u_max),
+                        z0: z_lo,
+                        z1: z_hi,
+                        stamp_z1: z_hi,
+                        has_openings: false,
+                        is_cut: false,
+                        prim: SectionPrimitive {
+                            element: Some(Element::Run(run.id)),
+                            kind: SectionPrimKind::BackgroundFill,
+                            depth_m: avg_n,
+                            points: pts,
+                            closed: true,
+                            fill_rgba: Some([r, g, b, 110]),
+                            stroke_rgba: Some([r, g, b, 220]),
+                            tint_rgba: None,
+                            stroke_px: 1.2,
+                            dashed: false,
+                            label: None,
+                        },
+                        openings: Vec::new(),
+                    });
+                }
             }
         }
 

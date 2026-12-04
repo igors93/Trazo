@@ -695,6 +695,8 @@ pub enum FragmentKey {
     Beam(usize, u64),
     Stair(usize, u64),
     CurtainGlass(usize, u64),
+    Run(usize, u64),
+    Family(usize, u64),
     Mass(u64),
     Toposolid,
     Terrain,

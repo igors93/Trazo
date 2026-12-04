@@ -314,7 +314,7 @@ impl Project {
                 Element::Drawing(id) => {
                     drawing_ids.insert(id);
                 }
-                Element::Terrain(_) => {}
+                Element::Run(_) | Element::Terrain(_) => {}
             }
         }
 

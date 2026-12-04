@@ -263,6 +263,11 @@ impl Project {
             Element::Room(_) => StyleCategory::Rooms,
             Element::Opening(_) => StyleCategory::Openings,
             Element::Drawing(_) => StyleCategory::Drawings,
+            Element::Run(id) => self
+                .runs
+                .iter()
+                .find(|r| r.id == id)
+                .map_or(StyleCategory::Structure, |r| r.kind.style_category()),
             Element::Terrain(_) => StyleCategory::Terrain,
             Element::Fixture(id) => self
                 .fixtures
@@ -290,6 +295,16 @@ impl Project {
             Element::Drawing(id) => self
                 .drawing(id)
                 .and_then(|drawing| self.effective_drawing_layer(drawing)),
+            Element::Run(id) => self.runs.iter().find(|r| r.id == id).and_then(|r| {
+                r.layer_id.and_then(|lid| self.layer(lid)).or_else(|| {
+                    let cat = match r.kind.style_category() {
+                        StyleCategory::Structure => LayerCategory::Structure,
+                        StyleCategory::Plumbing => LayerCategory::Plumbing,
+                        _ => LayerCategory::Electrical,
+                    };
+                    self.layer_for_category(cat)
+                })
+            }),
             Element::Room(_) => self.layer_for_category(LayerCategory::Rooms),
             Element::Opening(_) => self.layer_for_category(LayerCategory::Openings),
             Element::Terrain(_) => self.layer_for_category(LayerCategory::Terrain),
@@ -402,6 +417,30 @@ impl Project {
                 let drawing = self.drawing(id)?;
                 if is("Tipo") {
                     Some(ParamValue::Text(drawing.shape.label().to_owned()))
+                } else {
+                    None
+                }
+            }
+            Element::Run(id) => {
+                let run = self.runs.iter().find(|r| r.id == id)?;
+                let ty = self.resolve_run_type(run);
+                let geom = crate::domain::runs::RunGeom::of(self.active_floor_z_m(), run, &ty);
+                if is("Tipo") {
+                    Some(ParamValue::Text(run.type_name.clone()))
+                } else if is("Nome") {
+                    Some(ParamValue::Text(run.kind.label().to_owned()))
+                } else if is("Sistema") {
+                    Some(ParamValue::Text(run.system.clone()))
+                } else if is("Comprimento") {
+                    Some(ParamValue::Number(geom.length()))
+                } else if is("Largura") {
+                    Some(ParamValue::Number(ty.width_m))
+                } else if is("Altura") || is("Profundidade") {
+                    Some(ParamValue::Number(ty.depth_m))
+                } else if is("Inclinação") {
+                    Some(ParamValue::Number(geom.slope_deg()))
+                } else if is("Categoria IFC") {
+                    Some(ParamValue::Text(run.kind.ifc_mapping().0.to_owned()))
                 } else {
                     None
                 }

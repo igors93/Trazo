@@ -189,6 +189,7 @@ impl FloorPlanApp {
                 match self.selection {
                     Some(Selection::Fixture(id)) => self.fixture_inspector(ui, id),
                     Some(Selection::Drawing(id)) => self.drawing_inspector(ui, id),
+                    Some(Selection::Run(id)) => self.run_inspector(ui, id),
                     Some(Selection::Wall(id)) => self.wall_inspector(ui, id),
                     Some(Selection::Room(id)) => self.room_inspector(ui, id),
                     Some(Selection::Opening(id)) => self.opening_inspector(ui, id),
@@ -306,7 +307,7 @@ impl FloorPlanApp {
                                 do_duplicate = true;
                             }
                         }
-                        Selection::Terrain(_) => {}
+                        Selection::Run(_) | Selection::Terrain(_) => {}
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if action_bar_icon_button(ui, Icon::Delete, "Excluir (Delete)", true)
@@ -428,6 +429,137 @@ impl FloorPlanApp {
         egui::Frame::new()
             .inner_margin(Margin::same(14))
             .show(ui, |ui| hint(ui, Icon::Warning, text, DANGER));
+    }
+
+    fn run_inspector(&mut self, ui: &mut Ui, id: u64) {
+        let Some(run) = self.project.runs.iter().find(|r| r.id == id).cloned() else {
+            Self::missing(ui, "Trecho linear não encontrado.");
+            return;
+        };
+        let ty = self.project.resolve_run_type(&run);
+        let base_z = self.project.active_floor_z_m();
+        let geom = crate::domain::runs::RunGeom::of(base_z, &run, &ty);
+        type_card(
+            ui,
+            Icon::Wall,
+            run.kind.label(),
+            &format!(
+                "{} · {} m",
+                run.type_name,
+                format!("{:.2}", geom.length()).replace('.', ",")
+            ),
+        );
+        self.element_action_bar(ui, Selection::Run(id));
+
+        let mut offset_m = run.offset_m;
+        let mut end_offset_m = run.end_offset_m.unwrap_or(run.offset_m);
+        let mut sloped = run.end_offset_m.is_some();
+        let mut join = run.join;
+        let mut system = run.system.clone();
+        let mut justify = run.justify;
+        let mut changed = false;
+
+        section(ui, "run_geometry", "Trecho linear 3D", |ui| {
+            grid(ui, "run_geometry_grid", |ui| {
+                property_label(ui, "Tipo");
+                ui.label(&run.type_name);
+                ui.end_row();
+
+                property_label(ui, "Sistema");
+                changed |= ui.text_edit_singleline(&mut system).changed();
+                ui.end_row();
+
+                property_label(ui, "Início Z");
+                changed |= ui
+                    .add(egui::DragValue::new(&mut offset_m).speed(0.05).suffix(" m"))
+                    .changed();
+                ui.end_row();
+
+                property_label(ui, "Desnível");
+                changed |= ui
+                    .checkbox(&mut sloped, "Extremidade independente")
+                    .changed();
+                ui.end_row();
+
+                if sloped {
+                    property_label(ui, "Fim Z");
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut end_offset_m)
+                                .speed(0.05)
+                                .suffix(" m"),
+                        )
+                        .changed();
+                    ui.end_row();
+                }
+
+                property_label(ui, "Alinhamento Z");
+                ui.horizontal(|ui| {
+                    for opt in [
+                        crate::domain::runs::Justify::Top,
+                        crate::domain::runs::Justify::Centre,
+                        crate::domain::runs::Justify::Bottom,
+                    ] {
+                        if ui.selectable_label(justify == opt, opt.label()).clicked() {
+                            justify = opt;
+                            changed = true;
+                        }
+                    }
+                });
+                ui.end_row();
+
+                property_label(ui, "Mitragem");
+                changed |= ui
+                    .checkbox(&mut join, "Unir cantos automaticamente")
+                    .changed();
+                ui.end_row();
+
+                property_label(ui, "Inclinação");
+                ui.label(format!("{:.1}°", geom.slope_deg()).replace('.', ","));
+                ui.end_row();
+
+                let (ifc_class, ifc_pre) = run.kind.ifc_mapping();
+                property_label(ui, "IFC");
+                ui.label(format!("{ifc_class} {ifc_pre}"));
+                ui.end_row();
+            });
+            if run.kind == crate::domain::runs::RunKind::StripFooting {
+                let glued =
+                    crate::domain::glue::wall_of(&self.project.walls, base_z, base_z, &run, &ty);
+                if let Some(wall) = glued {
+                    ui.add_space(4.0);
+                    hint(
+                        ui,
+                        Icon::Warning,
+                        &format!("Colada geometricamente à parede #{}.", wall.id),
+                        TEXT_2,
+                    );
+                }
+            }
+        });
+
+        if changed {
+            let mut candidate = run;
+            candidate.offset_m = offset_m;
+            candidate.end_offset_m = sloped.then_some(end_offset_m);
+            candidate.justify = justify;
+            candidate.join = join;
+            candidate.system = system;
+            let cand_geom = crate::domain::runs::RunGeom::of(base_z, &candidate, &ty);
+            if crate::domain::runs::RunGeom::check(
+                candidate.kind.label(),
+                candidate.kind,
+                &cand_geom,
+            )
+            .is_ok()
+            {
+                let previous = self.project.clone();
+                if let Some(slot) = self.project.runs.iter_mut().find(|r| r.id == id) {
+                    *slot = candidate;
+                }
+                self.record_change(previous);
+            }
+        }
     }
 
     fn fixture_inspector(&mut self, ui: &mut Ui, id: u64) {

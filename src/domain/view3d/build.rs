@@ -18,10 +18,12 @@ use crate::domain::{
     circulation::{CirculationElement, CirculationKind},
     conduits::Conduit,
     element::Element,
+    families::project::FamilyInstance,
     fixtures::{Fixture, FixtureKind},
     geometry::{Point, polygon_contains_point, triangulate_polygon},
     model::{Opening, OpeningKind, Project, Room, Wall},
     roof::{Roof, SkeletonRoof},
+    runs::{self, Run, RunGeom, RunType},
     shafts::Shaft,
     structure::{Beam, StructureReport},
     verdict::Light,
@@ -40,6 +42,8 @@ struct StoreySlice<'a> {
     roofs: &'a [Roof],
     circulations: &'a [CirculationElement],
     conduits: &'a [Conduit],
+    runs: &'a [Run],
+    family_instances: &'a [FamilyInstance],
 }
 
 fn collect_storeys(project: &Project) -> Vec<StoreySlice<'_>> {
@@ -57,6 +61,8 @@ fn collect_storeys(project: &Project) -> Vec<StoreySlice<'_>> {
             roofs: &project.structure.roofs,
             circulations: &project.circulations,
             conduits: &project.conduits,
+            runs: &project.runs,
+            family_instances: &project.family_instances,
         }];
     }
     let active_id = project.floors.active_floor_id;
@@ -111,6 +117,16 @@ fn collect_storeys(project: &Project) -> Vec<StoreySlice<'_>> {
                     &project.conduits
                 } else {
                     &lvl.data.conduits
+                },
+                runs: if active {
+                    &project.runs
+                } else {
+                    &lvl.data.runs
+                },
+                family_instances: if active {
+                    &project.family_instances
+                } else {
+                    &lvl.data.family_instances
                 },
             }
         })
@@ -598,6 +614,62 @@ pub(super) fn sync_scene(
                     [0.88, 0.24, 0.20, 1.0],
                     0,
                 );
+            }
+        }
+
+        // Unified 3D MEP & structural linear runs (`st.runs`).
+        for run in st.runs {
+            let disc = match run.kind.style_category() {
+                crate::domain::graphics::StyleCategory::Structure => DisciplineFilter3D::Structure,
+                crate::domain::graphics::StyleCategory::Plumbing => DisciplineFilter3D::Plumbing,
+                _ => DisciplineFilter3D::Electrical,
+            };
+            let visible = match disc {
+                DisciplineFilter3D::Structure => show_struct,
+                DisciplineFilter3D::Plumbing => show_plumb,
+                DisciplineFilter3D::Electrical => show_elec,
+                _ => show_arch,
+            };
+            if !visible {
+                continue;
+            }
+            let ty = project.resolve_run_type(run);
+            let key = FragmentKey::Run(st.index, run.id);
+            seen_keys.insert(key);
+            let fp = hash_run(run, &ty, base_z, st.runs, st.walls, project);
+            if scene
+                .fragments
+                .get(&key)
+                .is_some_and(|f| f.fingerprint == fp)
+            {
+                reused += 1;
+            } else {
+                let frag =
+                    build_run_fragment(key, fp, run, &ty, base_z, st.runs, st.walls, project, disc);
+                scene.fragments.insert(key, frag);
+                rebuilt += 1;
+            }
+        }
+
+        // Parametric family instances (`st.family_instances`) with evaluated 3D geometry.
+        for inst in st.family_instances {
+            let Ok(ev) = project.evaluate_instance(inst, crate::domain::families::Detail::Medium)
+            else {
+                continue;
+            };
+            let key = FragmentKey::Family(st.index, inst.id);
+            seen_keys.insert(key);
+            let fp = hash_family_instance(inst, base_z, &ev);
+            if scene
+                .fragments
+                .get(&key)
+                .is_some_and(|f| f.fingerprint == fp)
+            {
+                reused += 1;
+            } else {
+                let frag = build_family_fragment(key, fp, project, inst, base_z, &ev);
+                scene.fragments.insert(key, frag);
+                rebuilt += 1;
             }
         }
     }
@@ -1722,6 +1794,208 @@ fn hash_circulation(circ: &CirculationElement, base_z: f64) -> u64 {
         }
     }
     h.finish()
+}
+
+fn push_extruded_run_prism(
+    builder: &mut MeshBuilder,
+    ring: &[Point],
+    bottom: runs::PlaneZ,
+    top: runs::PlaneZ,
+    color: [f32; 4],
+) {
+    if ring.len() < 3 {
+        return;
+    }
+    let ccw_plan = crate::domain::geometry::polygon_area(ring) >= 0.0;
+    for tri in triangulate_polygon(ring) {
+        let top_pts = [
+            Vec3::from_plan(tri[0], top.at(tri[0])),
+            Vec3::from_plan(tri[1], top.at(tri[1])),
+            Vec3::from_plan(tri[2], top.at(tri[2])),
+        ];
+        if top_pts[1]
+            .sub(top_pts[0])
+            .cross(top_pts[2].sub(top_pts[0]))
+            .z
+            >= 0.0
+        {
+            builder.tri(top_pts[0], top_pts[1], top_pts[2], color, 0, false);
+        } else {
+            builder.tri(top_pts[0], top_pts[2], top_pts[1], color, 0, false);
+        }
+        let bot_pts = [
+            Vec3::from_plan(tri[0], bottom.at(tri[0])),
+            Vec3::from_plan(tri[1], bottom.at(tri[1])),
+            Vec3::from_plan(tri[2], bottom.at(tri[2])),
+        ];
+        if bot_pts[1]
+            .sub(bot_pts[0])
+            .cross(bot_pts[2].sub(bot_pts[0]))
+            .z
+            <= 0.0
+        {
+            builder.tri(bot_pts[0], bot_pts[1], bot_pts[2], color, 0, false);
+        } else {
+            builder.tri(bot_pts[0], bot_pts[2], bot_pts[1], color, 0, false);
+        }
+    }
+    for i in 0..ring.len() {
+        let (a, b) = if ccw_plan {
+            (ring[(i + 1) % ring.len()], ring[i])
+        } else {
+            (ring[i], ring[(i + 1) % ring.len()])
+        };
+        builder.quad(
+            Vec3::from_plan(a, bottom.at(a)),
+            Vec3::from_plan(b, bottom.at(b)),
+            Vec3::from_plan(b, top.at(b)),
+            Vec3::from_plan(a, top.at(a)),
+            color,
+            0,
+            false,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_run_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    run: &Run,
+    ty: &RunType,
+    base_z: f64,
+    all_runs: &[Run],
+    walls: &[Wall],
+    project: &Project,
+    discipline: DisciplineFilter3D,
+) -> SceneFragment {
+    let mut builder = MeshBuilder::new(520_000 + ((run.id % 50_000) as u32) * 16);
+    let [r, g, b_col] = run.kind.default_color_rgb();
+    let color = [
+        f32::from(r) / 255.0,
+        f32::from(g) / 255.0,
+        f32::from(b_col) / 255.0,
+        1.0,
+    ];
+    let geom = RunGeom::of(base_z, run, ty);
+    if let Some(profile) = &ty.profile {
+        for (ring, bot, top) in geom.swept_prisms(profile) {
+            push_extruded_run_prism(&mut builder, &ring, bot, top, color);
+        }
+    } else if ty.round {
+        let mut cuts = runs::end_cuts(base_z, run, ty, false, all_runs, walls, &|other| {
+            project.resolve_run_type(other)
+        });
+        cuts.extend(runs::end_cuts(
+            base_z,
+            run,
+            ty,
+            true,
+            all_runs,
+            walls,
+            &|other| project.resolve_run_type(other),
+        ));
+        let (tris, caps) = geom.tube_triangles();
+        let (clipped, _) = runs::clip_tube(tris, caps, &cuts);
+        for t in clipped {
+            builder.tri(
+                Vec3::from_plan(Point::new(t[0][0], t[0][1]), t[0][2]),
+                Vec3::from_plan(Point::new(t[2][0], t[2][1]), t[2][2]),
+                Vec3::from_plan(Point::new(t[1][0], t[1][1]), t[1][2]),
+                color,
+                0,
+                false,
+            );
+        }
+    } else {
+        let outline = runs::run_outline(base_z, run, ty, all_runs, walls, &|other| {
+            project.resolve_run_type(other)
+        });
+        let (_, bot, top) = geom.prism();
+        push_extruded_run_prism(&mut builder, &outline, bot, top, color);
+    }
+    builder.finish(key, fingerprint, Some(Element::Run(run.id)), discipline)
+}
+
+fn hash_run(
+    run: &Run,
+    ty: &RunType,
+    base_z: f64,
+    all_runs: &[Run],
+    walls: &[Wall],
+    project: &Project,
+) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    run.id.hash(&mut h);
+    run.kind.hash(&mut h);
+    run.start.x.to_bits().hash(&mut h);
+    run.start.y.to_bits().hash(&mut h);
+    run.end.x.to_bits().hash(&mut h);
+    run.end.y.to_bits().hash(&mut h);
+    run.offset_m.to_bits().hash(&mut h);
+    run.end_offset_m
+        .unwrap_or(run.offset_m)
+        .to_bits()
+        .hash(&mut h);
+    run.justify.hash(&mut h);
+    run.join.hash(&mut h);
+    ty.width_m.to_bits().hash(&mut h);
+    ty.depth_m.to_bits().hash(&mut h);
+    ty.round.hash(&mut h);
+    base_z.to_bits().hash(&mut h);
+    if run.join {
+        let outline = runs::run_outline(base_z, run, ty, all_runs, walls, &|other| {
+            project.resolve_run_type(other)
+        });
+        hash_points(&outline).hash(&mut h);
+    }
+    h.finish()
+}
+
+fn hash_family_instance(
+    inst: &FamilyInstance,
+    base_z: f64,
+    ev: &crate::domain::families::Evaluated,
+) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    inst.id.hash(&mut h);
+    inst.family.hash(&mut h);
+    inst.type_name.hash(&mut h);
+    inst.position.x.to_bits().hash(&mut h);
+    inst.position.y.to_bits().hash(&mut h);
+    inst.elevation_m.to_bits().hash(&mut h);
+    inst.rotation_deg.to_bits().hash(&mut h);
+    base_z.to_bits().hash(&mut h);
+    ev.solids.len().hash(&mut h);
+    ev.triangles().count().hash(&mut h);
+    for (k, v) in &ev.values {
+        k.hash(&mut h);
+        v.to_bits().hash(&mut h);
+    }
+    h.finish()
+}
+
+fn build_family_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    project: &Project,
+    inst: &FamilyInstance,
+    base_z: f64,
+    ev: &crate::domain::families::Evaluated,
+) -> SceneFragment {
+    let mut builder = MeshBuilder::new(820_000 + ((inst.id % 40_000) as u32) * 8);
+    let (origin, elev, rotation) = project.instance_frame(inst, ev);
+    let color = [0.76, 0.78, 0.82, 1.0];
+    let to_v = |p: [f64; 3]| {
+        let q = Project::to_world(origin, rotation, p[0], p[1]);
+        Vec3::from_plan(q, base_z + elev + p[2] / 1000.0)
+    };
+    for (_, _, tris) in &ev.solids {
+        for t in tris {
+            builder.tri(to_v(t[0]), to_v(t[2]), to_v(t[1]), color, 0, false);
+        }
+    }
+    builder.finish(key, fingerprint, None, DisciplineFilter3D::Architecture)
 }
 
 #[cfg(test)]

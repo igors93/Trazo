@@ -15,6 +15,8 @@ pub enum Element {
     Opening(u64),
     /// A line, arc, circle or other drawing entity.
     Drawing(u64),
+    /// Unified linear 3D MEP or structural run (T-36).
+    Run(u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -25,6 +27,7 @@ pub enum ElementKind {
     Opening,
     Fixture,
     Drawing,
+    Run,
 }
 
 impl Element {
@@ -36,6 +39,7 @@ impl Element {
             Element::Terrain(_) => ElementKind::Terrain,
             Element::Opening(_) => ElementKind::Opening,
             Element::Drawing(_) => ElementKind::Drawing,
+            Element::Run(_) => ElementKind::Run,
         }
     }
 
@@ -46,18 +50,20 @@ impl Element {
             | Element::Room(id)
             | Element::Terrain(id)
             | Element::Opening(id)
-            | Element::Drawing(id) => id,
+            | Element::Drawing(id)
+            | Element::Run(id) => id,
         }
     }
 }
 
 impl ElementKind {
-    pub const ALL: [ElementKind; 6] = [
+    pub const ALL: [ElementKind; 7] = [
         ElementKind::Room,
         ElementKind::Wall,
         ElementKind::Opening,
         ElementKind::Fixture,
         ElementKind::Drawing,
+        ElementKind::Run,
         ElementKind::Terrain,
     ];
 
@@ -70,6 +76,7 @@ impl ElementKind {
             ElementKind::Opening => "Abertura",
             ElementKind::Fixture => "Objeto",
             ElementKind::Drawing => "Desenho",
+            ElementKind::Run => "Trecho",
         }
     }
 
@@ -82,8 +89,13 @@ impl ElementKind {
             ElementKind::Opening => "Aberturas",
             ElementKind::Fixture => "Objetos",
             ElementKind::Drawing => "Desenhos",
+            ElementKind::Run => "Trechos",
         }
     }
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Which kinds of element a selection by window or crossing, or "select
@@ -96,6 +108,8 @@ pub struct SelectionFilter {
     pub openings: bool,
     pub fixtures: bool,
     pub drawings: bool,
+    #[serde(default = "default_true")]
+    pub runs: bool,
     pub terrain: bool,
 }
 
@@ -107,6 +121,7 @@ impl Default for SelectionFilter {
             openings: true,
             fixtures: true,
             drawings: true,
+            runs: true,
             terrain: true,
         }
     }
@@ -120,6 +135,7 @@ impl SelectionFilter {
             ElementKind::Opening => self.openings,
             ElementKind::Fixture => self.fixtures,
             ElementKind::Drawing => self.drawings,
+            ElementKind::Run => self.runs,
             ElementKind::Terrain => self.terrain,
         }
     }
@@ -132,6 +148,7 @@ impl SelectionFilter {
             ElementKind::Opening => &mut self.openings,
             ElementKind::Fixture => &mut self.fixtures,
             ElementKind::Drawing => &mut self.drawings,
+            ElementKind::Run => &mut self.runs,
             ElementKind::Terrain => &mut self.terrain,
         };
         *slot = on;
@@ -151,6 +168,7 @@ impl SelectionFilter {
             openings: false,
             fixtures: false,
             drawings: false,
+            runs: false,
             terrain: false,
         };
         filter.set(kind, true);
