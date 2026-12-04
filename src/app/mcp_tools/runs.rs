@@ -21,9 +21,23 @@ fn valid_coord(v: f64, label: &str) -> Result<f64, String> {
     Ok(v)
 }
 
+/// The run category from `categoria`, or from an IFC4 entity class
+/// (`classe_ifc`, with the optional `tipo_predefinido_ifc`) for assistants
+/// that speak IFC.
 fn kind_from_args(args: &Value) -> Result<RunKind, String> {
-    let raw = text(args, "categoria").ok_or("Informe 'categoria' (tubo, duto, eletroduto, eletrocalha, condutor, descida_spda, aterramento_spda, cabo_dados, viga ou sapata_corrida).")?;
-    RunKind::from_key(&raw).ok_or_else(|| format!("Categoria de trecho '{raw}' desconhecida."))
+    if let Some(raw) = text(args, "categoria") {
+        return RunKind::from_key(&raw)
+            .ok_or_else(|| format!("Categoria de trecho '{raw}' desconhecida."));
+    }
+    if let Some(class) = text(args, "classe_ifc") {
+        let predefined = text(args, "tipo_predefinido_ifc");
+        return RunKind::from_ifc(&class, predefined.as_deref(), None).ok_or_else(|| {
+            format!(
+                "Classe IFC '{class}' não corresponde a um trecho linear (use IfcBeam, IfcFooting, IfcPipeSegment, IfcDuctSegment, IfcCableCarrierSegment ou IfcCableSegment)."
+            )
+        });
+    }
+    Err("Informe 'categoria' (tubo, duto, eletroduto, eletrocalha, condutor, descida_spda, aterramento_spda, cabo_dados, viga ou sapata_corrida) ou 'classe_ifc'.".to_owned())
 }
 
 impl FloorPlanApp {
@@ -348,5 +362,55 @@ mod tests {
         let c0 = &conns.structured.unwrap()["conectores"][0];
         assert!(c0["mundo_m"].is_array());
         assert_eq!(c0["carga_va"], 18.0);
+    }
+
+    #[test]
+    fn runs_can_be_created_from_an_ifc_class() {
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        let tray = app.run_mcp_tool(
+            "trechos",
+            &json!({
+                "acao": "criar",
+                "classe_ifc": "IfcCableCarrierSegment",
+                "tipo_predefinido_ifc": "CABLETRAYSEGMENT",
+                "x1": 0.0, "y1": 0.0,
+                "x2": 3.0, "y2": 0.0,
+                "elevacao_inicio": 2.6
+            }),
+        );
+        assert!(!tray.is_error, "{}", tray.text);
+        let data = tray.structured.unwrap();
+        assert_eq!(data["classe_ifc"], "IFCCABLECARRIERSEGMENT");
+        assert_eq!(data["tipo_ifc"], ".CABLETRAYSEGMENT.");
+        let id = data["id"].as_u64().unwrap();
+        let run = app.project.runs.iter().find(|run| run.id == id).unwrap();
+        assert_eq!(run.kind, RunKind::CableTray);
+
+        // The class alone picks its first category; a wall is not a run.
+        let pipe = app.run_mcp_tool(
+            "trechos",
+            &json!({
+                "acao": "criar",
+                "classe_ifc": "IfcPipeSegment",
+                "x1": 0.0, "y1": 1.0,
+                "x2": 3.0, "y2": 1.0,
+                "elevacao_inicio": 0.3
+            }),
+        );
+        assert!(!pipe.is_error, "{}", pipe.text);
+        let wall = app.run_mcp_tool(
+            "trechos",
+            &json!({
+                "acao": "criar",
+                "classe_ifc": "IfcWall",
+                "x1": 0.0, "y1": 2.0,
+                "x2": 3.0, "y2": 2.0
+            }),
+        );
+        assert!(
+            wall.is_error && wall.text.contains("IfcWall"),
+            "{}",
+            wall.text
+        );
     }
 }

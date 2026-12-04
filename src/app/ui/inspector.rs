@@ -843,6 +843,28 @@ impl FloorPlanApp {
                 ui.end_row();
             });
         });
+        // The strip footings under the wall, found from the geometry (T-36):
+        // a footing moved or deleted is never left pointing at the wall.
+        let base_z = self.project.active_floor_z_m();
+        let footings: Vec<String> =
+            crate::domain::glue::footings_of(base_z, &wall, base_z, &self.project.runs, &|run| {
+                self.project.resolve_run_type(run)
+            })
+            .iter()
+            .map(|run| format!("#{}", run.id))
+            .collect();
+        if !footings.is_empty() {
+            hint(
+                ui,
+                Icon::Info,
+                &format!(
+                    "Apoiada em {} sapata(s) corrida(s): {}.",
+                    footings.len(),
+                    footings.join(", ")
+                ),
+                TEXT_2,
+            );
+        }
         let mut use_active = false;
         section(ui, "wall_masonry", "Alvenaria", |ui| {
             grid(ui, "wall_masonry_grid", |ui| {
