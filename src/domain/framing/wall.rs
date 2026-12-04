@@ -271,8 +271,7 @@ pub fn generate_wall_framing(
 
         // Tee backing studs.
         if spec.tee == TeeStyle::Studs {
-            for idx in 0..caps.tee_count {
-                let s_mid = caps.tee_joins[idx];
+            for (idx, &s_mid) in caps.tee_joins.iter().take(caps.tee_count).enumerate() {
                 stud_reqs.push((
                     format!("tee/{idx}/L"),
                     Role::Stud,
