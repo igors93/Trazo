@@ -197,7 +197,15 @@ fn nudging_stops_at_the_terrain_edge() {
 fn interface_preferences_are_tracked_for_saving() {
     let context = egui::Context::default();
     let mut app = FloorPlanApp::new(&context);
-    assert_eq!(app.current_settings(), Settings::default());
+    // Every preference starts at its default; tests keep the source language.
+    assert_eq!(
+        app.current_settings(),
+        Settings {
+            language: crate::i18n::language(),
+            ..Settings::default()
+        }
+    );
+    assert_eq!(app.current_settings(), app.saved_settings);
     app.toggle_grid();
     app.toggle_ortho();
     app.ribbon_collapsed = true;

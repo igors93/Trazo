@@ -47,7 +47,12 @@ fn a_generated_house_has_no_red_and_every_element_is_judged() {
         + report.wall_foundations.len()
         + 2 // ±X and ±Y building wind verdicts (NBR 6123 / NBR 8681 ELU-EQU)
         + 2; // the site questions (#156) and the independent cross-check (#172)
-    assert_eq!(summary.verdicts.len(), elements);
+    let judged: Vec<&str> = summary
+        .verdicts
+        .iter()
+        .map(|v| v.element.as_str())
+        .collect();
+    assert_eq!(summary.verdicts.len(), elements, "{judged:?}");
     assert_eq!(summary.red, 0, "{:?}", summary.verdicts);
     assert_eq!(summary.green + summary.yellow, elements);
     assert!(summary.verdicts.iter().all(|v| !v.checks.is_empty()));

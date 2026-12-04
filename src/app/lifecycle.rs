@@ -80,17 +80,18 @@ impl FloorPlanApp {
         } else {
             crate::io::templates::RecentFiles::load()
         };
+        // Tests start from the defaults but keep the language their thread
+        // already shows (the source), so the app and its saved preferences
+        // agree from the first frame.
         let preferences = if cfg!(test) {
-            Settings::default()
+            Settings {
+                language: crate::i18n::language(),
+                ..Settings::default()
+            }
         } else {
             settings::load()
         };
-        // Tests keep the language their thread already shows (the source).
-        let language = if cfg!(test) {
-            crate::i18n::language()
-        } else {
-            preferences.language
-        };
+        let language = preferences.language;
         crate::i18n::set_language(language);
         let tunnel_token = mcp::server::TunnelToken::new();
         let mcp_events = mcp::events::EventHub::new();
