@@ -286,8 +286,20 @@ fn effective_scale_with_overlay(
     };
     let wire_legend = bounds_source.category_visible(LayerCategory::Electrical)
         && !bounds_source.conduits.is_empty();
-    let footer =
-        layout_fit::footer_reserve_mm(layout, frame_w, frame_h, wire_legend, revision_item);
+    let beside_schedules = layout_fit::legend_beside_schedules(
+        layout,
+        frame_w,
+        project.schedules.include_on_sheet,
+        wire_legend,
+    );
+    let footer = layout_fit::footer_reserve_mm(
+        layout,
+        frame_w,
+        frame_h,
+        wire_legend,
+        beside_schedules,
+        revision_item,
+    );
     let dimensions = project.category_visible(LayerCategory::Dimensions)
         && (building_dimensions(project).is_some() || !project.dimensions.is_empty());
     let plan_rect = layout_fit::plan_rect(
@@ -381,7 +393,20 @@ pub(crate) fn minimum_sheet_mm_for_scale(
     let need_frame_w = (need_plan_w + right_extra).max(260.0);
     let wire_legend =
         project.category_visible(LayerCategory::Electrical) && !project.conduits.is_empty();
-    let footer = layout_fit::footer_reserve_mm(layout, need_frame_w, 2000.0, wire_legend, None);
+    let beside_schedules = layout_fit::legend_beside_schedules(
+        layout,
+        need_frame_w,
+        project.schedules.include_on_sheet,
+        wire_legend,
+    );
+    let footer = layout_fit::footer_reserve_mm(
+        layout,
+        need_frame_w,
+        2000.0,
+        wire_legend,
+        beside_schedules,
+        None,
+    );
     let need_frame_h = need_plan_h + footer;
     let need_w =
         (need_frame_w + layout.margins.left_mm + layout.margins.right_mm).clamp(100.0, 5000.0);
@@ -484,8 +509,20 @@ fn scaled_sheet_svg_with_overlay(
     };
     let wire_legend = bounds_source.category_visible(LayerCategory::Electrical)
         && !bounds_source.conduits.is_empty();
-    let footer =
-        layout_fit::footer_reserve_mm(layout, frame_w, frame_h, wire_legend, revision_item);
+    let beside_schedules = layout_fit::legend_beside_schedules(
+        layout,
+        frame_w,
+        project.schedules.include_on_sheet,
+        wire_legend,
+    );
+    let footer = layout_fit::footer_reserve_mm(
+        layout,
+        frame_w,
+        frame_h,
+        wire_legend,
+        beside_schedules,
+        revision_item,
+    );
     let dimensions = project.category_visible(LayerCategory::Dimensions)
         && (building_dimensions(project).is_some() || !project.dimensions.is_empty());
     let plan_rect = layout_fit::plan_rect(
@@ -1895,8 +1932,19 @@ fn scaled_sheet_svg_with_overlay(
     }
 
     let stack_bottom = frame_y + frame_h - title_h - rev_band;
+    // The schedules column, and the legend block at its foot on narrow sheets.
+    let table_width = layout_fit::schedule_width_mm(frame_w);
+    let column_left = frame_x + frame_w - table_width - 3.0;
+    let column_footer = if beside_schedules {
+        layout_fit::column_footer_mm(layout)
+    } else {
+        0.0
+    };
     if tb.show_legend {
-        let (leg_x, leg_y, wire_y) = if stacked_narrow {
+        let (leg_x, leg_y, wire_y) = if beside_schedules {
+            let top = stack_bottom - column_footer + 1.0;
+            (column_left, top, top)
+        } else if stacked_narrow {
             (frame_x + 4.0, stack_bottom - 22.0, stack_bottom - 48.0)
         } else if tb.show_title_block {
             (
@@ -1930,7 +1978,9 @@ fn scaled_sheet_svg_with_overlay(
         }
     }
     if tb.show_scale_bar {
-        let (sx, sy, max_w) = if stacked_narrow {
+        let (sx, sy, max_w) = if beside_schedules {
+            (column_left, stack_bottom - 5.0, table_width)
+        } else if stacked_narrow {
             if tb.show_legend && frame_w >= 112.0 {
                 (
                     frame_x + 72.0,
@@ -1962,15 +2012,20 @@ fn scaled_sheet_svg_with_overlay(
         write_scale_bar(&mut svg, sx, sy, mm_per_m, max_w);
     }
     let mut overflow = if project.schedules.include_on_sheet {
-        let table_width = layout_fit::schedule_width_mm(frame_w);
+        // Room under the tables for the legend block and the annex note.
+        let below_tables = if beside_schedules {
+            column_footer + 2.5
+        } else {
+            0.0
+        };
         tables::write(
             &mut svg,
             crate::domain::schedules::active_schedules(project, &project.schedules),
             PaperRect {
-                left: frame_x + frame_w - table_width - 3.0,
+                left: column_left,
                 top: frame_y + 26.0,
                 width: table_width,
-                height: (frame_h - footer - 29.0).max(0.0),
+                height: (frame_h - footer - 29.0 - below_tables).max(0.0),
             },
             false,
         )
@@ -1997,7 +2052,12 @@ fn scaled_sheet_svg_with_overlay(
             color: "#3b4e63",
             bold: false,
         };
-        let (msg_pos, msg_w) = if stacked_narrow {
+        let (msg_pos, msg_w) = if beside_schedules {
+            (
+                (column_left, stack_bottom - column_footer - 1.5),
+                table_width,
+            )
+        } else if stacked_narrow {
             if tb.show_legend && frame_w >= 120.0 {
                 (
                     (frame_x + 72.0, stack_bottom - 2.0),
@@ -3110,6 +3170,8 @@ mod tests {
         let mut project = Project::default();
         project.sheet = SheetLayout::standard(PaperSize::A4, Orientation::Portrait);
         project.sheet.scale = DrawingScale::S1_50;
+        // Without the schedules column the legend stacks above the title block.
+        project.schedules.include_on_sheet = false;
         project
             .add_room(Point::ORIGIN, Point::new(10.0, 50.0), "Casa")
             .unwrap();
@@ -3147,5 +3209,71 @@ mod tests {
             .1;
         let vp_bottom = attr_in(vp, "y") + attr_in(vp, "height");
         assert!(vp_bottom <= leg_top + 0.01);
+    }
+
+    #[test]
+    fn narrow_a4_portrait_puts_the_legend_under_the_schedules_and_enlarges_the_plan() {
+        use crate::domain::sheet::SheetMargins;
+        let mut project = Project::default();
+        project.sheet = SheetLayout::standard(PaperSize::A4, Orientation::Portrait);
+        project.sheet.scale = DrawingScale::S1_75;
+        project.set_terrain(Point::ORIGIN, Point::new(10.0, 50.0));
+        project
+            .add_room(Point::new(0.5, 0.5), Point::new(9.5, 49.5), "Casa")
+            .unwrap();
+        assert!(project.schedules.include_on_sheet);
+        let svg = scaled_sheet_svg(&project);
+
+        let attr_in = |section: &str, name: &str| -> f64 {
+            section
+                .split_once(&format!("{name}=\""))
+                .unwrap()
+                .1
+                .split_once('"')
+                .unwrap()
+                .0
+                .parse::<f64>()
+                .unwrap()
+        };
+        let (frame_x, _, frame_w, _) = project.sheet.printable_rect_mm();
+        let column_left = frame_x + frame_w - layout_fit::schedule_width_mm(frame_w) - 3.0;
+        let carimbo_top = attr_in(svg.split_once("<g id=\"carimbo\">").unwrap().1, "y");
+        let legenda = svg.split_once("<g id=\"legenda\">").unwrap().1;
+        let (leg_x, leg_top, leg_h) = (
+            attr_in(legenda, "x"),
+            attr_in(legenda, "y"),
+            attr_in(legenda, "height"),
+        );
+        let scale_bar = svg.split_once("<g id=\"escala-grafica\">").unwrap().1;
+        let (sb_x, sb_top) = (attr_in(scale_bar, "x"), attr_in(scale_bar, "y"));
+        let viewport = svg
+            .split_once("<clipPath id=\"sheet-viewport\"><rect")
+            .unwrap()
+            .1;
+        let vp_right = attr_in(viewport, "x") + attr_in(viewport, "width");
+        let vp_bottom = attr_in(viewport, "y") + attr_in(viewport, "height");
+
+        // Legend and scale bar sit at the foot of the schedules column,
+        // the scale bar under the legend, both above the title block.
+        assert!(
+            (leg_x - column_left).abs() < 0.01,
+            "{leg_x} vs {column_left}"
+        );
+        assert!((sb_x - column_left).abs() < 0.01);
+        assert!(sb_top - 3.0 >= leg_top + leg_h);
+        assert!(sb_top + 2.0 <= carimbo_top + 0.01);
+        // The plan keeps clear of the column and takes the height the full
+        // legend band used to take: the 50 m lot fits at 1:250, not 1:300.
+        assert!(vp_right < column_left);
+        assert!(vp_bottom > leg_top);
+        assert!(vp_bottom <= carimbo_top + 0.01);
+        assert!(svg.contains("data-escala-efetiva=\"1:250\""), "scale");
+
+        // Sheets that will not be bound start 7 mm in, like the other sides.
+        project.sheet.margins = SheetMargins::for_size(PaperSize::A4, false);
+        let loose = scaled_sheet_svg(&project);
+        assert!(loose.contains(
+            "<rect x=\"7.00\" y=\"7.00\" width=\"196.00\" height=\"283.00\" fill=\"none\" stroke=\"#1d2836\" stroke-width=\"0.50\"/>"
+        ));
     }
 }

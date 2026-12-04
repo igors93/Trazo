@@ -54,11 +54,40 @@ pub(super) fn title_block_side_space_mm(layout: &SheetLayout, frame_width: f64) 
     }
 }
 
+/// Height of the legend and scale-bar block at the foot of the schedules
+/// column, mm (see [`legend_beside_schedules`]).
+pub(super) fn column_footer_mm(layout: &SheetLayout) -> f64 {
+    let tb = &layout.title_block;
+    let legend = if tb.show_legend { 22.0 } else { 0.0 };
+    let scale_bar = if tb.show_scale_bar { 11.0 } else { 0.0 };
+    legend + scale_bar
+}
+
+/// On narrow sheets (A4 portrait) the title block spans the whole width, so
+/// the legend and the scale bar would take a full-width band above it. When
+/// the schedules column is on the sheet they go to its foot instead, under
+/// the tables, and the plan gets that height back (a larger scale).
+pub(super) fn legend_beside_schedules(
+    layout: &SheetLayout,
+    frame_width: f64,
+    schedules_on_sheet: bool,
+    wire_legend: bool,
+) -> bool {
+    let tb = &layout.title_block;
+    schedules_on_sheet
+        && !wire_legend
+        && tb.show_title_block
+        && (tb.show_legend || tb.show_scale_bar)
+        && title_block_side_space_mm(layout, frame_width) < 74.0
+        && schedule_width_mm(frame_width) >= 66.0
+}
+
 pub(super) fn footer_reserve_mm(
     layout: &SheetLayout,
     frame_width: f64,
     frame_height: f64,
     wire_legend: bool,
+    beside_schedules: bool,
     revision_item: Option<&SheetItem>,
 ) -> f64 {
     let tb = &layout.title_block;
@@ -73,7 +102,9 @@ pub(super) fn footer_reserve_mm(
         // the 175 mm ABNT title block, so legend and scale bar stack cleanly above it.
         let title_h = sheet_title_height(frame_height);
         let mut stacked = title_h + rev_h;
-        if tb.show_legend {
+        if beside_schedules {
+            // The legend and scale bar sit at the foot of the schedules column.
+        } else if tb.show_legend {
             stacked += 24.0;
             if wire_legend {
                 stacked += 26.0;
