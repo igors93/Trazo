@@ -1,12 +1,12 @@
 # Documentation
 
-Trazo's documentation follows the same path as a project: understand the purpose, work in the application, inspect the engineering, then review how the software implements it. All explanatory documentation is in English. Screenshots, on-screen labels, MCP tool names, and project examples reflect the application's Brazilian Portuguese interface.
+Trazo's documentation follows a project from model creation through engineering review and output. All explanatory documentation is in English. Screenshots, on-screen labels, and MCP tool names reflect the current Portuguese interface.
 
-## For people planning a home
+## Project workflows
 
 | Document | Purpose |
 | --- | --- |
-| [Project mission](mission.md) | Who Trazo serves, the meaning of its safety findings, and when to seek help. |
+| [Project principles](mission.md) | Scope, shared-model workflow, engineering safeguards, and review responsibilities. |
 | [User guide](user-guide.md) | The workspace, drawing, engineering workflows, sheets, files, and shortcuts. |
 | [Sample projects](../examples/README.md) | Example files to open and explore. |
 

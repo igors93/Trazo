@@ -6,9 +6,9 @@ Everything the assistant does appears live in the window. Each tool call is one 
 
 ![An assistant adding a porch: the new room flashes purple and a badge names the tool at work](images/ai-live-edit.png)
 
-- [MCP at the centre of Trazo](#mcp-at-the-centre-of-trazo)
+- [MCP in the project workflow](#mcp-in-the-project-workflow)
 - [How Trazo contests the assistant](#how-trazo-contests-the-assistant)
-- [Free and local assistants](#free-and-local-assistants)
+- [Optional and local assistants](#optional-and-local-assistants)
 - [How it works](#how-it-works)
 - [Connecting a client](#connecting-a-client)
 - [Tools](#tools)
@@ -17,29 +17,29 @@ Everything the assistant does appears live in the window. Each tool call is one 
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
 
-## MCP at the centre of Trazo
+## MCP in the project workflow
 
-Trazo exists so that a lack of money and technical knowledge does not leave a family unprotected against the risks of building its own home (see the [project mission](mission.md)). Most of the people it serves have never used a CAD and never studied engineering. For them, **MCP is Trazo's operational centre**: the assistant does the intellectual work of design, and the family receives clear instructions to build.
+MCP connects an assistant to the open project model. It can turn a brief into editable options, coordinate tool calls and explain results while Trazo performs the calculations and records changes. The project team reviews the inputs, outputs and decisions (see [Project principles](mission.md)).
 
-| The assistant does | Trazo does | The person does |
+| The assistant does | Trazo does | The project team does |
 | --- | --- | --- |
-| Turns the family's description into a plan; compares layouts; lays out the structure and the electrical installation; runs every check; fixes what it can; organises the sheets, the report and the shopping list; explains each result in plain Portuguese | Computes every result with deterministic, tested rules; refuses what lies outside its methods; checks and contests every assistant edit and hypothesis; keeps every change visible and undoable | Describes the house and the site; provides real data (a soil survey, the concrete actually bought); confirms hypotheses; decides; takes the report to a professional or to free technical assistance |
+| Turns a brief into a model; compares layouts; coordinates preliminary discipline checks; organises sheets, reports and quantities; explains open issues | Computes results with deterministic rules; applies validation and scope limits; records changes and their origin; exposes undo | Supplies site and material evidence, verifies assumptions, reviews proposals and obtains the required professional approvals |
 
-Trazo tells every assistant how to behave through the MCP server instructions (`INSTRUCTIONS` in `src/mcp/protocol.rs`), sent when the client connects. In short, an assistant connected to Trazo must:
+The MCP server sends guidance through `INSTRUCTIONS` in `src/mcp/protocol.rs`. A sound project workflow follows these rules:
 
-- assume the person may have no engineering training and may be building with few resources, and speak plain Portuguese, explaining any technical term;
-- design, compare and review on the person's behalf, then deliver clear, ordered instructions to build;
+- explain technical results clearly and keep the terms returned by Trazo visible;
+- develop and compare proposals, then deliver the model, review findings and ordered project outputs;
 - never play down, hide or work around a red result or a refusal; explain the risk in one sentence and propose the change that fixes it;
 - never change a hypothesis (soil pressure, concrete strength, loads, room use, wind) to make a result pass; change one only with real data from the person, and say so;
 - ask the person about the site with `projeto_estrutural` → `riscos_terreno` (slope, water, landfill, groundwater, neighbours' cracks, digging next to a neighbour, building on top of an existing house and whether its base is known) and record only their answers: a "yes" stops the foundations, and an assistant's "no" counts only after the person confirms it in *Segurança*;
-- ask whether the family will build more floors later and record it with `projeto_estrutural` → `etapas` (`andares_futuros`, `fundacao_executada`), so the first stage is sized for them;
-- say clearly when a professional is needed (`pre_dimensionamento` lists the free paths and the project's local contacts in `onde_buscar_ajuda`), and remind low-income families of free technical assistance (ATHIS, Lei 11.888/2008, through the municipality, CAU or CREA) and, for slopes, streams, landfill or cracked neighbouring houses, the Defesa Civil (199);
+- ask whether future floors are planned and record them with `projeto_estrutural` → `etapas` (`andares_futuros`, `fundacao_executada`), so the first stage accounts for them;
+- identify where qualified review is required; `pre_dimensionamento` returns configured contacts and regional references in `onde_buscar_ajuda`;
 - never present Trazo's pre-sizing as a final design, or green as a guarantee;
-- use the plain explanations Trazo returns: every check carries `termos` (the technical words it uses, explained), and `pre_dimensionamento` has `resumo_para_a_familia`, one sentence on the whole traffic light.
+- use the explanations Trazo returns: every check carries `termos` (technical terms with definitions), and `pre_dimensionamento` has `resumo_para_a_familia`, a short overall summary.
 
 ### The design prompt
 
-Trazo offers one MCP prompt, `projetar_casa` (`prompts/list`, `prompts/get`, optional argument `descricao`). It walks the assistant from the family's description to a checked house: talk (lot, city, rooms, budget, future floors, the site questions), design, compare at least two layouts in separate tabs, lay out the structure, review with `revisar_projeto` until no red it can fix is left, and deliver `guia_de_obra`, the family booklet and the report, saying clearly what needs a professional.
+Trazo offers one MCP prompt, `projetar_casa` (`prompts/list`, `prompts/get`, optional argument `descricao`). It walks the assistant from a project brief to a checked model: capture the site, rooms, budget, future floors and site risks; compare at least two layouts in separate tabs; develop the preliminary structure; review with `revisar_projeto`; and deliver `guia_de_obra`, the project booklet and the report with unresolved items clearly identified.
 
 ## How Trazo contests the assistant
 
@@ -58,9 +58,9 @@ Instructions are not enough: an assistant can be wrong, and an assistant that de
 > [!NOTE]
 > When an assistant makes a hypothesis more favourable than Trazo's safe value without evidence the project holds (a soil survey, the city's wind), `projeto_estrutural` does not apply it: the change waits in *Segurança* › *Hipóteses de cálculo* until the person confirms it with evidence. Tell the person what is waiting and why, and ask for the soil survey report, the concrete invoice or the source of the value.
 
-## Free and local assistants
+## Optional and local assistants
 
-A paid subscription must not stand between a family and a safer house (#167). Trazo never needs an AI: every check, refusal, contestation, the building guide and the family booklet work with no assistant connected. When an assistant is used, any MCP client can connect, including clients that run models on the person's own computer.
+AI is optional (#167). Checks, refusals, review findings, the building guide and the project booklet work without an assistant connected. When an assistant is used, any MCP client can connect, including clients that run models locally.
 
 Small, free or local models get lost in a long tool list. **Modo essencial**, in *Conectar uma IA* (or `TRAZO_MCP_ESSENCIAL=1` before starting Trazo), makes `tools/list` offer only the 16 tools needed to design, have Trazo check and hand over the guide: `obter_planta`, `imagem_da_planta`, `definir_terreno`, `criar_comodo`, `editar_comodo`, `inserir_abertura`, `inserir_objeto`, `executar_lote`, `projeto_estrutural`, `projeto_eletrico`, `pre_dimensionamento`, `revisar_projeto`, `guia_de_obra`, `exportar_planta`, `desfazer` and `salvar_projeto`. The other tools still run when called. Reconnect the assistant after changing the mode.
 
@@ -107,7 +107,7 @@ Create a connector with that address and no authentication; in ChatGPT this is d
 
 ## Tools
 
-Trazo's tool catalogue is defined in `src/mcp/protocol.rs`. Tool names and messages are in Brazilian Portuguese, like the application interface.
+Trazo's tool catalogue is defined in `src/mcp/protocol.rs`. Tool names and messages currently use Portuguese, like the application interface.
 
 | Group | Tools |
 | --- | --- |
@@ -123,7 +123,7 @@ Trazo's tool catalogue is defined in `src/mcp/protocol.rs`. Tool names and messa
 | **Documentation & circulation** | `camadas` (CAD layers: list, create, edit, delete, assign), `anotacoes` (texts, notes, leader callouts, north/level/slope/entry symbols), `georreferenciamento` (SIRGAS 2000 / UTM sites, grid rotation, true north from meridian convergence, survey point check, plan ↔ UTM ↔ latitude/longitude, spot coordinates), `massa` (mass studies with mass floors, floor area ratio, site coverage, walls/floor/roof by face and update to face), `relevo_terreno` (toposolid from typed, CSV or 3D DXF survey points, contours, levels, profiles, ground in sections), `limite_propriedade` (property lines by corners or by bearings and distances, closure error, azimuth/bearing table, area and perimeter), `componente_adaptativo` (adaptive components on placed points: façade panel, planar truss, brise, curved pergola beam; DAG of nodes, Horn frame, Newell normal, schedule, OBJ), `familias` (parametric `.trazof` families: CC0 catalogue, formulas, types, reference planes, voids, nested families, connectors, wall-hosted windows and doors, face hosting, schedule, OBJ, favourites), `escada_avancada` (winders simple or balanced, spirals, sketch stairs, multistorey flights, construction modes and sizing, slab opening, curved and layered ramps, tread-by-tread NBR 9050/9077 check), `shaft` (vertical shafts cut through every storey's slabs, floors, ceilings, roofs and falls, ABNT cross), `separador_ambientes` (room separation lines, room bounding, frozen rooms), `forma_piso` (shape editing with spot elevations, break lines, variable layer and spot slopes), `acabamentos_automaticos` (finishes from room names, generated floors and ceilings), `cobertura_livre` (free-form roofs by straight skeleton: per-edge pitch or gable, courtyards, extruded profiles, roof plan, NBR 7190 framing), `caimentos` (slab falls to drains with ridges, valleys, drain depths, mortar volume and reported problems), `fachada_cortina` (procedural curtain walls: grid rules, mullions, glass/opaque/door panels, merged panels, corner mullions, takeoff and front elevation), `forma_parede` (arc walls, slanted walls, edited elevation profiles with cut-outs, ends that refuse to join, and the core/finish corner of layered walls), `edicao_avancada` (pin and unpin, match properties, take a member out of a group, repeating details along a line, and the two-letter shortcuts), `publicar` (print sets with formats, colour mode and token file names; one call writes the work's package — PDF/A-2b, DXF, XLSX quantities and memorial — atomically; XML presets; export of a plan region), `hachuras` (`.pat` import/export, Pattern Maker from drawn lines, two-layer room hatches and RAL/CSS/custom colours), `colar_elementos` (copy and paste in the same place, offset, on chosen floors or plan views' floors, re-hosting lone doors and windows), `tabelas` (configurable schedules with formulas, the 14 filter operators, multi-key sorting, groups with subtotals and totals, on the sheet, exported to `.xlsx`/`.ods`/`.odt`/CSV, and `.odt` templates filled with `{{keys}}`), `parametros` (custom parameters by GUID per element or type, `.trazoparams` dictionaries and Revit shared parameter files, values in CSV, and the project information written into every title block), `fases` (reform phases: existing, demolish (`DW`) and new work per element, phase filters, demolition vs new-work quantities, the reform sheets, and design options to compare and accept), `graficos_vista` (pens by scale, object styles, line patterns with text, the plan's view range and linework; plan views with `VV` per category and element, view filters with 14 operators and view templates that propagate to every linked view and sheet; reflected ceiling plans, duplicate and dependent cropped views, the background grid and trace & reference of another floor), `exportar_planta` → `forro_svg`/`forro_pdf` (reflected ceiling plan), `cotas` (associative internal room dimensions, automatic opening dimension chains `gerar_aberturas`/`gerar_completas`, wall-aligned and external dimensions; listening dimensions: `ligadas`, `definir_valor` moves the measured wall or opening, `travar` locks a value, `igualar`/`desigualar` make an EQ chain in equal parts), `circulacao` (stairs with Blondel check, NBR 9050 ramps, landings, railings, level changes), `vistas_tecnicas` (sections, facade elevations, detail callouts and SVG/PDF export), `prancha` (ABNT sheet size, orientation, scale, title block and sheet-set release) |
 | **Fixtures and drawing** | `inserir_objeto` and `editar_objeto` (position, 90° or free `angulo_graus`, size, optionally against the nearest wall), `desenhar` (lines, polylines, rectangles, arcs, circles, splines) |
 | **CAD editing** | `selecionar` (shows the person which elements the assistant means), `mover_elemento`, `transformar` (move, rotate, mirror or copy several elements), `alinhar`, `distribuir`, `agrupar`, `desagrupar`, `repetir` (grid or polar), `editar_geometria` (trim, extend, offset, divide), `unir`, `restringir`, `remover_restricao`, `excluir_elemento` |
-| **Protection for self-builders** | `revisar_projeto` (the project reviewed for the family in plain words: the headline, what must not be built as it is, what is at the limit, contested hypotheses and proposals waiting for the person, unanswered site questions, where to get help), `exportar_planta` → `caderno_familia_pdf` (the family booklet), `guia_de_obra` (the checked house as ordered building instructions: site and setting out, foundation, columns and beams, walls, slab, roof, electrical, each with materials, the before-the-pour checklist and where a professional should look); `projeto_estrutural` → `riscos_terreno` and `etapas` |
+| **Project review and safeguards** | `revisar_projeto` (the project reviewed in clear language: the headline, what must not be built as it is, what is at the limit, contested hypotheses and proposals waiting for the person, unanswered site questions, where to get help), `exportar_planta` → `caderno_familia_pdf` (the project booklet), `guia_de_obra` (the checked house as ordered building instructions: site and setting out, foundation, columns and beams, walls, slab, roof, electrical, each with materials, the before-the-pour checklist and where a professional should look); `projeto_estrutural` → `riscos_terreno` and `etapas` |
 | **Batch** | `executar_lote`: up to 200 tool calls in one request, all or nothing, as a single undo step |
 | **History and view** | `desfazer`, `refazer`, `centralizar_planta` |
 | **Synced views, floors & dependencies** | `abas` (list projects and linked tabs, switch, open linked discipline views `nova_visao`, configure view, split side-by-side, close, duplicate), `pavimentos` (list, add or switch floors), `dependencias` (cross-discipline dependency graph, last auto-sync report and manual-review items) |

@@ -1,6 +1,6 @@
 # Performance baseline (T-07)
 
-Trazo is intended to remain usable on modest computers. This baseline records the cost of representative model, analysis, file, and export operations. It is diagnostic evidence, not a release speed guarantee. The [project mission](mission.md) explains why this matters to the people Trazo serves.
+This baseline records the cost of representative model, analysis, file, and export operations. It helps track responsiveness on a range of hardware and is diagnostic evidence, not a release speed guarantee. See the [project principles](mission.md) for the shared-model workflow these operations support.
 
 On computers with about 4 GB of RAM or less, the application enables a lighter mode automatically. It removes continuous animations and reduces undo memory from 128 MiB to 32 MiB. A person can change that setting, and Trazo remembers the choice.
 

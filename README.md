@@ -2,9 +2,9 @@
 
 # Trazo
 
-**Plan a home with a clearer view of the risks.**
+**A connected workspace for building design.**
 
-Trazo is a free, offline desktop application for people planning to build, extend, or renovate a home in Brazil. It brings the plan, preliminary engineering checks, quantities, and review documents into one project. An AI assistant can work on that project through MCP; Trazo evaluates its changes with the same rules used for manual edits.
+Trazo is a free, offline desktop application for architectural planning and preliminary engineering of homes and small buildings. Architects, engineers, designers, builders, and project owners can work from one measured model, with linked drawings, checks, quantities, and exports. An AI assistant can edit the open project through MCP; Trazo applies the same validation used for manual edits.
 
 [![CI](https://github.com/igors93/Trazo/actions/workflows/ci.yml/badge.svg)](https://github.com/igors93/Trazo/actions/workflows/ci.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
@@ -16,23 +16,23 @@ Trazo is a free, offline desktop application for people planning to build, exten
 
 ![Trazo's plan workspace, with a dimensioned house, project browser, and area schedule](docs/images/workspace.png)
 
-*The desktop workspace. The application interface is currently in Brazilian Portuguese; this documentation is in English.*
+*The desktop workspace. The current interface uses Portuguese labels; this documentation is in English.*
 
-## Why Trazo exists
+## The project
 
-A family may need to build before it can afford a complete design service. A floor plan alone cannot show whether a future second storey was considered in the foundations, whether a water tank overloads a slab, or whether a circuit is suitable for an electric shower. Trazo makes those questions visible early and gives the person and a reviewing professional a shared record to work from.
+A building project is easier to coordinate when its geometry, technical assumptions, calculations, and drawings come from the same model. Trazo connects these parts so that a change to a room, wall, load, or system can be examined across disciplines before documents are issued.
 
-Trazo is built first for families, builders, and community groups with limited access to technical assistance. Engineers and architects can inspect the calculations and documents behind the plain-language findings. Read the [project mission](docs/mission.md) for the people, decisions, and limits that shape the work.
+Trazo supports early design, option studies, technical review, and communication between project participants. It exposes the inputs and limits behind its findings so professionals can assess them. The [project principles](docs/mission.md) explain the scope and decisions that guide development.
 
 ## From a description to a reviewable plan
 
 ```mermaid
 flowchart LR
-    A["Describe the home and site"] --> B["Draw or use an AI assistant"]
+    A["Define the brief and site"] --> B["Model directly or with an AI assistant"]
     B --> C["One measured project model"]
     C --> D["Trazo checks loads, geometry, services, and limits"]
     D --> E["Findings, quantities, and drawings"]
-    E --> F["Review with a qualified professional"]
+    E --> F["Coordinate and review the design"]
     D -.->|revise the plan| B
 ```
 
@@ -55,7 +55,7 @@ Trazo treats a reassuring result as something to justify, not a colour to produc
 
 An assistant may propose a soil value, material strength, or load, but it cannot write a result. Trazo records where the assumption came from. Favourable assumptions without evidence are contested; changes proposed by an assistant require the person's confirmation with evidence. Independent checks can flag a detailed analysis that conflicts with simpler load-path or capacity checks. The [engineering methods](docs/engineering.md) trace formulas, standards, defaults, tests, and known limitations; the [architecture guide](docs/architecture.md) shows where these protections live in the code.
 
-**These are preliminary checks, not a final engineering design.** Trazo cannot inspect the ground, an existing foundation, or the quality of work on site. A green result is limited to what the model and method can verify. A red or refused result calls for a change or professional assessment. Trazo does not issue professional responsibility documents or municipal permits. See [when to stop and seek help](docs/mission.md#when-to-stop-and-seek-help).
+**Engineering results are preliminary.** Trazo cannot inspect ground conditions, existing foundations, or construction quality. A passing result applies only to the recorded inputs and the method's stated range. A failed or refused result requires design review. Project teams remain responsible for detailed design, local code compliance, approvals, and site verification. See [engineering scope and review](docs/mission.md#engineering-scope-and-review).
 
 ![A dimensioned house plan exported from Trazo](docs/images/plan-export.png)
 
@@ -87,7 +87,7 @@ The release workflow produces unsigned community builds and a `SHA256SUMS.txt` f
 1. Create the lot at its measured size, then add rooms, walls, doors, and windows.
 2. Enter what you know about the site and any future storeys. Leave unknown values identified as unknown.
 3. Generate or edit the structure, inspect the safety findings, and resolve or refer any red and refused result.
-4. Export the plan and preliminary report for a qualified professional to review.
+4. Export the plan and preliminary report for coordination, review, and further design.
 
 The [sample projects](examples/README.md) provide files to explore before starting your own.
 
@@ -105,7 +105,7 @@ cargo run --release
 
 While Trazo is open, its local MCP server normally starts at `http://127.0.0.1:7799/mcp` (additional windows use subsequent ports). A connected assistant can work on the visible project from a request such as:
 
-> Plan a two-bedroom home on a 5 × 25 m lot. Leave room for a future upper floor and show what needs professional review.
+> Develop two layout options for a two-bedroom home on a 5 × 25 m lot. Account for a future upper floor and identify assumptions that need verification.
 
 Every tool call reports its effect, including findings that became worse, and can be undone in the application. The assistant's guidance does not replace Trazo's calculations or a professional's review. The [MCP guide](docs/mcp.md) covers client setup, tools, project synchronization, and security. Trazo's drawing and checks also work without an assistant.
 
@@ -115,7 +115,7 @@ Every tool call reports its effect, including findings that became worse, and ca
 
 | Start here | Use it for |
 | --- | --- |
-| [Project mission](docs/mission.md) | Audience, safety commitments, limits, and routes to help. |
+| [Project principles](docs/mission.md) | Scope, design workflow, engineering safeguards, and review responsibilities. |
 | [User guide](docs/user-guide.md) | The interface, common workflows, and shortcuts. |
 | [Engineering methods](docs/engineering.md) | Calculations, standards, assumptions, test references, and limitations. |
 | [Architecture](docs/architecture.md) | The Rust modules, data flow, transactions, and quality gates. |

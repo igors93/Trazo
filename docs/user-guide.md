@@ -1,14 +1,14 @@
 # User guide
 
-This guide walks through Trazo's interface and workflow. The application interface is in **Brazilian Portuguese**; every label below is quoted as it appears on screen, followed by its English meaning the first time it shows up.
+This guide walks through Trazo's interface and workflow. The application interface is currently in **Portuguese**; each label is quoted as it appears on screen, with an English explanation when first introduced.
 
 ## Before you start
 
-Trazo is built for people who will build or extend their own home without an engineer or an architect, often with little money (see the [project mission](mission.md)). Keep three things in mind:
+Trazo supports architects, engineers, designers, contractors and project owners working on small buildings (see [Project principles](mission.md)). Keep three things in mind:
 
-1. **You do not need to learn the tools to start.** The easiest way in is to connect an AI assistant ([MCP guide](mcp.md)) and describe the house you want: the assistant draws, checks and explains, and this guide is there for when you want to adjust something by hand.
+1. **Start with a project brief.** Draw directly or connect an AI assistant ([MCP guide](mcp.md)) to turn the brief into an editable proposal. Review the resulting geometry, inputs and outputs in the workspace.
 2. **Read the traffic light** (*Segurança*, see [Safety and limits](#safety-and-limits)). Red means stop: never build an element that is red, and never accept a green that depends on a soil, concrete or load value nobody can back with data.
-3. **Trazo is a protection, not an engineer.** It does not see the ground, the neighbours' walls or the quality of the work. When it refuses, when something stays red, or when the lot is on a slope, near a stream or on landfill, stop and look for help: low-income families are entitled to free technical assistance (ATHIS), and the Defesa Civil answers on 199. Take the report (*memorial*) with you.
+3. **Treat checks as preliminary.** Trazo cannot verify site conditions, adjacent structures or construction quality. Resolve red results and site risks with the responsible professional before execution. Share the project report (*memorial*) and supporting evidence for review.
 
 - [Before you start](#before-you-start)
 - [The workspace](#the-workspace)
@@ -119,7 +119,7 @@ Through MCP (`forma_parede`) a wall can bend into an arc (its *flecha*, how far 
 
 ### Georeferencing
 
-A project can be placed in SIRGAS 2000 / UTM (zones 17 to 25, EPSG:31971–31985): through MCP (`georreferenciamento`) the project base point — a point of the plan, the origin by default — gets its E, N and level and the angle from the top of the plan to grid north. Trazo works out true north from the meridian convergence at the site, and property-line azimuths and bearings and the sheets' north arrow follow it. Several named sites can be kept; a survey point checks the setup; any point converts between the plan, UTM and latitude/longitude (SIRGAS 2000, practically WGS84) to the millimetre, and spot coordinates write E and N on the plan. **Local da obra (mapa offline)** in the command palette picks the site on a map of the bundled Brazilian cities, with no internet: the site climate and the georeference follow.
+A project can be placed in SIRGAS 2000 / UTM (zones 17 to 25, EPSG:31971–31985): through MCP (`georreferenciamento`) the project base point — a point of the plan, the origin by default — gets its E, N and level and the angle from the top of the plan to grid north. Trazo works out true north from the meridian convergence at the site, and property-line azimuths and bearings and the sheets' north arrow follow it. Several named sites can be kept; a survey point checks the setup; any point converts between the plan, UTM and latitude/longitude (SIRGAS 2000, practically WGS84) to the millimetre, and spot coordinates write E and N on the plan. **Local da obra (mapa offline)** in the command palette picks the site on a map of the bundled city presets, with no internet: the site climate and the georeference follow.
 
 ### Comfort and performance (NBR 15575)
 
@@ -269,7 +269,7 @@ Wire sections assume copper with PVC insulation, method B1, two loaded conductor
 
 ### Conduits and wiring
 
-Conduits (*eletrodutos*) join the devices to the distribution board. They are drawn as in Brazilian practice: a gentle arc between two points, solid when it runs in the ceiling or down a wall and dashed when it runs in the floor. Each run shows one tick per conductor and the circuit number beside them:
+Conduits (*eletrodutos*) join the devices to the distribution board. They are drawn using the current drafting convention: a gentle arc between two points, solid when it runs in the ceiling or down a wall and dashed when it runs in the floor. Each run shows one tick per conductor and the circuit number beside them:
 
 | Tick | Conductor |
 | --- | --- |
@@ -309,7 +309,7 @@ The *Iluminação (lux)* tab of *Projeto elétrico* computes each room's maintai
 
 ### Photovoltaic pre-sizing
 
-The *Solar (Fotovoltaico)* tab of *Projeto elétrico* pre-sizes a rooftop grid-tied PV array for the project's city (27 Brazilian cities from INPE/CRESESB, or a conservative 4.20 kWh/m²·day fallback when no city is set): enter your monthly bill in kWh/month (or use the automatic estimate), module wattage (default 550 Wp) and Performance Ratio (default 78 %). Trazo packs the modules onto the best-oriented roof planes first (North → East/West → South), sizes the inverter and AC protection, checks the 75 kW microgeneration limit and roof dead load (`0.15 kN/m²`), displays the 12-month generation profile, draws the modules on the plan and exports to PDF, SVG and CSV.
+The *Solar (Fotovoltaico)* tab of *Projeto elétrico* pre-sizes a rooftop grid-tied PV array for the project's city (27 bundled city profiles from INPE/CRESESB, or a conservative 4.20 kWh/m²·day fallback when no city is set): enter your monthly bill in kWh/month (or use the automatic estimate), module wattage (default 550 Wp) and Performance Ratio (default 78 %). Trazo packs the modules onto the best-oriented roof planes first (North → East/West → South), sizes the inverter and AC protection, checks the 75 kW microgeneration limit and roof dead load (`0.15 kN/m²`), displays the 12-month generation profile, draws the modules on the plan and exports to PDF, SVG and CSV.
 
 ### Multiple boards, short-circuit and breaker selectivity
 
@@ -368,18 +368,18 @@ In the *Estrutura* ribbon's **Simulação na planta** group, you can overlay liv
 
 On a wall along the lot line, columns and footings stand flush inside the lot, so the footing is off centre from its column. **Vigas alavanca** ties each such footing to the nearest interior column with a balance beam: the footing is then centred under the lever's reaction, the interior column is relieved, and the beam is sized with its top steel. If the interior column is too light, the traffic light shows that the beam would lift it.
 
-Warnings name each element that needs attention, including a support that a short span next to a long one would lift. Sheets that show the structure add a *Quadro de pilares e sapatas* table. This is pre-sizing for a first layout: the structural design belongs to a licensed engineer. If the family cannot pay for one, free technical assistance (ATHIS, Law 11.888/2008) is available through the municipality, CAU or CREA; see [where to find assistance](mission.md#where-to-find-assistance).
+Warnings name each element that needs attention, including a support that a short span next to a long one would lift. Sheets that show the structure add a *Quadro de pilares e sapatas* table. This is pre-sizing for a first layout: the structural design belongs to a licensed engineer. Site evidence, detailed design and professional approval remain necessary before construction; see [engineering scope and review](mission.md#engineering-scope-and-review).
 
 ### Materials catalogue and construction planning
 
 **Quantitativos** (on the *Saída* tab) opens *Quantitativos e planejamento de obra*, a tabbed hub covering the whole path from model to site (Section H / M9) plus a one-click **Pacote de obra (PDF)** export combining all 5 A3 planning sheets:
 
 - **Quantitativos:** consolidated masonry, lintels, mortars and room-finishes takeoff.
-- **Catálogo de materiais (#135):** every material detected across structure, masonry, mortars, roof, plumbing and electrical calculations, with Brazilian standards, density, strength, waste % and mix ratios; edits synchronize with live calculations and persist in `.trazo`.
+- **Catálogo de materiais (#135):** every material detected across structure, masonry, mortars, roof, plumbing and electrical calculations, with referenced standards, density, strength, waste % and mix ratios; edits synchronize with live calculations and persist in `.trazo`.
 - **Lista de compras (#136):** consolidated bill of materials across all disciplines grouped into 8 execution stages and converted to commercial units (50 kg cement bags, 20 kg lime bags, m³ sand/gravel by catalogue mix, 12 m steel bars, 100 m wire rolls, 50 m conduit coils, 6 m PVC pipes and 18 L paint cans).
 - **Orçamento e SINAPI (#87):** per-stage cost estimate (materials + optional labour + BDI), cost per m², ABC curve, inline unit-price editing and direct SINAPI CSV/TSV table import.
 - **Cronograma (#137):** CPM schedule sized by SINAPI crew productivities with mandatory NBR 14931 curing (7 days) and shoring (21 days) waits, Gantt chart and weekly physical-financial S-curve.
-- **Segurança e licenças (#138):** per-stage NR-18 / NR-10 / NR-35 safety checklists and PPE tailored to the model, plus ART/RRT, *alvará*, CNO/INSS, *habite-se*, ATHIS (Lei 11.888/2008) and Defesa Civil (199).
+- **Segurança e licenças (#138):** per-stage NR-18 / NR-10 / NR-35 safety checklists and PPE tailored to the model, with permit and registration references from the current regional code pack.
 - **Diário de obra (#139):** record completion %, notes, actual spend and site photo attachments per stage, compared side by side with the planned schedule and budget.
 
 ### Safety and limits
@@ -390,7 +390,7 @@ Warnings name each element that needs attention, including a support that a shor
 - **yellow** passes with a small margin;
 - **red** fails.
 
-Each element is listed worst first, with its margin and one sentence on what to change. A sentence for the family sums the whole light up, and hovering a check's name explains the technical words it uses (pilar, sapata, fck, punção…). **Detalhes técnicos** adds the formula and the standard, and the assumptions close the list.
+Each element is listed worst first, with its margin and one sentence on what to change. A short project summary explains the overall status, and hovering a check's name explains the technical words it uses (pilar, sapata, fck, punção…). **Detalhes técnicos** adds the formula and the standard, and the assumptions close the list.
 
 Trazo refuses to size what its methods do not cover, and says why:
 
@@ -411,11 +411,11 @@ Two more questions cover building on top of a house that already exists. If you 
 
 **Construção em etapas** in *Segurança* asks how many floors you mean to build later (0 to 2): from then on the columns carry them, so the ground floor's footings, columns and slab are sized for the whole house (run **Ajustar sapatas** again). Once the foundation is built, click **A fundação já foi feita**: any later extension beyond the storeys it was built for turns red. With more than one floor already drawn, draw the future floor as a floor instead.
 
-**Onde buscar ajuda** in *Segurança* opens by itself whenever something is red: free technical assistance (ATHIS, Lei 11.888/2008) through the municipality, CAU or CREA, university model offices and the Defesa Civil (199). Type local contacts there (one per line) and **Salvar contatos**: they go into the project and the report. The methods and limits are in [Engineering methods](engineering.md).
+**Onde buscar ajuda** in *Segurança* opens when a result is red. It shows assistance references from the current regional code pack and any project contacts you add. Enter contacts one per line and use **Salvar contatos** to include them in the project and report. The methods and limits are in [Engineering methods](engineering.md).
 
 **Check the hypotheses behind a green.** Every result rests on the values listed at the end of *Segurança* and in the report: concrete strength, allowable soil pressure, loads and wind. When data is missing, Trazo takes the safe side: 100 kPa (1 kgf/cm²) for the soil without a survey, C20 concrete without a specification and V0 = 45 m/s while the city is unknown (set it in *Normas › Local e clima*). The **Hipóteses de cálculo** panel at the top of *Segurança* shows each value with who set it (Trazo's default, you or the AI) and its evidence. A value more favourable than Trazo's safe value without evidence, or one below the standard, is contested: it turns red and no structural result that depends on it stays green. Type the evidence (the soil survey report, the concrete invoice) and click **Informar prova**, or click **Usar o valor seguro**. When an AI assistant tries to make a hypothesis more favourable, Trazo does not apply it: the proposal waits in the same panel until you **Confirmar** it with the evidence, or **Recusar** it.
 
-**Caderno da família (PDF)**, in the same window, saves a few A4 pages in plain language to take to the hardware store, the builder and the reviewer: how the house stands in one sentence, what must not be built as it is, the shopping list, the building guide, when to stop and where to get help, and the plan.
+**Caderno da família (PDF)**, in the same window, exports a compact A4 project booklet for coordination and review: a structural summary, blocked items, quantities, the construction guide, unresolved questions, contacts and the plan.
 
 **Guia de obra (texto)**, in the same window, saves the building guide: the checked house as instructions in the order of the work (site and setting out, foundation, columns and beams, walls, slab, roof, electrical), each stage with what to buy, the checklist to tick before pouring and where a professional should look.
 
@@ -427,7 +427,7 @@ Two more questions cover building on top of a house that already exists. If you 
 - the preliminary reinforcement of beams, columns, slabs and footings, its bar schedule and theoretical steel mass;
 - every check with its margin and what to change, and the warnings;
 - before each pour (footings, columns, beams, slabs): each element's bars and a checklist to tick beside the form;
-- where to find help: free technical assistance, university model offices, the Defesa Civil and the project's local contacts;
+- open review items and the project's configured contacts;
 - the drawings: the formwork plan, the beam forces, the electrical plan and the single-line diagram, as available.
 
 The report pages are A4 and numbered; the drawings follow at their own sheet size.
@@ -437,7 +437,7 @@ The report pages are A4 and numbered; the drawings follow at their own sheet siz
 The plumbing design starts from the fixtures you place with the *Interiores* or *Hidráulica* tabs: toilet, washbasin, shower, kitchen sink, washing machine, bathtub and stove. Nothing else needs drawing. The *Hidráulica* tab also chooses how the water is heated (**Chuveiro elétrico**, **Aquecedor a gás** or **Aquecedor solar**), turns on the plumbing view (**Só hidráulica**) and hides or shows the plumbing layer, *Instalações hidrossanitárias*.
 
 - **Points** (*Exportar* › **Projeto hidrossanitário (PDF)**): every fixture gets its points at the usual heights from the finished floor: cold water (**AF**), hot water (**AQ**, only when the water is heated by gas or the sun; with electric showers there are no hot-water pipes), the drain (**ES**, with its DN: 100 for the toilet, 50 for the kitchen sink and the washing machine, 40 for the others) and gas for the stove. The sheet has the legend, the count of each kind of point and the fixture schedule (*quadro de aparelhos*) with the rooms, the heights, the weight each fixture adds to the water flow (NBR 5626) and its drainage units (UHC, NBR 8160). The heights are the usual ones: the fixture's manual has the last word.
-- **Cold water** (NBR 5626, the *Água fria* sheet): the family's water for a day (two people per bedroom and 150 L each, unless you say otherwise), the commercial water tank that keeps it (one day by default; two where the street water often fails) and how much it weighs full, a riser (*coluna* AF-1, AF-2…) for each wet room, the pipes sized by the fixtures' weights with their diameters, and the pressure left at every fixture: green when good, amber when a shower runs but weakly, red below the standard's least. When the tank sits right on the slab, a shower head at 2.10 m usually gets too little: Trazo says how high the tank's base must go (or to use a pressurizer) before the base is built. The *Hidráulica* view shows the same on the plan, and *Segurança* lists it: pressure problems are yellow (the fixture works badly), while a full tank heavier than the load the slab was checked for is red.
+- **Cold water** (NBR 5626, the *Água fria* sheet): estimated daily water demand (two people per bedroom and 150 L each, unless you say otherwise), the commercial water tank that keeps it (one day by default; two where the street water often fails) and how much it weighs full, a riser (*coluna* AF-1, AF-2…) for each wet room, the pipes sized by the fixtures' weights with their diameters, and the pressure left at every fixture: green when good, amber when a shower runs but weakly, red below the standard's least. When the tank sits right on the slab, a shower head at 2.10 m usually gets too little: Trazo says how high the tank's base must go (or to use a pressurizer) before the base is built. The *Hidráulica* view shows the same on the plan, and *Segurança* lists it: pressure problems are yellow (the fixture works badly), while a full tank heavier than the load the slab was checked for is red.
 - **Hot water** (the *Água fria e quente* sheet when the water is heated by gas or the sun): with **Chuveiro elétrico**, each shower must have its own specific-use outlet in the electrical design (about 5,500 W at 127 V or 7,500 W at 220 V): yellow when it has none, red when the outlet is weaker than a shower. With **Aquecedor a gás**, Trazo sizes an instantaneous heater for two showers and a tap at once (L/min, kW and LPG per hour), places it in the service area or kitchen (never in a bathroom: carbon monoxide kills) and warns when the tank is too low for it to light. With **Aquecedor solar**, it sizes the hot-water tank (50 L per person a day) and the collector area facing north. With gas or solar, the hot pipes (red) run from the heater to the taps and showers, with the pressure left at each.
 - **Sewage** (NBR 8160, the *Esgoto sanitário* sheet): in each wet room the washbasin, shower, bathtub and washing machine drain to a floor trap (**CS**), the toilet on its own in DN 100, and the kitchen sink to a grease trap (**CG**) outside. Each room leaves the house to an inspection box (**CI**); a buried main joins the boxes, with a box at every turn and at most 25 m apart, and runs at 1 % to the street sewer on the lot's front (or to the septic tank, when there is one). The sheet gives every pipe's DN and fall, each box's depth (deeper than 1 m is a manhole), the bathrooms' vents (**TV**, 30 cm above the roof) and how deep the main reaches the street: the street sewer must be deeper. Rainwater never goes into the sewer.
 - **Septic system** (where there is no street sewer, `configurar_fossa`): the septic tank (NBR 7229), an optional anaerobic filter (NBR 13969, recommended near a well or on soil that absorbs little) and the soakaways, drawn on the sewage sheet with the main running to the tank. Mark every well and spring on the lot and next door (`pocos`): the sheet draws the 15 m and 20 m circles around each, and a tank or filter closer than 15 m, or a soakaway closer than 20 m, is red in *Segurança*: drinking water would be contaminated.

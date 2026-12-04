@@ -121,4 +121,4 @@ An assistant or extension must use the same transactional project operations and
 | T-55 | Planned | Cryptographically verified updates across platforms. |
 | T-56 | Planned | Complete platform packaging and stronger CI coverage. |
 
-This plan is preserved for traceability. New implementation decisions belong in the [roadmap](../ROADMAP.md) and should be checked against the [mission](mission.md), current architecture, and actual code before work begins.
+This plan is preserved for traceability. New implementation decisions belong in the [roadmap](../ROADMAP.md) and should be checked against the [project principles](mission.md), current architecture, and actual code before work begins.

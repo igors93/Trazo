@@ -2,9 +2,9 @@
 
 This guide documents every engineering calculation in Trazo: the formula, the standard it follows, the assumptions and the limits, and the test that checks it. It is the reference behind the [safety contract](../ROADMAP.md#engineering-in-trazo-the-safety-contract): if a result cannot be traced to a section here, it should not be shown as engineering.
 
-> **Pre-sizing, not design.** Every result here is a first estimate to guide decisions and the conversation with a licensed professional. Building requires a professional's responsibility (ART or RRT) and the municipal permits.
+> **Preliminary engineering.** Results support option studies and technical review. They do not replace detailed design, site verification, or the professional responsibility and approvals required in the project's jurisdiction.
 
-> **Who reads these results.** Trazo is built for families who build without an engineer (see the [project mission](mission.md)). For many of them, these methods are the only check their house will get. That is why they are conservative, why they refuse instead of extrapolating outside their limits, why every result carries a plain sentence before the formula, and why red is never hidden.
+> **How to read these results.** Trazo serves both design professionals and other project participants (see the [project principles](mission.md)). Each method declares its assumptions and limits, refuses to extrapolate beyond them, and presents a concise finding with the technical calculation available for review.
 
 > **Hypotheses are inputs to contest, not to trust.** With MCP at the centre of Trazo, an AI assistant may set the inputs of these methods. The methods are only as safe as their hypotheses: a soil pressure, concrete strength or live load chosen without evidence could turn a red result green. So every hypothesis records who set it and on what evidence (#168, `src/domain/protection/hypotheses.rs`); a value more favourable than the one Trazo can stand behind (soil 100 kPa without a survey, fck 20 MPa, usual finish and masonry weights, V0 45 m/s while the city is unknown) is contested without evidence, and values below NBR 6120 live loads, the city's wind or the survey's soil pressure are contested whatever the evidence (#169). Contested hypotheses are red, and every green structural check turns yellow. An assistant's favourable change waits for the person to confirm it with evidence (#171). This is rule 10 of the [safety contract](../ROADMAP.md#engineering-in-trazo-the-safety-contract).
 
@@ -239,7 +239,7 @@ These are design aids: the tank's support is structural and is checked with its 
 
 ## Hot water (#119)
 
-`src/domain/plumbing/hot_water.rs`. Electric showers: each shower needs a specific-use outlet in its room of at least 4,400 W (reference 5,500 W at 127 V, 7,500 W at 220 V); the check is red when the outlet is weaker (wire and breaker undersized) and yellow when there is none. Gas: simultaneous hot use = up to two showers of 8 L/min and a tap of 4 L/min, rounded to a commercial heater (7.5 to 43 L/min); power = `Q·4.186·ΔT/η` with ΔT = 20 K and η = 0.80; LPG at 12.8 kWh/kg. The heater takes about 1 m of head; the hot network starts at it, 1.60 m high, with the tank's head less that loss. Solar: 50 L/person·day at 40 °C, the next commercial hot-water tank, 1 m² of collector per 80 L (a Brazilian average) and the full tank's weight (+15 %); the hot network starts at the tank, 0.30 m under the cold tank's base. The hot pipes are sized and checked like the cold ones (NBR 5626 weights, 3 m/s, Darcy-Weisbach).
+`src/domain/plumbing/hot_water.rs`. Electric showers: each shower needs a specific-use outlet in its room of at least 4,400 W (reference 5,500 W at 127 V, 7,500 W at 220 V); the check is red when the outlet is weaker (wire and breaker undersized) and yellow when there is none. Gas: simultaneous hot use = up to two showers of 8 L/min and a tap of 4 L/min, rounded to a commercial heater (7.5 to 43 L/min); power = `Q·4.186·ΔT/η` with ΔT = 20 K and η = 0.80; LPG at 12.8 kWh/kg. The heater takes about 1 m of head; the hot network starts at it, 1.60 m high, with the tank's head less that loss. Solar: 50 L/person·day at 40 °C, the next commercial hot-water tank, 1 m² of collector per 80 L (the current code pack's reference value) and the full tank's weight (+15 %); the hot network starts at the tank, 0.30 m under the cold tank's base. The hot pipes are sized and checked like the cold ones (NBR 5626 weights, 3 m/s, Darcy-Weisbach).
 
 ## Sewage (#120)
 
@@ -376,7 +376,7 @@ A standard penetration test (SPT, NBR 6484) gives the blow count N every metre a
 
 | Quantity | Rule | Source |
 | --- | --- | --- |
-| Allowable pressure for footings | σadm = 20 · N̄ kPa (N̄ / 50 MPa), with N̄ the mean blow count from the footing base D to D + 2B (B at least 0.60 m); at most 400 kPa; footings not advised below N̄ = 5 | Usual Brazilian rule (Teixeira and Godoy), valid for 5 ≤ N̄ ≤ 20 |
+| Allowable pressure for footings | σadm = 20 · N̄ kPa (N̄ / 50 MPa), with N̄ the mean blow count from the footing base D to D + 2B (B at least 0.60 m); at most 400 kPa; footings not advised below N̄ = 5 | Teixeira and Godoy reference rule, valid for 5 ≤ N̄ ≤ 20 |
 | Soil pressure of the structure | *Usar na tensão do solo* (or `definir_sondagem`) takes σadm for 1 m footings, rounded down to 10 kPa (down to 10 kPa minimum so weak soils are never artificially lifted); a warning shows when the survey allows less than the pressure adopted | — |
 | Pile, tip | Rp = α · C · Np · Ap, Np the mean N from L − 1 to L + 1; C = 120 (clay), 200 (clayey silt), 250 (sandy silt), 400 kPa (sand) | Décourt-Quaresma (1978) |
 | Pile, shaft | Layer-by-layer integration `Rl = Σ β_i · 10 · (N_i / 3 + 1) · U · ΔL_i` (3 ≤ N_i ≤ 50), tip readings left out | Décourt-Quaresma (1978/1996) |
@@ -394,7 +394,7 @@ It recommends the viable option that takes the least concrete. Checked by `the_f
 
 ### Presumed soil profile (no survey yet)
 
-Families often know what the ground is *expected* to be (the regional geology, a neighbour's survey) long before anyone pays for an SPT. `src/domain/soil/presumed.rs` turns such a qualitative profile, layers with a likelihood (*provável*, *possível*, *possível em profundidade*), into conservative calculation values. A presumed profile is **never evidence**: it only ever makes the calculations safer, and a survey always takes precedence.
+At an early design stage, regional geology or an adjacent survey may suggest what ground conditions to investigate before an SPT is available. `src/domain/soil/presumed.rs` turns such a qualitative profile, layers with a likelihood (*provável*, *possível*, *possível em profundidade*), into conservative calculation values. A presumed profile is **never evidence**: it only ever makes the calculations safer, and a survey always takes precedence.
 
 | Soil type (`solo`) | N (usual, near surface) | γ kN/m³ | φ' | TAS L/m²·dia | Collapsible |
 | --- | --- | --- | --- | --- | --- |
@@ -415,7 +415,7 @@ Families often know what the ground is *expected* to be (the regional geology, a
 | Sewage absorption | the lowest TAS of the probable layers for design; the lowest of all shallow layers is reported as the possible worst; the percolation test decides (NBR 13969 Annex A) |
 | Collapsible soil | porous red lateritic soils may collapse when soaked: a yellow *Solo colapsível* check while shallow footings or strip footings remain, plus care in the pool and septic checks |
 
-The ranges are the lower ends of usual Brazilian practice (Teixeira & Godoy for N, NBR 7229/13969 practice for TAS: about 40 L/m²·dia in sandy or silty clays, 20 in compact clays). A *Solo provável (sem sondagem)* verdict stays yellow until a survey replaces it. Checked by `a_red_porous_profile_is_weaker_than_the_survey_free_default_and_collapsible`, `applying_a_presumed_profile_only_lowers_a_pressure_nothing_backs` and `a_presumed_profile_never_allows_more_than_the_safe_default`.
+The ranges are the conservative ends of the current regional references (Teixeira & Godoy for N, NBR 7229/13969 practice for TAS: about 40 L/m²·dia in sandy or silty clays, 20 in compact clays). A *Solo provável (sem sondagem)* verdict stays yellow until a survey replaces it. Checked by `a_red_porous_profile_is_weaker_than_the_survey_free_default_and_collapsible`, `applying_a_presumed_profile_only_lowers_a_pressure_nothing_backs` and `a_presumed_profile_never_allows_more_than_the_safe_default`.
 
 ## In-ground swimming pools
 
@@ -427,12 +427,12 @@ A room named *Piscina* (or with an explicit spec from `configurar_piscina`) is a
 | Empty pool, earth at rest | `K0 = 1 − sin φ'` (presumed soil, or φ' = 25°, γ = 18 kN/m³); `M = K0·γ·H³/6 + K0·q·H²/2`; with groundwater the submerged weight plus water; q = edge surcharge, +10 kN/m² when a foundation or the lot boundary is inside the excavation's influence zone |
 | Section | cantilever fixed in the floor, `Md = 1.4·M`, μ = Md/(0.85 fcd d²) ≤ 0.295, d = t − 3.5 cm; As = max(ULS, service σs ≤ 160 MPa for watertightness, 0.15 % per face, NBR 6118 Table 17.3); shear `V_Rd1 = τRd·k·(1.2 + 40ρ1)·d` (NBR 6118 §19.4.1); at least 12 cm; the thinnest wall that passes is reported |
 | Floor | water + slab + walls spread over the outer area ≤ σadm |
-| Flotation | with a survey water table, or when the family says water springs from the ground (level at the surface): `1.1·U ≤ 0.9·G`; unknown groundwater is yellow |
+| Flotation | with a survey water table, or when site information reports water emerging at the surface (level at the surface): `1.1·U ≤ 0.9·G`; unknown groundwater is yellow |
 | Foundations nearby | NBR 6122, foundations at different levels: a footing (base 1.0 m), timber post (0.6 m), strip footing (0.5 m) or pile cap whose piles stop above the pool bottom + 0.5 m is inside the zone when its clearance to the outer face is less than `(excavation − base)·tan α`, α = 60° from the vertical in weak soil (N < 10), 45° otherwise. Yellow: build the pool first, backfill in compacted layers, or put those foundations on piles below the pool |
 | Lot boundary | clearance less than `excavation·tan α`: yellow, shore the trench and warn the neighbour |
 | Durability | fck below 25 MPa is yellow (NBR 6118 Table 7.1, CAA II) |
 
-The result lists the care that keeps a family safe: waterproofing and the 72 h tightness test, treated construction joints, anti-entrapment suction (NBR 10339), a fence with a self-closing gate, non-slip edges, NBR 5410 §9.2 electrics, and, in collapsible soil, a compacted soil-cement base and a leak-detection drain. The filter flow for a six-hour turnover is reported as usual practice. Checked by `the_wall_matches_a_hand_calculation` (H = 1.40 m: water 4.57, soil 6.17 kN·m/m), `a_thin_deep_wall_fails_and_names_the_thickness_it_needs`, `groundwater_makes_an_empty_pool_float_and_a_footing_nearby_is_in_the_zone` and `a_collapsible_presumed_soil_adds_its_care_and_weak_soil_widens_the_zone`.
+The result lists the required safety measures: waterproofing and the 72 h tightness test, treated construction joints, anti-entrapment suction (NBR 10339), a fence with a self-closing gate, non-slip edges, NBR 5410 §9.2 electrics, and, in collapsible soil, a compacted soil-cement base and a leak-detection drain. The filter flow for a six-hour turnover is reported as usual practice. Checked by `the_wall_matches_a_hand_calculation` (H = 1.40 m: water 4.57, soil 6.17 kN·m/m), `a_thin_deep_wall_fails_and_names_the_thickness_it_needs`, `groundwater_makes_an_empty_pool_float_and_a_footing_nearby_is_in_the_zone` and `a_collapsible_presumed_soil_adds_its_care_and_weak_soil_widens_the_zone`.
 
 ## Septic tank and soakaway
 
@@ -445,7 +445,7 @@ Where there is no public sewer, `projeto_hidraulico` → `configurar_fossa` size
 | Detention T | 1.00 day up to 1500 L/day, then 0.92, 0.83, 0.75, 0.67, 0.58 and 0.50 above 9000 L/day | Table 2 |
 | Sludge K | 94 / 65 / 57 days for one year between cleanings (coldest month ≤ 10, 10–20, > 20 °C), +40 days per extra year | Table 3 |
 | Shape | useful depth 1.20–2.20 m up to 6 m³, 1.50–2.50 m to 10 m³, 1.80–2.80 m above; prismatic with width ≥ 0.80 m and length 2–4 × width, or cylindrical 1.10 m ≤ D ≤ 2H | Table 4, §5 |
-| Distances | 1.50 m from buildings, lot limits and soakaways (red below); Trazo asks 3.0 m from a soakaway to foundations in collapsible soil (yellow); 3 m from trees and the public water network and 15 m from wells are listed for the family | NBR 7229 §5.1 |
+| Distances | 1.50 m from buildings, lot limits and soakaways (red below); Trazo asks 3.0 m from a soakaway to foundations in collapsible soil (yellow); 3 m from trees and the public water network and 15 m from wells are listed in the result | NBR 7229 §5.1 |
 | Soakaway | `A = Q/TAS`, per soakaway `A = π·D²/4 + π·D·H` (bottom + wall below the inlet); H rounded up to 10 cm; deeper than 6 m is red (use more soakaways or infiltration trenches); bottom 1.50 m above the water table when it is known | NBR 13969:1997 |
 | TAS | the percolation test when given; otherwise the presumed soil's (yellow: the test decides), or 20 L/m²·dia | NBR 13969 Annex A |
 
@@ -486,7 +486,7 @@ A roof beam end with no concrete column or beam under it bears on a timber post 
 | Timber beam | 6 × 12 to 12 × 30 cm: σ = 1.4 M / W ≤ fc0,d, τ = 1.5 · 1.4 V / (b h) ≤ fv0,d, the deflections of each load (P b (L² − b²)^1.5 / (9√3 L E I)) and of the own weight added, within L / 200 | NBR 7190 |
 | Base | square concrete block, B ≥ 40 cm and D ≥ 60 cm in 5 cm steps; stabilizing gravity uses `0.9·dead_kn + block_weight` (excluding live load) and overturning includes base shear lever arm `Mbase = Mw + Fw·D`, checking `σmax ≤ σadm` and no soil tension (`6·Mbase/(Nstab·B) ≤ 1`); design anchor tension = `1.4·Mw/(0.8·d)` | Preliminary stability + NBR 7190 durability |
 
-The post/eave-beam catalogue accepts a certified C20/C30/C40/C60 lot or *Pinus elliottii*, eucalipto-citriodora (*Corymbia citriodora*), itaúba (*Mezilaurus itauba*), cumaru (*Dipteryx odorata*) and jatobá (*Hymenaea* spp.). Named species use a deliberately conservative preliminary floor—C20 for pine and C30 for the listed hardwoods—but do not certify the delivered lot: its grading and mechanical class still have to be specified and verified. Brazilian species names/properties are cross-checked against the [Brazilian Forest Service/LPF database](https://lpf.florestal.gov.br/pt-br/bd-madeiras-brasileiras) and the official [LPF timber housing reference](https://www.gov.br/florestal/pt-br/assuntos/laboratorio-de-produtos-florestais/publicacoes/livros/livros-editados-pelo-lpf/habitacao-popular-em-madeira.pdf/@@download/file).
+The post/eave-beam catalogue accepts a certified C20/C30/C40/C60 lot or *Pinus elliottii*, eucalipto-citriodora (*Corymbia citriodora*), itaúba (*Mezilaurus itauba*), cumaru (*Dipteryx odorata*) and jatobá (*Hymenaea* spp.). Named species use a deliberately conservative preliminary floor—C20 for pine and C30 for the listed hardwoods—but do not certify the delivered lot: its grading and mechanical class still have to be specified and verified. The listed species are cross-checked against the [Forest Service/LPF database](https://lpf.florestal.gov.br/pt-br/bd-madeiras-brasileiras) and the official [LPF timber housing reference](https://www.gov.br/florestal/pt-br/assuntos/laboratorio-de-produtos-florestais/publicacoes/livros/livros-editados-pelo-lpf/habitacao-popular-em-madeira.pdf/@@download/file).
 
 All exterior posts and eave beams must be marked as preservative-treated for the intended use class, even when the species is known as naturally durable; the steel anchor keeps every post clear of soil. An untreated member fails the durability traffic light. The project stores the species/class and treatment with backward-compatible migration from the old `post_timber` class field. Checked by `timber_species_have_stable_keys_and_conservative_classes`, `treatment_defaults_true_and_old_class_projects_migrate`, `a_short_post_is_checked_in_plain_compression`, `a_slender_post_pays_for_buckling_and_creep`, `lateral_wind_adds_bending_to_the_axial_post_check`, `the_gourmet_posts_carry_the_low_edge_of_the_roof` and `timber_posts_carry_the_low_edge_of_a_roof`.
 
@@ -535,7 +535,7 @@ Checked for #124 by `sample_house_shopping_list_matches_manual_takeoff_within_fi
 
 Checked for #125 by `worked_example_office_matches_lumen_method_hand_calculation`, `worked_example_underlit_kitchen_turns_red_and_recommends_luminaires`, `every_room_in_sample_house_shows_lighting_level_and_plan_marks` and `mcp_computes_and_configures_room_lighting_levels`.
 
-| Photovoltaic pre-sizing (#126) | Monthly horizontal irradiation (`HSP`, kWh/m²·day) from INPE Atlas Solar / CRESESB for 27 Brazilian cities (conservative 4.20 kWh/m²·day fallback when city is unset); offsettable target subtracts ANEEL availability cost (30/50/100 kWh for mono/bi/tri); `P_kWp = E_day / (HSP·PR·f_orient)` with conservative `PR = 0.78`; roof-plane packing prioritises North planes (`f ≈ 1.03`), then East/West (`~0.92`), then South (`~0.76`) with 35 cm edge setback; inverter sized for `FDI = P_dc/P_ac ≤ 1.25`, AC breaker/cable per NBR 5410, roof load `0.15 kN/m²` (~15 kg/m²), refused above 75 kW AC (microgeneration limit) | INPE/CRESESB · ABNT NBR 16690 · Lei 14.300 |
+| Photovoltaic pre-sizing (#126) | Monthly horizontal irradiation (`HSP`, kWh/m²·day) from INPE Atlas Solar / CRESESB for 27 bundled city profiles (conservative 4.20 kWh/m²·day fallback when city is unset); offsettable target subtracts ANEEL availability cost (30/50/100 kWh for mono/bi/tri); `P_kWp = E_day / (HSP·PR·f_orient)` with conservative `PR = 0.78`; roof-plane packing prioritises North planes (`f ≈ 1.03`), then East/West (`~0.92`), then South (`~0.76`) with 35 cm edge setback; inverter sized for `FDI = P_dc/P_ac ≤ 1.25`, AC breaker/cable per NBR 5410, roof load `0.15 kN/m²` (~15 kg/m²), refused above 75 kW AC (microgeneration limit) | INPE/CRESESB · ABNT NBR 16690 · Lei 14.300 |
 
 Checked for #126 by `worked_example_sao_paulo_400kwh_matches_cresesb_hand_calculation`, `fortaleza_generates_more_than_curitiba_and_gable_roof_prefers_north_plane` and `mcp_presizes_photovoltaic_system_for_project_city`.
 
@@ -606,7 +606,7 @@ Each method holds only within a range of buildings (`src/domain/limits.rs`). Out
 | Soil for footings | at least 100 kPa | each footing | Soft soils need a soil survey and possibly deep foundations or a raft |
 | Electrical demand | at most 75 kVA | service entrance | Above it the utility requires a dedicated transformer |
 
-These values are conservative choices for houses and small buildings, not values from a standard. The traffic light ([#101](../ROADMAP.md#101-traffic-light-results-with-margins-and-explanations--done)) shows a refused element in red as *Fora dos limites*, with no sizing numbers.
+These values are conservative choices for houses and small buildings, not values from a standard. The traffic light ([#101](../ROADMAP.md#implementation-log)) shows a refused element in red as *Fora dos limites*, with no sizing numbers.
 
 ## Validation suite
 
@@ -640,7 +640,7 @@ Further checks live next to their modules: `nbr_5410_minimums_for_lighting_and_o
 ## Known limitations
 
 - **Materials catalogue (#135):** standard concrete mix recipes (C20: 315 kg/m³ cement, 0.62 m³ sand, 0.84 m³ gravel; C25: 360 / 0.58 / 0.82; C30: 410 / 0.56 / 0.80) and mortar recipes (laying 1:2:8, plaster 1:2:6, grout 1:2:2) follow ABNT NBR 12655 / TCPO / SINAPI reference figures and are fully editable per project; real site batching must be validated with local aggregates and lab mix design (*traço experimental*).
-- **Stage shopping list, SINAPI cost estimate, schedule and NR-18 safety (#136, #87, #137, #138, #139):** commercial conversions round up to standard Brazilian packaging (50 kg cement bags, 20 kg lime bags, 12 m CA-50 bars, 100 m wire rolls, 50 m conduit coils, 6 m PVC bars, 18 L paint cans). Reference unit prices and SINAPI crew productivities are parametric estimates for small residential works and must be replaced with local quotes or the state's official SINAPI CSV before committing funds. CPM schedules enforce ABNT NBR 14931 minimum 7-day wet curing and 21-day slab/beam shoring waits; NR-18/NR-10/NR-35 checklists and permit notes (ART/RRT, *alvará*, CNO/INSS, *habite-se*) never replace a licensed professional or site safety officer.
+- **Stage shopping list, SINAPI cost estimate, schedule and NR-18 safety (#136, #87, #137, #138, #139):** commercial conversions round up to the code pack's standard packaging (50 kg cement bags, 20 kg lime bags, 12 m CA-50 bars, 100 m wire rolls, 50 m conduit coils, 6 m PVC bars, 18 L paint cans). Reference unit prices and SINAPI crew productivities are parametric estimates for small residential works and must be replaced with local quotes or the state's official SINAPI CSV before committing funds. CPM schedules enforce ABNT NBR 14931 minimum 7-day wet curing and 21-day slab/beam shoring waits; NR-18/NR-10/NR-35 checklists and permit notes (ART/RRT, *alvará*, CNO/INSS, *habite-se*) never replace a licensed professional or site safety officer.
 
 - Beams are analysed on pinned supports; frame action with the columns arrives with #94.
 - Columns are sized for axial load with a position factor; no slenderness or biaxial bending check.

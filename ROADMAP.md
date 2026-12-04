@@ -1,6 +1,6 @@
 # Trazo Roadmap
 
-*Last updated 2026-11-26. This update reframes Trazo around its [project mission](docs/mission.md): the first user is the family that builds without a professional. It adds milestone [M0: Protection for self-builders](#m0-protection-for-self-builders) as the first priority.*
+*The [project principles](docs/mission.md) define Trazo's scope. M0 prioritises trustworthy project review and the safeguards shared by manual and AI-assisted workflows.*
 
 This is the plan for what comes next. Work through it **milestone by milestone, in order**: each milestone builds on the previous one and ends with a concrete test of "done". [Next up](#next-up) lists the first ten items on that path, and [Bug assessment](#bug-assessment) lists what to fix along the way. Everything already shipped is in the [changelog](CHANGELOG.md).
 
@@ -18,32 +18,24 @@ This is the plan for what comes next. Work through it **milestone by milestone, 
 
 ## Vision
 
-> **Trazo exists so that a lack of money and technical knowledge does not leave a family completely unprotected against the risks of building its own home.**
->
-> *O Trazo existe para que a falta de dinheiro e de conhecimento técnico não deixe uma família completamente desamparada diante dos riscos de construir a própria casa.*
+Trazo is a desktop workspace for architectural planning, preliminary engineering, and technical output. Architects, engineers, designers, contractors, and project owners work from one measured model. Changes to geometry or assumptions can be traced through discipline views, checks, quantities, and drawings.
 
-Most homes in Brazil's favelas, peripheries and poorer neighbourhoods are built without an engineer or an architect. Design tools are made for people who already know how to design, so the people who most need guidance get none. That is the gap Trazo exists to close.
+Direct modelling and AI-assisted work share the same project. MCP lets an assistant develop alternatives and run project operations, while Trazo's deterministic rules validate edits and compute engineering findings. An assistant supplies inputs, never a passing result.
 
-**Trazo is built for people who build without a professional:** families building or extending their own home with little money and little technical knowledge, the bricklayers who build for them, and the community groups that support them. It is not built for the engineer who already knows how to design. It draws the house, checks every risky decision, refuses what it cannot size safely, explains in plain language, and shows when to stop and get help, including the free technical assistance low-income families are entitled to (ATHIS, Lei 11.888/2008).
+Preliminary calculations support design decisions and professional review. Each method states its assumptions and range of use; a failure remains visible, and a method outside its range refuses to size. The responsible project team determines the detailed design, site investigation, local code requirements, and approvals.
 
-**MCP is Trazo's operational centre.** An AI assistant connected through MCP does the intellectual work of design: it turns a family's description into a plan, compares alternatives, runs and reviews every check, and organises the documents. The person does not need to learn CAD or engineering to start; they receive clear instructions to build. The drawing tools stay for anyone who wants to adjust by hand.
-
-**Trazo contests the AI.** An assistant that designs alone can call a simulation with wrong hypotheses (a firm soil nobody surveyed, a live load below the standard, a stronger concrete than the site will mix) and receive a result that looks safe. So the essential condition is that Trazo's deterministic rules check and contest every AI decision, the hypotheses included: the AI supplies inputs, never results; every hypothesis records its origin; a favourable hypothesis without evidence cannot produce green; normative minimums cannot be lowered; and changing a hypothesis needs the person. Trazo now records the origin of every hypothesis (#168), contests favourable ones without evidence (#169) and holds an assistant's favourable changes for the person (#171); the rest of this rule is in [M0](#m0-protection-for-self-builders).
-
-Trazo is not the engineer, and never pretends to be. **Professionals are allies:** Trazo prepares exact drawings, a calculation report and a review box so that an engineer or architect, often a volunteer or a public technical-assistance service, can review a family's project quickly and cheaply. When a decision has to choose between the family and the specialist, Trazo chooses the family.
-
-The full [project mission](docs/mission.md) is written for everyone planning, building, or reviewing a home.
+The [project principles](docs/mission.md) explain this scope and the shared-model workflow.
 
 ### Principles
 
 1. **Protect before impressing.** A check that prevents a serious mistake is worth more than ten new commands.
-2. **MCP at the centre, Trazo as the challenger.** The AI does the intellectual work (designing, comparing, reviewing, organising) through MCP. Trazo's rules check and contest everything it does, hypotheses included, and cannot be bypassed. The person sees every change, stays in control and receives clear instructions to build.
-3. **Write for the family, not the engineer.** The plain sentence comes first; the formula and the standard are one click away for the reviewer. An unexplained technical term is a defect.
+2. **One model, shared rules.** Direct edits and MCP actions use the same project, validation, and engineering methods. An assistant's hypotheses remain open to challenge and require evidence.
+3. **Make findings reviewable.** Start with a concise explanation; keep the formula, standard, inputs, and limits available for technical inspection.
 4. **No dangerous decision passes in silence.** Red is never hidden, rounded away or switched off (see the [safety contract](#engineering-in-trazo-the-safety-contract)).
 5. **The safe side when unsure.** Missing data takes the unfavourable value, and the result says so.
-6. **Accessible for real.** Free, offline, fast on a modest computer, in Portuguese, with the files in the family's hands.
-7. **Professionals are allies.** Everything Trazo produces should make a professional's review easier, including the free review of public technical assistance.
-8. **Respect, without judgement.** People who build without an engineer are doing what they can. Trazo's role is to reduce the risk of that reality, not to blame those who live in it.
+6. **Accessible project data.** Keep the application usable offline, responsive on modest hardware, and the files under the user's control.
+7. **Support professional review.** Drawings, calculations, assumptions, and unresolved findings must remain traceable.
+8. **Respect discipline boundaries.** Preliminary checks inform a decision; the responsible team verifies the site, applicable rules, and final design.
 9. **Architecture before command count.** Moving a wall and seeing rooms, doors, dimensions, beams and conduits follow is worth more than a hundred generic commands.
 10. **Built for the construction site.** Drawings leave Trazo ready for the site: dimensions in centimetres, located openings, modular masonry, quantities, printing to scale.
 11. **Screen equals paper.** What you see is what you export; rules shared by both live in the domain.
@@ -53,16 +45,16 @@ The full [project mission](docs/mission.md) is written for everyone planning, bu
 
 ## Engineering in Trazo: the safety contract
 
-Engineering features follow these rules. They apply to everything in milestones M0 and M3 to M9, and an item that breaks them is not done. They matter most for the families Trazo is built for: for many of them, Trazo is the only check their house will get before it is built, so none of these rules is optional.
+Engineering features follow these rules. They apply to milestones M0 and M3 to M9; an item that breaks them is not done. Their purpose is to make preliminary results inspectable and prevent an unsupported assumption from appearing conclusive.
 
-1. **Pre-sizing, not design.** Results guide decisions and the conversation with a professional. Building still requires a licensed professional's responsibility (ART or RRT) and the municipal permits; Trazo says so wherever a result could be mistaken for a final design, and never presents green as a guarantee.
+1. **Preliminary sizing.** Results support option studies and technical review. Detailed design, site verification, professional responsibility, and approvals remain with the project team under the applicable jurisdiction; green is never a guarantee.
 2. **Show the work.** Every number can be opened to see its formula, the standard it follows (NBR 6118, 5410, 5626, 8160…), the inputs and the assumptions.
 3. **Traffic light with margins.** Green has a comfortable margin, yellow passes with a small one, red fails or lies outside the method's limits. Red is never hidden, rounded away or silenced.
 4. **Known limits.** Each method declares where it applies (storeys, spans, loads, soils). Outside them Trazo refuses to size and explains why, instead of guessing.
 5. **Verified.** Each method is checked in CI against published worked examples and, for analyses, against a reference program.
 6. **Conservative when unsure.** Missing data takes the safer default, and the result says that it did (#160 audits the defaults that do not yet, starting with the soil pressure).
-7. **Plain language first.** The first explanation is for someone who never studied engineering ("this beam is too shallow for its span: make it 40 cm tall"); the full detail is for the reviewing professional.
-8. **A way forward.** Every red result and every refusal says what to change, or where to find help: a professional, free technical assistance (ATHIS) or, for site risks, the Defesa Civil (#159).
+7. **Clear findings with technical depth.** Summarise the issue in one sentence ("this beam is too shallow for its span"); provide the calculation and assumptions for review.
+8. **A way forward.** Every red result and refusal identifies the change or additional information needed, or directs the user to the responsible professional (#159).
 9. **Ask about what Trazo cannot see.** Risks outside the model, such as a slope, a nearby stream, landfill or an unknown existing foundation, are asked about and never assumed away (#156, #157).
 10. **Trazo contests the AI.** An assistant must not be able to reach a reassuring result through wrong hypotheses:
     - the AI supplies inputs, never results: every check is computed by Trazo's deterministic, tested rules;
@@ -79,7 +71,7 @@ Engineering features follow these rules. They apply to everything in milestones 
 
 | Area | Status |
 | --- | --- |
-| Protection for self-builders (M0) | 🟡 Traffic light with plain sentences, refusal outside the limits, declared assumptions, the review report, a logged AI activity and protective MCP server instructions exist; contesting the AI's hypotheses (#168–#172), safe defaults, help paths, the building guide, the plain-language pass, site-risk questions, building on top and in stages, and the guided first house remain |
+| Project review and safeguards (M0) | 🟡 Traffic-light findings, refusal outside method limits, declared assumptions, review reports, AI activity and MCP guidance exist; assumption challenges (#168–#172), defaults, site questions, staged construction and a guided model review continue to develop |
 | Drawing engine (#01–#10) | ✅ Complete: `f64` geometry, free-shape rooms, snaps, typed input, CAD modify tools, constraints, multiple selection |
 | Architecture (#11–#25) | ✅ Complete: junctions, shared walls, multilayer walls, door and window types, stairs, floors, library, finishes, circulation checks |
 | Documentation (#26–#37, #71, #151–#155) | 🟡 Core complete (#26–#37: associative dimensions, layers, sheets, scales, title blocks, hatches, schedules, schematic sections, sheet sets, ABNT styles); multi-viewport mixed-scale sheet composer, executive sections, site/roof/location plans, urban occupancy/permeability tables and 3D sheet perspective remain (#71, #151–#155) |
@@ -138,7 +130,7 @@ Reviewed on 2026-11-21. Sources:
 | B10 | Medium | Electrical | Devices are assigned to rooms by their centre. A device right on a room boundary can land in the neighbouring room, which changes its circuit and RCD. | ✅ Fixed: `Project::room_for_fixture` resolves boundary devices by the room their front face points into (with footprint-overlap fallback); regression test `boundary_device_is_assigned_to_the_room_it_faces`. |
 | B11 | Medium | Structure | Footings are checked by area only: no eccentric load, punching or overturning check. | ✅ Fixed: `check_footing` and `FootingResult` now check eccentric peak soil pressure, middle-third / overturning safety factor (NBR 6122) and punching shear (NBR 6118 19.5); regression test `footings_check_eccentric_pressure_overturning_and_punching_shear`. |
 | B12 | Medium | Structure | Deflection uses half the gross inertia and no reinforcement, so it can be off in either direction. | ✅ Fixed: `effective_beam_stiffness` computes NBR 6118 Branson equivalent inertia (`M_r`, pre-sized CA-50 tension steel `A_s` and Stage II `I_II`); regression test `branson_deflection_uses_uncracked_inertia_below_mr_and_cracked_as_above_mr`. |
-| B13 | Medium | Data | Demand factors, entrance tables, live loads and soil pressures are generic Brazilian values; some utilities and regions differ. | ✅ Fixed: added regional `UtilityProfile` presets (Enel SP, CPFL, CEMIG, COPEL) with `UtilityOverrides`, plus `SoilClass`, `OccupancyClass` and per-room NBR 6120 live loads; regression test `utility_profiles_and_regional_overrides_change_demand_and_entrance`. |
+| B13 | Medium | Data | Demand factors, entrance tables, live loads and soil pressures are values from the initial regional code pack; utilities and jurisdictions differ. | ✅ Fixed: added regional `UtilityProfile` presets (Enel SP, CPFL, CEMIG, COPEL) with `UtilityOverrides`, plus `SoilClass`, `OccupancyClass` and per-room NBR 6120 live loads; regression test `utility_profiles_and_regional_overrides_change_demand_and_entrance`. |
 | B14 | Low | DXF | Floor conduits export as solid lines, and structure labels have a fixed text height. | ✅ Fixed: floor conduits export with `DASHED` linetype (group 6) and structure labels scale their text height with the sheet scale; regression test `floor_conduits_use_dashed_linetype_and_structure_labels_scale_with_sheet`. |
 | B15 | Low | Views | In the side-by-side view, the inactive pane ignores its tab's discipline. | ✅ Fixed: `side_plan` filters the inactive tab's project through `for_discipline`, renders its focus overlay and shows its discipline in the view plate; regression test `inactive_split_pane_respects_its_tab_discipline`. |
 | B16 | Low | Sheets | A sheet exported at a scale that does not fit crops the plan. The sheet panel warns, but the exported file does not. | ✅ Fixed: exported sheets stamp a visible crop warning banner (`#aviso-recorte`) with a suggested scale when the plan exceeds the drawing area; regression test `cropped_sheet_includes_warning_banner_and_fitting_sheet_omits_it`. |
@@ -190,7 +182,7 @@ Recorded while working through the [implementation log](#implementation-log), an
 #### B23: Columns on boundary walls are refused or silently skipped
 
 - **Status:** ✅ Fixed (found while laying out the structure of a real project, the gourmet area of *Casa com área de lazer*, through MCP).
-- **Severity:** High. In Brazilian lots houses are commonly built against the boundary, and those walls are the ones that most need columns and special footings.
+- **Severity:** High. Boundary walls can carry demanding structural loads and may require columns and special footings.
 - **Description:** `Project::structural_placement` snaps a column or footing to the nearest wall junction or centre line within 0.5 m. A wall drawn on the lot line has its centre line on the boundary, so the column extends half its section past the lot, and `add_fixture` refuses it ("o ponto precisa ficar dentro do terreno"). `generate_structure` calls `add_fixture` the same way and ignores the refusal, so it leaves boundary walls without columns without saying so.
 - **Expected:** columns on a boundary wall stand flush inside the lot (offset by half their section), with boundary footings (#144). *Gerar estrutura* reports any column it could not place.
 - **Observed:**
@@ -410,28 +402,28 @@ The first ten items on the path, in order. The other items of each milestone fit
 | 3 | #171 | Hypotheses need the person | M0 | The AI may propose a hypothesis; only the person, with evidence, may adopt it. |
 | 4 | #160 | Safe defaults audit | M0 | A default that is too optimistic is a dangerous decision nobody sees. ✅ Soil 100 kPa, C20 and V0 45 m/s without data. |
 | 5 | #170 | AI action report | M0 | An edit that makes the house less safe must be impossible to miss, for the assistant and for the person. |
-| 6 | #159 | Where to get help | M0 | A red light with no way forward leaves the family alone. Cheap to build, and it changes every result. |
-| 7 | #166 | From a description to a checked house | M0 | The family's way in: a conversation, not a drawing tool. |
-| 8 | #142 | The assistant explains any result | M0 | Each result must reach the family as a sentence it understands, with the change that fixes it. |
-| 9 | #165 | Building guide | M0 | What the family takes to the site: clear instructions to build, stage by stage. |
+| 6 | #159 | Review and escalation path | M0 | A failed or refused result must identify the next technical decision and responsible role. |
+| 7 | #166 | From a brief to a checked model | M0 | A conversational workflow complements direct modelling and produces traceable project changes. |
+| 8 | #142 | The assistant explains any result | M0 | Each result needs a concise explanation and an actionable review path. |
+| 9 | #165 | Construction guide | M0 | Model-derived stage information supports site coordination and review. |
 | 10 | #172 | Independent cross-checks | M0 | A second, simpler opinion catches a detailed simulation fed with the wrong geometry or loads. |
 
 The rest of M0 (#161 plain language, #156 site risks, #157 building on top, #158 building in stages, #50 and #76 for the AI workflow, #65 and #66 for those who draw by hand, #162, #163, #164 and #167) fits in around them.
 
 ## Milestones
 
-### M0: Protection for self-builders
+### M0: Project review and safeguards
 
-The first priority, ahead of every other milestone: a family without engineering training describes its house to an AI assistant, the assistant designs it through MCP, Trazo checks and contests every decision, and the family receives clear instructions to build, is warned in words it understands before any dangerous decision, and knows where to find help.
+The first priority is a trustworthy path from a project brief to a reviewable model. Direct and assistant-driven edits share validation; every engineering finding exposes its assumptions, limits, and effect on the project.
 
 - **Items:** #168, #169, #171, #160, #170, #159, #166, #142, #165, #172, #161, #156, #157, #158, #50, #76, #65, #66, #162, #163, #164, #167
 - **Done when:**
-  - a family describes its house in a conversation (lot, rooms, budget, future floor, site) and, through MCP only, receives a drawn and checked plan, a comparison of at least two layouts, a plain-language review and a step-by-step building guide, without touching a drawing tool;
+  - a project brief (site, intended use, spaces, future work and constraints) can produce a drawn and checked model through MCP, with alternatives and a review report, while direct drawing remains available;
   - an assistant that raises the soil pressure, raises the concrete strength, lowers a live load or picks a lighter room use without evidence never gets a green result: the tool answer, *Segurança* and the review report all show the contested hypothesis and the conservative value used instead;
   - every AI edit that turns a check worse, removes a structural element or changes a hypothesis is reported in its tool answer and on screen;
-  - in a usability test with three people who never studied engineering or used a CAD, at least one of them planning to build their own house, each gets a checked two-bedroom house (by conversation or by drawing), reads every red result as one sentence, fixes it or understands why the work must stop, and names where to find free help, without assistance, in under 30 minutes;
-  - a lot on a slope or next to a stream, or a second floor over an unknown foundation, is never sized silently: it ends in a red "stop and get help";
-  - every refusal, every red result and the review report point to a free help path;
+  - in a usability test with architects, engineers and designers, each can inspect a two-bedroom sample, trace the inputs behind every red result, revise the model or identify the required specialist review, and export a coherent review set;
+  - a site on a slope or next to a stream, or a second floor over an unknown foundation, is never sized silently: the unresolved condition is flagged for investigation;
+  - every refusal, red result and review report identifies the next information or review required;
   - every value assumed for missing data is on the unfavourable side and listed as an assumption;
   - Trazo opens and draws the sample house smoothly on a 4 GB RAM laptop with integrated graphics.
 
@@ -524,7 +516,7 @@ Materials detected from the model, costs, the work plan and the safety of the si
 
 ### M10: MCP for the whole model
 
-M0 puts the assistant at the centre for a family's first house; M10 extends it to every part of the model, with the person in control.
+M0 establishes a reviewable assistant workflow; M10 extends MCP coverage to every part of the model while keeping the user in control.
 
 - **Items:** #74, #75, #46, #51, #49, #73, #148, #48, #52 (#142, #50 and #76 moved to M0)
 - **Done when:**
@@ -533,7 +525,7 @@ M0 puts the assistant at the centre for a family's first house; M10 extends it t
 
 ### M11: Depth on demand
 
-Simple by default for families (M0); depth on demand for the professionals who review their projects.
+Offer focused controls for common tasks and deeper tools when a project or professional role needs them.
 
 - **Items:** #67, #68, #69, #82 (#65 and #66 moved to M0)
 - **Done when:**
@@ -562,7 +554,7 @@ Runs in parallel with the other milestones.
 
 ### M14: Executive & municipal architectural sheets
 
-Everything needed to assemble a complete Brazilian municipal permit / executive architectural sheet (*projeto legal / prancha de prefeitura*) inside Trazo without finishing in external CAD/BIM software.
+Everything needed to assemble a municipal permit / executive architectural sheet for a supported jurisdiction (*projeto legal / prancha de prefeitura*) inside Trazo without finishing in external CAD/BIM software.
 
 - **Items:** #71, #85, #151, #152, #153, #154, #155
 - **Done when:**
@@ -575,21 +567,21 @@ Worth prototyping when the core is solid: #85, #86, #109, #139.
 
 ## Backlog
 
-### 0. Protection for self-builders
+### 0. Project review and safeguards
 
 | # | Item | Priority | Size | Milestone | Status |
 | --- | --- | --- | --- | --- | --- |
-| 156 | Site risk questions before any structure is sized: slope, a nearby stream or canal, landfill, water in the ground, cracks in neighbouring houses, digging next to a neighbour's wall. A risky answer turns the foundation red with "stop and get help" (Defesa Civil 199, a professional) instead of sizing it | P0 | M | M0 | ✅ |
+| 156 | Site risk questions before structural sizing: slope, nearby water, fill, groundwater, adjacent damage and excavation near existing foundations. A risky answer prevents unsupported foundation sizing and calls for site investigation | P0 | M | M0 | ✅ |
 | 157 | Building on top of an existing house: an upper floor over a ground floor whose foundation and columns are unknown is refused until they are surveyed, with plain-language guidance on what to find out and how | P0 | M | M0 | ✅ |
 | 158 | Building in stages: plan the future floor today so the first stage's footings, columns and slab already carry it, and warn when an extension exceeds what the house was sized for | P0 | M | M0 | ✅ One drawn storey plus up to two future floors |
-| 159 | Where to get help: every red result, every refusal and the review report name the free paths (ATHIS under Lei 11.888/2008, through the municipality, CAU or CREA; university model offices; Defesa Civil 199), with a regional list editable through #140 | P0 | S | M0 | ✅ Local contacts per project; regional packs wait for #140 |
+| 159 | Review and escalation: every red result, refusal and review report identifies the unresolved input, corrective action or professional review needed, with project contacts editable through #140 | P0 | S | M0 | ✅ Local contacts per project; regional packs wait for #140 |
 | 160 | Safe defaults audit: every value Trazo assumes when data is missing takes the unfavourable side and is listed as an assumption; soil 100 kPa without a survey, C20 concrete and V0 45 m/s while the city is unknown | P0 | S | M0 | ✅ |
-| 161 | Plain-language pass: every message, check and refusal has a one-sentence version that a person without engineering training understands, technical terms are explained on hover, and the texts are reviewed with self-builders | P0 | M | M0 | 🟡 Glossary on hover and in MCP, a one-sentence family summary; review with self-builders remains |
+| 161 | Finding clarity: every message, check and refusal has a concise summary, technical terms are explained on hover, and calculations remain available for professional inspection | P0 | M | M0 | 🟡 Glossary on hover and in MCP, a one-sentence summary; terminology review remains |
 | 162 | Before-the-pour checklists: printable, plain-language checklists for each concrete pour (footing, column, beam, slab) taken from the bar schedule: bar count and diameter, cover, formwork, shoring and curing time | P1 | M | M0 | ✅ |
-| 163 | Family booklet: the plan, the shopping list, the traffic-light summary and "when to stop and get help" on a few A4 pages to take to the hardware store, the builder and the reviewer | P1 | M | M0 | ✅ |
+| 163 | Project booklet: the plan, quantities, traffic-light summary and unresolved review points in a compact A4 set for coordination | P1 | M | M0 | ✅ |
 | 164 | Modest computers: smooth on a 4 GB RAM laptop with integrated graphics, measured with `trazo --bench` | P1 | M | M0 | 🟡 Light mode, on by itself up to about 4 GB of RAM: no continuous animations and a 32 MiB undo budget; measuring on a real 4 GB laptop remains |
-| 165 | Building guide: step-by-step instructions to build the checked house, in plain language and in order (setting out, foundations, columns and beams, slab, walls, roof, electrical), each stage with its materials, its checklist (#162) and the points where a professional should look; produced through MCP from the model | P0 | L | M0 | ✅ |
-| 166 | From a description to a checked house: an MCP prompt and workflow where the assistant turns a family's description (lot, rooms, budget, future floor, site risks) into a drawn plan, compares alternatives (#50), runs every check, fixes what it can and reports in plain language what it cannot, without the person touching the drawing tools (builds on #76) | P0 | L | M0 | ✅ Prompt `projetar_casa` and tool `revisar_projeto`; automatic layout alternatives (#50) remain |
+| 165 | Construction guide: model-derived sequence for setting out, foundations, frame, walls, roof and electrical work, with materials, checklists (#162) and review points; available through MCP | P0 | L | M0 | ✅ |
+| 166 | From a brief to a checked model: an MCP workflow develops a plan from site, spaces, future work and constraints, compares alternatives (#50), runs checks and reports unresolved findings; direct modelling remains available (builds on #76) | P0 | L | M0 | ✅ Prompt `projetar_casa` and tool `revisar_projeto`; automatic layout alternatives (#50) remain |
 | 167 | Affordable AI: the guidance works with free assistant tiers and local models, and every check, refusal and contestation keeps working with no AI connected | P1 | M | M0 | 🟡 Essential catalogue (16 tools) for small and local models; every check works without AI; trying specific free and local models remains |
 | 168 | Hypothesis provenance: every structural and electrical hypothesis records who set it (Trazo's default, the person, the AI) and its evidence (a soil survey, a specification, the city's wind map), shown in *Segurança*, the review report and every MCP result | P0 | M | M0 | ✅ |
 | 169 | Contested hypotheses: a result that depends on a hypothesis more favourable than the conservative default without evidence is shown as contested (never green); NBR minimums for loads and the regional wind cannot be lowered; implausible combinations are flagged (for example, a soil pressure that contradicts the survey's soil type) | P0 | M | M0 | ✅ |
@@ -707,7 +699,7 @@ Worth prototyping when the core is solid: #85, #86, #109, #139.
 | 148 | Boundary and neighbour rules: openings in walls less than 1.5 m from the boundary (Código Civil art. 1.301; only ventilation openings up to 10 × 20 cm above 2 m), roofs that drain onto a neighbour (art. 1.300) and municipal limits on boundary wall height, as traffic-light checks | P1 | M | M10 | ⬜ |
 | 48 | Built-in assistant panel: natural-language commands inside Trazo, using the user's own AI provider | P1 | L | M10 | 🟡 Works today through external assistants over MCP |
 | 76 | MCP prompts (for example "draw a house from this brief") and richer resources: sheet images, schedules | P0 | S | M0 | 🟡 Prompt `projetar_casa` (#166); richer resources remain |
-| 50 | Room layout proposals from a brief (rooms, areas, adjacencies), shown as alternatives the assistant compares with the family | P1 | L | M0 | ⬜ |
+| 50 | Room layout proposals from a brief (rooms, areas, adjacencies), shown as alternatives the assistant compares with the project team | P1 | L | M0 | ⬜ |
 | 52 | An assistant that teaches the editor: context tips and guided exercises | P2 | M | M10 | ⬜ |
 | 142 | Explain any result: the assistant reads a simulation or warning, explains it in plain language and proposes the change that turns it green | P0 | M | M0 | 🟡 The MCP server instructions already ask assistants to speak simply, never play down red and point to help |
 
@@ -715,14 +707,14 @@ Worth prototyping when the core is solid: #85, #86, #109, #139.
 
 | # | Item | Priority | Size | Milestone | Status |
 | --- | --- | --- | --- | --- | --- |
-| 65 | Simple, Intermediate and Professional interface levels on the same project and file, engineering results included; **Simple is the default** | P0 | L | M0 | ⬜ |
-| 66 | Guided flow *Minha primeira casa*: lot, desired rooms, adjustable layout, openings, structure, the site risk questions and a final check that ends with where to get help | P0 | L | M0 | ⬜ |
+| 65 | Focused, Intermediate and Professional interface levels on the same project and file, engineering results included | P0 | L | M0 | ⬜ |
+| 66 | Guided project setup: site, spaces, adjustable layout, openings, structure, site questions and a final review of unresolved findings | P0 | L | M0 | ⬜ |
 | 67 | Guided documentation flow: build and review a sheet set before exporting | P2 | M | M11 | ⬜ |
-| 68 | English interface (internationalisation), keeping Brazilian Portuguese as the default | P1 | L | M11 | ⬜ |
+| 68 | Interface internationalisation, including English and Portuguese locales | P1 | L | M11 | ⬜ |
 | 69 | Command line and command palette with typed commands, aliases and recent commands | P1 | M | M11 | ⬜ |
 | 82 | Dark theme, interface scale and full keyboard navigation | P2 | M | M11 | ⬜ |
 
-Trazo opens at the Simple level, because its first users are families, not engineers. A chosen level must never be a wall: a family can open an advanced tool when needed, and a reviewing professional keeps the simple actions. For example, *check this beam*:
+Interface levels organise the available controls without restricting the model or engineering results. A user can move between focused and advanced views as the task requires. For example, *check this beam*:
 
 - **Simple:** a green, yellow or red badge and one sentence on what to change.
 - **Professional:** the same beam with its loads, diagrams, margins, formulas and the standard's clauses.
@@ -783,10 +775,10 @@ An **engineering or simulation** item also needs:
 
 ## Out of scope
 
-Trazo protects; it does not certify. To stay an approachable tool that helps families build more safely, these are not planned:
+Trazo provides preliminary design support. These capabilities are outside its planned scope:
 
 - signing, approving or replacing a licensed professional: Trazo never issues a final design, an ART or RRT, or a permit;
-- deciding whether a site is safe to build on (slopes, flood zones, risk areas): Trazo cannot see the ground, so it asks and sends these cases to the Defesa Civil and to professionals (#156);
+- certifying site conditions from the model alone: slopes, flood zones and ground risks require investigation and the responsible specialist's assessment (#156);
 - buildings beyond the limits of #102, such as more than three storeys, spans over 7 m, prestressed or special structures, or retaining walls taller than 1.5 m. These belong to professionals and dedicated software, and Trazo says so;
 - photorealistic 3D rendering (a simple massing view is #85 and clean technical 3D perspective for sheets is #155);
 - full BIM authoring (IFC export is exploratory, #86);

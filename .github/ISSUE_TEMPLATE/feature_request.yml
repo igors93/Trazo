@@ -10,8 +10,8 @@ body:
     id: problem
     attributes:
       label: What problem would this solve?
-      description: Describe the situation where Trazo falls short. Trazo is built for families who build their own home without an engineer, so stories from real building sites are especially welcome. Portuguese is fine.
-      placeholder: Vamos subir um andar em cima da casa da minha mãe e ninguém sabe como foi feita a fundação. O Trazo calculou como se a fundação aguentasse.
+      description: Describe the design, engineering, coordination, or construction workflow where Trazo falls short. Include the project's constraints and what you expected.
+      placeholder: An additional floor is planned, but the existing foundation is unknown. The structural review should flag the missing information before sizing.
     validations:
       required: true
   - type: textarea
@@ -35,8 +35,10 @@ body:
     attributes:
       label: Who benefits most?
       options:
-        - Families building their own home
-        - Bricklayers, site foremen and community groups
-        - Professionals giving technical assistance to families
-        - AI assistant users
+        - Architects and building designers
+        - Structural engineers
+        - Building services engineers
+        - Contractors and construction teams
+        - Project owners
+        - AI-assisted workflows
         - Everyone

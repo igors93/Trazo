@@ -2,7 +2,7 @@
 
 Trazo is a single Rust 2024 crate that builds a native executable. Its MCP server runs inside the application; ordinary use needs no separate service. This document maps the code for contributors.
 
-Trazo helps people plan a home when professional guidance is hard to reach (see the [project mission](mission.md)). Many people it serves have never used CAD or studied engineering. The architecture lets an assistant work on their behalf while keeping the model, checks, and review information under Trazo's control.
+Trazo connects architectural modelling, preliminary engineering, and project documentation (see the [project principles](mission.md)). Its architecture keeps the model and validation rules consistent across desktop interaction, exports, and assistant-driven changes.
 
 ## Design principles
 
@@ -13,7 +13,7 @@ Trazo helps people plan a home when professional guidance is hard to reach (see 
 5. **One engine, one file.** Simple and advanced workflows edit the same project, with the same real measurements.
 6. **The domain has no UI.** Everything in `src/domain` is plain Rust with no egui types, so the canvas, the exporters and the AI tools share the same rules. The room-label placement in `domain/label_layout.rs` is an example: one rule serves both the screen and the PDF.
 7. **Every edit is transactional.** Changes run on a copy of the project; if a rule rejects the result (an overlap, a broken constraint, the buildable limit), the copy is dropped and the project is untouched.
-8. **English documentation, Portuguese interface.** Identifiers, comments and documentation are in English. The current interface and MCP messages are in Brazilian Portuguese; English guides quote exact labels where needed.
+8. **English documentation, localized interface.** Identifiers, comments and documentation are in English. The current interface and MCP messages use Portuguese labels; English guides quote them where needed.
 
 ## Layers
 
@@ -77,7 +77,7 @@ flowchart LR
 | `io/recovery.rs`, `io/settings.rs` | Crash-recovery draft; interface preferences |
 | `io/instance.rs` | Window slots (an OS file lock each): per-window recovery draft and MCP port |
 | `io/export.rs`, `io/export/` | SVG generation (plan, labels, drawings, sheets), PDF via `svg2pdf`, PNG via `resvg`, CSV schedules |
-| `mcp/protocol.rs` | JSON-RPC handling, the tool catalogue and the server instructions that tell every assistant how to treat a family without engineering training |
+| `mcp/protocol.rs` | JSON-RPC handling, the tool catalogue and the server instructions that define assistant behaviour and engineering boundaries |
 | `mcp/server.rs` | Streamable HTTP endpoint (`tiny_http`) and the event stream |
 | `mcp/bridge.rs` | `--mcp-stdio`: relays stdio clients to the window's server |
 | `mcp/events.rs` | Broadcasts plan-change notifications to open streams |

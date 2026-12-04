@@ -1,26 +1,26 @@
 # Contributing to Trazo
 
-Thanks for your interest in Trazo! Stories from real building sites, bug reports, ideas, plain-language text, documentation, translations and code are all welcome. This guide explains how to get set up and what a good contribution looks like.
+Bug reports, examples from design and construction work, documentation, translations, and code are all welcome. This guide explains how to get set up and what a useful contribution looks like.
 
 By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Who we build for
+## Who uses Trazo
 
-Read the [project mission](docs/mission.md) first. Trazo exists so that a lack of money and technical knowledge does not leave a family unprotected against the risks of building its own home. Its first users are families, bricklayers and community groups who build without an engineer, not engineers who already know how to design. Every contribution is judged by one question: **does it make a self-built house safer, or easier to plan safely, for someone with no engineering training?**
+Read the [project principles](docs/mission.md) first. Trazo supports architects, engineers, designers, contractors, and project owners working on homes and small buildings. A contribution should improve the shared model, the quality and traceability of its outputs, or the clarity of a project decision.
 
 Four rules follow from that:
 
-- **MCP first.** The AI assistant is Trazo's operational centre: it designs, compares, reviews and organises for the family. Every capability must be usable through MCP, not only through a button.
+- **One model across workflows.** Desktop tools and MCP operations must act on the same project and follow the same validation rules. A capability should be accessible through both where it applies.
 - **Trazo contests the AI.** The assistant supplies inputs, never results. Never add a tool or setting that lets an assistant turn a red result green without evidence, and never weaken a check, a limit or a refusal to make a result pass (rule 10 of the [safety contract](ROADMAP.md#engineering-in-trazo-the-safety-contract)).
-- **Write for the family.** Every message shown to users or returned by an MCP tool starts with one plain sentence that someone who never studied engineering understands; the formula and the standard come after. Explain technical terms.
+- **Write for review.** Every finding starts with a concise explanation; the formula, standard, inputs, and limits remain available for technical inspection. Explain specialised terms where they first appear.
 - **Red is never hidden.** A change that hides, rounds away or silences a failing check is a bug, whatever else it improves.
 
 ## Ways to contribute
 
-- **Tell us about a real building site.** What went wrong, what was confusing, which mistakes you see most. Open a [feature request](https://github.com/igors93/Trazo/issues/new?template=feature_request.yml) and choose *Families building their own home* as the audience.
+- **Describe a real workflow.** Explain where modelling, analysis, coordination, or output falls short. Open a [feature request](https://github.com/igors93/Trazo/issues/new?template=feature_request.yml) and identify the affected discipline.
 - **Report a bug** with the [bug report form](https://github.com/igors93/Trazo/issues/new?template=bug_report.yml). Steps to reproduce and a screenshot or a small project file help a lot.
 - **Suggest a feature** with the [feature request form](https://github.com/igors93/Trazo/issues/new?template=feature_request.yml). Check the [roadmap](ROADMAP.md) first; your idea may already have an item number.
-- **Improve the docs and the interface text**: the [project mission](docs/mission.md), [user guide](docs/user-guide.md), the [MCP guide](docs/mcp.md) and the [architecture notes](docs/architecture.md). Simpler wording in the interface is as valuable as new code.
+- **Improve the docs and the interface text**: the [project principles](docs/mission.md), [user guide](docs/user-guide.md), the [MCP guide](docs/mcp.md) and the [architecture notes](docs/architecture.md). Clearer wording in the interface is as valuable as new code.
 - **Write code**: pick a roadmap item or an issue labelled `good first issue`.
 - **Report a vulnerability** privately, as described in [SECURITY.md](SECURITY.md). Never in a public issue.
 
@@ -51,8 +51,8 @@ To understand the code base, start with [docs/architecture.md](docs/architecture
 
 ### Language
 
-- Code, identifiers, comments, commit messages and documentation are in **English**. Issues in Portuguese are welcome, especially from people building their own home.
-- Text shown in the application, MCP tool names and messages, and MCP server instructions are currently in **Brazilian Portuguese**. Use correct accents and plain words for someone who has never studied engineering. Quote exact interface labels when an English guide needs to identify a control.
+- Code, identifiers, comments, commit messages and documentation are in **English**. Issues in other languages are welcome.
+- The current interface, MCP tool names and messages, and MCP server instructions use **Portuguese**. Keep existing labels accurate and concise; quote exact labels when an English guide needs to identify a control.
 
 ### Code
 
