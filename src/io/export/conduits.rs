@@ -606,7 +606,7 @@ pub(super) fn write_structure_reference(
 }
 
 /// Writes plan marks in one colour, inside a group named `group`.
-fn write_marks<'a>(
+pub(super) fn write_marks<'a>(
     svg: &mut String,
     marks: impl IntoIterator<Item = &'a PlanMark>,
     point: &dyn Fn(Point) -> (f64, f64),

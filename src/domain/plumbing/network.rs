@@ -16,7 +16,7 @@ use super::rules::{ColdWaterRules, FixtureTable};
 /// Standard gravity, m/s²: kPa = m of water × 9.80665.
 pub const GRAVITY: f64 = 9.80665;
 /// Kinematic viscosity of water at 20 °C, m²/s.
-const WATER_VISCOSITY: f64 = 1.004e-6;
+pub(crate) const WATER_VISCOSITY: f64 = 1.004e-6;
 /// Kinematic viscosity of hot water at 60 °C, m²/s.
 const WATER_VISCOSITY_HOT: f64 = 4.75e-7;
 /// Pressure an electric shower needs for a good bath, metres of water.
@@ -244,7 +244,7 @@ fn colebrook(re: f64, rel_roughness: f64) -> f64 {
 }
 
 /// Head loss per metre of pipe (Darcy-Weisbach, Colebrook-White friction).
-fn loss_per_m(speed: f64, d: f64, roughness: f64, nu: f64) -> f64 {
+pub(crate) fn loss_per_m(speed: f64, d: f64, roughness: f64, nu: f64) -> f64 {
     if speed <= 0.0 || d <= 0.0 {
         return 0.0;
     }

@@ -181,6 +181,12 @@ pub struct ConstructionTakeoff {
     pub rebar_cut_plan: super::reinforcement::cut_plan::RebarCutPlanReport,
     pub plumbing_pipes_m: f64,
     pub plumbing_fittings: usize,
+    /// Pipes of the connected network by system and DN: (system, DN mm, m).
+    pub plumbing_pipe_rows: Vec<(String, f64, f64)>,
+    /// Fittings derived from the network: (system, fitting, size, count).
+    pub plumbing_fitting_rows: Vec<(String, String, String, usize)>,
+    /// Valves, pumps, reservoirs and boxes of the model: (kind, count).
+    pub plumbing_equipment_rows: Vec<(String, usize)>,
     pub hydrants_count: usize,
     pub fire_reserve_m3: f64,
     pub cistern_l: f64,
@@ -563,9 +569,28 @@ impl Project {
             out.structural = reinf.takeoff.clone();
             out.rebar_cut_plan = reinf.cut_plan.clone();
         }
-        let topo = super::plumbing::topology::validate_plumbing_runs(self);
-        out.plumbing_pipes_m = topo.total_length_m;
-        out.plumbing_fittings = topo.junction_fittings + topo.tee_fittings;
+        let network = super::plumbing::connectivity::network_analysis(self);
+        out.plumbing_pipes_m = network.total_length_m;
+        out.plumbing_fittings = network.fittings.len();
+        out.plumbing_pipe_rows = network
+            .pipe_summary()
+            .into_iter()
+            .map(|(s, dn, m)| (s.label().to_owned(), dn, m))
+            .collect();
+        out.plumbing_fitting_rows = network
+            .fitting_summary()
+            .into_iter()
+            .map(|(s, k, size, n)| (s.label().to_owned(), k.label().to_owned(), size, n))
+            .collect();
+        let mut equipment: std::collections::BTreeMap<&str, usize> =
+            std::collections::BTreeMap::new();
+        for e in &self.plumbing.equipment {
+            *equipment.entry(e.kind.label()).or_default() += 1;
+        }
+        out.plumbing_equipment_rows = equipment
+            .into_iter()
+            .map(|(k, n)| (k.to_owned(), n))
+            .collect();
         if let Some(fire) = super::plumbing::hydrant::hydrant_design(self) {
             out.hydrants_count = fire.hydrants.len();
             out.fire_reserve_m3 = fire.reserve_m3;
@@ -1095,13 +1120,31 @@ pub fn takeoff_tables_for(t: &ConstructionTakeoff) -> Vec<ScheduleTable> {
         });
     }
 
-    if t.plumbing_pipes_m > 1e-3 || t.hydrants_count > 0 || t.cistern_l > 0.0 {
+    if t.plumbing_pipes_m > 1e-3
+        || t.hydrants_count > 0
+        || t.cistern_l > 0.0
+        || !t.plumbing_equipment_rows.is_empty()
+    {
         let mut p_rows = Vec::new();
-        if t.plumbing_pipes_m > 1e-3 {
+        for (system, dn, m) in &t.plumbing_pipe_rows {
             p_rows.push(vec![
-                "Tubulações 3D (água/esgoto/pluvial/incêndio)".to_owned(),
-                format!("{} m", decimal(t.plumbing_pipes_m, 2)),
-                format!("{} conexões/tês estimados", t.plumbing_fittings),
+                format!("Tubo {system} DN {dn:.0}"),
+                format!("{} m", decimal(*m, 2)),
+                "Rede 3D conectada".to_owned(),
+            ]);
+        }
+        for (system, fitting, size, n) in &t.plumbing_fitting_rows {
+            p_rows.push(vec![
+                format!("{fitting} {size}"),
+                format!("{n} un."),
+                format!("{system} · derivada da geometria"),
+            ]);
+        }
+        for (kind, n) in &t.plumbing_equipment_rows {
+            p_rows.push(vec![
+                kind.clone(),
+                format!("{n} un."),
+                "Equipamento do modelo".to_owned(),
             ]);
         }
         if t.cistern_l > 0.0 {

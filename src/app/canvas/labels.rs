@@ -260,7 +260,7 @@ fn has_structure_content(project: &Project) -> bool {
 
 /// Plan marks in one colour: heavy lines always, the rest once the plan is
 /// zoomed in past `detail_scale` pixels per metre.
-fn paint_marks(
+pub(super) fn paint_marks(
     painter: &Painter,
     view: ViewTransform,
     marks: &[crate::domain::conduits::PlanMark],

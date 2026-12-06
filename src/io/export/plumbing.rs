@@ -29,6 +29,7 @@ pub(crate) fn write_plumbing(
     if !project.category_visible(LayerCategory::Plumbing) {
         return;
     }
+    write_equipment(svg, project, pt, marks);
     let points = plumbing_points(project);
     if points.is_empty() {
         return;
@@ -88,4 +89,57 @@ pub(crate) fn write_plumbing(
         row += size * 1.15;
     }
     svg.push_str("</g>\n");
+}
+
+/// The valves, pumps, reservoirs and boxes placed in the model (T-39), and
+/// the tees and reducers of a drawn network, as the plan shows them.
+fn write_equipment(
+    svg: &mut String,
+    project: &Project,
+    pt: &dyn Fn(Point) -> (f64, f64),
+    marks: &Marks,
+) {
+    use crate::domain::plumbing::connectivity::{network_analysis, network_marks};
+    use crate::domain::plumbing::equipment::plumbing_equipment_marks;
+    let groups = plumbing_equipment_marks(project);
+    let drawn = project
+        .runs
+        .iter()
+        .any(|r| r.kind == crate::domain::runs::RunKind::Pipe);
+    if groups.is_empty() && !drawn {
+        return;
+    }
+    // Output units per metre, from the mapping itself.
+    let (x0, y0) = pt(Point::new(0.0, 0.0));
+    let (x1, y1) = pt(Point::new(1.0, 0.0));
+    let unit = (x1 - x0).hypot(y1 - y0).max(1e-9);
+    let widths = (
+        marks.stroke * 1.2,
+        marks.stroke * 0.7,
+        marks.font.unwrap_or(marks.radius * 2.2),
+    );
+    for (system, list) in &groups {
+        let marks: Vec<_> = if marks.font.is_some() {
+            list.iter().collect()
+        } else {
+            list.iter()
+                .filter(|m| !matches!(m, crate::domain::conduits::PlanMark::Text { .. }))
+                .collect()
+        };
+        super::conduits::write_marks(
+            svg,
+            marks,
+            pt,
+            unit,
+            widths,
+            &system.hex(),
+            &format!("equipamentos-{}", system.key()),
+        );
+    }
+    if drawn {
+        let (fittings, _) = network_marks(&network_analysis(project));
+        if !fittings.is_empty() {
+            super::conduits::write_marks(svg, &fittings, pt, unit, widths, "#455a64", "conexoes");
+        }
+    }
 }

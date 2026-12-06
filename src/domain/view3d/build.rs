@@ -1810,6 +1810,39 @@ fn hash_plumbing_network(project: &Project, base_z: f64, has_baked_pipes: bool) 
         .unwrap_or(0.0)
         .to_bits()
         .hash(&mut h);
+    // The equipment of the model and the pipes its fittings come from (T-39).
+    for e in &project.plumbing.equipment {
+        e.id.hash(&mut h);
+        e.kind.hash(&mut h);
+        e.system.hash(&mut h);
+        for v in [
+            e.at.x,
+            e.at.y,
+            e.z_m,
+            e.volume_l.unwrap_or(0.0),
+            e.height_m.unwrap_or(0.0),
+            e.dn_mm.unwrap_or(0.0),
+        ] {
+            v.to_bits().hash(&mut h);
+        }
+    }
+    for r in project
+        .runs
+        .iter()
+        .filter(|r| r.kind == crate::domain::runs::RunKind::Pipe)
+    {
+        r.id.hash(&mut h);
+        for v in [
+            r.start.x,
+            r.start.y,
+            r.end.x,
+            r.end.y,
+            r.offset_m,
+            r.end_offset_m.unwrap_or(r.offset_m),
+        ] {
+            v.to_bits().hash(&mut h);
+        }
+    }
     h.finish()
 }
 
@@ -1897,6 +1930,7 @@ fn build_plumbing_network_fragment(
             push_hex_tube_segment(&mut mb, a, b, 0.22, [0.85, 0.14, 0.14, 1.0], 7);
         }
     }
+    push_plumbing_equipment(&mut mb, project, base_z);
     if !has_baked_pipes {
         for run in preview_plumbing_runs(project) {
             let diam_m = run
@@ -1923,6 +1957,73 @@ fn build_plumbing_network_fragment(
     }
 
     mb.finish(key, fingerprint, None, DisciplineFilter3D::Plumbing)
+}
+
+/// The valves, pumps, reservoirs and boxes of the model (T-39) in their
+/// systems' colours, and a sleeve on each tee, cross and reducer of a drawn
+/// network.
+fn push_plumbing_equipment(mb: &mut MeshBuilder, project: &Project, base_z: f64) {
+    use crate::domain::plumbing::connectivity::{FittingKind, network_analysis};
+    use crate::domain::plumbing::equipment::EquipmentKind;
+    for e in &project.plumbing.equipment {
+        let [r, g, b] = e.system.rgb();
+        let color = [
+            f32::from(r) / 255.0,
+            f32::from(g) / 255.0,
+            f32::from(b) / 255.0,
+            1.0,
+        ];
+        let z = base_z + e.z_m;
+        let side = e.plan_size_m();
+        if e.kind.is_tank() {
+            let h = e.tank_height_m();
+            let a = Vec3::from_plan(e.at, z);
+            let top = Vec3::from_plan(e.at, z + h);
+            let shell = if e.kind == EquipmentKind::LowerTank {
+                [0.55, 0.60, 0.66, 1.0]
+            } else {
+                [0.20, 0.50, 0.82, 1.0]
+            };
+            push_hex_tube_segment(mb, a, top, (side * 0.56) as f32, shell, 7);
+        } else if e.kind.is_pump() {
+            let a = Vec3::from_plan(e.at, z);
+            let top = Vec3::from_plan(e.at, z + 0.35);
+            push_hex_tube_segment(mb, a, top, 0.22, [0.18, 0.24, 0.32, 1.0], 7);
+            let head = Vec3::from_plan(e.at, z + 0.35);
+            let cap = Vec3::from_plan(e.at, z + 0.45);
+            push_hex_tube_segment(mb, head, cap, 0.12, color, 7);
+        } else if e.kind.is_box() {
+            let a = Vec3::from_plan(e.at, z);
+            let top = Vec3::from_plan(e.at, base_z - 0.01);
+            push_hex_tube_segment(mb, a, top, (side * 0.55) as f32, [0.48, 0.38, 0.28, 1.0], 7);
+        } else {
+            // Valves and the meter: a short collar on the pipe with a handle.
+            let a = Vec3::from_plan(e.at, z - 0.06);
+            let top = Vec3::from_plan(e.at, z + 0.06);
+            push_hex_tube_segment(mb, a, top, 0.07, color, 7);
+            let stem = Vec3::from_plan(e.at, z + 0.14);
+            push_hex_tube_segment(mb, top, stem, 0.015, [0.85, 0.12, 0.12, 1.0], 7);
+        }
+    }
+    let drawn = project
+        .runs
+        .iter()
+        .any(|r| r.kind == crate::domain::runs::RunKind::Pipe);
+    if !drawn {
+        return;
+    }
+    for f in network_analysis(project).fittings {
+        if !matches!(
+            f.kind,
+            FittingKind::Tee | FittingKind::Junction45 | FittingKind::Cross | FittingKind::Reducer
+        ) {
+            continue;
+        }
+        let r = ((f.dn_mm / 1000.0) * 0.75).max(0.015) as f32;
+        let a = Vec3::from_plan(f.at, base_z + f.z - f64::from(r));
+        let top = Vec3::from_plan(f.at, base_z + f.z + f64::from(r));
+        push_hex_tube_segment(mb, a, top, r, [0.27, 0.35, 0.39, 1.0], 7);
+    }
 }
 
 fn build_circulation_fragment(

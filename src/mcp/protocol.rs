@@ -893,6 +893,29 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "rede_hidraulica",
+            title: "Rede hidráulica 3D conectada (equipamentos e verificação)",
+            description: "Rede hidrossanitária e de incêndio conectada em 3D (T-39). verificar: une os tubos (trechos categoria tubo; sem eles, a rede que o Trazo sintetiza dos projetos) em redes por sistema e aponta pontas abertas, ligações no meio do tubo sem tê, conexões cruzadas entre sistemas (NBR 5626), esgoto que diminui de diâmetro a jusante (NBR 8160), contra-declive e caimento abaixo do mínimo (NBR 8160 §4.2.3.2: 2 % até DN 75, 1 % a partir de DN 100; pluvial 0,5 %), rede sem alimentação ou sem destino; deriva as conexões (luva, redução, joelhos 45°/90°, tê, junção 45°, cruzeta); dimensiona cada bomba (vazão de projeto, desnível + perdas Darcy-Weisbach/Colebrook com comprimentos equivalentes, Forchheimer no recalque, potência e motor) e confere os reservatórios contra consumo + reserva de incêndio. inserir_equipamento / editar_equipamento / remover_equipamento: registros, válvulas, hidrômetro, bombas, reservatórios e caixas sobre a tubulação (x, y em metros, elevacao_m sobre o piso). conexoes: lista as conexões com posição. listar_equipamentos. gerar_tubos: traz para o modelo os tubos sintetizados dos projetos.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["verificar", "listar_equipamentos", "conexoes", "inserir_equipamento", "editar_equipamento", "remover_equipamento", "gerar_tubos"], "description": "O que fazer (padrão: verificar)." },
+                "tipo": { "type": "string", "enum": ["registro_gaveta", "registro_pressao", "registro_esfera", "valvula_retencao", "valvula_pe", "torneira_boia", "hidrometro", "bomba_recalque", "pressurizador", "bomba_incendio", "reservatorio_superior", "reservatorio_inferior", "registro_recalque", "caixa_inspecao", "caixa_gordura", "caixa_sifonada", "caixa_areia"], "description": "Para inserir_equipamento: o equipamento." },
+                "id": integer("Para editar_equipamento e remover_equipamento: id do equipamento."),
+                "x": number("Posição X do equipamento, metros."),
+                "y": number("Posição Y do equipamento, metros."),
+                "elevacao_m": number("Elevação da ligação sobre o piso, metros (base do reservatório, eixo do registro, fundo da caixa enterrada; negativa abaixo do piso). Padrão conforme o tipo."),
+                "sistema": { "type": "string", "enum": ["agua_fria", "agua_quente", "esgoto", "ventilacao", "pluvial", "incendio", "gas"], "description": "Sistema do equipamento (padrão conforme o tipo)." },
+                "dn_mm": { "type": ["number", "null"], "description": "DN da ligação, mm (15 a 400; null apaga)." },
+                "volume_l": { "type": ["number", "null"], "description": "Reservatórios: volume útil, litros." },
+                "altura_m": { "type": ["number", "null"], "description": "Reservatórios: altura da lâmina d'água, metros (padrão: cubo do volume)." },
+                "vazao_l_s": { "type": ["number", "null"], "description": "Bombas: vazão do catálogo, L/s. Nunca invente: sem catálogo, deixe de fora e o Trazo usa a vazão de projeto." },
+                "altura_manometrica_m": { "type": ["number", "null"], "description": "Bombas: altura manométrica do catálogo nessa vazão, metros." },
+                "nome": string("Nome do equipamento (até 40 caracteres), como B1 ou Caixa da cozinha."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "revisar_projeto",
             title: "Revisar o projeto (linguagem simples)",
             description: "Revisão do projeto para a família, em palavras simples: a situação em uma frase, o que não pode ser construído assim e por quê, o que está no limite, as hipóteses contestadas e as propostas esperando a pessoa, as perguntas do terreno sem resposta, a conferência independente, o que precisa de um profissional e onde buscar ajuda. Use depois de cada rodada de mudanças e explique cada ponto à família.",
@@ -2199,7 +2222,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 102);
+        assert_eq!(tools.len(), 103);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2264,7 +2287,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 102);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 103);
     }
 }
 

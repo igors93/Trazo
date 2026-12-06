@@ -1,13 +1,16 @@
 //! Water, sewage and rain (roadmap section E, milestone M6): the plumbing
 //! points of every fixture (#72), cold water (#118), hot water (#119),
 //! sewage (#120), the septic system (#121), rainwater (#122), and the
-//! settings the plumbing design keeps with the project.
+//! settings the plumbing design keeps with the project, and the connected
+//! 3D network with its valves, pumps and reservoirs (T-39).
 //!
 //! The tables come from the plumbing building code pack (NBR 5626, NBR 8160
 //! and NBR 10844, `data/codes/plumbing/nbr.json`); the few the pack does not
 //! carry are Trazo's, and say so where they are used.
 
 pub mod cold_water;
+pub mod connectivity;
+pub mod equipment;
 pub mod hot_water;
 pub mod hydrant;
 pub mod network;
@@ -120,6 +123,9 @@ pub struct PlumbingSettings {
     /// User-placed fire hydrant cabinet positions in plan metres.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hydrants: Vec<Point>,
+    /// Valves, pumps, reservoirs, meters and boxes placed in the model (T-39).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub equipment: Vec<equipment::PlumbingEquipment>,
 }
 
 impl PlumbingSettings {

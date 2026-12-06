@@ -2154,16 +2154,69 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
                 INK,
             );
         }
-        let topo = crate::domain::plumbing::topology::validate_plumbing_runs(project);
-        if topo.run_count > 0 {
+        let network = crate::domain::plumbing::connectivity::network_analysis(project);
+        if !network.pipes.is_empty() {
             pages.paragraph(
                 &format!(
-                    "Topologia 3D hidráulica: {} trecho(s) ({} m), {} conexões/tês, {} contra-declive(s), {} ponto(s) isolado(s).",
-                    topo.run_count,
-                    decimal(topo.total_length_m, 1),
-                    topo.junction_fittings + topo.tee_fittings,
-                    topo.slope_violations,
-                    topo.disconnected_endpoints / 2,
+                    "Rede 3D conectada (T-39): {} trecho(s) em {} rede(s), {} m, {} conexão(ões) derivada(s) da geometria; {} erro(s) e {} alerta(s) de ligação, caimento ou diâmetro{}.",
+                    network.pipes.len(),
+                    network.components.len(),
+                    decimal(network.total_length_m, 1),
+                    network.fittings.len(),
+                    network.errors(),
+                    network.warnings(),
+                    if network.preview {
+                        " (rede sintetizada dos projetos)"
+                    } else {
+                        ""
+                    }
+                ),
+                3.0,
+                INK,
+            );
+            for issue in network
+                .issues
+                .iter()
+                .filter(|i| {
+                    i.severity == crate::domain::plumbing::topology::TopologySeverity::Error
+                })
+                .take(8)
+            {
+                pages.paragraph(&format!("• {}", issue.message), 3.0, INK);
+            }
+        }
+        for pump in &network.pumps {
+            pages.paragraph(
+                &format!(
+                    "{}: Q = {} L/s ({}); Hman = desnível {} m + perdas {} m = {} m; P = ρ·g·Q·H/η = {} kW (η = {} %){}.",
+                    pump.label,
+                    decimal(pump.flow_l_s, 2),
+                    pump.flow_basis,
+                    decimal(pump.static_head_m, 2),
+                    decimal(pump.friction_m, 2),
+                    decimal(pump.total_head_m, 2),
+                    decimal(pump.power_kw, 2),
+                    decimal(pump.efficiency * 100.0, 0),
+                    match (pump.motor_cv, pump.recommended_dn_mm) {
+                        (Some(cv), Some(dn)) => format!(", motor {} cv, recalque DN {dn:.0} (Forchheimer)", decimal(cv, 2)),
+                        (Some(cv), None) => format!(", motor {} cv", decimal(cv, 2)),
+                        _ => String::new(),
+                    }
+                ),
+                3.0,
+                INK,
+            );
+        }
+        if let Some(r) = &network.reservoir {
+            pages.paragraph(
+                &format!(
+                    "Reservatórios do modelo: {} L ({} L superior, {} L inferior) para {} L necessários ({} L de consumo NBR 5626 + {} L de reserva de incêndio).",
+                    decimal(r.provided_l, 0),
+                    decimal(r.upper_l, 0),
+                    decimal(r.lower_l, 0),
+                    decimal(r.required_l, 0),
+                    decimal(r.drinking_required_l, 0),
+                    decimal(r.fire_required_l, 0)
                 ),
                 3.0,
                 INK,

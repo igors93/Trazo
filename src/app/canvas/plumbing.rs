@@ -150,6 +150,13 @@ pub(super) fn paint_plumbing(painter: &Painter, view: ViewTransform, project: &P
     if let Some(cold) = &cold {
         let blue = color(PointKind::Cold);
         paint_network(painter, view, &cold.network, blue);
+    }
+    // The tank Trazo assumes, unless a reservoir of the model stands there.
+    if let Some(cold) = cold
+        .as_ref()
+        .filter(|c| c.tank_place != crate::domain::plumbing::cold_water::TankPlace::Equipment)
+    {
+        let blue = color(PointKind::Cold);
         let tank = Rect::from_center_size(
             view.to_screen(cold.tank_at),
             vec2(view.scale, view.scale).max(vec2(10.0, 10.0)),
@@ -169,6 +176,8 @@ pub(super) fn paint_plumbing(painter: &Painter, view: ViewTransform, project: &P
             [tank.right_top(), tank.left_bottom()],
             Stroke::new(0.8, blue),
         );
+    }
+    if let Some(cold) = &cold {
         for outlet in &cold.network.outlets {
             painter.circle(
                 view.to_screen(outlet.node.at),
@@ -178,6 +187,7 @@ pub(super) fn paint_plumbing(painter: &Painter, view: ViewTransform, project: &P
             );
         }
     }
+    paint_equipment_and_network(painter, view, project);
     // Below this zoom the tags would pile up; the symbols still show.
     if view.scale < 60.0 {
         return;
@@ -221,5 +231,47 @@ pub(super) fn paint_plumbing(painter: &Painter, view: ViewTransform, project: &P
         );
         row += galley.size().y + 1.0;
         painter.galley(pos, galley, ink);
+    }
+}
+
+/// The valves, pumps, reservoirs and boxes of the model in their systems'
+/// inks (T-39) and, over a drawn network, its tees and reducers and an ✕
+/// on each finding (red for an error, amber for a warning).
+fn paint_equipment_and_network(painter: &Painter, view: ViewTransform, project: &Project) {
+    use crate::domain::plumbing::connectivity::{network_analysis, network_marks};
+    use crate::domain::plumbing::equipment::plumbing_equipment_marks;
+    use crate::domain::plumbing::topology::TopologySeverity;
+    for (system, marks) in plumbing_equipment_marks(project) {
+        let [r, g, b] = system.rgb();
+        super::labels::paint_marks(painter, view, &marks, Color32::from_rgb(r, g, b), 18.0);
+    }
+    let drawn = project
+        .runs
+        .iter()
+        .any(|r| r.kind == crate::domain::runs::RunKind::Pipe);
+    if !drawn && project.plumbing.equipment.is_empty() {
+        return;
+    }
+    let analysis = network_analysis(project);
+    let (fittings, _) = network_marks(&analysis);
+    super::labels::paint_marks(
+        painter,
+        view,
+        &fittings,
+        Color32::from_rgb(69, 90, 100),
+        30.0,
+    );
+    for issue in analysis.issues.iter().filter(|i| i.at.is_some()) {
+        let single = crate::domain::plumbing::connectivity::NetworkAnalysis {
+            issues: vec![issue.clone()],
+            ..Default::default()
+        };
+        let (_, marks) = network_marks(&single);
+        let ink = if issue.severity == TopologySeverity::Error {
+            Color32::from_rgb(198, 40, 40)
+        } else {
+            Color32::from_rgb(230, 145, 0)
+        };
+        super::labels::paint_marks(painter, view, &marks, ink, 0.0);
     }
 }

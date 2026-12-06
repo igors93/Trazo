@@ -628,6 +628,7 @@ pub(super) fn cold_water_json(cold: &ColdWater) -> Value {
         "caixa_posicao_origem": match cold.tank_place {
             TankPlace::Set => "informada",
             TankPlace::Structure => "caixa do projeto estrutural",
+            TankPlace::Equipment => "reservatório superior do modelo hidráulico",
             TankPlace::Trazo => "escolhida pelo Trazo",
         },
         "base_caixa_m": round(cold.tank_base_m),

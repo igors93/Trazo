@@ -35,6 +35,8 @@ pub enum TankPlace {
     Set,
     /// The water tank of the structural design.
     Structure,
+    /// The upper reservoir placed in the plumbing model (T-39).
+    Equipment,
     /// Chosen by Trazo over the wet rooms.
     Trazo,
 }
@@ -249,10 +251,12 @@ pub fn cold_water(project: &Project) -> Option<ColdWater> {
         .fixtures
         .iter()
         .find(|f| f.kind == FixtureKind::WaterTank);
-    let (tank_at, tank_place) = match (settings.tank_at, tank_fixture) {
-        (Some(at), _) => (at, TankPlace::Set),
-        (None, Some(tank)) => (tank.center, TankPlace::Structure),
-        (None, None) => {
+    let reservoir_equipment = project.upper_reservoir();
+    let (tank_at, tank_place) = match (settings.tank_at, reservoir_equipment, tank_fixture) {
+        (Some(at), _, _) => (at, TankPlace::Set),
+        (None, Some(reservoir), _) => (reservoir.at, TankPlace::Equipment),
+        (None, None, Some(tank)) => (tank.center, TankPlace::Structure),
+        (None, None, None) => {
             let n = cold.len() as f64;
             let sum = cold.iter().fold(Point::new(0.0, 0.0), |acc, p| {
                 Point::new(acc.x + p.at.x, acc.y + p.at.y)
@@ -260,9 +264,11 @@ pub fn cold_water(project: &Project) -> Option<ColdWater> {
             (Point::new(sum.x / n, sum.y / n), TankPlace::Trazo)
         }
     };
-    let tank_base_m = settings
-        .tank_base_m
-        .unwrap_or(project.wall_height + TANK_OVER_WALLS_M);
+    let tank_base_m = settings.tank_base_m.unwrap_or_else(|| {
+        reservoir_equipment
+            .filter(|_| tank_place == TankPlace::Equipment)
+            .map_or(project.wall_height + TANK_OVER_WALLS_M, |r| r.z_m)
+    });
     let network = build_network(
         &cold,
         Node::new(tank_at, tank_base_m),
@@ -346,9 +352,13 @@ pub fn cold_water(project: &Project) -> Option<ColdWater> {
         TankPlace::Structure => {
             notes.push("Caixa na posição da caixa-d'água do projeto estrutural.".to_owned())
         }
+        TankPlace::Equipment => notes.push(
+            "Caixa na posição e na altura do reservatório superior colocado no modelo hidráulico."
+                .to_owned(),
+        ),
         TankPlace::Set => {}
     }
-    if settings.tank_base_m.is_none() {
+    if settings.tank_base_m.is_none() && tank_place != TankPlace::Equipment {
         notes.push(format!(
             "Base da caixa suposta a {} m do piso (laje sobre as paredes de {} m e uma base baixa).",
             decimal(tank_base_m, 2),

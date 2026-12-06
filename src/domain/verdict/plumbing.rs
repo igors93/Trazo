@@ -18,7 +18,7 @@ pub fn plumbing_verdicts(project: &Project) -> Vec<Verdict> {
     verdicts.extend(sewage_verdict(project));
     verdicts.extend(rainwater_verdict(project));
     verdicts.extend(hydrant_verdict(project));
-    verdicts.extend(topology_verdict(project));
+    verdicts.extend(network_verdicts(project));
     let Some(cold) = cold_water(project) else {
         return verdicts;
     };
@@ -568,41 +568,220 @@ fn hydrant_verdict(project: &Project) -> Option<Verdict> {
     })
 }
 
-fn topology_verdict(project: &Project) -> Option<Verdict> {
-    let topo = crate::domain::plumbing::topology::validate_plumbing_runs(project);
-    if topo.run_count == 0 {
-        return None;
-    }
-    let checks = vec![Check {
-        name: "Continuidade e declividade da rede 3D".to_owned(),
-        utilisation: if topo.has_errors() {
-            1.1
-        } else if !topo.issues.is_empty() {
-            0.9
-        } else {
-            0.25
-        },
-        light: if topo.has_errors() {
-            Light::Red
-        } else if !topo.issues.is_empty() {
-            Light::Yellow
-        } else {
-            Light::Green
-        },
-        simple: format!(
-            "{} trecho(s) ({} m), {} conexões/tês, {} contra-declive(s), {} trecho(s) isolado(s).",
-            topo.run_count,
-            decimal(topo.total_length_m, 1),
-            topo.junction_fittings + topo.tee_fittings,
-            topo.slope_violations,
-            topo.disconnected_endpoints / 2,
+/// A check built from the network's findings of some kinds: red with an
+/// error, yellow with a warning, green with none.
+fn issue_check(
+    name: &str,
+    issues: &[&crate::domain::plumbing::connectivity::NetworkIssue],
+    ok_simple: String,
+    standard: &str,
+) -> Check {
+    use crate::domain::plumbing::topology::TopologySeverity;
+    let errors = issues
+        .iter()
+        .filter(|i| i.severity == TopologySeverity::Error)
+        .count();
+    let light = if errors > 0 {
+        Light::Red
+    } else if issues.is_empty() {
+        Light::Green
+    } else {
+        Light::Yellow
+    };
+    let simple = match issues.first() {
+        None => ok_simple,
+        Some(first) if issues.len() == 1 => first.message.clone(),
+        Some(first) => format!(
+            "{} (e mais {}).",
+            first.message.trim_end_matches('.'),
+            issues.len() - 1
         ),
-        detail: "Validação topológica dos Runs hidráulicos 3D e declividades gravitacionais."
-            .to_owned(),
-    }];
-    Some(Verdict {
-        discipline: Discipline::Plumbing,
-        element: "Rede hidráulica 3D".to_owned(),
-        checks,
-    })
+    };
+    let mut detail: Vec<String> = issues.iter().map(|i| i.message.clone()).collect();
+    detail.push(standard.to_owned());
+    Check {
+        name: name.to_owned(),
+        utilisation: match light {
+            Light::Red => f64::INFINITY,
+            Light::Yellow => 0.95,
+            Light::Green => 0.30,
+        },
+        light,
+        simple,
+        detail: detail.join(" "),
+    }
+}
+
+/// The connected 3D network (T-39): per system its continuity, its
+/// connections and (gravity lines) its falls and diameters; each pump sized
+/// for what it drives; the reservoirs against the reserve.
+fn network_verdicts(project: &Project) -> Vec<Verdict> {
+    use crate::domain::plumbing::connectivity::{IssueKind as K, network_analysis};
+    let analysis = network_analysis(project);
+    if analysis.pipes.is_empty() && project.plumbing.equipment.is_empty() {
+        return Vec::new();
+    }
+    let mut verdicts = Vec::new();
+    let mut systems: Vec<_> = analysis.components.iter().map(|c| c.system).collect();
+    systems.sort();
+    systems.dedup();
+    for system in systems {
+        let of = |kinds: &[K]| -> Vec<&crate::domain::plumbing::connectivity::NetworkIssue> {
+            analysis
+                .issues
+                .iter()
+                .filter(|i| i.system == system && kinds.contains(&i.kind))
+                .collect()
+        };
+        let networks: Vec<_> = analysis
+            .components
+            .iter()
+            .filter(|c| c.system == system)
+            .collect();
+        let length: f64 = networks.iter().map(|c| c.length_m).sum();
+        let runs: usize = networks.iter().map(|c| c.runs.len()).sum();
+        let fittings = analysis
+            .fittings
+            .iter()
+            .filter(|f| f.system == system)
+            .count();
+        let mut checks = vec![
+            issue_check(
+                "Continuidade da rede",
+                &of(&[K::OpenEnd, K::NoSource, K::NoOutfall]),
+                format!(
+                    "{runs} trecho(s), {} m em {} rede(s), sem pontas abertas e com {}.",
+                    decimal(length, 1),
+                    networks.len(),
+                    if system.is_gravity() {
+                        "destino"
+                    } else {
+                        "alimentação"
+                    }
+                ),
+                "Topologia por união de componentes dos trechos que compartilham nós (tolerância 3 cm).",
+            ),
+            issue_check(
+                "Ligações e conexões",
+                &of(&[
+                    K::CrossConnection,
+                    K::MidRunJoin,
+                    K::CrowdedNode,
+                    K::SharpTurn,
+                    K::EquipmentLoose,
+                ]),
+                format!("{fittings} conexão(ões) derivada(s) da geometria, sem ligações cruzadas."),
+                "Conexão cruzada proibida pela NBR 5626; conexões comerciais até 4 vias.",
+            ),
+        ];
+        if system.is_gravity() {
+            checks.push(issue_check(
+                "Caimento e diâmetros",
+                &of(&[K::ReverseSlope, K::LowSlope, K::DownstreamReduction]),
+                "Caimentos acima do mínimo e diâmetros que não diminuem a jusante.".to_owned(),
+                "NBR 8160 §4.2.3.2 (2 % até DN 75, 1 % a partir de DN 100) e NBR 10844 (0,5 %).",
+            ));
+        }
+        verdicts.push(Verdict {
+            discipline: Discipline::Plumbing,
+            element: format!("Rede 3D · {}", system.label()),
+            checks,
+        });
+    }
+    for pump in &analysis.pumps {
+        let of = |kinds: &[K]| -> Vec<&crate::domain::plumbing::connectivity::NetworkIssue> {
+            analysis
+                .issues
+                .iter()
+                .filter(|i| i.equipment_id == Some(pump.equipment_id) && kinds.contains(&i.kind))
+                .collect()
+        };
+        let sizing = format!(
+            "Precisa de {} m a {} L/s: {} kW no eixo{}.",
+            decimal(pump.total_head_m, 1),
+            decimal(pump.flow_l_s, 2),
+            decimal(pump.power_kw, 2),
+            pump.motor_cv.map_or_else(String::new, |cv| format!(
+                ", motor de {} cv",
+                decimal(cv, 2)
+            ))
+        );
+        let detail = format!(
+            "Vazão: {}. Desnível {} m + perdas {} m = {} m. {}",
+            pump.flow_basis,
+            decimal(pump.static_head_m, 2),
+            decimal(pump.friction_m, 2),
+            decimal(pump.total_head_m, 2),
+            pump.notes.join(" ")
+        );
+        let head = match pump.utilisation {
+            Some(u) => Check::new("Altura manométrica e vazão", u, sizing, detail),
+            None => Check {
+                name: "Altura manométrica e vazão".to_owned(),
+                utilisation: 0.5,
+                light: Light::Green,
+                simple: format!(
+                    "{sizing} Informe a curva do fabricante para conferir a bomba escolhida."
+                ),
+                detail,
+            },
+        };
+        verdicts.push(Verdict {
+            discipline: Discipline::Plumbing,
+            element: format!("Bomba · {}", pump.label),
+            checks: vec![
+                head,
+                issue_check(
+                    "Válvulas da bomba",
+                    &of(&[K::PumpWithoutCheckValve, K::PumpWithoutGateValve]),
+                    "Válvula de retenção no recalque e registros de gaveta para manutenção.".to_owned(),
+                    "Registros e retenção na instalação elevatória (NBR 5626).",
+                ),
+                issue_check(
+                    "Sucção, reserva e tubo",
+                    &of(&[K::PumpFromMains, K::PumpWithoutReserve, K::PumpPipeSmall]),
+                    "Sucção em reservatório inferior, bomba reserva e recalque no diâmetro de Forchheimer.".to_owned(),
+                    "NBR 5626 (bombas e reservação); Forchheimer D = 1,3·√Q·X^¼.",
+                ),
+            ],
+        });
+    }
+    if let Some(r) = &analysis.reservoir {
+        let of = |kinds: &[K]| -> Vec<&crate::domain::plumbing::connectivity::NetworkIssue> {
+            analysis
+                .issues
+                .iter()
+                .filter(|i| kinds.contains(&i.kind))
+                .collect()
+        };
+        verdicts.push(Verdict {
+            discipline: Discipline::Plumbing,
+            element: "Reservatórios do modelo".to_owned(),
+            checks: vec![
+                Check::new(
+                    "Volume reservado",
+                    r.utilisation,
+                    format!(
+                        "Os reservatórios guardam {} L ({} L em cima, {} L embaixo) para {} L necessários.",
+                        decimal(r.provided_l, 0),
+                        decimal(r.upper_l, 0),
+                        decimal(r.lower_l, 0),
+                        decimal(r.required_l, 0)
+                    ),
+                    format!(
+                        "Consumo {} L (NBR 5626, moradores × consumo × dias de reserva) + reserva de incêndio {} L (IT-22).",
+                        decimal(r.drinking_required_l, 0),
+                        decimal(r.fire_required_l, 0)
+                    ),
+                ),
+                issue_check(
+                    "Recalque e registros",
+                    &of(&[K::LowerTankWithoutPump, K::TankWithoutValve, K::ReservoirNoVolume]),
+                    "Cisterna com bomba de recalque e registros nas saídas.".to_owned(),
+                    "NBR 5626: registros nas saídas dos reservatórios.",
+                ),
+            ],
+        });
+    }
+    verdicts
 }

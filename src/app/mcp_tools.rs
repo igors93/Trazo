@@ -37,6 +37,7 @@ mod paths;
 mod patterns;
 mod phasing;
 mod plumbing;
+mod plumbing_network;
 mod project_docs;
 mod protection;
 mod publishing;
@@ -277,6 +278,7 @@ impl FloorPlanApp {
             "quadro_de_cargas" => self.tool_load_schedule(),
             "instalacoes_hidraulicas" => self.tool_plumbing_report(),
             "projeto_hidraulico" => self.tool_plumbing_design(args),
+            "rede_hidraulica" => self.tool_plumbing_network(args),
             "projeto_estrutural" => self.tool_structural_design(args),
             "pre_dimensionamento" => self.tool_presizing(),
             "abas" => self.tool_tabs(args),
