@@ -68,7 +68,7 @@ Small, free or local models get lost in a long tool list. **Modo essencial**, in
 
 The server starts together with the window at `http://127.0.0.1:7799/mcp`, using the streamable HTTP transport. The **IA** switch in the status bar shows whether it is running; clicking it, or **Conectar IA** on the *Saída* tab, opens the *Conectar uma IA* (connect an AI) panel, which has everything below ready to copy.
 
-![The Conectar uma IA panel with the server address and the assistant's recent actions](images/ai-connect.png)
+![The Connect an AI panel (Conectar uma IA) with the server address and the assistant's recent actions](images/ai-connect.png)
 
 - Keep Trazo open while the assistant works. Only one Trazo window serves MCP at a time.
 - Each Trazo window serves its own project: the first on 7799, the next ones on 7800, 7801 and so on. An assistant can connect to several windows to work on more than one project.

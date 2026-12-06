@@ -1,6 +1,6 @@
 # Documentation
 
-Trazo's documentation follows a project from model creation through engineering review and output. All explanatory documentation is in English. Screenshots, on-screen labels, and MCP tool names reflect the current Portuguese interface.
+Trazo's documentation follows a project from model creation through engineering review and output. All explanatory documentation is in English. Screenshots show the English interface; the guides quote on-screen labels in Portuguese, the language the interface is written in, and MCP tool names are Portuguese.
 
 ## Project workflows
 

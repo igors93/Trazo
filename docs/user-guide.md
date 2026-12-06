@@ -1,6 +1,6 @@
 # User guide
 
-This guide walks through Trazo's interface and workflow. The application interface is currently in **Portuguese**; each label is quoted as it appears on screen, with an English explanation when first introduced.
+This guide walks through Trazo's interface and workflow. The interface is in English by default, with Brazilian Portuguese under *Exibir* › *Idioma* (View › Language). Each label is quoted in Portuguese, the language the interface is written in, with an English explanation when first introduced; the screenshots show the English interface.
 
 ## Before you start
 
@@ -30,7 +30,7 @@ Conventions: lengths are in metres, Portuguese decimal commas are accepted in ev
 
 ## The workspace
 
-![The Trazo workspace](images/workspace.png)
+![The Trazo workspace: menu bar, ribbon, options bar, project browser, plan view, properties and status bar](images/workspace.png)
 
 | Area | What it holds |
 | --- | --- |
@@ -486,7 +486,7 @@ Each tab of the window keeps its own view. Every sheet in a sheet set has a disc
 
 ### Sheets and views
 
-![A plan exported by Trazo](images/plan-export.png)
+![A dimensioned apartment plan exported by Trazo](images/plan-export.png)
 
 - **Prancha** (sheet): ISO A4 to A0 or a custom size, portrait or landscape, ABNT margins, and exact print scales of 1:25, 1:50, 1:75, 1:100 and 1:200 (**Melhor escala** picks the largest that fits). The title block holds the drawing, client, author, registration (CAU/CREA), address, date, sheet number and revision.
 - **Quadros** (schedules): areas, doors and windows, rooms, materials and construction quantities, configurable and placed on sheets.

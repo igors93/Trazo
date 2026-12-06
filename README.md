@@ -14,9 +14,9 @@ Trazo is a free, offline desktop application for architectural planning and prel
 
 </div>
 
-![Trazo's plan workspace, with a dimensioned house, project browser, and area schedule](docs/images/workspace.png)
+![Trazo's workspace: a dimensioned two-bedroom apartment between the project browser and the area schedule](docs/images/workspace.png)
 
-*The desktop workspace. The current interface uses Portuguese labels; this documentation is in English.*
+*The desktop workspace. The interface is in English by default; Brazilian Portuguese is available under View › Language.*
 
 ## The project
 
@@ -57,7 +57,7 @@ An assistant may propose a soil value, material strength, or load, but it cannot
 
 **Engineering results are preliminary.** Trazo cannot inspect ground conditions, existing foundations, or construction quality. A passing result applies only to the recorded inputs and the method's stated range. A failed or refused result requires design review. Project teams remain responsible for detailed design, local code compliance, approvals, and site verification. See [engineering scope and review](docs/mission.md#engineering-scope-and-review).
 
-![A dimensioned house plan exported from Trazo](docs/images/plan-export.png)
+![A dimensioned apartment plan exported from Trazo, with door and window tags](docs/images/plan-export.png)
 
 *The plan and its annotations come from the same measured model used by the checks and reports.*
 
@@ -109,7 +109,7 @@ While Trazo is open, its local MCP server normally starts at `http://127.0.0.1:7
 
 Every tool call reports its effect, including findings that became worse, and can be undone in the application. The assistant's guidance does not replace Trazo's calculations or a professional's review. The [MCP guide](docs/mcp.md) covers client setup, tools, project synchronization, and security. Trazo's drawing and checks also work without an assistant.
 
-![An assistant's change highlighted on the live plan](docs/images/ai-live-edit.png)
+![An assistant adds a back porch: the new room is outlined in purple, selected in the browser and properties, and announced in the status bar](docs/images/ai-live-edit.png)
 
 ## Documentation
 
