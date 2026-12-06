@@ -187,9 +187,11 @@ fn steel_profiles_drive_report_frame2d_verdicts_and_skip_rebar() {
             .any(|v| { v.checks.iter().any(|c| c.name.contains("NBR 8800")) })
     );
     for verdict in verdicts.iter().filter(|v| v.element.starts_with("Pilar")) {
-        assert!(verdict.checks.iter().any(|c| {
-            c.name == "Escopo da verificação (NBR 8800)" && c.light == Light::Red
-        }));
+        assert!(
+            verdict.checks.iter().any(|c| {
+                c.name == "Escopo da verificação (NBR 8800)" && c.light == Light::Red
+            })
+        );
     }
     // The FLT check reports each beam's own Msd / MRd,FLT, not a fixed indicator.
     let flt: Vec<f64> = verdicts

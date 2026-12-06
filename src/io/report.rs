@@ -1125,7 +1125,10 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
                 .iter()
                 .map(|c| {
                     let spec = project.structure.steel_members.get(&c.id);
-                    let steel = report.steel_columns.iter().find(|check| check.column_id == c.id);
+                    let steel = report
+                        .steel_columns
+                        .iter()
+                        .find(|check| check.column_id == c.id);
                     let needed_area = if spec.is_some() {
                         "—".to_owned()
                     } else {
