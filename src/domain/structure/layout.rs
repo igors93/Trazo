@@ -585,9 +585,8 @@ impl Project {
                     let basis = crate::domain::cache::steel_column_basis(self);
                     self.structure
                         .steel_members
-                        .get_mut(&element_id)
-                        .expect("steel member was inserted")
-                        .verified_column_basis = Some(basis);
+                        .entry(element_id)
+                        .and_modify(|spec| spec.verified_column_basis = Some(basis));
                 }
                 Ok(())
             }
