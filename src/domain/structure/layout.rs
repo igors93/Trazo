@@ -7,6 +7,7 @@ use crate::domain::{
     fixtures::{Fixture, FixtureKind},
     geometry::Point,
     model::Project,
+    steel_profiles::SteelMemberSpec,
 };
 
 use super::{
@@ -18,6 +19,33 @@ use super::{
 /// and cache shared hosts so a branching support graph is visited only once.
 const MAX_SUPPORT_DEPTH: usize = 64;
 type SupportCache = HashMap<u64, Option<(Point, Point)>>;
+
+pub(super) fn validate_steel_column_demands(spec: &SteelMemberSpec) -> Result<(), String> {
+    let has_note = spec
+        .verified_column_note
+        .as_ref()
+        .is_some_and(|note| !note.trim().is_empty());
+    if spec.verified_column_demands.is_empty() && !has_note {
+        return Ok(());
+    }
+    if spec.verified_column_demands.is_empty() || !has_note {
+        return Err("Informe os esforços de ELU e a referência da análise estrutural.".into());
+    }
+    let mut combinations = HashSet::new();
+    for demand in &spec.verified_column_demands {
+        let name = demand.combination.trim();
+        if name.is_empty() || !combinations.insert(name.to_lowercase()) {
+            return Err("Dê um nome distinto a cada combinação ou seção crítica.".into());
+        }
+        if ![demand.nsd_kn, demand.mx_sd_knm, demand.my_sd_knm]
+            .into_iter()
+            .all(f64::is_finite)
+        {
+            return Err("Os esforços de ELU devem ser números finitos.".into());
+        }
+    }
+    Ok(())
+}
 
 impl Project {
     pub fn structural_columns(&self) -> impl Iterator<Item = &Fixture> {
@@ -481,7 +509,7 @@ impl Project {
     pub fn set_steel_member(
         &mut self,
         element_id: u64,
-        spec: Option<crate::domain::steel_profiles::SteelMemberSpec>,
+        spec: Option<SteelMemberSpec>,
     ) -> Result<(), String> {
         let is_beam = self.structure.beams.iter().any(|b| b.id == element_id);
         let is_col = self
@@ -506,6 +534,44 @@ impl Project {
                     })?;
                 profile.validate()?;
                 s.profile_name = profile.name.clone();
+                if !is_col
+                    && (!s.verified_column_demands.is_empty() || s.verified_column_note.is_some())
+                {
+                    return Err(
+                        "O registro de esforços de ELU aplica-se a pilares metálicos.".into(),
+                    );
+                }
+                let old = self.structure.steel_members.get(&element_id);
+                if old.is_some_and(|previous| {
+                    previous.profile_name != s.profile_name
+                        || previous.grade != s.grade
+                        || previous.pinned_ends != s.pinned_ends
+                        || previous.buckling_k != s.buckling_k
+                }) {
+                    s.verified_column_demands.clear();
+                    s.verified_column_note = None;
+                }
+                for demand in &mut s.verified_column_demands {
+                    demand.combination = demand.combination.trim().to_owned();
+                }
+                s.verified_column_note = s
+                    .verified_column_note
+                    .take()
+                    .map(|note| note.trim().to_owned())
+                    .filter(|note| !note.is_empty());
+                validate_steel_column_demands(&s)?;
+                let has_demands = !s.verified_column_demands.is_empty();
+                let refresh_basis = has_demands
+                    && (s.verified_column_basis.is_none()
+                        || old.is_none_or(|previous| {
+                            previous.verified_column_demands != s.verified_column_demands
+                                || previous.verified_column_note != s.verified_column_note
+                        }));
+                s.verified_column_basis = if has_demands && !refresh_basis {
+                    old.and_then(|previous| previous.verified_column_basis.clone())
+                } else {
+                    None
+                };
                 if let Some(beam) = self.structure.beams.iter_mut().find(|b| b.id == element_id) {
                     beam.width_m = profile.width_m().max(0.03);
                     beam.height_m = profile.depth_m().max(0.05);
@@ -515,6 +581,14 @@ impl Project {
                     col.depth = profile.depth_m().max(0.04);
                 }
                 self.structure.steel_members.insert(element_id, s);
+                if refresh_basis {
+                    let basis = crate::domain::cache::steel_column_basis(self);
+                    self.structure
+                        .steel_members
+                        .get_mut(&element_id)
+                        .expect("steel member was inserted")
+                        .verified_column_basis = Some(basis);
+                }
                 Ok(())
             }
         }

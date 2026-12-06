@@ -2,12 +2,13 @@
 //! slabs, concentrated loads, continuous beams, columns, footings, wall
 //! foundations, balance beams, roofs, wind, masonry and 2D portal frames.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::domain::{
     fixtures::{Fixture, FixtureKind},
     geometry::Point,
     model::Project,
+    steel_profiles::nbr8800::{SteelColumnDemand, check_steel_column_with_demands},
 };
 
 use super::{
@@ -37,6 +38,62 @@ struct BeamPointLoad {
     /// True when this point load originates from a roof (applied once at top,
     /// never multiplied by `settings.floors`).
     is_roof: bool,
+}
+
+#[derive(Default)]
+struct ColumnCombinationActions {
+    compression_kn: f64,
+    base_moment: Point,
+    top_moment: Point,
+}
+
+/// Add the contributions of the existing first-order frames for the same ELU case
+/// and the same end of the physical column. Transferred and direct gravity loads
+/// outside these frames use the largest gravity factor of that case.
+fn preliminary_column_actions(
+    frames: &[&crate::domain::frame2d::builder::FrameColumnForces],
+    direct_gravity_kn: f64,
+    total_gravity_kn: f64,
+) -> Vec<SteelColumnDemand> {
+    let mut cases = BTreeMap::<&str, ColumnCombinationActions>::new();
+    for column in frames {
+        for case in &column.ultimate {
+            let result = cases
+                .entry(case.code)
+                .or_insert_with(|| ColumnCombinationActions {
+                    compression_kn: direct_gravity_kn * case.gravity_factor,
+                    ..Default::default()
+                });
+            result.compression_kn -= case.axial_kn;
+            result.base_moment = result
+                .base_moment
+                .translated(column.moment_axes.scaled(case.moment_base_knm));
+            result.top_moment = result
+                .top_moment
+                .translated(column.moment_axes.scaled(case.moment_top_knm));
+        }
+    }
+    if cases.is_empty() {
+        return vec![SteelColumnDemand {
+            combination: "Estimativa gravitacional".to_owned(),
+            nsd_kn: crate::domain::loads::nbr8681::GAMMA_G_UNFAV * total_gravity_kn,
+            mx_sd_knm: 0.0,
+            my_sd_knm: 0.0,
+        }];
+    }
+    cases
+        .into_iter()
+        .flat_map(|(code, result)| {
+            [("base", result.base_moment), ("topo", result.top_moment)].map(|(end, moment)| {
+                SteelColumnDemand {
+                    combination: format!("{code} · {end}"),
+                    nsd_kn: result.compression_kn,
+                    mx_sd_knm: moment.x,
+                    my_sd_knm: moment.y,
+                }
+            })
+        })
+        .collect()
 }
 
 impl Project {
@@ -1168,6 +1225,7 @@ impl Project {
         let capacity = 0.85 * fcd + 0.015 * 42.0;
         let mut columns: Vec<&Fixture> = self.structural_columns().collect();
         columns.sort_by(|a, b| reading(a.center, b.center));
+        let mut steel_column_direct_gravity = HashMap::new();
         for column in columns {
             let directions = incident.get(&column.id).cloned().unwrap_or_default();
             let mut distinct: Vec<Point> = Vec::new();
@@ -1236,33 +1294,11 @@ impl Project {
                     column.width.min(column.depth),
                 ),
             };
-            if let Some((spec, profile)) = steel_col {
-                let nsd_kn = 1.4 * position.factor() * load;
-                let check = crate::domain::steel_profiles::nbr8800::check_steel_column(
-                    column.id,
-                    &result.label,
-                    &profile,
-                    spec.grade,
-                    height,
-                    spec.buckling_k,
-                    nsd_kn,
-                );
-                if position == ColumnPosition::Isolated {
-                    report
-                        .warnings
-                        .push(format!("{}: nenhuma viga chega ao pilar.", result.label));
-                } else if !check.ok() {
-                    report.warnings.push(format!(
-                        "{} (aço {}): Nsd = {:.1} kN > NcRd = {:.1} kN ou KL/r = {:.0} (NBR 8800).",
-                        result.label,
-                        check.profile_name,
-                        check.nsd_kn,
-                        check.ncrd_kn,
-                        check.slenderness
-                    ));
-                }
-                report.steel_columns.push(check);
-            } else if position == ColumnPosition::Isolated {
+            if steel_col.is_some() {
+                let beam_gravity = column_load.get(&column.id).copied().unwrap_or(0.0);
+                steel_column_direct_gravity.insert(column.id, (load - beam_gravity).max(0.0));
+            }
+            if position == ColumnPosition::Isolated {
                 report
                     .warnings
                     .push(format!("{}: nenhuma viga chega ao pilar.", result.label));
@@ -1797,6 +1833,80 @@ impl Project {
         let frame_analysis = crate::domain::frame2d::analyze_project_frames(self, &report);
         report.frames = frame_analysis.frames;
         report.frame_failures = frame_analysis.failures;
+        let mut column_frames = HashMap::<u64, Vec<_>>::new();
+        for frame in &report.frames {
+            for column in &frame.columns {
+                column_frames
+                    .entry(column.column_id)
+                    .or_default()
+                    .push(column);
+            }
+        }
+        let verified_basis = self
+            .structure
+            .steel_members
+            .values()
+            .any(|spec| !spec.verified_column_demands.is_empty())
+            .then(|| crate::domain::cache::steel_column_basis(self));
+        for column in &report.columns {
+            let Some(spec) = self.structure.steel_members.get(&column.id) else {
+                continue;
+            };
+            let Some(profile) = spec.resolve() else {
+                report.warnings.push(format!(
+                    "{}: perfil metálico '{}' indisponível para verificação.",
+                    column.label, spec.profile_name
+                ));
+                continue;
+            };
+            let frames = column_frames.get(&column.id).map_or(&[][..], Vec::as_slice);
+            let validation = super::layout::validate_steel_column_demands(spec);
+            let (actions, limit) = if !spec.verified_column_demands.is_empty()
+                && spec.verified_column_basis.is_some()
+                && spec.verified_column_basis == verified_basis
+                && validation.is_ok()
+            {
+                (spec.verified_column_demands.clone(), None)
+            } else {
+                let actions = preliminary_column_actions(
+                    frames,
+                    steel_column_direct_gravity
+                        .get(&column.id)
+                        .copied()
+                        .unwrap_or(0.0),
+                    column.load_kn,
+                );
+                let limit = if let Err(reason) = validation {
+                    reason
+                } else if !spec.verified_column_demands.is_empty() {
+                    "O modelo estrutural mudou após o registro dos esforços. Revise e confirme os esforços de ELU.".to_owned()
+                } else if frames.is_empty() {
+                    "Sem esforços de ELU de pórtico para este pilar. A carga gravitacional é uma estimativa.".to_owned()
+                } else {
+                    "Esforços preliminares de pórticos 2D de primeira ordem. Registre os esforços de ELU verificados nas duas direções, incluindo imperfeições e efeitos de segunda ordem aplicáveis.".to_owned()
+                };
+                (actions, Some(limit))
+            };
+            let check = check_steel_column_with_demands(
+                column.id,
+                &column.label,
+                &profile,
+                spec.grade,
+                column.height_m,
+                spec.buckling_k,
+                &actions,
+                limit,
+            );
+            if let Some(reason) = &check.out_of_scope {
+                report.warnings.push(format!("{}: {reason}", column.label));
+            } else if !check.ok() {
+                report.warnings.push(format!(
+                    "{} ({}): os estados-limite à compressão e flexão não são atendidos.",
+                    column.label, check.profile_name
+                ));
+            }
+            report.steel_columns.push(check);
+        }
         report.frames.sort_by(|a, b| natural(&a.label, &b.label));
         report
             .frame_failures

@@ -158,7 +158,18 @@ fn steel_profiles_drive_report_frame2d_verdicts_and_skip_rebar() {
     assert_eq!(report.steel_beams.len(), beam_ids.len());
     assert_eq!(report.steel_columns.len(), col_ids.len());
     assert!(report.steel_beams.iter().all(|b| b.ok()));
-    assert!(report.steel_columns.iter().all(|c| c.ok()));
+    assert!(report.steel_columns.iter().all(|c| !c.ok()));
+    assert!(report.steel_columns.iter().all(|c| {
+        c.out_of_scope
+            .as_ref()
+            .is_some_and(|reason| reason.contains("primeira ordem"))
+    }));
+    assert!(report.steel_columns.iter().any(|c| {
+        c.governing_combination
+            .as_ref()
+            .is_some_and(|combination| combination.contains("ELU"))
+            && c.mx_sd_knm.abs().max(c.my_sd_knm.abs()) > 0.0
+    }));
 
     // Steel beams/columns must NOT emit CA-50 rebar schedules.
     let reinf = build_reinforcement_report(&project, &report);
@@ -168,13 +179,20 @@ fn steel_profiles_drive_report_frame2d_verdicts_and_skip_rebar() {
         "steel columns must skip CA-50 rebar"
     );
 
-    // Verdicts switch from NBR 6118 RC checks to NBR 8800 checks (and stay valid, no false red).
+    // Verdicts switch to NBR 8800 and block a column approval from first-order frame results.
     let verdicts: Vec<Verdict> = structure_verdicts(&project, &report);
     assert!(
         verdicts
             .iter()
             .any(|v| { v.checks.iter().any(|c| c.name.contains("NBR 8800")) })
     );
+    assert!(verdicts.iter().any(|v| {
+        v.element.starts_with("Pilar")
+            && v.checks.iter().any(|c| {
+                c.name == "Escopo da verificação (NBR 8800)"
+                    && c.light == crate::domain::verdict::Light::Red
+            })
+    }));
     // The FLT check reports each beam's own Msd / MRd,FLT, not a fixed indicator.
     let flt: Vec<f64> = verdicts
         .iter()
@@ -206,4 +224,73 @@ fn steel_profiles_drive_report_frame2d_verdicts_and_skip_rebar() {
     // Quantities count structural steel kg/m.
     let takeoff = project.construction_takeoff();
     assert!(takeoff.steel_profiles_kg > 500.0);
+}
+
+#[test]
+fn verified_column_actions_expire_when_the_structural_model_changes() {
+    use crate::domain::steel_profiles::nbr8800::SteelColumnDemand;
+
+    let mut project = Project::default();
+    project.set_terrain(Point::new(-2.0, -2.0), Point::new(12.0, 12.0));
+    project
+        .add_room(Point::new(0.0, 0.0), Point::new(5.0, 4.0), "Atelier")
+        .unwrap();
+    project.generate_structure();
+    let id = project.structural_columns().next().unwrap().id;
+    let mut spec = SteelMemberSpec {
+        profile_name: "HP 200x53.0".to_owned(),
+        verified_column_demands: vec![
+            SteelColumnDemand {
+                combination: "ELU-G".to_owned(),
+                nsd_kn: 40.0,
+                mx_sd_knm: 0.0,
+                my_sd_knm: 0.0,
+            },
+            SteelColumnDemand {
+                combination: "ELU-W".to_owned(),
+                nsd_kn: 20.0,
+                mx_sd_knm: 4.0,
+                my_sd_knm: 2.0,
+            },
+        ],
+        verified_column_note: Some("Memória de cálculo estrutural de segunda ordem".to_owned()),
+        ..Default::default()
+    };
+    project.set_steel_member(id, Some(spec.clone())).unwrap();
+    let report = project.cached_structure_report();
+    let check = &report.steel_columns[0];
+    assert!(check.ok(), "{:?}", check.out_of_scope);
+    assert_eq!(check.governing_combination.as_deref(), Some("ELU-W"));
+    assert_eq!(check.nsd_kn, 40.0);
+    assert_eq!(check.governing_nsd_kn, 20.0);
+
+    project.structure.settings.live_kn_m2 += 1.0;
+    let report = project.cached_structure_report();
+    let check = &report.steel_columns[0];
+    assert!(!check.ok());
+    assert!(
+        check
+            .out_of_scope
+            .as_ref()
+            .unwrap()
+            .contains("modelo estrutural mudou")
+    );
+
+    // An explicit revalidation accepts the same cases against the new model.
+    project.set_steel_member(id, Some(spec.clone())).unwrap();
+    assert!(project.cached_structure_report().steel_columns[0].ok());
+
+    spec.verified_column_demands[1].combination = " elu-g ".to_owned();
+    assert!(project.set_steel_member(id, Some(spec)).is_err());
+    assert!(project.cached_structure_report().steel_columns[0].ok());
+
+    let mut revised = project.structure.steel_members[&id].clone();
+    revised.grade = SteelGrade::A36;
+    project.set_steel_member(id, Some(revised)).unwrap();
+    assert!(
+        project.structure.steel_members[&id]
+            .verified_column_demands
+            .is_empty()
+    );
+    assert!(!project.cached_structure_report().steel_columns[0].ok());
 }

@@ -13,6 +13,10 @@ use crate::domain::layers::LayerCategory;
 use crate::domain::reinforcement::{
     ReinforcementReport, reinforcement_detail_svg, steel_schedule_csv,
 };
+use crate::domain::steel_profiles::{
+    SteelMemberSpec,
+    nbr8800::{MIN_COLUMN_BUCKLING_FACTOR, SteelColumnCheck, SteelColumnDemand},
+};
 use crate::domain::structure::{BeamSupport, SlabKind, beam_diagrams_svg, section_cm};
 
 fn decimal(value: f64, places: usize) -> String {
@@ -32,11 +36,226 @@ enum StructureEdit {
     Slab(u64, SlabKind, f64),
     SlabFraming(u64, Option<crate::domain::framing::FramingSpec>),
     Beam(u64, f64, f64),
-    SteelProfile(u64, Option<crate::domain::steel_profiles::SteelMemberSpec>),
+    SteelProfile(u64, Option<SteelMemberSpec>),
     Settings(crate::domain::structure::StructureSettings),
     Soil(super::foundations::SoilAction),
     Roof(super::roof::RoofAction),
     WhatIf(crate::domain::whatif::WhatIfParams),
+}
+
+#[derive(Clone, Default)]
+struct ColumnDemandRow {
+    combination: String,
+    nsd: String,
+    mx: String,
+    my: String,
+}
+
+fn parse_column_number(text: &str) -> Option<f64> {
+    text.trim()
+        .replace(',', ".")
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite())
+}
+
+impl ColumnDemandRow {
+    fn from_demand(demand: &SteelColumnDemand) -> Self {
+        Self {
+            combination: demand.combination.clone(),
+            nsd: demand.nsd_kn.to_string().replace('.', ","),
+            mx: demand.mx_sd_knm.to_string().replace('.', ","),
+            my: demand.my_sd_knm.to_string().replace('.', ","),
+        }
+    }
+
+    fn demand(&self) -> Option<SteelColumnDemand> {
+        let combination = self.combination.trim();
+        if combination.is_empty() {
+            return None;
+        }
+        Some(SteelColumnDemand {
+            combination: combination.to_owned(),
+            nsd_kn: parse_column_number(&self.nsd)?,
+            mx_sd_knm: parse_column_number(&self.mx)?,
+            my_sd_knm: parse_column_number(&self.my)?,
+        })
+    }
+}
+
+#[derive(Clone)]
+struct ColumnDemandDraft {
+    saved: SteelMemberSpec,
+    buckling_k: String,
+    rows: Vec<ColumnDemandRow>,
+    note: String,
+}
+
+fn column_demand_editor(
+    ui: &mut Ui,
+    project_id: u64,
+    column_id: u64,
+    label: &str,
+    spec: &SteelMemberSpec,
+    check: Option<&SteelColumnCheck>,
+) -> Option<SteelMemberSpec> {
+    let form_id = egui::Id::unique(("steel_column_demands", project_id, column_id));
+    let mut edited = None;
+    egui::CollapsingHeader::new(format!("{label} · Combinações ELU"))
+        .id_salt(form_id)
+        .show(ui, |ui| {
+            if let Some(check) = check {
+                ui.label(steel_column_details(check));
+            }
+            let mut draft = ui
+                .data(|data| data.get_temp::<ColumnDemandDraft>(form_id))
+                .filter(|draft| &draft.saved == spec)
+                .unwrap_or_else(|| ColumnDemandDraft {
+                    saved: spec.clone(),
+                    buckling_k: spec.buckling_k.to_string().replace('.', ","),
+                    rows: spec
+                        .verified_column_demands
+                        .iter()
+                        .map(ColumnDemandRow::from_demand)
+                        .collect(),
+                    note: spec.verified_column_note.clone().unwrap_or_default(),
+                });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Fator de comprimento de flambagem K");
+                ui.add(egui::TextEdit::singleline(&mut draft.buckling_k).desired_width(62.0));
+                let k = parse_column_number(&draft.buckling_k)
+                    .filter(|k| *k >= MIN_COLUMN_BUCKLING_FACTOR);
+                let apply = ui
+                    .add_enabled_ui(k.is_some_and(|k| k != spec.buckling_k), |ui| {
+                        secondary_button(ui, "Aplicar K")
+                    })
+                    .inner;
+                if apply.clicked()
+                    && let Some(k) = k
+                {
+                    let mut updated = spec.clone();
+                    updated.buckling_k = k;
+                    edited = Some(updated);
+                }
+                if k.is_none() {
+                    apply.on_disabled_hover_text("Informe um fator K de pelo menos 0,50.");
+                }
+            });
+            ui.label("Quando os modos de flambagem tiverem fatores K diferentes, use o maior.");
+            if !spec.verified_column_demands.is_empty() {
+                ui.label("Alterar K exige registrar novamente as combinações.");
+            }
+            ui.separator();
+            ui.label(
+                "Informe os esforços de cálculo verificados na mesma seção da barra para cada caso crítico. Use os eixos do perfil e N positivo para compressão.",
+            );
+            let mut remove = None;
+            egui::Grid::new(form_id.with("cases"))
+                .striped(true)
+                .show(ui, |ui| {
+                    for label in ["Combinação / seção", "N (kN)", "Mx (kN·m)", "My (kN·m)"] {
+                        ui.label(RichText::new(label).font(strong(12.0)));
+                    }
+                    ui.end_row();
+                    for (index, row) in draft.rows.iter_mut().enumerate() {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut row.combination).desired_width(165.0),
+                        );
+                        for value in [&mut row.nsd, &mut row.mx, &mut row.my] {
+                            ui.add(egui::TextEdit::singleline(value).desired_width(75.0));
+                        }
+                        if ui.small_button("Remover").clicked() {
+                            remove = Some(index);
+                        }
+                        ui.end_row();
+                    }
+                });
+            if let Some(index) = remove {
+                draft.rows.remove(index);
+            }
+            if secondary_button(ui, "Adicionar combinação").clicked() {
+                draft.rows.push(ColumnDemandRow::default());
+            }
+            if !draft.rows.is_empty() {
+                ui.label("Referência dos esforços e tratamento dos efeitos de segunda ordem");
+                ui.add(
+                    egui::TextEdit::multiline(&mut draft.note)
+                        .desired_rows(2)
+                        .desired_width(450.0),
+                );
+            }
+            let demands: Option<Vec<_>> = draft.rows.iter().map(ColumnDemandRow::demand).collect();
+            let ready = demands.as_ref().is_some_and(|rows| {
+                if rows.is_empty() {
+                    !spec.verified_column_demands.is_empty()
+                } else {
+                    !draft.note.trim().is_empty()
+                }
+            });
+            let action = if draft.rows.is_empty() {
+                "Limpar combinações registradas"
+            } else {
+                "Registrar combinações verificadas"
+            };
+            let submit = ui
+                .add_enabled_ui(ready, |ui| primary_button(ui, action))
+                .inner;
+            let clicked = submit.clicked();
+            if !ready && !draft.rows.is_empty() {
+                submit.on_disabled_hover_text(
+                    "Preencha o nome e os três esforços de cada combinação e informe a referência.",
+                );
+            }
+            if clicked
+                && edited.is_none()
+                && let Some(demands) = demands
+            {
+                let mut updated = spec.clone();
+                updated.verified_column_note =
+                    (!demands.is_empty()).then(|| draft.note.trim().to_owned());
+                updated.verified_column_demands = demands;
+                updated.verified_column_basis = None;
+                edited = Some(updated);
+            }
+            ui.data_mut(|data| data.insert_temp(form_id, draft));
+        });
+    edited
+}
+
+fn steel_column_details(check: &SteelColumnCheck) -> String {
+    let mut details = if check.ncrd_kn > 0.0 {
+        format!(
+            "Nsd/NcRd = {}/{} kN · KL/r = {} · Área efetiva/bruta = {}/{} mm²",
+            decimal(check.nsd_kn, 1),
+            decimal(check.ncrd_kn, 1),
+            decimal(check.slenderness, 0),
+            decimal(check.effective_area_mm2, 1),
+            decimal(check.gross_area_mm2, 1),
+        )
+    } else {
+        String::new()
+    };
+    if let Some(mode) = check.buckling_mode {
+        details.push_str(&format!(" · {}", mode.label()));
+    }
+    if let Some(combination) = &check.governing_combination {
+        details.push_str(&format!(
+            "\n{combination} · Nsd = {} kN · Mx,Sd/Mx,Rd = {}/{} kN·m · My,Sd/My,Rd = {}/{} kN·m · Interação {}%",
+            decimal(check.governing_nsd_kn, 1),
+            decimal(check.mx_sd_knm, 1),
+            decimal(check.mx_rd_knm, 1),
+            decimal(check.my_sd_knm, 1),
+            decimal(check.my_rd_knm, 1),
+            decimal(100.0 * check.interaction_ratio, 0),
+        ));
+    }
+    if let Some(reason) = &check.out_of_scope {
+        if !details.is_empty() {
+            details.push('\n');
+        }
+        details.push_str(reason);
+    }
+    details
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1646,26 +1865,60 @@ impl FloorPlanApp {
                                                 }
                                             }
                                         });
-                                    if let Some(mut spec) = cur {
+                                    if let Some(mut spec) = cur.clone() {
                                         if ui.checkbox(&mut spec.pinned_ends, "rótula").changed() {
                                             edits.push(StructureEdit::SteelProfile(col.id, Some(spec)));
                                         }
                                     } else {
                                         ui.label("—");
                                     }
-                                    if let Some(sc) = report.steel_columns.iter().find(|c| c.column_id == col.id) {
-                                        ui.label(format!(
-                                            "N {:.1}/{:.1} kN · KL/r {:.0}",
-                                            sc.nsd_kn, sc.ncrd_kn, sc.slenderness
-                                        ));
-                                        status(ui, sc.ok());
-                                    } else {
+                                    if cur.is_none() {
                                         ui.label("Concreto armado");
                                         status(ui, true);
+                                    } else if let Some(check) = report.steel_columns.iter().find(|check| check.column_id == col.id)
+                                        && !report_stale
+                                    {
+                                        let details = steel_column_details(check);
+                                        let summary = if check.out_of_scope.is_none() {
+                                            format!("Interação {:.0}%", 100.0 * check.interaction_ratio)
+                                        } else if check.ncrd_kn > 0.0 {
+                                            format!(
+                                                "Pré-dimensionamento · N {}/{} kN",
+                                                decimal(check.nsd_kn, 1),
+                                                decimal(check.ncrd_kn, 1),
+                                            )
+                                        } else {
+                                            "Fora do escopo".to_owned()
+                                        };
+                                        ui.label(summary).on_hover_text(&details);
+                                        if check.out_of_scope.is_none() {
+                                            status(ui, check.ok());
+                                        } else {
+                                            ui.label(RichText::new("Verificação incompleta").color(WARNING))
+                                                .on_hover_text(details);
+                                        }
+                                    } else {
+                                        ui.label("Aguardando cálculo");
+                                        ui.label("—");
                                     }
                                     ui.end_row();
                                 }
                             });
+                        for col in &report.columns {
+                            let Some(spec) = self.project.structure.steel_members.get(&col.id)
+                                .filter(|spec| spec.resolve().is_some_and(|profile| !profile.is_cold_formed()))
+                            else {
+                                continue;
+                            };
+                            let check = (!report_stale).then(|| {
+                                report.steel_columns.iter().find(|check| check.column_id == col.id)
+                            }).flatten();
+                            if let Some(updated) = column_demand_editor(
+                                ui, self.active_project_id(), col.id, &col.label, spec, check,
+                            ) {
+                                edits.push(StructureEdit::SteelProfile(col.id, Some(updated)));
+                            }
+                        }
                     }
                     if !report.slabs.is_empty() {
                         heading(ui, "Framing de entrepisos (Wood Frame / LSF)");
@@ -1926,6 +2179,29 @@ impl FloorPlanApp {
 mod tests {
     use super::*;
     use crate::domain::geometry::Point;
+
+    #[test]
+    fn column_demand_entry_requires_explicit_finite_actions() {
+        let mut row = ColumnDemandRow {
+            combination: " ELU 1 - base ".to_owned(),
+            nsd: "52,5".to_owned(),
+            mx: "-12.7".to_owned(),
+            ..ColumnDemandRow::default()
+        };
+        assert!(row.demand().is_none());
+        row.my = "NaN".to_owned();
+        assert!(row.demand().is_none());
+        row.my = "0".to_owned();
+        assert_eq!(
+            row.demand(),
+            Some(SteelColumnDemand {
+                combination: "ELU 1 - base".to_owned(),
+                nsd_kn: 52.5,
+                mx_sd_knm: -12.7,
+                my_sd_knm: 0.0,
+            }),
+        );
+    }
 
     #[test]
     fn the_interface_adds_a_secondary_beam_between_primary_girders() {

@@ -955,36 +955,28 @@ fn sized_structure_verdicts(
             .iter()
             .find(|c| c.column_id == column.id)
         {
-            let mut checks = vec![
-                Check::new(
+            let mut checks = Vec::new();
+            if let Some(mode) = sc.buckling_mode {
+                checks.push(Check::new(
                     "Compressão / Flambagem (NBR 8800)",
                     sc.axial_ratio,
-                    if sc.axial_ratio <= 1.0 + 1e-9 {
-                        format!(
-                            "{} ({}) resiste a {} kN (NcRd = {} kN).",
-                            sc.profile_name,
-                            sc.grade_label,
-                            decimal(sc.nsd_kn, 1),
-                            decimal(sc.ncrd_kn, 1)
-                        )
-                    } else {
-                        format!(
-                            "{}: Nsd = {} > NcRd = {} kN — aumente o perfil metálico.",
-                            sc.profile_name,
-                            decimal(sc.nsd_kn, 1),
-                            decimal(sc.ncrd_kn, 1)
-                        )
-                    },
                     format!(
-                        "NBR 8800 §5.3: χ = {}, λ0 = {}, KL/r = {} (Nsd = {} kN, NcRd = {} kN).",
-                        decimal(sc.chi, 3),
-                        decimal(sc.lambda0, 2),
-                        decimal(sc.slenderness, 0),
+                        "{}. Compressão máxima de {} kN para resistência de {} kN.",
+                        sc.profile_name,
                         decimal(sc.nsd_kn, 1),
                         decimal(sc.ncrd_kn, 1)
                     ),
-                ),
-                Check::new(
+                    format!(
+                        "NBR 8800 §5.3. {}. Área efetiva {}/{} mm². Ne = {} kN, χ = {} e λ0 = {}.",
+                        mode.label(),
+                        decimal(sc.effective_area_mm2, 1),
+                        decimal(sc.gross_area_mm2, 1),
+                        decimal(sc.ne_kn, 1),
+                        decimal(sc.chi, 3),
+                        decimal(sc.lambda0, 2),
+                    ),
+                ));
+                checks.push(Check::new(
                     "Esbeltez (KL/r ≤ 200)",
                     sc.slenderness_ratio,
                     if sc.slenderness_ratio <= 1.0 + 1e-9 {
@@ -992,12 +984,49 @@ fn sized_structure_verdicts(
                     } else {
                         "Perfil esbelto demais à compressão (KL/r > 200).".to_owned()
                     },
+                    "NBR 8800 §5.3.7. Limite adotado KL/r = 200. O cálculo usa um K comum às direções."
+                        .to_owned(),
+                ));
+            }
+            if let Some(combination) = &sc.governing_combination {
+                checks.push(Check::new(
+                    "Interação compressão e flexão (NBR 8800)",
+                    sc.interaction_ratio,
                     format!(
-                        "Esbeltez máxima permitida NBR 8800 §5.3.4 = 200; atual KL/r = {}.",
-                        decimal(sc.slenderness, 0)
+                        "{} · índice {}.",
+                        combination,
+                        decimal(sc.interaction_ratio, 2),
                     ),
-                ),
-            ];
+                    format!(
+                        "NBR 8800 §5.5.1.2. N = {} kN. Mx,Sd/Mx,Rd = {}/{} kN·m. My,Sd/My,Rd = {}/{} kN·m.",
+                        decimal(sc.governing_nsd_kn, 1),
+                        decimal(sc.mx_sd_knm, 1),
+                        decimal(sc.mx_rd_knm, 1),
+                        decimal(sc.my_sd_knm, 1),
+                        decimal(sc.my_rd_knm, 1),
+                    ),
+                ));
+            }
+            if let Some(reason) = &sc.out_of_scope {
+                checks.push(Check::fail(
+                    "Escopo da verificação (NBR 8800)",
+                    reason.clone(),
+                    "A aprovação exige esforços completos e uma seção compatível com as verificações.".to_owned(),
+                ));
+            } else if let Some(note) = project
+                .structure
+                .steel_members
+                .get(&column.id)
+                .and_then(|spec| spec.verified_column_note.as_deref())
+            {
+                checks.push(Check::new(
+                    "Origem dos esforços de ELU",
+                    0.0,
+                    note.to_owned(),
+                    "Esforços simultâneos registrados para o pilar conforme a análise indicada."
+                        .to_owned(),
+                ));
+            }
             if column.position == crate::domain::structure::ColumnPosition::Isolated {
                 checks.push(Check::fail(
                     "Vigas",
@@ -1009,6 +1038,21 @@ fn sized_structure_verdicts(
                 discipline: Discipline::Structure,
                 element: format!("Pilar {}", column.label),
                 checks,
+            });
+            continue;
+        }
+        if let Some(spec) = project.structure.steel_members.get(&column.id) {
+            verdicts.push(Verdict {
+                discipline: Discipline::Structure,
+                element: format!("Pilar {}", column.label),
+                checks: vec![Check::fail(
+                    "Perfil metálico",
+                    format!(
+                        "Perfil '{}' indisponível para verificação.",
+                        spec.profile_name
+                    ),
+                    "A verificação requer a geometria de um perfil conhecido.".to_owned(),
+                )],
             });
             continue;
         }

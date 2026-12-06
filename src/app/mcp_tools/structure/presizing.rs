@@ -86,6 +86,33 @@ impl FloorPlanApp {
             .columns
             .iter()
             .map(|c| {
+                let steel = report.steel_columns.iter().find(|sc| sc.column_id == c.id);
+                let assignment = self.project.structure.steel_members.get(&c.id);
+                let check = steel.map(|sc| {
+                    json!({
+                        "perfil": sc.profile_name,
+                        "aco": sc.grade_label,
+                        "nsd_max_kn": round1(sc.nsd_kn),
+                        "ncrd_kn": sc.buckling_mode.map(|_| round1(sc.ncrd_kn)),
+                        "ne_kn": sc.buckling_mode.map(|_| round1(sc.ne_kn)),
+                        "area_efetiva_mm2": sc.buckling_mode.map(|_| round1(sc.effective_area_mm2)),
+                        "modo_flambagem": sc.buckling_mode.map(|mode| mode.label()),
+                        "kl_r": sc.buckling_mode.map(|_| round1(sc.slenderness)),
+                        "interacao": sc.governing_combination.as_ref().map(|combination| json!({
+                            "combinacao": combination,
+                            "nsd_kn": round1(sc.governing_nsd_kn),
+                            "mx_sd_knm": round1(sc.mx_sd_knm),
+                            "my_sd_knm": round1(sc.my_sd_knm),
+                            "mx_rd_knm": round1(sc.mx_rd_knm),
+                            "my_rd_knm": round1(sc.my_rd_knm),
+                            "uso": sc.interaction_ratio,
+                        })),
+                        "pendencia": sc.out_of_scope,
+                    })
+                }).or_else(|| assignment.map(|spec| json!({
+                    "perfil": spec.profile_name,
+                    "pendencia": "Perfil metálico indisponível para verificação.",
+                })));
                 json!({
                     "id": c.id,
                     "rotulo": c.label,
@@ -97,7 +124,8 @@ impl FloorPlanApp {
                     "area_cm2": c.area_cm2.round(),
                     "altura_m": (c.height_m * 100.0).round() / 100.0,
                     "esbeltez": c.slenderness.round(),
-                    "atende": c.ok(),
+                    "atende": steel.map_or_else(|| assignment.is_none() && c.ok(), |sc| sc.ok()),
+                    "verificacao_metalica": check,
                 })
             })
             .collect();

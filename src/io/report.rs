@@ -1845,36 +1845,87 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
                     ],
                 ));
             }
-            for sc in &report.steel_columns {
-                let name = format!("Pilar {}", sc.label);
-                rows.push((
-                    light_of.get(&name).copied(),
-                    vec![
-                        name,
-                        sc.profile_name.clone(),
-                        format!(
-                            "Nsd {} / NcRd {}",
-                            decimal(sc.nsd_kn, 1),
-                            decimal(sc.ncrd_kn, 1)
-                        ),
-                        "—".to_owned(),
-                        format!("KL/r = {}", decimal(sc.slenderness, 0)),
-                        format!("{:.0}%", sc.axial_ratio * 100.0),
+            if !rows.is_empty() {
+                pages.table(
+                    &[
+                        "Elemento",
+                        "Perfil",
+                        "Solicitação/Resist.",
+                        "Cortante (kN)",
+                        "Flecha",
+                        "Uso máx.",
                     ],
-                ));
+                    &[1.6, 1.8, 2.0, 1.4, 1.4, 1.0],
+                    &rows,
+                );
             }
-            pages.table(
-                &[
-                    "Elemento",
-                    "Perfil",
-                    "Solicitação/Resist.",
-                    "Cortante (kN)",
-                    "Flecha / KL·r",
-                    "Uso máx.",
-                ],
-                &[1.6, 1.8, 2.0, 1.4, 1.4, 1.0],
-                &rows,
-            );
+            if !report.steel_columns.is_empty() {
+                let rows = report
+                    .steel_columns
+                    .iter()
+                    .map(|sc| {
+                        let name = format!("Pilar {}", sc.label);
+                        let axial = sc.buckling_mode.map_or("—".to_owned(), |_| {
+                            format!("{}/{}", decimal(sc.nsd_kn, 1), decimal(sc.ncrd_kn, 1))
+                        });
+                        let (mx, my, utilisation) = sc.governing_combination.as_ref().map_or(
+                            ("—".to_owned(), "—".to_owned(), "—".to_owned()),
+                            |_| {
+                                (
+                                    format!(
+                                        "{}/{}",
+                                        decimal(sc.mx_sd_knm, 1),
+                                        decimal(sc.mx_rd_knm, 1)
+                                    ),
+                                    format!(
+                                        "{}/{}",
+                                        decimal(sc.my_sd_knm, 1),
+                                        decimal(sc.my_rd_knm, 1)
+                                    ),
+                                    format!("{:.0}%", sc.interaction_ratio * 100.0),
+                                )
+                            },
+                        );
+                        let state = if sc.out_of_scope.is_some() {
+                            "Pendente"
+                        } else if sc.ok() {
+                            "Atende"
+                        } else {
+                            "Reprovado"
+                        };
+                        (
+                            light_of.get(&name).copied(),
+                            vec![
+                                name,
+                                sc.profile_name.clone(),
+                                axial,
+                                mx,
+                                my,
+                                utilisation,
+                                state.to_owned(),
+                            ],
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                pages.table(
+                    &[
+                        "Pilar",
+                        "Perfil",
+                        "Nsd/NcRd (kN)",
+                        "Mx (kN·m)",
+                        "My (kN·m)",
+                        "Interação",
+                        "Situação",
+                    ],
+                    &[1.2, 1.8, 1.6, 1.4, 1.4, 1.15, 1.3],
+                    &rows,
+                );
+                for sc in &report.steel_columns {
+                    if let Some(reason) = &sc.out_of_scope {
+                        pages.paragraph(&format!("{} — {reason}", sc.label), 2.7, "#8a5a00");
+                    }
+                }
+            }
         }
         if !report.framing.cut_rows.is_empty() {
             pages.subheading("Framing estrutural (Wood Frame / Light Steel Frame)");

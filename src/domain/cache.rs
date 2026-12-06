@@ -13,6 +13,7 @@ use super::geometry::Point;
 use super::grid_analysis::GridAnalysisReport;
 use super::model::{Project, Room, Wall};
 use super::reinforcement::{ReinforcementReport, build_reinforcement_report};
+use super::steel_profiles::SteelMemberSpec;
 use super::structure::{Beam, Slab, StructureReport};
 
 const CACHE_SLOTS: usize = 8;
@@ -289,6 +290,36 @@ pub fn electrical_fingerprint(project: &Project) -> u64 {
 }
 
 pub fn structure_fingerprint(project: &Project) -> u64 {
+    structural_fingerprint(project, true)
+}
+
+/// Identifies the model for which manually checked member actions were provided.
+/// Verification inputs and their own signature are excluded from this hash.
+pub(crate) fn steel_column_basis(project: &Project) -> String {
+    format!("v1:{:016x}", structural_fingerprint(project, false))
+}
+
+fn hash_steel_member(h: &mut DefaultHasher, id: u64, s: &SteelMemberSpec, include_actions: bool) {
+    id.hash(h);
+    s.profile_name.hash(h);
+    (s.grade as u8).hash(h);
+    s.pinned_ends.hash(h);
+    hash_f64(h, s.buckling_k);
+    hash_f64(h, s.unbraced_fraction);
+    if include_actions {
+        s.verified_column_basis.hash(h);
+        s.verified_column_note.hash(h);
+        s.verified_column_demands.len().hash(h);
+        for demand in &s.verified_column_demands {
+            demand.combination.hash(h);
+            for value in [demand.nsd_kn, demand.mx_sd_knm, demand.my_sd_knm] {
+                hash_f64(h, value);
+            }
+        }
+    }
+}
+
+fn structural_fingerprint(project: &Project, include_actions: bool) -> u64 {
     let mut h = DefaultHasher::new();
     // Foundation positions/checks depend on the lot outline, and legacy walls
     // without their own masonry use the project's default material.
@@ -333,13 +364,17 @@ pub fn structure_fingerprint(project: &Project) -> u64 {
     }
     project.fixtures.len().hash(&mut h);
     for fixture in &project.fixtures {
-        if fixture.kind.is_structural() {
+        if fixture.kind.is_structural() || fixture.structural_load_kn.is_some() {
             hash_fixture(&mut h, fixture);
         }
     }
     project.structure.beams.len().hash(&mut h);
     for beam in &project.structure.beams {
         hash_beam(&mut h, beam);
+    }
+    project.structure.steel_members.len().hash(&mut h);
+    for (&id, spec) in &project.structure.steel_members {
+        hash_steel_member(&mut h, id, spec, include_actions);
     }
     project.structure.slabs.len().hash(&mut h);
     for slab in &project.structure.slabs {
@@ -484,12 +519,16 @@ pub fn structure_fingerprint(project: &Project) -> u64 {
                 hash_opening(&mut h, opening);
             }
             for fixture in &level.data.fixtures {
-                if fixture.kind.is_structural() {
+                if fixture.kind.is_structural() || fixture.structural_load_kn.is_some() {
                     hash_fixture(&mut h, fixture);
                 }
             }
             for beam in &level.data.beams {
                 hash_beam(&mut h, beam);
+            }
+            level.data.steel_members.len().hash(&mut h);
+            for (&id, spec) in &level.data.steel_members {
+                hash_steel_member(&mut h, id, spec, include_actions);
             }
             for slab in &level.data.slabs {
                 hash_slab(&mut h, slab);

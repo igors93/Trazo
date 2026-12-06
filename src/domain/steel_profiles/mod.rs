@@ -708,6 +708,13 @@ pub struct SteelMemberSpec {
     /// Effective length factor `K` along buckling axis (default 1.0 braced, 2.0 sway).
     #[serde(default = "default_k")]
     pub buckling_k: f64,
+    /// Design combinations verified by the designer, including second-order effects.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub verified_column_demands: Vec<nbr8800::SteelColumnDemand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_column_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_column_basis: Option<String>,
     /// Unbraced length factor for lateral-torsional buckling (`0..=1`, default `1.0`).
     #[serde(default = "default_k")]
     pub unbraced_fraction: f64,
@@ -724,6 +731,9 @@ impl Default for SteelMemberSpec {
             grade: SteelGrade::A572Gr50,
             pinned_ends: false,
             buckling_k: 1.0,
+            verified_column_demands: Vec::new(),
+            verified_column_note: None,
+            verified_column_basis: None,
             unbraced_fraction: 1.0,
         }
     }

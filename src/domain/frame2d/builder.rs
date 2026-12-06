@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use crate::domain::{
     fixtures::FixtureKind,
+    geometry::Point,
     loads::{
         CombinationCategory, CombinationFactors, LoadCaseKind, PSI1_WIND,
         build_nbr8681_combinations,
@@ -75,6 +76,19 @@ pub struct FrameColumnForces {
     pub reaction_rx_kn: f64,
     pub reaction_ry_kn: f64,
     pub reaction_mz_knm: f64,
+    /// Projection of the frame moment onto the cross-section's centroidal axes.
+    pub moment_axes: Point,
+    /// Concurrent actions at each end of this column, per normal ELU combination.
+    pub ultimate: Vec<FrameColumnCombination>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FrameColumnCombination {
+    pub code: &'static str,
+    pub axial_kn: f64,
+    pub moment_base_knm: f64,
+    pub moment_top_knm: f64,
+    pub gravity_factor: f64,
 }
 
 /// Summary of one fundamental load case (`G1`, `G2`, `Q`, `W+`, `W−`) on a 2D frame.
@@ -515,7 +529,7 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
 
     let col_results: HashMap<u64, &crate::domain::structure::ColumnResult> =
         report.columns.iter().map(|c| (c.id, c)).collect();
-    let col_fixtures: HashMap<u64, (f64, f64)> = project
+    let col_fixtures: HashMap<u64, (f64, f64, f64)> = project
         .fixtures
         .iter()
         .filter(|f| f.kind == FixtureKind::Column)
@@ -523,7 +537,7 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
             let rotated = f.quarter_turns % 2 != 0;
             let sx = if rotated { f.depth } else { f.width };
             let sy = if rotated { f.width } else { f.depth };
-            (f.id, (sx.max(0.10), sy.max(0.10)))
+            (f.id, (sx.max(0.10), sy.max(0.10), f.rotation_rad()))
         })
         .collect();
     let span_results: HashMap<u64, &crate::domain::structure::SpanResult> = report
@@ -611,6 +625,24 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
         }
 
         let along_x = line_along_x[line_idx];
+        let direction = line
+            .spans
+            .first()
+            .and_then(|id| project.structure.beams.iter().find(|beam| beam.id == *id))
+            .and_then(|beam| project.beam_endpoints(beam))
+            .and_then(|(start, end)| end.minus(start).normalized())
+            .map(|d| {
+                if d.x > 1e-6 || (d.x.abs() <= 1e-6 && d.y > 0.0) {
+                    d
+                } else {
+                    d.scaled(-1.0)
+                }
+            })
+            .unwrap_or(if along_x {
+                Point::new(1.0, 0.0)
+            } else {
+                Point::new(0.0, 1.0)
+            });
 
         // Gather span lengths & stations.
         let mut span_lengths = Vec::with_capacity(line.spans.len());
@@ -661,7 +693,7 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
         // Assemble shared frame geometry once.
         let mut geom = Frame2D::default();
         let mut top_nodes = Vec::with_capacity(line.supports.len());
-        let mut column_meta: Vec<(usize, u64, String, usize, f64, f64, f64)> = Vec::new();
+        let mut column_meta = Vec::new();
 
         for (idx, sup) in line.supports.iter().enumerate() {
             let x = stations[idx];
@@ -682,12 +714,20 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
                     };
                     let base_id = geom.add_node(col_label.clone(), x, 0.0, base_support);
 
-                    let (sx, sy) = col_fixtures
+                    let (sx, sy, angle) = col_fixtures
                         .get(&id)
                         .copied()
-                        .or_else(|| col_results.get(&id).map(|c| (c.width_m, c.depth_m)))
-                        .unwrap_or((0.14, 0.20));
+                        .or_else(|| col_results.get(&id).map(|c| (c.width_m, c.depth_m, 0.0)))
+                        .unwrap_or((0.14, 0.20, 0.0));
                     let (h_inplane, b_out) = if along_x { (sx, sy) } else { (sy, sx) };
+                    // Local section x follows its width and section y its depth
+                    // in the 3D extrusion. A moment in this frame is normal to
+                    // the vertical plane, so it bends about local y along width.
+                    let (sin, cos) = angle.sin_cos();
+                    let moment_axes = Point::new(
+                        -direction.dot(Point::new(-sin, cos)),
+                        direction.dot(Point::new(cos, sin)),
+                    );
                     let steel_col = project
                         .structure
                         .steel_members
@@ -695,11 +735,9 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
                         .and_then(|s| s.resolve().map(|p| (s, p)));
                     let (area, inertia, col_e, pinned_override) =
                         if let Some((spec, ref profile)) = steel_col {
-                            let i_dir = if along_x {
-                                profile.ix_m4()
-                            } else {
-                                profile.iy_m4()
-                            };
+                            let i_dir = (moment_axes.x.powi(2) / profile.ix_m4()
+                                + moment_axes.y.powi(2) / profile.iy_m4())
+                            .recip();
                             (
                                 profile.area_m2(),
                                 i_dir,
@@ -730,7 +768,7 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
                         col_release,
                     );
                     top_nodes.push(top_id);
-                    column_meta.push((member_id, id, col_label, base_id, story_height, sx, sy));
+                    column_meta.push((member_id, id, col_label, base_id, sx, sy, moment_axes));
                 }
                 BeamSupport::Beam { .. } => {
                     let top_id = geom.add_node(
@@ -870,6 +908,7 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
         // Evaluate every NBR 8681 combination via exact linear superposition.
         let mut combinations = Vec::with_capacity(combo_specs.len());
         let mut beam_envelopes = vec![FrameBeamEnvelope::default(); beam_meta.len()];
+        let mut column_combinations = vec![Vec::new(); column_meta.len()];
         let mut primary_service_sol: Option<FrameSolution> = None;
         let mut envelope = FrameEnvelope {
             elu_min_column_axial_kn: f64::NEG_INFINITY,
@@ -881,6 +920,21 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
             let summary = summarize_combination(factors, &combined, &top_nodes);
 
             if factors.category.is_ultimate() {
+                if factors.category == CombinationCategory::EluNormal {
+                    for (records, (mid, ..)) in column_combinations.iter_mut().zip(&column_meta) {
+                        let member = &combined.members[*mid];
+                        records.push(FrameColumnCombination {
+                            code: factors.code,
+                            axial_kn: member.axial_kn,
+                            moment_base_knm: member.moment_start_knm,
+                            moment_top_knm: member.moment_end_knm,
+                            gravity_factor: factors
+                                .gamma_g1
+                                .max(factors.gamma_g2)
+                                .max(factors.gamma_q),
+                        });
+                    }
+                }
                 for (beam_envelope, (mid, ..)) in beam_envelopes.iter_mut().zip(&beam_meta) {
                     let member = &combined.members[*mid];
                     if member.max_sagging_knm >= beam_envelope.max_positive_moment_knm {
@@ -979,28 +1033,33 @@ pub fn analyze_project_frames(project: &Project, report: &StructureReport) -> Pr
 
         let columns: Vec<FrameColumnForces> = column_meta
             .iter()
-            .map(|(mid, col_id, label, base_node, h, sx, sy)| {
-                let m = &sol.members[*mid];
-                let (rx, ry, mz) = reaction_map
-                    .get(base_node)
-                    .copied()
-                    .unwrap_or((0.0, 0.0, 0.0));
-                FrameColumnForces {
-                    column_id: *col_id,
-                    label: label.clone(),
-                    height_m: *h,
-                    width_m: *sx,
-                    depth_m: *sy,
-                    axial_kn: m.axial_kn,
-                    shear_kn: m.max_abs_shear_kn,
-                    moment_base_knm: m.moment_start_knm,
-                    moment_top_knm: m.moment_end_knm,
-                    max_moment_knm: m.max_abs_moment_knm,
-                    reaction_rx_kn: rx,
-                    reaction_ry_kn: ry,
-                    reaction_mz_knm: mz,
-                }
-            })
+            .zip(column_combinations)
+            .map(
+                |((mid, col_id, label, base_node, sx, sy, moment_axes), ultimate)| {
+                    let m = &sol.members[*mid];
+                    let (rx, ry, mz) = reaction_map
+                        .get(base_node)
+                        .copied()
+                        .unwrap_or((0.0, 0.0, 0.0));
+                    FrameColumnForces {
+                        column_id: *col_id,
+                        label: label.clone(),
+                        height_m: story_height,
+                        width_m: *sx,
+                        depth_m: *sy,
+                        axial_kn: m.axial_kn,
+                        shear_kn: m.max_abs_shear_kn,
+                        moment_base_knm: m.moment_start_knm,
+                        moment_top_knm: m.moment_end_knm,
+                        max_moment_knm: m.max_abs_moment_knm,
+                        reaction_rx_kn: rx,
+                        reaction_ry_kn: ry,
+                        reaction_mz_knm: mz,
+                        moment_axes: *moment_axes,
+                        ultimate,
+                    }
+                },
+            )
             .collect();
 
         let max_lateral_drift_mm = envelope.els_f_max_drift_mm;

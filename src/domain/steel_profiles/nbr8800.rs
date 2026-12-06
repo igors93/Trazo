@@ -3,7 +3,7 @@
 //! Uses ABNT NBR 8800 partial resistance factor `γa1 = 1.10`, load factor `1.40` (consistent with
 //! Trazo's preliminary structural load envelope when full NBR 8681 combinations are not passed
 //! explicitly), Annex G bending resistance (lateral-torsional, flange and web local buckling),
-//! shear capacity, and §5.3 flexural buckling curve for axial compression.
+//! shear capacity, and §§5.3 and 5.5 for combined compression and bending of columns.
 //!
 //! The beam bending check covers what Annex G gives formulas for and the section library can
 //! describe: rolled doubly symmetric I/H and rolled channels `U` bent about the major axis (the
@@ -16,12 +16,17 @@ use std::f64::consts::PI;
 
 use super::{STEEL_E_MPA, SectionProfile, Shape, SteelGrade};
 
+mod column;
+pub use column::{SteelColumnCheck, SteelColumnDemand, check_steel_column_with_demands};
+
 /// Partial resistance factor for yielding/instability in NBR 8800 Table 3 (`γa1`).
 pub const GAMMA_A1: f64 = 1.10;
 /// Deflection limit `L/350` for steel floor/roof beams under frequent/service loads (NBR 8800 Annex C).
 pub const BEAM_DEFLECTION_RATIO: f64 = 350.0;
-/// Maximum compression slenderness `KL/r` per NBR 8800 §5.3.4.
+/// Recommended compression slenderness limit in NBR 8800:2024 §5.3.7.
 pub const MAX_COMPRESSION_SLENDERNESS: f64 = 200.0;
+/// Fixed-ended lower bound for an unbraced prismatic column.
+pub const MIN_COLUMN_BUCKLING_FACTOR: f64 = 0.5;
 /// Moment gradient factor of the lateral-torsional check: the value NBR 8800 §5.4.2.3 always
 /// permits, because the check knows only the peak moment of the span.
 pub const LTB_CB: f64 = 1.0;
@@ -142,34 +147,6 @@ impl SteelBeamCheck {
         self.flexure_ratio
             .max(self.shear_ratio)
             .max(self.deflection_ratio)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct SteelColumnCheck {
-    pub column_id: u64,
-    pub label: String,
-    pub profile_name: String,
-    pub grade_label: String,
-    pub height_m: f64,
-    pub mass_kg_m: f64,
-    /// Design axial compression `Nsd` (kN).
-    pub nsd_kn: f64,
-    /// Design axial buckling resistance `NcRd` (kN, NBR 8800 §5.3).
-    pub ncrd_kn: f64,
-    /// Slenderness `KL / r_min`.
-    pub slenderness: f64,
-    /// Non-dimensional slenderness `λ0`.
-    pub lambda0: f64,
-    /// Buckling reduction factor `χ`.
-    pub chi: f64,
-    pub axial_ratio: f64,
-    pub slenderness_ratio: f64,
-}
-
-impl SteelColumnCheck {
-    pub fn ok(&self) -> bool {
-        self.axial_ratio <= 1.0 + 1e-9 && self.slenderness_ratio <= 1.0 + 1e-9
     }
 }
 
@@ -510,49 +487,6 @@ pub fn check_steel_beam(
     }
 }
 
-/// Runs ABNT NBR 8800 §5.3 axial compression buckling check.
-pub fn check_steel_column(
-    column_id: u64,
-    label: &str,
-    profile: &SectionProfile,
-    grade: SteelGrade,
-    height_m: f64,
-    buckling_k: f64,
-    nsd_kn: f64,
-) -> SteelColumnCheck {
-    let fy = grade.fy_mpa();
-    let ag_m2 = profile.area_m2();
-    let k = buckling_k.clamp(0.5, 2.5);
-    let r_min = profile.r_min_m().max(0.002);
-    let slenderness = (k * height_m) / r_min;
-    let ne_kn = std::f64::consts::PI.powi(2) * (STEEL_E_MPA * 1000.0) * ag_m2
-        / slenderness.max(1.0).powi(2);
-    let npl_kn = ag_m2 * fy * 1000.0;
-    let lambda0 = (npl_kn / ne_kn.max(1e-6)).sqrt();
-    let chi = if lambda0 <= 1.5 {
-        0.658_f64.powf(lambda0.powi(2))
-    } else {
-        0.877 / lambda0.powi(2)
-    };
-    let ncrd_kn = (chi * npl_kn / GAMMA_A1).max(0.1);
-
-    SteelColumnCheck {
-        column_id,
-        label: label.to_owned(),
-        profile_name: profile.name.clone(),
-        grade_label: grade.label().to_owned(),
-        height_m,
-        mass_kg_m: profile.mass_kg_m(),
-        nsd_kn,
-        ncrd_kn,
-        slenderness,
-        lambda0,
-        chi,
-        axial_ratio: nsd_kn.max(0.0) / ncrd_kn,
-        slenderness_ratio: slenderness / MAX_COMPRESSION_SLENDERNESS,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -619,7 +553,21 @@ mod tests {
         assert!((res.mrd_knm - 87.66).abs() < 0.5, "MRd {}", res.mrd_knm);
 
         let col = catalog::lookup("HP 200x53.0").expect("column");
-        let cres = check_steel_column(1, "P1", &col, SteelGrade::A572Gr50, 3.0, 1.0, 450.0);
+        let cres = check_steel_column_with_demands(
+            1,
+            "P1",
+            &col,
+            SteelGrade::A572Gr50,
+            3.0,
+            1.0,
+            &[SteelColumnDemand {
+                combination: "ELU".into(),
+                nsd_kn: 450.0,
+                mx_sd_knm: 0.0,
+                my_sd_knm: 0.0,
+            }],
+            None,
+        );
         assert!(cres.ncrd_kn > 1000.0);
         assert!(cres.ok());
     }
