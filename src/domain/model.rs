@@ -173,6 +173,14 @@ pub struct Project {
     )]
     pub telecom: super::telecom::TelecomSettings,
 
+    /// Edited distribution boards, circuit edits and the connections
+    /// between equipment (T-40).
+    #[serde(
+        default,
+        skip_serializing_if = "super::electrical::boards::ElectricalDesign::is_default"
+    )]
+    pub electrical_design: super::electrical::boards::ElectricalDesign,
+
     /// External raster image and PDF underlays with two-point scale calibration (#40).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub underlays: Vec<super::underlay::ImageUnderlay>,
@@ -416,6 +424,8 @@ impl Default for Project {
 
             telecom: super::telecom::TelecomSettings::default(),
 
+            electrical_design: super::electrical::boards::ElectricalDesign::default(),
+
             underlays: Vec::new(),
 
             xrefs: Vec::new(),
@@ -501,6 +511,7 @@ impl Project {
             structure: self.structure.clone(),
             electrical: self.electrical,
             telecom: self.telecom.clone(),
+            electrical_design: self.electrical_design.clone(),
             underlays: self.underlays.clone(),
             xrefs: self.xrefs.clone(),
             workspace_tabs: self.workspace_tabs.clone(),
@@ -576,6 +587,7 @@ impl Project {
             structure,
             electrical,
             telecom,
+            electrical_design,
             underlays,
             xrefs,
             workspace_tabs,
@@ -636,6 +648,7 @@ impl Project {
             && *structure == other.structure
             && *electrical == other.electrical
             && *telecom == other.telecom
+            && *electrical_design == other.electrical_design
             && *underlays == other.underlays
             && *xrefs == other.xrefs
             && *workspace_tabs == other.workspace_tabs

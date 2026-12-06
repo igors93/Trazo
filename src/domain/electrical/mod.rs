@@ -1,15 +1,20 @@
 //! Electrical installation design (ABNT NBR 5410): devices, room load
 //! forecast, circuit sizing, automatic placement, plan symbols and load schedule.
 
+pub mod boards;
 pub mod earthing;
 mod forecast;
 pub mod lighting;
 pub mod photovoltaic;
 mod placement;
+pub mod routes;
 pub mod shopping_list;
 mod sizing;
 mod symbols;
+pub mod trays;
 
+#[cfg(test)]
+mod advanced_tests;
 #[cfg(test)]
 mod tests;
 
@@ -268,6 +273,16 @@ pub struct CircuitRow {
     pub wire_by_drop: bool,
     /// Serving board label when the project has sub-boards (`QDG`, `QDC1`, …).
     pub board: Option<String>,
+    /// Grouping factor of the power tray it runs in (NBR 5410 Tabela 42, T-40).
+    pub grouping_factor: Option<f64>,
+    /// Whether the wire was raised for the grouping.
+    pub wire_by_grouping: bool,
+    /// Whether the breaker was chosen by hand on the board.
+    pub breaker_by_board: bool,
+    /// The description written on the board.
+    pub description: Option<String>,
+    /// Equipment the circuit supplies through a connection (pumps…).
+    pub equipment: Vec<String>,
 }
 
 /// The circuits, their totals and what needs attention.

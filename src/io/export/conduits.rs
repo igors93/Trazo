@@ -74,7 +74,22 @@ pub(super) fn write_conduits(
             "aterramento-bep",
         );
     }
+    let design_marks = crate::domain::electrical::boards::electrical_design_marks(project);
+    if !design_marks.is_empty() {
+        write_marks(
+            svg,
+            &design_marks,
+            point,
+            unit,
+            widths,
+            DESIGN_INK,
+            "conexoes-eletrocalhas",
+        );
+    }
 }
+
+/// Ink of the connections between equipment and the power trays' tags (T-40).
+const DESIGN_INK: &str = "#6a1b9a";
 
 /// Paper-space constraints for electrical labels. An intentional view crop
 /// only supplies `bounds`, since its printable area cannot carry a sidebar.
@@ -110,11 +125,13 @@ pub(super) fn write_sheet_conduits(
     } else {
         Vec::new()
     };
-    let sources: [(&[PlanMark], &str, &str); 4] = [
+    let design_marks = crate::domain::electrical::boards::electrical_design_marks(project);
+    let sources: [(&[PlanMark], &str, &str); 5] = [
         (&conduit_marks, ELECTRICAL_INK, "eletrodutos"),
         (&pv_marks, "#1565c0", "arranjo-fotovoltaico"),
         (&earth_marks, "#2e7d32", "aterramento-bep"),
         (&lux_marks, "#b46e0a", "iluminancia-lux"),
+        (&design_marks, DESIGN_INK, "conexoes-eletrocalhas"),
     ];
     let fixtures = project
         .fixtures

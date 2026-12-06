@@ -893,6 +893,45 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "eletrica_avancada",
+            title: "Elétrica avançada: eletrocalhas, circuitos 3D, quadros editáveis e conexões",
+            description: "Elétrica avançada (T-40, NBR 5410). verificar: quadros editados, eletrocalhas de força e conexões, com os problemas. quadros: quadro de cargas de cada quadro (descrição, polos, fases, disjuntor e curva, fio com fator de agrupamento, DR), reservas (Tabela 59: 2 até 6 circuitos, 3 até 12, 4 até 30, 15 % acima), módulos DIN e DPS. configurar_quadro: quadro (id do quadro), nome, modulos, reservas (null volta ao mínimo), dps, grupos_dr [{nome, corrente_a, sensibilidade_ma, polos, circuitos}]. editar_circuito: numero, descricao, disjuntor_a (comercial; o fio cresce para protegê-lo, Ib ≤ In ≤ Iz), curva (B, C, D), fases ([\"A\"], [\"B\",\"C\"]; null volta ao balanceamento automático). eletrocalhas: ocupação e fator de agrupamento (Tabela 42) das eletrocalhas de força; criar_eletrocalha: x1, y1, x2, y2, elevacao_m (padrão: altura dos eletrodutos de teto), largura_mm, altura_mm, arranjo (feixe, camada_perfurada, camada_lisa), circuitos (sem eles, o Trazo acha os circuitos cujas rotas 3D passam pela eletrocalha), ocupacao_max; configurar_eletrocalha: trecho e os mesmos campos. rotas_3d: o caminho 3D de cada circuito do quadro a cada ponto, com comprimento. conectar: tipo (alimentador entre quadros, equipamento: circuito que alimenta um equipamento como a bomba do projeto hidráulico, comando), de, para, circuito, potencia_va (bomba sem potência usa o motor dimensionado), nome; desconectar: id. conexoes: lista.",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["verificar", "quadros", "eletrocalhas", "conexoes", "rotas_3d", "configurar_quadro", "editar_circuito", "criar_eletrocalha", "configurar_eletrocalha", "conectar", "desconectar"], "description": "O que fazer (padrão: verificar)." },
+                "quadro": integer("Para configurar_quadro: id do quadro de distribuição."),
+                "nome": string("Nome do quadro ou da conexão."),
+                "modulos": { "type": ["integer", "null"], "description": "Tamanho do quadro em módulos DIN." },
+                "reservas": { "type": ["integer", "null"], "description": "Posições de reserva (null volta ao mínimo da Tabela 59)." },
+                "dps": boolean("Quadro com DPS (protetor contra surtos)."),
+                "grupos_dr": { "type": "array", "items": { "type": "object", "properties": { "nome": { "type": "string" }, "corrente_a": { "type": "number" }, "sensibilidade_ma": { "type": "number" }, "polos": { "type": "integer" }, "circuitos": { "type": "array", "items": { "type": "integer" } } }, "required": ["nome"] }, "description": "DRs compartilhados pelos circuitos (substitui a lista)." },
+                "numero": integer("Para editar_circuito: número do circuito."),
+                "descricao": string("Para editar_circuito: descrição no quadro (vazia apaga)."),
+                "disjuntor_a": { "type": ["number", "null"], "description": "Disjuntor escolhido (A, comercial); null volta ao do Trazo." },
+                "curva": { "type": ["string", "null"], "enum": ["B", "C", "D", null], "description": "Curva do disjuntor." },
+                "fases": { "type": ["array", "null"], "items": { "type": "string", "enum": ["A", "B", "C"] }, "description": "Fases fixadas do circuito." },
+                "x1": number("Início da eletrocalha, X, metros."),
+                "y1": number("Início da eletrocalha, Y, metros."),
+                "x2": number("Fim da eletrocalha, X, metros."),
+                "y2": number("Fim da eletrocalha, Y, metros."),
+                "elevacao_m": number("Altura do eixo da eletrocalha sobre o piso, metros."),
+                "largura_mm": number("Largura da eletrocalha, mm (50 a 1000; padrão 100)."),
+                "altura_mm": number("Altura da eletrocalha, mm (25 a 200; padrão 50)."),
+                "arranjo": { "type": "string", "enum": ["feixe", "camada_perfurada", "camada_lisa"], "description": "Como os cabos ficam na eletrocalha (Tabela 42)." },
+                "circuitos": { "type": ["array", "null"], "items": { "type": "integer" }, "description": "Circuitos atribuídos à eletrocalha (null volta à detecção pelas rotas 3D)." },
+                "ocupacao_max": { "type": ["number", "null"], "description": "Taxa de ocupação máxima adotada, % (padrão 40)." },
+                "trecho": integer("Para configurar_eletrocalha: id do trecho da eletrocalha."),
+                "tipo": { "type": "string", "enum": ["alimentador", "equipamento", "comando"], "description": "Para conectar: tipo da conexão." },
+                "de": integer("Para conectar: id do elemento de origem (quadro, ou o dispositivo que comanda)."),
+                "para": integer("Para conectar: id do elemento de destino (quadro, ponto ou equipamento hidráulico)."),
+                "circuito": integer("Para conectar (equipamento): circuito que alimenta o equipamento."),
+                "potencia_va": number("Para conectar (equipamento): potência aparente, VA."),
+                "id": integer("Para desconectar: id da conexão."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "rede_hidraulica",
             title: "Rede hidráulica 3D conectada (equipamentos e verificação)",
             description: "Rede hidrossanitária e de incêndio conectada em 3D (T-39). verificar: une os tubos (trechos categoria tubo; sem eles, a rede que o Trazo sintetiza dos projetos) em redes por sistema e aponta pontas abertas, ligações no meio do tubo sem tê, conexões cruzadas entre sistemas (NBR 5626), esgoto que diminui de diâmetro a jusante (NBR 8160), contra-declive e caimento abaixo do mínimo (NBR 8160 §4.2.3.2: 2 % até DN 75, 1 % a partir de DN 100; pluvial 0,5 %), rede sem alimentação ou sem destino; deriva as conexões (luva, redução, joelhos 45°/90°, tê, junção 45°, cruzeta); dimensiona cada bomba (vazão de projeto, desnível + perdas Darcy-Weisbach/Colebrook com comprimentos equivalentes, Forchheimer no recalque, potência e motor) e confere os reservatórios contra consumo + reserva de incêndio. inserir_equipamento / editar_equipamento / remover_equipamento: registros, válvulas, hidrômetro, bombas, reservatórios e caixas sobre a tubulação (x, y em metros, elevacao_m sobre o piso). conexoes: lista as conexões com posição. listar_equipamentos. gerar_tubos: traz para o modelo os tubos sintetizados dos projetos.",
@@ -2242,7 +2281,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 104);
+        assert_eq!(tools.len(), 105);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2307,7 +2346,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 104);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 105);
     }
 }
 

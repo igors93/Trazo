@@ -742,6 +742,11 @@ pub(super) fn sync_scene(
                     0,
                 );
             }
+            // T-40: each circuit's 3D route from its board, in its own colour,
+            // and the connections between equipment (active storey only).
+            if std::ptr::eq(st.fixtures, project.fixtures.as_slice()) {
+                push_circuit_routes(scene, project, base_z);
+            }
         }
 
         // Unified 3D MEP & structural linear runs (`st.runs`).
@@ -935,6 +940,77 @@ pub(super) fn sync_scene(
     // Remove deleted elements' fragments cleanly.
     scene.fragments.retain(|k, _| seen_keys.contains(k));
     (reused, rebuilt)
+}
+
+/// Colours cycled by circuit number.
+const CIRCUIT_COLORS: [[f32; 4]; 6] = [
+    [0.90, 0.30, 0.20, 1.0],
+    [0.20, 0.55, 0.90, 1.0],
+    [0.95, 0.70, 0.10, 1.0],
+    [0.40, 0.75, 0.30, 1.0],
+    [0.65, 0.35, 0.85, 1.0],
+    [0.10, 0.70, 0.70, 1.0],
+];
+
+/// Thin boxes along each circuit route (T-40) and each connection.
+fn push_circuit_routes(scene: &mut Scene3D, project: &Project, base_z: f64) {
+    let mut segment = |a: [f64; 3], b: [f64; 3], color: [f32; 4], size: f32| {
+        let plan = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let rise = (b[2] - a[2]).abs();
+        let mid = Point::new((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
+        let z = base_z + (a[2] + b[2]) / 2.0;
+        if plan < 1e-3 && rise < 1e-3 {
+            return;
+        }
+        let (dims, yaw) = if plan < 1e-3 {
+            (Vec3::new(size, size, rise as f32), 0.0)
+        } else {
+            (
+                Vec3::new(plan as f32, size, size + rise as f32),
+                -((b[1] - a[1]).atan2(b[0] - a[0]) as f32),
+            )
+        };
+        push_box_instance(
+            scene,
+            None,
+            DisciplineFilter3D::Electrical,
+            Vec3::from_plan(mid, z),
+            dims,
+            yaw,
+            color,
+            0,
+        );
+    };
+    for path in project.circuit_paths_3d() {
+        let color = CIRCUIT_COLORS[(path.circuit as usize) % CIRCUIT_COLORS.len()];
+        for route in &path.routes {
+            for w in route.points.windows(2) {
+                segment(w[0], w[1], color, 0.018);
+            }
+        }
+    }
+    let position = |id: u64| -> Option<[f64; 3]> {
+        project
+            .fixtures
+            .iter()
+            .find(|f| f.id == id)
+            .map(|f| [f.center.x, f.center.y, project.device_height_m(f)])
+            .or_else(|| {
+                project
+                    .plumbing
+                    .equipment
+                    .iter()
+                    .find(|e| e.id == id)
+                    .map(|e| [e.at.x, e.at.y, e.z_m + 0.3])
+            })
+    };
+    for link in &project.electrical_design.links {
+        if let (Some(a), Some(b)) = (position(link.from), position(link.to)) {
+            let corner = [b[0], b[1], a[2]];
+            segment(a, corner, [0.42, 0.11, 0.60, 1.0], 0.025);
+            segment(corner, b, [0.42, 0.11, 0.60, 1.0], 0.025);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

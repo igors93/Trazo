@@ -487,6 +487,7 @@ impl FloorPlanApp {
                         "Curto e seletividade",
                         "Aterramento e SPDA",
                         "Dados e telecom (NBR 14565)",
+                        "Quadros, eletrocalhas e conexões",
                     ]
                     .iter()
                     .enumerate()
@@ -500,7 +501,9 @@ impl FloorPlanApp {
                     }
                 });
                 ui.separator();
-                if tab == 8 {
+                if tab == 9 {
+                    self.electrical_advanced_tab(ui);
+                } else if tab == 8 {
                     self.electrical_telecom_tab(ui, ctx);
                 } else if tab == 7 {
                     self.electrical_earthing_tab(ui);

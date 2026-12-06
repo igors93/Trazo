@@ -286,6 +286,41 @@ pub fn electrical_fingerprint(project: &Project) -> u64 {
         conduit.to.hash(&mut h);
         (conduit.run as u8).hash(&mut h);
     }
+    // T-40: the edited boards, the power trays and the connections; a pump
+    // whose power comes from its sized motor follows the plumbing model.
+    if let Ok(text) = serde_json::to_string(&project.electrical_design) {
+        text.hash(&mut h);
+    }
+    for run in project
+        .runs
+        .iter()
+        .filter(|r| r.kind == super::runs::RunKind::CableTray)
+    {
+        if let Ok(text) = serde_json::to_string(run) {
+            text.hash(&mut h);
+        }
+    }
+    let motor_from_plumbing =
+        project.electrical_design.links.iter().any(|l| {
+            l.power_va.is_none() && project.plumbing.equipment.iter().any(|e| e.id == l.to)
+        });
+    if motor_from_plumbing {
+        if let Ok(text) = serde_json::to_string(&project.plumbing) {
+            text.hash(&mut h);
+        }
+        for fixture in project.fixtures.iter().filter(|f| f.kind.is_plumbing()) {
+            hash_fixture(&mut h, fixture);
+        }
+        for run in project
+            .runs
+            .iter()
+            .filter(|r| r.kind == super::runs::RunKind::Pipe)
+        {
+            if let Ok(text) = serde_json::to_string(run) {
+                text.hash(&mut h);
+            }
+        }
+    }
     h.finish()
 }
 

@@ -14,6 +14,7 @@ mod construction_plan;
 mod dialogs;
 mod dimensions;
 mod electrical;
+mod electrical_advanced;
 mod electrical_beyond;
 mod ergonomics;
 mod floors;

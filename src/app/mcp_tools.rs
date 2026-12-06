@@ -24,6 +24,7 @@ mod drawings;
 mod editing;
 mod editing_aids;
 mod electrical;
+mod electrical_advanced;
 mod exporting;
 mod families;
 #[cfg(test)]
@@ -280,6 +281,7 @@ impl FloorPlanApp {
             "instalacoes_hidraulicas" => self.tool_plumbing_report(),
             "projeto_hidraulico" => self.tool_plumbing_design(args),
             "rede_hidraulica" => self.tool_plumbing_network(args),
+            "eletrica_avancada" => self.tool_electrical_advanced(args),
             "projeto_estrutural" => self.tool_structural_design(args),
             "pre_dimensionamento" => self.tool_presizing(),
             "abas" => self.tool_tabs(args),

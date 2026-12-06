@@ -2067,6 +2067,77 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
                 INK,
             );
         }
+        // T-40: edited boards, power trays and the connections between equipment.
+        for board in crate::domain::electrical::boards::board_schedules(project, &schedule) {
+            pages.paragraph(
+                &format!(
+                    "Quadro {}: {} circuito(s), {} reserva(s) (Tabela 59 pede {}), {} módulos DIN{}{}{}.",
+                    board.label,
+                    board.rows.len(),
+                    board.reserves,
+                    board.reserves_required,
+                    board.modules_used,
+                    board
+                        .modules
+                        .map_or_else(String::new, |m| format!(" num quadro de {m}")),
+                    if board.dps { ", com DPS" } else { ", sem DPS" },
+                    if board.rcd_groups.is_empty() {
+                        ", DR por circuito de área molhada".to_owned()
+                    } else {
+                        format!(
+                            ", DRs {}",
+                            board
+                                .rcd_groups
+                                .iter()
+                                .map(|g| format!("{} {:.0} A/{:.0} mA", g.name, g.rating_a, g.sensitivity_ma))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
+                    }
+                ),
+                3.0,
+                INK,
+            );
+            for issue in board.issues.iter().filter(|i| i.error) {
+                pages.paragraph(&format!("• {}", issue.message), 3.0, INK);
+            }
+        }
+        for tray in crate::domain::electrical::trays::power_tray_checks(project, &schedule) {
+            pages.paragraph(
+                &format!(
+                    "Eletrocalha #{} ({}): circuitos {:?}, fator de agrupamento {} (NBR 5410 Tabela 42, {}), {} condutores, ocupação {} % (limite adotado {} %){}.",
+                    tray.run_id,
+                    tray.type_name,
+                    tray.circuits,
+                    decimal(tray.factor, 2),
+                    tray.arrangement.label().to_lowercase(),
+                    tray.conductors,
+                    decimal(tray.fill_percent, 1),
+                    decimal(tray.fill_limit_percent, 0),
+                    if tray.raised.is_empty() {
+                        String::new()
+                    } else {
+                        format!("; fios aumentados nos circuitos {:?}", tray.raised.iter().map(|(c, _)| *c).collect::<Vec<_>>())
+                    }
+                ),
+                3.0,
+                INK,
+            );
+        }
+        let links = &project.electrical_design.links;
+        if !links.is_empty() {
+            pages.paragraph(
+                &format!(
+                    "Conexões entre equipamentos: {} ({} alimentador(es), {} alimentação(ões) de equipamento, {} comando(s)).",
+                    links.len(),
+                    links.iter().filter(|l| l.kind == crate::domain::electrical::boards::LinkKind::Feeder).count(),
+                    links.iter().filter(|l| l.kind == crate::domain::electrical::boards::LinkKind::Supply).count(),
+                    links.iter().filter(|l| l.kind == crate::domain::electrical::boards::LinkKind::Control).count()
+                ),
+                3.0,
+                INK,
+            );
+        }
     }
 
     // 4B. Plumbing, Storm (2/3-full horizontal) & Fire Hydrants (CBPMESP IT-22).

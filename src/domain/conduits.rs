@@ -405,7 +405,7 @@ impl Project {
         before - self.conduits.len()
     }
 
-    fn device(&self, id: u64) -> Option<&Fixture> {
+    pub(crate) fn device(&self, id: u64) -> Option<&Fixture> {
         self.fixtures.iter().find(|fixture| fixture.id == id)
     }
 

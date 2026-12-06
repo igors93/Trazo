@@ -122,6 +122,8 @@ impl Project {
         let has_sub_boards = !tree.sub_panels.is_empty();
         let mut circuit_board: std::collections::HashMap<u32, u64> =
             std::collections::HashMap::new();
+        let mut loads_of: std::collections::HashMap<u32, Vec<(f64, f64)>> =
+            std::collections::HashMap::new();
         if tree.panel.is_some() {
             let mut loads_by_circuit: std::collections::HashMap<
                 u32,
@@ -172,6 +174,7 @@ impl Project {
                 if loads.is_empty() {
                     continue;
                 }
+                loads_of.insert(row.number, loads.clone());
                 row.length_m = loads.iter().map(|(length, _)| *length).reduce(f64::max);
                 if let Some(mut wire) = row.wire_mm2 {
                     if drop_percent(&loads, wire, row.voltage_v) > MAX_DROP_PERCENT {
@@ -202,6 +205,49 @@ impl Project {
                     "{} ponto(s) sem eletroduto até o quadro: use Gerar eletrodutos ou ligue-os.",
                     tree.unreached.len()
                 ));
+            }
+        }
+
+        // Power trays group circuits (NBR 5410 Tabela 42) and an edited board
+        // may choose a circuit's breaker (T-40): the wire then grows until its
+        // corrected capacity holds the breaker (Ib ≤ In ≤ Iz, §5.3.4.1).
+        let grouping = self.circuit_grouping();
+        let design = &self.electrical_design;
+        for row in &mut schedule.circuits {
+            let factor = grouping.get(&row.number).map_or(1.0, |g| g.0);
+            if factor < 1.0 {
+                row.grouping_factor = Some(factor);
+            }
+            if let Some(edit) = design.circuit(row.number) {
+                if !edit.description.is_empty() {
+                    row.description = Some(edit.description.clone());
+                }
+                if let Some(breaker) = edit.breaker_a {
+                    row.breaker_a = Some(breaker);
+                    row.breaker_by_board = true;
+                }
+            }
+            let (Some(breaker), Some(wire)) = (row.breaker_a, row.wire_mm2) else {
+                continue;
+            };
+            let holds = crate::domain::electrical::trays::capacity_a(wire)
+                .is_some_and(|capacity| capacity * factor + 1e-9 >= breaker);
+            if holds {
+                continue;
+            }
+            match crate::domain::electrical::trays::section_for(breaker, factor, wire) {
+                Some(section) => {
+                    row.wire_mm2 = Some(section);
+                    row.wire_by_grouping = factor < 1.0;
+                    if let Some(loads) = loads_of.get(&row.number) {
+                        row.drop_percent = Some(drop_percent(loads, section, row.voltage_v));
+                    }
+                }
+                None => schedule.warnings.push(format!(
+                    "Circuito {}: nenhum fio da tabela protege o disjuntor de {breaker:.0} A com o fator de agrupamento {}; divida o circuito ou a eletrocalha.",
+                    row.number,
+                    decimal(factor, 2)
+                )),
             }
         }
 
@@ -282,10 +328,32 @@ impl Project {
         let mut gen_current = [0.0_f64; 3];
         let mut spec_current = [0.0_f64; 3];
         let used = usize::from(phases);
+        // Circuits pinned to phases on an edited board go first, so the
+        // others balance around them (T-40).
+        let pinned: std::collections::HashMap<u32, Vec<u8>> = design
+            .circuits
+            .iter()
+            .filter_map(|c| c.phases.clone().map(|p| (c.number, p)))
+            .filter(|(_, p)| !p.is_empty() && p.iter().all(|x| usize::from(*x) < used))
+            .collect();
+        order.sort_by_key(|i| !pinned.contains_key(&schedule.circuits[*i].number));
         for index in order {
             let row = &mut schedule.circuits[index];
             let amps = row.power_va / row.voltage_v.max(1.0);
             let is_specific = row.kind == CircuitKind::SpecificOutlet;
+            if let Some(phases) = pinned.get(&row.number) {
+                for &phase in phases {
+                    let phase = usize::from(phase);
+                    load[phase] += row.power_va / phases.len() as f64;
+                    if is_specific {
+                        spec_current[phase] += amps;
+                    } else {
+                        gen_current[phase] += amps;
+                    }
+                }
+                row.phases = phases.clone();
+                continue;
+            }
             if row.poles >= 2 && used >= 2 {
                 let mut best = (0, 1);
                 for i in 0..used {

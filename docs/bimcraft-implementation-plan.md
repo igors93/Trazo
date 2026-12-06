@@ -82,7 +82,7 @@ Rendering is a view of the project model. It must not become an independent stor
 | T-37 | Complete | Steel profiles, timber and light-gauge framing, and cut lists. |
 | T-38 | Complete | 3D reinforcement, steel cutting, accurate concrete/formwork deductions, and detailing sheets. |
 | T-39 | Complete | Connected 3D plumbing and fire systems with hydraulic and drainage calculations. |
-| T-40 | Planned | Deeper NBR 5410 workflows, 3D cable trays, and editable distribution boards. |
+| T-40 | Complete | Deeper NBR 5410 workflows, 3D cable trays, and editable distribution boards. |
 | T-41 | Planned | Lightning-protection discipline under NBR 5419. |
 | T-42 | Complete | Data, voice, and structured cabling under NBR 14565. |
 | T-43 | Complete | BIM classification systems, completeness checks, and reviewed AI suggestions. |

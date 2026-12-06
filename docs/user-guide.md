@@ -455,6 +455,10 @@ The plumbing design starts from the fixtures you place with the *Interiores* or 
 
 The *Projeto hidrossanitário* PDF has, in order: the points, the cold (and hot) water, the sewage (with the septic system), the rainwater, and the isometric with the riser diagram; the one-click construction set includes them.
 
+### Boards, power trays and connections (T-40)
+
+The *Quadros, eletrocalhas e conexões* tab of the electrical window (MCP `eletrica_avancada`) edits each board like a panel schedule: the circuit's description, its breaker and curve, and its phases (the wire grows to protect a larger breaker; a breaker under the current is red), the board's name, size in DIN modules, spare positions (at least NBR 5410 Table 59), the surge protector and shared residual-current devices (every wet-area circuit at 30 mA). A cable tray drawn with the system *Elétrica* is a power tray: Trazo finds the circuits whose 3D routes run along it (or takes the ones you assign), applies the grouping factor of Table 42 to them, raises their wires and shows the tray's fill. Connections name the feeder between boards, the circuit that supplies a piece of equipment (a pump of the plumbing model loads it with its motor) and control wiring. Every circuit's route from its board to its points is drawn in 3D, with its length; the plan and the sheets show the connections and each tray's circuits, factor and fill.
+
 ## Discipline views
 
 Architecture, electrical, plumbing and structure are views of the same model. The tabs choose what the plan shows:

@@ -71,7 +71,13 @@ impl Project {
                 by_circuit.entry(number).or_default().push(device);
             }
         }
+        // Equipment supplied through a connection (a pump, T-40) loads its circuit.
+        let linked = self.linked_loads();
+        for number in linked.keys() {
+            by_circuit.entry(*number).or_default();
+        }
         for (number, devices) in by_circuit {
+            let (linked_va, equipment) = linked.get(&number).cloned().unwrap_or_default();
             let mut lighting = 0;
             let mut general = 0;
             let mut specific = 0;
@@ -97,7 +103,12 @@ impl Project {
                     }
                 }
             }
-            let kind = match (lighting > 0, general > 0, specific > 0) {
+            power += linked_va;
+            let kind = match (
+                lighting > 0,
+                general > 0,
+                specific > 0 || !equipment.is_empty(),
+            ) {
                 (true, false, false) => CircuitKind::Lighting,
                 (false, true, false) => CircuitKind::GeneralOutlets,
                 (false, false, true) => CircuitKind::SpecificOutlet,
@@ -131,7 +142,7 @@ impl Project {
                 number,
                 kind,
                 rooms,
-                points: devices.len(),
+                points: devices.len() + equipment.len(),
                 power_va: power,
                 voltage_v: voltage,
                 current_a: current,
@@ -147,6 +158,11 @@ impl Project {
                 drop_percent: None,
                 wire_by_drop: false,
                 board: None,
+                grouping_factor: None,
+                wire_by_grouping: false,
+                breaker_by_board: false,
+                description: None,
+                equipment,
             });
         }
         self.complete_schedule(&mut schedule);

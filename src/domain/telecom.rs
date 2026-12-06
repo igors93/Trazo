@@ -771,7 +771,9 @@ impl TelecomGraph {
 
 fn is_telecom_pathway_run(run: &Run) -> bool {
     match run.kind {
-        RunKind::Cable | RunKind::CableTray => true,
+        RunKind::Cable => true,
+        // Power trays (T-40) carry the electrical circuits, never data.
+        RunKind::CableTray => !crate::domain::electrical::trays::is_power_tray(run),
         RunKind::Conduit => {
             let sys = run.system.to_lowercase();
             sys.contains("telecom")

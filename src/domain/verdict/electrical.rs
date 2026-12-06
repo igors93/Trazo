@@ -613,6 +613,198 @@ pub fn electrical_project_verdicts(
         }
     }
 
+    verdicts.extend(advanced_verdicts(project, schedule));
+    verdicts
+}
+
+/// A check from a list of board findings: red with an error, yellow with a
+/// warning, green with none.
+fn findings_check(
+    name: &str,
+    findings: &[&crate::domain::electrical::boards::BoardIssue],
+    ok: String,
+    standard: &str,
+) -> Check {
+    use super::Light;
+    let light = if findings.iter().any(|f| f.error) {
+        Light::Red
+    } else if findings.is_empty() {
+        Light::Green
+    } else {
+        Light::Yellow
+    };
+    let simple = match findings {
+        [] => ok,
+        [one] => one.message.clone(),
+        [first, rest @ ..] => format!(
+            "{} (e mais {}).",
+            first.message.trim_end_matches('.'),
+            rest.len()
+        ),
+    };
+    let mut detail: Vec<String> = findings.iter().map(|f| f.message.clone()).collect();
+    detail.push(standard.to_owned());
+    Check {
+        name: name.to_owned(),
+        utilisation: match light {
+            Light::Red => f64::INFINITY,
+            Light::Yellow => 0.95,
+            Light::Green => 0.30,
+        },
+        light,
+        simple,
+        detail: detail.join(" "),
+    }
+}
+
+/// T-40: each edited board (breakers against wires and currents, the DRs,
+/// spare positions and DIN modules, the DPS), each power tray (fill and
+/// grouping) and the connections between equipment.
+fn advanced_verdicts(
+    project: &crate::domain::model::Project,
+    schedule: &LoadSchedule,
+) -> Vec<Verdict> {
+    use crate::domain::electrical::{boards, trays};
+    let mut verdicts = Vec::new();
+    for board in boards::board_schedules(project, schedule) {
+        let circuit_findings: Vec<_> = board
+            .issues
+            .iter()
+            .filter(|i| i.circuit.is_some() && !i.message.contains(" DR"))
+            .collect();
+        let rcd_findings: Vec<_> = board
+            .issues
+            .iter()
+            .filter(|i| i.message.contains("DR"))
+            .collect();
+        let board_findings: Vec<_> = board
+            .issues
+            .iter()
+            .filter(|i| i.circuit.is_none() && !i.message.contains("DR"))
+            .collect();
+        verdicts.push(Verdict {
+            discipline: Discipline::Electrical,
+            element: format!("Quadro {}", board.label),
+            checks: vec![
+                findings_check(
+                    "Disjuntor, fio e corrente",
+                    &circuit_findings,
+                    format!(
+                        "{} circuito(s) com Ib ≤ In ≤ Iz (fator de agrupamento aplicado onde há eletrocalha).",
+                        board.rows.len()
+                    ),
+                    "NBR 5410 §5.3.4.1 (Ib ≤ In ≤ Iz) e Tabela 36 (B1, 30 °C).",
+                ),
+                findings_check(
+                    "Dispositivos DR",
+                    &rcd_findings,
+                    if board.rcd_groups.is_empty() {
+                        "Um DR de 30 mA em cada circuito de área molhada ou externa.".to_owned()
+                    } else {
+                        format!(
+                            "{} DR(s) cobrem os circuitos de áreas molhadas e externas a 30 mA.",
+                            board.rcd_groups.len()
+                        )
+                    },
+                    "NBR 5410 §5.1.3.2.2.",
+                ),
+                findings_check(
+                    "Reserva, módulos e DPS",
+                    &board_findings,
+                    format!(
+                        "{} reserva(s) (Tabela 59 pede {}), {} módulos DIN{}{}.",
+                        board.reserves,
+                        board.reserves_required,
+                        board.modules_used,
+                        board
+                            .modules
+                            .map_or_else(String::new, |m| format!(" de {m}")),
+                        if board.dps { ", com DPS" } else { "" }
+                    ),
+                    "NBR 5410 §6.5.4.7 (Tabela 59) e §5.4.2 (DPS).",
+                ),
+            ],
+        });
+    }
+    for tray in trays::power_tray_checks(project, schedule) {
+        let mut checks = vec![Check::new(
+            "Taxa de ocupação",
+            tray.fill_percent / tray.fill_limit_percent.max(1.0),
+            format!(
+                "{} condutor(es) de {} circuito(s) ocupam {} % da seção ({} × {} mm; limite adotado {} %).",
+                tray.conductors,
+                tray.circuits.len(),
+                decimal(tray.fill_percent, 1),
+                decimal(tray.width_mm, 0),
+                decimal(tray.depth_mm, 0),
+                decimal(tray.fill_limit_percent, 0)
+            ),
+            format!(
+                "Área dos condutores {} mm² (diâmetro externo PVC 750 V) / seção {} mm². A NBR 5410 não fixa ocupação para eletrocalhas; o Trazo adota o limite de eletrodutos com 3 ou mais condutores (§6.2.11.1.6).",
+                decimal(tray.cable_area_mm2, 0),
+                decimal(tray.tray_area_mm2, 0)
+            ),
+        )];
+        let grouping = if tray.unprotected.is_empty() {
+            Check {
+                name: "Fator de agrupamento".to_owned(),
+                utilisation: 0.30,
+                light: super::Light::Green,
+                simple: if tray.raised.is_empty() {
+                    format!(
+                        "Fator {} para {} circuito(s) {}; os fios já suportam os disjuntores.",
+                        decimal(tray.factor, 2),
+                        tray.circuits.len(),
+                        tray.arrangement.label().to_lowercase()
+                    )
+                } else {
+                    format!(
+                        "Fator {}: fios aumentados nos circuitos {}.",
+                        decimal(tray.factor, 2),
+                        tray.raised
+                            .iter()
+                            .map(|(c, s)| format!("{c} ({} mm²)", decimal(*s, 1)))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                },
+                detail: "NBR 5410 Tabela 42: capacidade corrigida Iz' = Iz × f ≥ In.".to_owned(),
+            }
+        } else {
+            Check::fail(
+                "Fator de agrupamento",
+                format!(
+                    "Nenhum fio protege os circuitos {:?} com fator {}: divida a eletrocalha ou os circuitos.",
+                    tray.unprotected,
+                    decimal(tray.factor, 2)
+                ),
+                "NBR 5410 Tabela 42 e §5.3.4.1.".to_owned(),
+            )
+        };
+        checks.push(grouping);
+        verdicts.push(Verdict {
+            discipline: Discipline::Electrical,
+            element: format!("Eletrocalha #{} ({})", tray.run_id, tray.type_name),
+            checks,
+        });
+    }
+    let links = boards::link_issues(project, schedule);
+    if !project.electrical_design.links.is_empty() || !links.is_empty() {
+        let refs: Vec<_> = links.iter().collect();
+        verdicts.push(Verdict {
+            discipline: Discipline::Electrical,
+            element: "Conexões entre equipamentos".to_owned(),
+            checks: vec![findings_check(
+                "Alimentadores, circuitos e comandos",
+                &refs,
+                format!(
+                    "{} conexão(ões) coerentes com os quadros e circuitos.",
+                    project.electrical_design.links.len()
+                ),
+                "Cada quadro com um só alimentador, sem anéis; equipamentos em circuitos existentes.",
+            )],
+        });
+    }
     verdicts
 }
 

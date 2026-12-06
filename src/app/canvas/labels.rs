@@ -366,6 +366,17 @@ pub(super) fn paint_electrical_extras(painter: &Painter, view: ViewTransform, pr
             22.0,
         );
     }
+    // T-40: connections between equipment and the power trays' tags.
+    let design_marks = crate::domain::electrical::boards::electrical_design_marks(project);
+    if !design_marks.is_empty() {
+        paint_marks(
+            painter,
+            view,
+            &design_marks,
+            Color32::from_rgb(106, 27, 154),
+            20.0,
+        );
+    }
 }
 
 pub(super) fn paint_wall_labels(
