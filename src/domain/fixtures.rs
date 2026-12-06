@@ -444,6 +444,48 @@ impl Fixture {
         Point::new(self.center.x + rotated.x, self.center.y + rotated.y)
     }
 
+    /// The section the plan's cutting plane makes through a column or post,
+    /// in plan coordinates: its rectangle, or a 24-sided polygon for a round
+    /// post. `None` for everything the plane does not cut.
+    pub fn plan_cut_outline(self) -> Option<Vec<Point>> {
+        if !self.kind.is_cut_by_plan() {
+            return None;
+        }
+        let (hw, hd) = (self.width / 2.0, self.depth / 2.0);
+        let round = self.kind == FixtureKind::TimberPost && (self.width - self.depth).abs() < 1e-6;
+        let local: Vec<Point> = if round {
+            (0..24)
+                .map(|i| {
+                    let angle = f64::from(i) * std::f64::consts::TAU / 24.0;
+                    Point::new(hw * angle.cos(), hw * angle.sin())
+                })
+                .collect()
+        } else {
+            vec![
+                Point::new(-hw, -hd),
+                Point::new(hw, -hd),
+                Point::new(hw, hd),
+                Point::new(-hw, hd),
+            ]
+        };
+        Some(local.into_iter().map(|p| self.to_world(p)).collect())
+    }
+
+    /// The concrete hatch of that cut section (NBR 6492): crossed lines at
+    /// 45° and 135°, `spacing_m` apart (at least 5 cm), clipped to
+    /// [`Self::plan_cut_outline`]. Empty for what the plane does not cut.
+    pub fn plan_cut_hatch(self, spacing_m: f64) -> Vec<(Point, Point)> {
+        let Some(outline) = self.plan_cut_outline() else {
+            return Vec::new();
+        };
+        let style = super::hatch::HatchStyle {
+            spacing_m,
+            angle_deg: 45.0,
+            ..super::hatch::HatchStyle::for_pattern(super::hatch::HatchPattern::CrossHatch)
+        };
+        super::hatch::hatch_segments_in_polygon(&outline, &style)
+    }
+
     pub fn to_local(self, world: Point) -> Point {
         let offset = Point::new(world.x - self.center.x, world.y - self.center.y);
         if self.angle_rad.abs() < 1e-9 {

@@ -40,7 +40,9 @@ pub use drafts::{
 };
 pub use drawings::paint_draw_draft;
 
-use labels::{paint_room_labels, paint_terrain_label, paint_wall_labels};
+use labels::{
+    paint_room_labels, paint_structure_reference, paint_terrain_label, paint_wall_labels,
+};
 
 use background::{
     paint_custom_grid, paint_empty_state, paint_floor_underlay, paint_grid, paint_trace,
@@ -121,6 +123,10 @@ pub struct PaintOptions<'a> {
     /// Dimensions measuring the selection, lit up so their values can be
     /// clicked and typed (T-12).
     pub linked_dimensions: &'a [u64],
+    /// The view is the architectural plan (Tudo / Arquitetura): with the
+    /// structure layer hidden it still shows the columns cut by the plan and
+    /// the roof projection, as NBR 6492 draws them.
+    pub structure_reference: bool,
 }
 
 /// Which elements are drawn as selected and which as hovered.
@@ -155,6 +161,7 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
         wall_reference,
         underlay_textures,
         linked_dimensions,
+        structure_reference,
     } = options;
     let marks = Marks {
         selection,
@@ -469,6 +476,8 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
     if project.category_visible(crate::domain::layers::LayerCategory::Structure) {
         labels::paint_structure(painter, view, project);
         sim_overlay::paint_simulation_overlay(painter, view, project);
+    } else if structure_reference {
+        paint_structure_reference(painter, view, project);
     }
     if project.category_visible(crate::domain::layers::LayerCategory::Electrical) {
         labels::paint_conduits(painter, view, project);
@@ -925,6 +934,8 @@ pub fn paint_dynamic_overlays(
     if project.category_visible(crate::domain::layers::LayerCategory::Structure) {
         labels::paint_structure(painter, view, project);
         sim_overlay::paint_simulation_overlay(painter, view, project);
+    } else if options.structure_reference {
+        paint_structure_reference(painter, view, project);
     }
     if project.category_visible(crate::domain::layers::LayerCategory::Electrical) {
         labels::paint_conduits(painter, view, project);

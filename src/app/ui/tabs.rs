@@ -800,6 +800,7 @@ impl FloorPlanApp {
                     wall_reference: self.wall_reference,
                     underlay_textures: &[],
                     linked_dimensions: &[],
+                    structure_reference: side.discipline.focus().is_none(),
                 },
             );
             if side.discipline.focus().is_some() {

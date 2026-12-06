@@ -529,6 +529,82 @@ pub(super) fn write_structure(
     );
 }
 
+/// Wall ink, which the architectural plan also fills cut columns with.
+const WALL_INK: &str = "#1d2836";
+/// Ink of the roof projection on the architectural plan.
+const PROJECTION_INK: &str = "#3b4e63";
+
+/// The structure as the architectural plan (Tudo / Arquitetura) shows it
+/// while its own layer is hidden, NBR 6492: the columns and posts the
+/// section plane cuts, in concrete section (white, crossed hatch, heavy cut
+/// outline), and the roof projection with its downhill arrows, slope and
+/// tile. Arguments as in [`write_conduits`].
+pub(super) fn write_structure_reference(
+    svg: &mut String,
+    project: &Project,
+    point: &dyn Fn(Point) -> (f64, f64),
+    unit: f64,
+    widths: (f64, f64, f64),
+) {
+    use crate::domain::layers::LayerCategory;
+    if project.category_visible(LayerCategory::Structure)
+        || !project.category_visible(LayerCategory::Walls)
+    {
+        return;
+    }
+    let cuts: Vec<&crate::domain::fixtures::Fixture> = project
+        .fixtures
+        .iter()
+        .filter(|f| f.kind.is_cut_by_plan())
+        .collect();
+    let roofs = project.roof_projection_marks();
+    if cuts.is_empty() && roofs.is_empty() {
+        return;
+    }
+    let (heavy, thin, _) = widths;
+    // Hatch lines four thin strokes apart, whatever the scale.
+    let spacing = thin * 4.0 / unit.max(1e-9);
+    let xy = |p: Point| {
+        let (x, y) = point(p);
+        format!("{x:.2},{y:.2}")
+    };
+    let _ = writeln!(svg, "<g id=\"estrutura-arquitetura\">");
+    for fixture in cuts {
+        let Some(outline) = fixture.plan_cut_outline() else {
+            continue;
+        };
+        let points = outline.iter().map(|p| xy(*p)).collect::<Vec<_>>().join(" ");
+        let _ = writeln!(
+            svg,
+            "<g data-corte=\"pilar\"><polygon points=\"{points}\" fill=\"#ffffff\"/>"
+        );
+        for (a, b) in fixture.plan_cut_hatch(spacing) {
+            let ((x1, y1), (x2, y2)) = (point(a), point(b));
+            let _ = writeln!(
+                svg,
+                "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"{WALL_INK}\" stroke-width=\"{:.2}\" data-hachura=\"concreto\"/>",
+                thin * 0.6
+            );
+        }
+        let _ = writeln!(
+            svg,
+            "<polygon points=\"{points}\" fill=\"none\" stroke=\"{WALL_INK}\" stroke-width=\"{heavy:.2}\" stroke-linejoin=\"miter\"/></g>"
+        );
+    }
+    if !roofs.is_empty() {
+        write_marks(
+            svg,
+            &roofs,
+            point,
+            unit,
+            widths,
+            PROJECTION_INK,
+            "projecao-cobertura",
+        );
+    }
+    svg.push_str("</g>\n");
+}
+
 /// Writes plan marks in one colour, inside a group named `group`.
 fn write_marks<'a>(
     svg: &mut String,

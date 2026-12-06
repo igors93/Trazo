@@ -198,6 +198,41 @@ pub(super) fn paint_structure(painter: &Painter, view: ViewTransform, project: &
     paint_marks(painter, view, &marks, theme::STRUCTURE, 35.0);
 }
 
+/// The structure as the architectural plan shows it while its own layer is
+/// hidden (NBR 6492): the columns and posts the section plane cuts, in
+/// concrete section (white, crossed hatch, heavy cut outline), and the roof
+/// projection with its downhill arrows, slope and tile.
+pub(super) fn paint_structure_reference(painter: &Painter, view: ViewTransform, project: &Project) {
+    if !project.category_visible(crate::domain::layers::LayerCategory::Walls) {
+        return;
+    }
+    // Hatch lines no closer than 4 px, so a column never turns into a blot.
+    let spacing = 4.0 / f64::from(view.scale.max(1e-3));
+    let hatch = Stroke::new(0.7, theme::WALL.gamma_multiply(0.8));
+    for fixture in &project.fixtures {
+        let Some(outline) = fixture.plan_cut_outline() else {
+            continue;
+        };
+        let screen: Vec<Pos2> = outline.iter().map(|p| view.to_screen(*p)).collect();
+        painter.add(egui::Shape::convex_polygon(
+            screen.clone(),
+            Color32::WHITE,
+            Stroke::NONE,
+        ));
+        for (a, b) in fixture.plan_cut_hatch(spacing) {
+            painter.line_segment([view.to_screen(a), view.to_screen(b)], hatch);
+        }
+        painter.add(egui::Shape::closed_line(
+            screen,
+            Stroke::new(1.6, theme::WALL),
+        ));
+    }
+    let roofs = project.roof_projection_marks();
+    if !roofs.is_empty() {
+        paint_marks(painter, view, &roofs, theme::TEXT_2, 0.0);
+    }
+}
+
 pub(super) fn paint_superstructure(painter: &Painter, view: ViewTransform, project: &Project) {
     if !has_structure_content(project) {
         return;

@@ -502,6 +502,13 @@ impl FixtureKind {
         )
     }
 
+    /// Columns and posts, which the plan's section plane cuts: the
+    /// architectural plan draws them filled like the walls (NBR 6492), while
+    /// footings below the floor and loads on the slab stay out of it.
+    pub fn is_cut_by_plan(self) -> bool {
+        matches!(self, Self::Column | Self::TimberPost)
+    }
+
     /// Default characteristic concentrated load. A 1,000 L water tank uses
     /// 9.81 kN of water plus a conservative 1.0 kN for tank and fittings.
     pub fn default_structural_load_kn(self) -> Option<f64> {

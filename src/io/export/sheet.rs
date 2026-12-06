@@ -1206,6 +1206,15 @@ fn scaled_sheet_svg_with_overlay(
             mm_per_m,
             (0.25, 0.15, (mm_per_m * 0.12).clamp(1.4, 2.4)),
         );
+    } else if focused_overlay.is_none() {
+        // Only the architectural plan has no discipline overlay.
+        super::conduits::write_structure_reference(
+            &mut svg,
+            project,
+            &pt,
+            mm_per_m,
+            (0.25, 0.15, (mm_per_m * 0.12).clamp(1.4, 2.4)),
+        );
     }
 
     super::view_graphics::finish_override(

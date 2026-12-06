@@ -700,6 +700,7 @@ impl FloorPlanApp {
             wall_reference: self.wall_reference,
             underlay_textures: &underlay_textures,
             linked_dimensions: if focused { &[] } else { &linked_dimensions },
+            structure_reference: !focused,
         };
         let used_retained = !self.thin_lines
             && self.retained_canvas.paint_static_layer(

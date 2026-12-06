@@ -889,6 +889,15 @@ fn document_with_options(
             pixels_per_meter,
             (1.4, 1.0, (pixels_per_meter * 0.14).clamp(8.0, 16.0)),
         );
+    } else if focused_overlay.is_none() {
+        // Only the architectural plan has no discipline overlay.
+        conduits::write_structure_reference(
+            &mut svg,
+            project,
+            &point,
+            pixels_per_meter,
+            (1.4, 1.0, (pixels_per_meter * 0.14).clamp(8.0, 16.0)),
+        );
     }
     if project.category_visible(crate::domain::layers::LayerCategory::Electrical) {
         for (anchor, text) in project.electrical_tags() {
@@ -1761,6 +1770,59 @@ mod tests {
         assert!(text.contains("/Count 3"), "expected 3 PDF pages");
         let _ = fs::remove_file(pdf_path);
         let _ = fs::remove_dir(directory);
+    }
+
+    #[test]
+    fn the_architectural_plan_shows_cut_columns_and_the_roof_projection() {
+        let mut project = Project::default();
+        project.set_terrain(Point::new(-2.0, -2.0), Point::new(12.0, 20.0));
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.5, 12.0), "Gourmet")
+            .unwrap();
+        project
+            .add_fixture(FixtureKind::Column, Point::new(4.5, 0.0), 0.3, 0.14, 0)
+            .unwrap();
+        let mut roof = crate::domain::roof::Roof::new(
+            Point::new(0.0, 0.0),
+            Point::new(4.62, 12.0),
+            crate::domain::roof::RoofSide::West,
+            4.40,
+            2.80,
+        );
+        roof.id = 900;
+        project.structure.roofs.push(roof);
+
+        let architecture = document_for_view(
+            &project,
+            &ExportView::for_discipline(&project, Discipline::All),
+        )
+        .markup;
+        // The column the plan cuts, filled like the walls, and the roof
+        // projection with its slope and tile, but none of the formwork marks.
+        assert!(architecture.contains("id=\"estrutura-arquitetura\""));
+        assert!(architecture.contains("data-corte=\"pilar\""));
+        assert!(architecture.contains("data-hachura=\"concreto\""));
+        assert!(architecture.contains("id=\"projecao-cobertura\""));
+        assert!(architecture.contains(">i = 35 %<"));
+        assert!(architecture.contains(">Telha cerâmica<"));
+        assert!(!architecture.contains("id=\"estrutura\""));
+        assert!(!architecture.contains("meia-água"));
+
+        let formwork = document_for_view(
+            &project,
+            &ExportView::for_discipline(&project, Discipline::Structure),
+        )
+        .markup;
+        assert!(!formwork.contains("estrutura-arquitetura"));
+        assert!(formwork.contains("meia-água 35 %"));
+
+        let sheet = sheet::scaled_sheet_svg_for_view(
+            &project,
+            &ExportView::for_discipline(&project, Discipline::All),
+            None,
+        );
+        assert!(sheet.contains("data-corte=\"pilar\""));
+        assert!(sheet.contains(">i = 35 %<"));
     }
 
     #[test]

@@ -290,6 +290,7 @@ impl FloorPlanApp {
                 show_grid: self.show_grid,
                 dimensions: self.show_dimensions,
                 underlay_textures: &textures,
+                structure_reference: self.discipline.focus().is_none(),
                 ..Default::default()
             },
         );
