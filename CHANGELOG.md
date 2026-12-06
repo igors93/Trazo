@@ -4,6 +4,10 @@ All notable changes to Trazo are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Structured cabling, voice, Wi-Fi and 19" telecom racks under ABNT NBR 14565 (T-42).** `src/domain/telecom.rs`: adds `TelecomRack`, `VoicePoint` and `WifiAp` alongside `DataPoint` with NBR 5444 plan symbols, plan tags (`R1`/`D1`/`V1`/`AP1`) and 3D geometry; synthesizes shared 3D `CableTray` and `Cable` runs (`Run`); computes real 3D shortest-path link lengths verifying the NBR 14565 permanent link (90 m) and channel (100 m) limits for Cat5e/Cat6/Cat6A and optical fiber OM3/OM4/OS2; sizes 19" patch panels (12/24/48p), switches, DIOs, cable organizers and EIA-310 rack heights (`6U–44U`); checks tray/conduit fill (50 %/40 %), 50 mm EMI separation and 0.90 m front rack clearance; integrates into traffic-light verdicts, quantities, the PDF technical memorial, the *Dados e telecom (NBR 14565)* UI tab (with live 19" rack SVG elevation, CSV and PDF/SVG exports) and the new `cabeamento_estruturado` MCP tool.
+
 ## [0.3.0] - 2026-12-03
 
 Trazo now draws and shows the house like a professional CAD. Listening dimensions, view ranges, plan views, filters, phases, custom parameters, schedules, hatch patterns and a publisher give the drawings a real graphic hierarchy. Arc and profiled walls, curtain walls, free-form roofs, shafts, advanced stairs, parametric families, adaptive components, massing, terrain and georeferencing widen what can be modelled. A native 3D view (CPU and GPU) with section box, visual styles, textures, smart orbit, fly mode and SpaceMouse joins a GPU plan canvas and a scalable section engine. Comfort completes section G: sun and shadows, thermal and acoustic performance per NBR 15575, daylight and ventilation per room, and the energy balance with photovoltaics. Large sheets can be printed 1:1 on A4/A3 office printers and assembled without cutting any page. Portable archives for Windows, Linux and macOS remain unsigned community builds with SHA-256 checksums; no installer or code-signing certificate is required.

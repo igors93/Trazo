@@ -30,9 +30,22 @@ impl FloorPlanApp {
             self.fixture_button(ui, FixtureKind::SwitchIntermediate, "Intermediário");
         });
         vertical_divider(ui, RIBBON_PANEL_HEIGHT);
-        ribbon_panel(ui, "Quadro e dados", |ui| {
+        ribbon_panel(ui, "Quadro e telecom", |ui| {
             self.fixture_button(ui, FixtureKind::Panel, "Quadro");
-            self.fixture_button(ui, FixtureKind::DataPoint, "Dados/TV");
+            self.fixture_button(ui, FixtureKind::TelecomRack, "Rack 19\"");
+            self.fixture_button(ui, FixtureKind::DataPoint, "Dados RJ45");
+            self.fixture_button(ui, FixtureKind::VoicePoint, "Voz");
+            self.fixture_button(ui, FixtureKind::WifiAp, "Wi-Fi AP");
+            if tip(
+                ribbon_button(ui, Icon::Layers, "Telecom", false, false),
+                "Cabeamento estruturado (ABNT NBR 14565): racks 19\", patch panels, verificação 90 m / 100 m, rede 3D de eletrocalhas e lista de compras",
+            )
+            .clicked()
+            {
+                self.active_doc_dialog = DocDialog::Electrical;
+                ui.ctx()
+                    .data_mut(|data| data.insert_temp(egui::Id::unique("trazo_electrical_tab"), 8_u8));
+            }
         });
         vertical_divider(ui, RIBBON_PANEL_HEIGHT);
         ribbon_panel(ui, "Projeto (NBR 5410)", |ui| {

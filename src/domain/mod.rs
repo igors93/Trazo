@@ -83,6 +83,7 @@ pub mod stairs_advanced;
 pub mod steel_profiles;
 pub mod storage;
 pub mod structure;
+pub mod telecom;
 pub mod templates;
 pub mod timber_posts;
 pub mod toposolid;

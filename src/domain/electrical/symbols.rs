@@ -130,6 +130,81 @@ pub(in crate::domain) fn symbol(kind: FixtureKind, width: f64, depth: f64) -> Ve
             ),
             poly(&[(-hw * 0.8, hd), (hw * 0.8, -hd)], false, Detail),
         ],
+        FixtureKind::VoicePoint => {
+            // NBR 5444 telephony triangle with internal horizontal bar.
+            let base = hw * 0.85;
+            vec![
+                poly(&[(-base, -hd), (base, -hd), (0.0, hd)], true, Outline),
+                poly(
+                    &[(-base * 0.55, -hd * 0.1), (base * 0.55, -hd * 0.1)],
+                    false,
+                    Detail,
+                ),
+                poly(
+                    &[(-base * 0.30, hd * 0.4), (base * 0.30, hd * 0.4)],
+                    false,
+                    Detail,
+                ),
+            ]
+        }
+        FixtureKind::WifiAp => {
+            // Ceiling Wi-Fi access point: central node + wireless wave arcs.
+            let r = radius * 0.32;
+            let mut shapes = vec![
+                circle(0.0, 0.0, r, Outline),
+                circle(0.0, 0.0, radius, Detail),
+            ];
+            for scale in [0.62, 0.90] {
+                let rr = radius * scale;
+                let arc: Vec<(f64, f64)> = (-4..=4)
+                    .map(|i| {
+                        let a = std::f64::consts::FRAC_PI_4 * (f64::from(i) / 4.0);
+                        (rr * a.sin(), rr * a.cos())
+                    })
+                    .collect();
+                shapes.push(poly(&arc, false, Outline));
+                let arc_bot: Vec<(f64, f64)> = (-4..=4)
+                    .map(|i| {
+                        let a = std::f64::consts::FRAC_PI_4 * (f64::from(i) / 4.0);
+                        (rr * a.sin(), -rr * a.cos())
+                    })
+                    .collect();
+                shapes.push(poly(&arc_bot, false, Outline));
+            }
+            shapes
+        }
+        FixtureKind::TelecomRack => {
+            // 19" telecommunications cabinet: double frame + front door + 19" rail lines.
+            vec![
+                poly(&[(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)], true, Outline),
+                poly(
+                    &[
+                        (-hw * 0.82, -hd * 0.80),
+                        (hw * 0.82, -hd * 0.80),
+                        (hw * 0.82, hd * 0.80),
+                        (-hw * 0.82, hd * 0.80),
+                    ],
+                    true,
+                    Detail,
+                ),
+                // Front perforated door indicator (+hd edge) and cross-brace.
+                poly(
+                    &[(-hw * 0.82, -hd * 0.80), (hw * 0.82, hd * 0.80)],
+                    false,
+                    Detail,
+                ),
+                poly(
+                    &[(-hw * 0.82, hd * 0.80), (hw * 0.82, -hd * 0.80)],
+                    false,
+                    Detail,
+                ),
+                poly(
+                    &[(-hw * 0.65, hd * 0.92), (hw * 0.65, hd * 0.92)],
+                    false,
+                    Outline,
+                ),
+            ]
+        }
         _ => Vec::new(),
     }
 }
@@ -145,6 +220,10 @@ impl Project {
     /// room) and what it says: the circuit, and the power when it is not the
     /// usual 100 VA of a general outlet ("C2 · 600 VA").
     pub fn electrical_tags(&self) -> Vec<(Point, String)> {
+        let mut rack_seq = 0usize;
+        let mut data_seq = 0usize;
+        let mut voice_seq = 0usize;
+        let mut wifi_seq = 0usize;
         self.electrical_devices()
             .filter_map(|device| {
                 let data = device.electrical?;
@@ -153,7 +232,41 @@ impl Project {
                 let power = (data.power_va > 0.0).then(|| format!("{:.0} VA", data.power_va));
                 let text = match role {
                     DeviceRole::Panel => "QD".to_owned(),
-                    DeviceRole::Data => return None,
+                    DeviceRole::Data => {
+                        if !self.telecom.show_on_plan {
+                            return None;
+                        }
+                        if let Some(custom) = self
+                            .telecom
+                            .outlet_overrides
+                            .get(&device.id)
+                            .and_then(|o| o.label.as_deref())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        {
+                            custom.to_owned()
+                        } else {
+                            match device.kind {
+                                FixtureKind::TelecomRack => {
+                                    rack_seq += 1;
+                                    format!("R{rack_seq}")
+                                }
+                                FixtureKind::DataPoint => {
+                                    data_seq += 1;
+                                    format!("D{data_seq}")
+                                }
+                                FixtureKind::VoicePoint => {
+                                    voice_seq += 1;
+                                    format!("V{voice_seq}")
+                                }
+                                FixtureKind::WifiAp => {
+                                    wifi_seq += 1;
+                                    format!("AP{wifi_seq}")
+                                }
+                                _ => return None,
+                            }
+                        }
+                    }
                     DeviceRole::Switch => circuit?,
                     DeviceRole::GeneralOutlet if (data.power_va - 100.0).abs() < 1e-6 => circuit?,
                     _ => [circuit, power]

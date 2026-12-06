@@ -744,11 +744,11 @@ fn catalogue() -> Vec<Tool> {
         Tool {
             name: "inserir_ponto_eletrico",
             title: "Inserir ponto elétrico",
-            description: "Insere um ponto da instalação elétrica (NBR 5410): tomada_baixa (0,30 m), tomada_media (1,20 m), tomada_alta (2,20 m), tomada_tue (uso específico, como chuveiro ou forno), interruptor, interruptor_paralelo (three-way), interruptor_intermediario (four-way), luz_teto, arandela, quadro (de distribuição) ou ponto_dados. Pontos de parede encostam sozinhos na face da parede mais próxima (até 0,8 m); luz_teto fica no ponto informado. Opcional: circuito, potência e altura.",
+            description: "Insere um ponto da instalação elétrica (NBR 5410) ou telecom (NBR 14565): tomada_baixa (0,30 m), tomada_media (1,20 m), tomada_alta (2,20 m), tomada_tue (uso específico, como chuveiro ou forno), interruptor, interruptor_paralelo (three-way), interruptor_intermediario (four-way), luz_teto, arandela, quadro (de distribuição), ponto_dados (RJ45), ponto_voz (telefonia), ponto_wifi (AP de teto PoE) ou rack_telecom (rack 19\"). Pontos de parede encostam sozinhos na face da parede mais próxima (até 0,8 m); luz_teto e ponto_wifi ficam no ponto informado. Opcional: circuito, potência e altura.",
             properties: json!({
                 "tipo": {
                     "type": "string",
-                    "enum": ["tomada_baixa", "tomada_media", "tomada_alta", "tomada_tue", "interruptor", "interruptor_paralelo", "interruptor_intermediario", "luz_teto", "arandela", "quadro", "ponto_dados"],
+                    "enum": ["tomada_baixa", "tomada_media", "tomada_alta", "tomada_tue", "interruptor", "interruptor_paralelo", "interruptor_intermediario", "luz_teto", "arandela", "quadro", "ponto_dados", "ponto_voz", "ponto_wifi", "rack_telecom"],
                     "description": "Tipo do ponto.",
                 },
                 "x": number("X do ponto, em metros."),
@@ -1692,6 +1692,43 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "cabeamento_estruturado",
+            title: "Cabeamento estruturado e telecom (NBR 14565)",
+            description: "Projeto de redes de dados, telefonia, Wi-Fi e infraestrutura de telecomunicações (ABNT NBR 14565 / NBR 16264, T-42). resumo: calcula comprimento real 3D de enlace permanente (limite 90 m cobre) e canal (limite 100 m), dimensiona racks 19\" em U, patch panels, switches, taxa de ocupação de eletrocalhas (≤ 50 %) e eletrodutos (≤ 40 %), separação eletromagnética (EMI) e lista de compras. gerar_pontos: posiciona rack 19\", pontos RJ45 de dados/voz e AP Wi-Fi. gerar_rede_3d: lança eletrocalhas e cabos 3D (Run) ligando os pontos ao rack. configurar / configurar_ponto: ajusta categoria (Cat5e/Cat6/Cat6A/Fibra OM3/OM4/OS2), portas por ponto, patch panel (12/24/48p), reserva e cordões. exportar_csv / exportar_diagrama: gera planilha CSV ou prancha A3 SVG/PDF com elevação do rack 19\".",
+            properties: json!({
+                "acao": {
+                    "type": "string",
+                    "enum": ["resumo", "gerar_pontos", "gerar_rede_3d", "configurar", "configurar_ponto", "exportar_csv", "exportar_diagrama"],
+                    "description": "O que fazer; padrão resumo."
+                },
+                "id": integer("configurar_ponto: id do ponto de dados/voz/Wi-Fi ou rack."),
+                "categoria_cabo": {
+                    "type": "string",
+                    "enum": ["cat5e", "cat6", "cat6a", "fibra_om3", "fibra_om4", "fibra_os2"],
+                    "description": "Categoria do cabo (cobre UTP/FTP ou fibra óptica)."
+                },
+                "portas": integer("configurar_ponto: número de portas RJ45/FO neste ponto (1 a 12)."),
+                "rack_id": integer("configurar_ponto: id do rack 19\" que atende este ponto."),
+                "rotulo": string("configurar_ponto: tag personalizada (ex.: AT-01, RACK-TI)."),
+                "portas_por_ponto": integer("configurar: portas padrão por ponto de dados (1 a 8; padrão 2)."),
+                "portas_voz": integer("configurar: portas padrão por ponto de telefonia (padrão 1)."),
+                "portas_patch_panel": integer("configurar: portas por patch panel 19\" (12, 24 ou 48)."),
+                "reserva_pct": number("configurar: reserva técnica de portas em %, padrão 20."),
+                "patch_cord_m": number("configurar: comprimento do patch cord no rack, m (padrão 3)."),
+                "cabo_estacao_m": number("configurar: comprimento do cordão de estação, m (padrão 5)."),
+                "folga_m": number("configurar: folga técnica de cabeamento no rack/tomada, m (padrão 2,5)."),
+                "altura_eletrocalha_m": number("configurar: elevação da eletrocalha no entreforro, m (padrão 2,55)."),
+                "largura_eletrocalha_mm": number("configurar: largura da eletrocalha, mm (padrão 100)."),
+                "altura_calha_mm": number("configurar: altura da eletrocalha, mm (padrão 50)."),
+                "exibir_na_planta": boolean("configurar: exibir tags R1/D1/V1/AP1 na planta."),
+                "caminho": string("exportar_csv/exportar_diagrama: caminho opcional do arquivo."),
+                "formato": { "type": "string", "enum": ["pdf", "svg"], "description": "exportar_diagrama: pdf (padrão) ou svg." }
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "escada_avancada",
             title: "Escadas e rampas avançadas",
             description: "Escadas e rampas avançadas sobre uma escada ou rampa já criada ('id'), T-26: leque faz a volta em L (ou em U com meia_volta) com degraus em leque em volta de um pequeno olho, simples ou balanceada (os degraus vizinhos também se estreitam); espiral em volta de um pilar (raio_interno, giro_graus, horario); sketch distribui os degraus ao longo de uma linha de caminhamento desenhada; multipavimento recebe a altura de piso a piso de cada pavimento e ajusta o número de espelhos de cada lance; construcao escolhe monolítica, longarinas, viga central ou degraus engastados e pré-dimensiona a peça; abrir_laje cria a abertura na laje de cima onde a altura livre não bastaria; rampa_arco faz a rampa em curva (raio na linha de centro) e camadas monta a rampa como laje inclinada por camadas. Os guarda-corpos acompanham a forma. verificar confere degrau a degrau — piso na linha de caminhamento, ponta estreita, Blondel, espelhos de cada lance, leque permitido, espiral com altura livre, raio de rampa curva — pelas regras de escada da norma ativa (NBR 9050/9077) e dá o pré-dimensionamento.",
@@ -2126,7 +2163,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 100);
+        assert_eq!(tools.len(), 101);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2191,7 +2228,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 100);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 101);
     }
 }
 

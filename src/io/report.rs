@@ -2171,6 +2171,67 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
         }
     }
 
+    // 4C. Structured Cabling & Telecommunications (ABNT NBR 14565, T-42).
+    let telecom = project.telecom_report();
+    if telecom.has_equipment() {
+        pages.heading("4C. Resultados · cabeamento estruturado e telecom (NBR 14565)");
+        pages.paragraph(&telecom.summary, 3.0, INK);
+        pages.paragraph(
+            &format!(
+                "Mídia padrão: {} · {} ponto(s) ({} portas ativas) · {} rack(s) 19\" · cabo total {} m (com 10 % sobra: {} m) · eletrocalhas: {} m · maior enlace {} m (canal {} m).",
+                telecom.settings.default_category.label(),
+                telecom.links.len(),
+                telecom.total_ports,
+                telecom.racks.iter().filter(|r| r.present_on_plan).count(),
+                decimal(telecom.total_cable_net_m, 1),
+                decimal(telecom.total_cable_with_waste_m, 1),
+                decimal(telecom.total_tray_length_m, 1),
+                decimal(telecom.worst_permanent_link_m, 1),
+                decimal(telecom.worst_channel_m, 1),
+            ),
+            3.0,
+            INK,
+        );
+        if !telecom.racks.is_empty() {
+            let rack_rows: Vec<(Option<Light>, Vec<String>)> = telecom
+                .racks
+                .iter()
+                .map(|r| {
+                    let row_light = if r.worst_link_m > 90.0 {
+                        Some(Light::Red)
+                    } else if !r.present_on_plan {
+                        Some(Light::Yellow)
+                    } else {
+                        Some(Light::Green)
+                    };
+                    (
+                        row_light,
+                        vec![
+                            r.tag.clone(),
+                            r.room.clone(),
+                            format!("{}/{}", r.total_active_ports, r.installed_patch_ports),
+                            format!("{}×{}p", r.patch_panel_count, r.patch_panel_size),
+                            format!("{}U ({}U req.)", r.recommended_rack_u, r.required_u),
+                            format!("{} m", decimal(r.worst_link_m, 1)),
+                        ],
+                    )
+                })
+                .collect();
+            pages.table(
+                &[
+                    "Rack",
+                    "Cômodo",
+                    "Portas",
+                    "Patch panels",
+                    "Rack 19\"",
+                    "Maior enlace",
+                ],
+                &[26.0, 46.0, 24.0, 26.0, 30.0, 28.0],
+                &rack_rows,
+            );
+        }
+    }
+
     // 5. Every check.
     pages.heading("5. Verificações (semáforo)");
     pages.paragraph(

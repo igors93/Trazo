@@ -52,6 +52,7 @@ mod site_model;
 mod structure;
 mod summary;
 mod tabs;
+mod telecom;
 mod terrain;
 #[cfg(test)]
 mod tests;
@@ -314,6 +315,7 @@ impl FloorPlanApp {
             "escada_avancada" => self.tool_advanced_stair(args),
             "familias" => self.tool_families(args),
             "trechos" => self.tool_runs(args),
+            "cabeamento_estruturado" => self.tool_telecom(args),
             "componente_adaptativo" => self.tool_adaptive(args),
             "massa" => self.tool_mass(args),
             "relevo_terreno" => self.tool_terrain_3d(args),

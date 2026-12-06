@@ -50,6 +50,12 @@ pub enum FixtureKind {
     WallLight,
     Panel,
     DataPoint,
+    /// Structured-cabling voice/telephony outlet (RJ45/RJ11, NBR 14565).
+    VoicePoint,
+    /// Ceiling-mounted Wi-Fi access point (PoE, NBR 14565).
+    WifiAp,
+    /// 19" telecommunications rack / floor distributor (AT/FD, NBR 14565).
+    TelecomRack,
     // Structural elements (see `structure.rs`).
     Column,
     Footing,
@@ -126,6 +132,9 @@ impl FixtureKind {
             Self::WallLight => "Arandela",
             Self::Panel => "Quadro de distribuição",
             Self::DataPoint => "Ponto de dados/TV",
+            Self::VoicePoint => "Ponto de telefonia",
+            Self::WifiAp => "Ponto de acesso Wi-Fi (AP)",
+            Self::TelecomRack => "Rack 19\" de telecom",
             Self::Column => "Pilar",
             Self::Footing => "Sapata",
             Self::PileCap => "Bloco sobre broca",
@@ -173,6 +182,9 @@ impl FixtureKind {
             Self::WallLight => "arandela",
             Self::Panel => "quadro",
             Self::DataPoint => "ponto_dados",
+            Self::VoicePoint => "ponto_voz",
+            Self::WifiAp => "ponto_wifi",
+            Self::TelecomRack => "rack_telecom",
             Self::Column => "pilar",
             Self::Footing => "sapata",
             Self::PileCap => "bloco_broca",
@@ -225,6 +237,9 @@ impl FixtureKind {
             Self::WallLight => (0.3, 0.2),
             Self::Panel => (0.5, 0.2),
             Self::DataPoint => (0.26, 0.2),
+            Self::VoicePoint => (0.26, 0.2),
+            Self::WifiAp => (0.30, 0.30),
+            Self::TelecomRack => (0.60, 0.60),
             Self::Column => (0.30, 0.14),
             Self::Footing => (0.80, 0.80),
             Self::PileCap => (0.45, 0.45),
@@ -267,9 +282,10 @@ impl FixtureKind {
             Self::Shelves | Self::TvStand => 0.50,
             Self::Car => 0.60,
             Self::SunLounger | Self::Umbrella => 0.50,
-            // Wall and ceiling devices take no floor space; the panel needs
-            // free access in front of it.
+            // Wall and ceiling devices take no floor space; the panel and
+            // telecom rack need free access in front (NBR 5410 / NBR 14565 §7.3).
             Self::Panel => 0.70,
+            Self::TelecomRack => 0.90,
             Self::OutletLow
             | Self::OutletMid
             | Self::OutletHigh
@@ -280,6 +296,8 @@ impl FixtureKind {
             | Self::CeilingLight
             | Self::WallLight
             | Self::DataPoint
+            | Self::VoicePoint
+            | Self::WifiAp
             | Self::Column
             | Self::Footing
             | Self::PileCap
@@ -313,6 +331,14 @@ impl FixtureKind {
         )
     }
 
+    /// Structured-cabling & telecommunications equipment (NBR 14565).
+    pub fn is_telecom(self) -> bool {
+        matches!(
+            self,
+            Self::DataPoint | Self::VoicePoint | Self::WifiAp | Self::TelecomRack
+        )
+    }
+
     /// Kinds whose symbol does not say what they are by itself, so their
     /// name is written on them when there is room.
     pub fn needs_label(self) -> bool {
@@ -327,6 +353,7 @@ impl FixtureKind {
                 | Self::TvStand
                 | Self::WaterTank
                 | Self::HeavyEquipment
+                | Self::TelecomRack
         )
     }
 }

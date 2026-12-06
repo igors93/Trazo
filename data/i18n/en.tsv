@@ -1410,3 +1410,24 @@ Alvenaria (45°)	Masonry (45°)
 Concreto (cruzada)	Concrete (cross-hatch)
 Tijolo aparente	Exposed brick
 Preenchimento sólido	Solid fill
+
+# Structured cabling and telecom (T-42)
+Quadro e telecom	Board and telecom
+Rack 19"	19" Rack
+Dados RJ45	RJ45 Data
+Voz	Voice
+Wi-Fi AP	Wi-Fi AP
+Telecom	Telecom
+Dados e telecom (NBR 14565)	Data and telecom (NBR 14565)
+Ponto de telefonia	Voice outlet
+Ponto de acesso Wi-Fi (AP)	Wi-Fi access point (AP)
+Rack 19" de telecom	19" Telecom rack
+Cabeamento estruturado (NBR 14565)	Structured cabling (NBR 14565)
+Gerar pontos telecom	Generate telecom points
+Gerar rede 3D (calhas + cabos)	Generate 3D network (trays + cables)
+Exibir tags na planta	Show tags on plan
+1. Racks 19" e Patch Panels	1. 19" Racks and Patch Panels
+2. Enlaces horizontais (Enlace permanente ≤ 90 m · Canal ≤ 100 m)	2. Horizontal links (Permanent link ≤ 90 m · Channel ≤ 100 m)
+3. Ocupação de eletrocalhas (≤ 50 %) e dutos (≤ 40 %)	3. Cable tray (≤ 50 %) and conduit (≤ 40 %) fill
+4. Lista de compras de cabeamento estruturado (10 % sobra)	4. Structured cabling shopping list (10 % spare)
+5. Elevação do Rack 19" e Diagrama (prévia)	5. 19" Rack Elevation and Diagram (preview)

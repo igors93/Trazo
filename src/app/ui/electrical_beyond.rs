@@ -6,7 +6,7 @@
 use eframe::egui::{self, Color32, RichText, Ui};
 
 use super::super::{FloorPlanApp, theme::*};
-use super::widgets::secondary_button;
+use super::widgets::{primary_button, property_label, secondary_button, section};
 use crate::domain::distribution::section_label;
 use crate::domain::distribution::selectivity::{short_circuit_csv, short_circuit_sheet_svg};
 use crate::domain::electrical::earthing::{
@@ -19,6 +19,8 @@ use crate::domain::electrical::photovoltaic::{photovoltaic_csv, photovoltaic_she
 use crate::domain::electrical::shopping_list::{
     DEFAULT_ELECTRICAL_WASTE_PCT, electrical_shopping_list_csv, electrical_shopping_list_svg,
 };
+use crate::domain::fixtures::{Fixture, FixtureKind};
+use crate::domain::telecom::{CableCategory, telecom_diagram_svg};
 use crate::domain::verdict::Light;
 
 fn decimal(value: f64, places: usize) -> String {
@@ -1176,6 +1178,565 @@ impl FloorPlanApp {
         self.message = match result {
             Ok(()) => format!("Estudo de aterramento/SPDA exportado em {}", path.display()),
             Err(error) => format!("Erro ao exportar aterramento/SPDA: {error}"),
+        };
+    }
+
+    /// Inspector properties for a selected telecom rack or data/voice/Wi-Fi outlet (T-42).
+    pub(super) fn telecom_inspector_section(&mut self, ui: &mut Ui, fixture: Fixture) {
+        let report = self.project.telecom_report();
+        let existing = self
+            .project
+            .telecom
+            .outlet_overrides
+            .get(&fixture.id)
+            .cloned()
+            .unwrap_or_default();
+        let mut ports = existing
+            .ports
+            .unwrap_or_else(|| self.project.telecom.default_ports_for(fixture.kind));
+        let mut category = existing
+            .category
+            .unwrap_or(self.project.telecom.default_category);
+        let mut changed = false;
+
+        section(
+            ui,
+            "telecom_device",
+            "Cabeamento estruturado (NBR 14565)",
+            |ui| {
+                if fixture.kind == FixtureKind::TelecomRack {
+                    if let Some(rack) = report.racks.iter().find(|r| r.rack_id == Some(fixture.id))
+                    {
+                        egui::Grid::new("telecom_rack_info")
+                            .num_columns(2)
+                            .spacing([10.0, 6.0])
+                            .show(ui, |ui| {
+                                property_label(ui, "Identificação");
+                                ui.label(RichText::new(&rack.tag).font(strong(12.0)));
+                                ui.end_row();
+                                property_label(ui, "Portas ativas");
+                                ui.label(format!(
+                                    "{} / {} instaladas ({:.0} %)",
+                                    rack.total_active_ports,
+                                    rack.installed_patch_ports,
+                                    rack.port_utilisation_pct
+                                ));
+                                ui.end_row();
+                                property_label(ui, "Patch Panels");
+                                ui.label(format!(
+                                    "{} × {}p · {} switch(es)",
+                                    rack.patch_panel_count,
+                                    rack.patch_panel_size,
+                                    rack.switch_count
+                                ));
+                                ui.end_row();
+                                property_label(ui, "Rack 19\"");
+                                ui.label(format!(
+                                    "{}U comercial ({}U necessários)",
+                                    rack.recommended_rack_u, rack.required_u
+                                ));
+                                ui.end_row();
+                            });
+                    }
+                } else {
+                    egui::Grid::new("telecom_outlet_grid")
+                        .num_columns(2)
+                        .spacing([10.0, 6.0])
+                        .show(ui, |ui| {
+                            property_label(ui, "Portas");
+                            changed |= ui
+                                .add(egui::DragValue::new(&mut ports).range(1..=12).speed(0.1))
+                                .changed();
+                            ui.end_row();
+
+                            property_label(ui, "Categoria");
+                            egui::ComboBox::from_id_salt(("telecom_cat", fixture.id))
+                                .selected_text(category.short_label())
+                                .show_ui(ui, |ui| {
+                                    for opt in CableCategory::ALL {
+                                        if ui
+                                            .selectable_label(category == opt, opt.label())
+                                            .clicked()
+                                        {
+                                            category = opt;
+                                            changed = true;
+                                        }
+                                    }
+                                });
+                            ui.end_row();
+
+                            if let Some(link) =
+                                report.links.iter().find(|l| l.outlet_id == fixture.id)
+                            {
+                                let color = match link.light {
+                                    Light::Green => SUCCESS,
+                                    Light::Yellow => WARNING,
+                                    Light::Red => DANGER,
+                                };
+                                property_label(ui, "Rack");
+                                ui.label(&link.rack_tag);
+                                ui.end_row();
+                                property_label(ui, "Enlace perm.");
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} m / {:.0} m",
+                                        decimal(link.permanent_link_m, 1),
+                                        link.permanent_link_limit_m
+                                    ))
+                                    .color(color)
+                                    .font(strong(12.0)),
+                                );
+                                ui.end_row();
+                                property_label(ui, "Canal total");
+                                ui.label(format!(
+                                    "{} m / {:.0} m ({})",
+                                    decimal(link.channel_m, 1),
+                                    link.channel_limit_m,
+                                    if link.routed_via_runs {
+                                        "rede 3D"
+                                    } else {
+                                        "estimado"
+                                    }
+                                ));
+                                ui.end_row();
+                            }
+                        });
+                }
+            },
+        );
+
+        if changed {
+            let previous = self.project.clone();
+            let entry = self
+                .project
+                .telecom
+                .outlet_overrides
+                .entry(fixture.id)
+                .or_default();
+            entry.ports = Some(ports);
+            entry.category = Some(category);
+            self.record_change(previous);
+        }
+    }
+
+    /// Tab 8 (T-42): Structured cabling, voice, Wi-Fi and 19" racks (ABNT NBR 14565).
+    pub(super) fn electrical_telecom_tab(&mut self, ui: &mut Ui, ctx: &egui::Context) {
+        let mut cfg = self.project.telecom.clone();
+        let mut changed = false;
+        let mut gen_points = false;
+        let mut gen_runs = false;
+        let mut export_kind: Option<&'static str> = None;
+        let report = self.project.telecom_report();
+        let preview = {
+            let markup = telecom_diagram_svg(&self.project);
+            super::electrical::svg_preview(ctx, "trazo_telecom_diagram_preview", &markup)
+        };
+
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.label(
+                RichText::new(
+                    "Cabeamento estruturado (ABNT NBR 14565 / NBR 16264): racks 19\", patch panels, tomadas RJ45 dados/voz, AP Wi-Fi, eletrocalhas compartilhadas e verificação automática de enlace permanente (90 m) e canal (100 m).",
+                )
+                .size(12.0)
+                .color(TEXT_2),
+            );
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                gen_points = primary_button(ui, "Gerar pontos telecom").clicked();
+                gen_runs = secondary_button(ui, "Gerar rede 3D (calhas + cabos)").clicked();
+                ui.separator();
+                if secondary_button(ui, "Exportar CSV").clicked() {
+                    export_kind = Some("csv");
+                }
+                if secondary_button(ui, "Exportar PDF").clicked() {
+                    export_kind = Some("pdf");
+                }
+                if secondary_button(ui, "Exportar SVG").clicked() {
+                    export_kind = Some("svg");
+                }
+            });
+
+            ui.add_space(6.0);
+            let status_color = match report.overall_light {
+                Light::Green => SUCCESS,
+                Light::Yellow => WARNING,
+                Light::Red => DANGER,
+            };
+            ui.label(
+                RichText::new(&report.summary)
+                    .font(strong(12.5))
+                    .color(status_color),
+            );
+            for w in &report.warnings {
+                ui.label(
+                    RichText::new(format!("• {w}"))
+                        .size(11.5)
+                        .color(WARNING),
+                );
+            }
+
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Cabo padrão:");
+                egui::ComboBox::from_id_salt("telecom_default_category")
+                    .selected_text(cfg.default_category.short_label())
+                    .show_ui(ui, |ui| {
+                        for cat in CableCategory::ALL {
+                            if ui
+                                .selectable_label(cfg.default_category == cat, cat.label())
+                                .clicked()
+                            {
+                                cfg.default_category = cat;
+                                changed = true;
+                            }
+                        }
+                    });
+                ui.separator();
+                ui.label("Portas/ponto dados:");
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut cfg.ports_per_data_outlet)
+                            .range(1..=6)
+                            .speed(0.1),
+                    )
+                    .changed();
+                ui.separator();
+                ui.label("Patch panel:");
+                for size in [12u32, 24, 48] {
+                    if ui
+                        .selectable_label(cfg.normalized_patch_panel_ports() == size, format!("{size}p"))
+                        .clicked()
+                    {
+                        cfg.patch_panel_ports = size;
+                        changed = true;
+                    }
+                }
+                ui.separator();
+                ui.label("Reserva:");
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut cfg.spare_port_pct)
+                            .range(0.0..=100.0)
+                            .speed(1.0)
+                            .suffix(" %"),
+                    )
+                    .changed();
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Patch cord:");
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut cfg.patch_cord_m)
+                            .range(0.5..=10.0)
+                            .speed(0.5)
+                            .suffix(" m"),
+                    )
+                    .changed();
+                ui.label("Cordão estação:");
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut cfg.work_area_cord_m)
+                            .range(0.5..=15.0)
+                            .speed(0.5)
+                            .suffix(" m"),
+                    )
+                    .changed();
+                ui.label("Folga técnica:");
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut cfg.slack_m)
+                            .range(0.0..=10.0)
+                            .speed(0.5)
+                            .suffix(" m"),
+                    )
+                    .changed();
+                ui.separator();
+                ui.label("Eletrocalha:");
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut cfg.tray_width_mm)
+                            .range(50.0..=600.0)
+                            .speed(10.0)
+                            .suffix(" mm"),
+                    )
+                    .changed();
+                ui.label("×");
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut cfg.tray_height_mm)
+                            .range(30.0..=200.0)
+                            .speed(5.0)
+                            .suffix(" mm"),
+                    )
+                    .changed();
+                changed |= ui
+                    .checkbox(&mut cfg.show_on_plan, "Exibir tags na planta")
+                    .changed();
+            });
+
+            ui.add_space(10.0);
+            ui.label(RichText::new("1. Racks 19\" e Patch Panels").font(strong(13.0)));
+            if report.racks.is_empty() {
+                ui.label(RichText::new("Nenhum rack ou ponto telecom na planta.").color(MUTED));
+            } else {
+                egui::Grid::new("telecom_racks_grid")
+                    .striped(true)
+                    .spacing([14.0, 5.0])
+                    .show(ui, |ui| {
+                        for h in [
+                            "Rack",
+                            "Cômodo",
+                            "Pontos",
+                            "Portas ativas",
+                            "Patch Panels",
+                            "Switches",
+                            "Ocupação",
+                            "Rack 19\"",
+                            "Cabo total",
+                        ] {
+                            ui.label(RichText::new(h).font(strong(12.0)).color(TEXT_2));
+                        }
+                        ui.end_row();
+                        for r in &report.racks {
+                            ui.label(RichText::new(&r.tag).font(strong(12.0)));
+                            ui.label(&r.room);
+                            ui.label(format!("{}", r.outlet_count));
+                            ui.label(format!(
+                                "{} ({}D/{}V/{}AP)",
+                                r.total_active_ports,
+                                r.data_ports,
+                                r.voice_ports,
+                                r.wifi_poe_ports
+                            ));
+                            ui.label(format!(
+                                "{} × {}p ({}p)",
+                                r.patch_panel_count, r.patch_panel_size, r.installed_patch_ports
+                            ));
+                            ui.label(format!("{}", r.switch_count));
+                            ui.label(format!("{:.0} %", r.port_utilisation_pct));
+                            ui.label(
+                                RichText::new(format!(
+                                    "{}U ({}U req.)",
+                                    r.recommended_rack_u, r.required_u
+                                ))
+                                .font(strong(12.0)),
+                            );
+                            ui.label(format!("{} m", decimal(r.total_cable_m, 1)));
+                            ui.end_row();
+                        }
+                    });
+            }
+
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new("2. Enlaces horizontais (Enlace permanente ≤ 90 m · Canal ≤ 100 m)")
+                    .font(strong(13.0)),
+            );
+            if report.links.is_empty() {
+                ui.label(
+                    RichText::new("Nenhum ponto de dados, voz ou Wi-Fi inserido.").color(MUTED),
+                );
+            } else {
+                egui::Grid::new("telecom_links_grid")
+                    .striped(true)
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        for h in [
+                            "Tag",
+                            "Cômodo",
+                            "Rack",
+                            "Portas",
+                            "Mídia",
+                            "Rota",
+                            "Enlace perm.",
+                            "Canal",
+                            "Cabo total",
+                            "Status",
+                        ] {
+                            ui.label(RichText::new(h).font(strong(12.0)).color(TEXT_2));
+                        }
+                        ui.end_row();
+                        for l in &report.links {
+                            let c = match l.light {
+                                Light::Green => SUCCESS,
+                                Light::Yellow => WARNING,
+                                Light::Red => DANGER,
+                            };
+                            ui.label(RichText::new(&l.tag).font(strong(12.0)));
+                            ui.label(&l.room);
+                            ui.label(&l.rack_tag);
+                            ui.label(format!("{}", l.ports));
+                            ui.label(l.category.short_label());
+                            ui.label(if l.routed_via_runs {
+                                "Rede 3D"
+                            } else {
+                                "Estimado"
+                            });
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} / {:.0} m",
+                                    decimal(l.permanent_link_m, 1),
+                                    l.permanent_link_limit_m
+                                ))
+                                .color(c),
+                            );
+                            ui.label(format!(
+                                "{} / {:.0} m",
+                                decimal(l.channel_m, 1),
+                                l.channel_limit_m
+                            ));
+                            ui.label(format!("{} m", decimal(l.total_cable_m, 1)));
+                            ui.label(RichText::new(l.light.label()).font(strong(12.0)).color(c));
+                            ui.end_row();
+                        }
+                    });
+            }
+
+            if !report.pathway_checks.is_empty() {
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new("3. Ocupação de eletrocalhas (≤ 50 %) e dutos (≤ 40 %)")
+                        .font(strong(13.0)),
+                );
+                egui::Grid::new("telecom_pathway_grid")
+                    .striped(true)
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        for h in ["Trecho", "Tipo", "Comp.", "Cabos", "Ocupação", "Status"] {
+                            ui.label(RichText::new(h).font(strong(12.0)).color(TEXT_2));
+                        }
+                        ui.end_row();
+                        for p in &report.pathway_checks {
+                            let c = match p.light {
+                                Light::Green => SUCCESS,
+                                Light::Yellow => WARNING,
+                                Light::Red => DANGER,
+                            };
+                            ui.label(format!("#{}", p.run_id));
+                            ui.label(&p.type_name);
+                            ui.label(format!("{} m", decimal(p.length_m, 1)));
+                            ui.label(format!("{}", p.cable_count));
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} % / {:.0} %",
+                                    decimal(p.fill_pct, 1),
+                                    p.limit_pct
+                                ))
+                                .color(c),
+                            );
+                            ui.label(RichText::new(p.light.label()).font(strong(12.0)).color(c));
+                            ui.end_row();
+                        }
+                    });
+            }
+
+            if !report.shopping_list.is_empty() {
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new("4. Lista de compras de cabeamento estruturado (10 % sobra)")
+                        .font(strong(13.0)),
+                );
+                egui::Grid::new("telecom_bom_grid")
+                    .striped(true)
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        for h in ["Grupo", "Item", "Qtd.", "Embalagem / Spec"] {
+                            ui.label(RichText::new(h).font(strong(12.0)).color(TEXT_2));
+                        }
+                        ui.end_row();
+                        for item in &report.shopping_list {
+                            ui.label(RichText::new(item.category).color(TEXT_2));
+                            ui.label(&item.description);
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} {}",
+                                    decimal(item.quantity, 1),
+                                    item.unit
+                                ))
+                                .font(strong(12.0)),
+                            );
+                            ui.label(&item.packaging);
+                            ui.end_row();
+                        }
+                    });
+            }
+
+            if let Some((texture, size)) = preview {
+                ui.add_space(10.0);
+                ui.label(RichText::new("5. Elevação do Rack 19\" e Diagrama (prévia)").font(strong(13.0)));
+                let avail_w = ui.available_width().clamp(360.0, 720.0);
+                let aspect = (size.y / size.x.max(1.0)).clamp(0.4, 1.0);
+                ui.image(egui::load::SizedTexture::new(
+                    texture.id(),
+                    egui::vec2(avail_w, avail_w * aspect),
+                ));
+            }
+        });
+
+        if changed {
+            let previous = self.project.clone();
+            self.project.telecom = cfg;
+            self.record_change(previous);
+        }
+        if gen_points {
+            let previous = self.project.clone();
+            let placed = self.project.generate_telecom_points();
+            if placed.total() == 0 {
+                self.message =
+                    "Todos os cômodos já possuem rack e pontos de dados/Wi-Fi.".to_owned();
+            } else if self.record_change(previous) {
+                self.message = format!(
+                    "Pontos telecom gerados: {} rack(s) 19\", {} dados, {} voz, {} Wi-Fi AP.",
+                    placed.racks, placed.data_points, placed.voice_points, placed.wifi_aps
+                );
+            }
+        }
+        if gen_runs {
+            let previous = self.project.clone();
+            match self.project.generate_telecom_runs() {
+                Ok(added) => {
+                    if self.record_change(previous) {
+                        self.message = format!(
+                            "Rede 3D de cabeamento estruturado lançada ({added} trechos de eletrocalha e cabos)."
+                        );
+                    }
+                }
+                Err(error) => {
+                    self.project = previous;
+                    self.message = error;
+                }
+            }
+        }
+        if let Some(kind) = export_kind {
+            self.export_telecom(kind);
+        }
+    }
+
+    fn export_telecom(&mut self, kind: &str) {
+        let (label, ext) = match kind {
+            "csv" => ("Planilha CSV", "csv"),
+            "svg" => ("Desenho SVG", "svg"),
+            _ => ("Documento PDF", "pdf"),
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(label, &[ext])
+            .set_file_name(format!("cabeamento-estruturado.{ext}"))
+            .save_file()
+        else {
+            return;
+        };
+        let result = match kind {
+            "csv" => {
+                std::fs::write(&path, self.project.telecom_report_csv()).map_err(|e| e.to_string())
+            }
+            "svg" => {
+                crate::domain::views::export_view_svg(&telecom_diagram_svg(&self.project), &path)
+            }
+            _ => crate::domain::views::export_view_pdf(&telecom_diagram_svg(&self.project), &path),
+        };
+        self.message = match result {
+            Ok(()) => format!("Cabeamento estruturado exportado em {}", path.display()),
+            Err(error) => format!("Erro ao exportar cabeamento estruturado: {error}"),
         };
     }
 }

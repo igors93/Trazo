@@ -319,6 +319,10 @@ Place more than one **Quadro** on the plan to model a main board (`QDG`) feeding
 
 The *Aterramento e SPDA* tab of *Projeto elétrico* lays out the earthing electrode array (BEP + Copperweld grounding rods spaced 3 m outside the building inside the lot, drawn on the electrical plan and exported sheets), sizes the rod count and earthing/bonding conductors by Dwight's equation and NBR 5410 §6.4, and runs a simplified ABNT NBR 5419-2:2015 risk screening (`R1` vs. `RT = 10⁻⁵/year`) for houses up to 15 m tall, naming the required protection level (`NP IV`–`NP I`) or refusing buildings above 15 m for specialist design. Export to PDF or SVG.
 
+### Structured cabling, voice, Wi-Fi and telecom racks (NBR 14565)
+
+The *Quadro e telecom* group on the *Elétrica* ribbon places 19" telecommunications racks (**Rack 19"**), RJ45 data outlets (**Dados RJ45**), voice outlets (**Voz**) and ceiling PoE access points (**Wi-Fi AP**), and opens the *Dados e telecom (NBR 14565)* tab of *Projeto elétrico*. Click **Gerar pontos telecom** to populate rooms with recommended points and a rack, and **Gerar rede 3D** to synthesize shared 3D cable trays (`RunKind::CableTray`) and horizontal cables (`RunKind::Cable`) visible in plan, sections and 3D. Trazo measures real 3D link lengths along the routed network, verifies ABNT NBR 14565 permanent link (`≤ 90 m`) and channel (`≤ 100 m`) limits for Cat5e/Cat6/Cat6A (or optical fiber OM3/OM4/OS2), sizes 19" patch panels, switches and rack height in U, checks tray (≤ 50 %) and conduit (≤ 40 %) fill plus 50 mm EMI separation from power runs, and exports a full shopping list (CSV) and A3 19" rack elevation diagram (PDF/SVG).
+
 ## Structure
 
 The *Estrutura* (structure) tab lays out a first reinforced-concrete structure over the floor plan and pre-sizes it. Columns, beams, slabs and footings are drawn as a formwork plan (*planta de forma*) on their own layer, *Estrutura*, in dark teal.

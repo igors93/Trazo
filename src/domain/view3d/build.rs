@@ -564,6 +564,32 @@ pub(super) fn sync_scene(
                     col,
                     DisciplineFilter3D::Structure,
                 )
+            } else if fix.kind == FixtureKind::TelecomRack {
+                (
+                    1.80,
+                    base_z + 0.90,
+                    [0.24, 0.22, 0.48, 1.0],
+                    DisciplineFilter3D::Electrical,
+                )
+            } else if fix.kind == FixtureKind::WifiAp {
+                (
+                    0.07,
+                    base_z + (st.ceiling_h - 0.05).max(2.2),
+                    [0.36, 0.32, 0.78, 1.0],
+                    DisciplineFilter3D::Electrical,
+                )
+            } else if matches!(fix.kind, FixtureKind::DataPoint | FixtureKind::VoicePoint) {
+                let h_mount = fix
+                    .electrical
+                    .map(|e| e.height_m)
+                    .filter(|v| *v > 0.05)
+                    .unwrap_or(0.30);
+                (
+                    0.14,
+                    base_z + h_mount,
+                    [0.44, 0.30, 0.78, 1.0],
+                    DisciplineFilter3D::Electrical,
+                )
             } else if is_elec {
                 (
                     0.22,

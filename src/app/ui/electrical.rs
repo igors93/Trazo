@@ -411,6 +411,9 @@ impl FloorPlanApp {
                 }
             }
         }
+        if fixture.kind.is_telecom() {
+            self.telecom_inspector_section(ui, *fixture);
+        }
     }
 
     /// The "Projeto elétrico" window: forecast per room and load schedule.
@@ -483,6 +486,7 @@ impl FloorPlanApp {
                         "Solar (Fotovoltaico)",
                         "Curto e seletividade",
                         "Aterramento e SPDA",
+                        "Dados e telecom (NBR 14565)",
                     ]
                     .iter()
                     .enumerate()
@@ -496,7 +500,9 @@ impl FloorPlanApp {
                     }
                 });
                 ui.separator();
-                if tab == 7 {
+                if tab == 8 {
+                    self.electrical_telecom_tab(ui, ctx);
+                } else if tab == 7 {
                     self.electrical_earthing_tab(ui);
                 } else if tab == 6 {
                     self.electrical_selectivity_tab(ui);

@@ -205,12 +205,10 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
     let mut clearance_zones = Vec::with_capacity(floor.len());
     let mut issues = Vec::new();
 
-    // The distribution board hangs on a wall but needs free access in front.
-    for &fixture in project
-        .fixtures
-        .iter()
-        .filter(|f| occupies_floor(f.kind) || f.kind == FixtureKind::Panel)
-    {
+    // The distribution board and 19" telecom rack need free access in front.
+    for &fixture in project.fixtures.iter().filter(|f| {
+        occupies_floor(f.kind) || matches!(f.kind, FixtureKind::Panel | FixtureKind::TelecomRack)
+    }) {
         clearance_zones.push(fixture_clearance_zone(fixture));
     }
 

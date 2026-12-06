@@ -184,6 +184,11 @@ pub struct ConstructionTakeoff {
     pub hydrants_count: usize,
     pub fire_reserve_m3: f64,
     pub cistern_l: f64,
+    pub telecom_racks: usize,
+    pub telecom_points: usize,
+    pub telecom_ports: u32,
+    pub telecom_cable_m: f64,
+    pub telecom_trays_m: f64,
 }
 
 fn course_height(masonry: &Masonry) -> f64 {
@@ -567,6 +572,14 @@ impl Project {
         }
         if let Some(rain) = super::plumbing::rainwater::rainwater(self) {
             out.cistern_l = rain.cistern_l;
+        }
+        let telecom = self.telecom_report();
+        if telecom.has_equipment() {
+            out.telecom_racks = telecom.racks.iter().filter(|r| r.present_on_plan).count();
+            out.telecom_points = telecom.links.len();
+            out.telecom_ports = telecom.total_ports;
+            out.telecom_cable_m = telecom.total_cable_with_waste_m;
+            out.telecom_trays_m = telecom.total_tray_length_m;
         }
         out
     }
@@ -1116,6 +1129,48 @@ pub fn takeoff_tables_for(t: &ConstructionTakeoff) -> Vec<ScheduleTable> {
         });
     }
 
+    if t.telecom_points > 0 || t.telecom_racks > 0 || t.telecom_trays_m > 1e-3 {
+        let mut t_rows = Vec::new();
+        if t.telecom_racks > 0 {
+            t_rows.push(vec![
+                "Racks 19\" de telecomunicações".to_owned(),
+                format!("{} un.", t.telecom_racks),
+                "Distribuidor de piso (EIA-310 / NBR 14565)".to_owned(),
+            ]);
+        }
+        if t.telecom_points > 0 {
+            t_rows.push(vec![
+                "Pontos de dados / voz / Wi-Fi".to_owned(),
+                format!("{} pontos ({} portas)", t.telecom_points, t.telecom_ports),
+                "Tomadas RJ45 e pontos de acesso".to_owned(),
+            ]);
+        }
+        if t.telecom_cable_m > 1e-3 {
+            let boxes = (t.telecom_cable_m / 305.0).ceil().max(1.0) as u32;
+            t_rows.push(vec![
+                "Cabeamento estruturado (com 10 % sobra)".to_owned(),
+                format!("{} m", decimal(t.telecom_cable_m, 1)),
+                format!("{boxes} caixa(s) de 305 m"),
+            ]);
+        }
+        if t.telecom_trays_m > 1e-3 {
+            t_rows.push(vec![
+                "Eletrocalhas de telecomunicações".to_owned(),
+                format!("{} m", decimal(t.telecom_trays_m, 1)),
+                "Distribuição horizontal dedicada".to_owned(),
+            ]);
+        }
+        tables.push(ScheduleTable {
+            title: "Cabeamento Estruturado e Telecom (NBR 14565)".to_owned(),
+            headers: ["Item", "Quantidade", "Especificação"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            rows: t_rows,
+            footer: None,
+        });
+    }
+
     tables
 }
 
@@ -1238,6 +1293,26 @@ pub fn build_quantities_schedule(project: &Project) -> ScheduleTable {
                 )
             } else {
                 format!("Cisterna {:.0} L", t.cistern_l)
+            },
+        ]);
+    }
+    if t.telecom_points > 0 || t.telecom_racks > 0 {
+        rows.push(vec![
+            "Cabeamento estruturado (NBR 14565)".to_owned(),
+            format!(
+                "{} pontos · {} portas · {} m cabos",
+                t.telecom_points,
+                t.telecom_ports,
+                decimal(t.telecom_cable_m, 1)
+            ),
+            if t.telecom_trays_m > 1e-3 {
+                format!(
+                    "{} rack(s) · {} m eletrocalha",
+                    t.telecom_racks,
+                    decimal(t.telecom_trays_m, 1)
+                )
+            } else {
+                format!("{} rack(s) 19\"", t.telecom_racks)
             },
         ]);
     }

@@ -452,8 +452,12 @@ pub fn electrical_shopping_list(project: &Project, waste_pct: f64) -> Electrical
                 wall_boxes_4x2 += 1;
                 wall_lights += 1;
             }
-            FixtureKind::DataPoint => {
+            FixtureKind::DataPoint | FixtureKind::VoicePoint => {
                 wall_boxes_4x2 += 1;
+                data_points += 1;
+            }
+            FixtureKind::WifiAp => {
+                ceiling_boxes_oct += 1;
                 data_points += 1;
             }
             _ => {}

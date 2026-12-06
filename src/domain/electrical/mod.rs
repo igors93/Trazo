@@ -132,7 +132,7 @@ pub enum DeviceRole {
 }
 
 impl FixtureKind {
-    pub const ELECTRICAL: [FixtureKind; 11] = [
+    pub const ELECTRICAL: [FixtureKind; 14] = [
         FixtureKind::OutletLow,
         FixtureKind::OutletMid,
         FixtureKind::OutletHigh,
@@ -144,6 +144,9 @@ impl FixtureKind {
         FixtureKind::WallLight,
         FixtureKind::Panel,
         FixtureKind::DataPoint,
+        FixtureKind::VoicePoint,
+        FixtureKind::WifiAp,
+        FixtureKind::TelecomRack,
     ];
 
     pub fn is_electrical(self) -> bool {
@@ -157,7 +160,9 @@ impl FixtureKind {
             Self::Switch | Self::SwitchTwoWay | Self::SwitchIntermediate => DeviceRole::Switch,
             Self::CeilingLight | Self::WallLight => DeviceRole::Lighting,
             Self::Panel => DeviceRole::Panel,
-            Self::DataPoint => DeviceRole::Data,
+            Self::DataPoint | Self::VoicePoint | Self::WifiAp | Self::TelecomRack => {
+                DeviceRole::Data
+            }
             _ => return None,
         })
     }
@@ -169,6 +174,7 @@ impl FixtureKind {
             && !matches!(
                 self,
                 Self::CeilingLight
+                    | Self::WifiAp
                     | Self::Table
                     | Self::DiningSet
                     | Self::Car
@@ -188,7 +194,9 @@ impl FixtureKind {
             Self::CeilingLight => (100.0, 0.0),
             Self::WallLight => (60.0, 2.00),
             Self::Panel => (0.0, 1.50),
-            Self::DataPoint => (0.0, 0.30),
+            Self::DataPoint | Self::VoicePoint => (0.0, 0.30),
+            Self::WifiAp => (0.0, 0.0),
+            Self::TelecomRack => (0.0, 1.20),
             _ => return None,
         };
         Some(ElectricalData {

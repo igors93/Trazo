@@ -469,6 +469,150 @@ pub fn electrical_project_verdicts(
         });
     }
 
+    // Structured cabling checks (ABNT NBR 14565, T-42).
+    let telecom = project.telecom_report();
+    if telecom.has_equipment() {
+        let mut t_checks = Vec::new();
+        if telecom.missing_rack {
+            t_checks.push(Check::new(
+                "Rack 19\" (Distribuidor)",
+                0.95,
+                "Há pontos de dados/voz/Wi-Fi sem Rack 19\" inserido na planta: posicione um rack para definir os enlaces reais.".to_owned(),
+                "NBR 14565 §7: todo cabeamento horizontal em estrela converge para um distribuidor de piso (FD/rack 19\").".to_owned(),
+            ));
+        }
+        if telecom.cords_exceed_limit {
+            let cords = telecom.settings.total_cords_m();
+            t_checks.push(Check::new(
+                "Cordões de manobra",
+                cords / crate::domain::telecom::MAX_TOTAL_CORDS_M,
+                format!(
+                    "Patch cord + cordão de estação somam {} m (máximo 10 m): reduza os cordões.",
+                    decimal(cords, 1)
+                ),
+                format!(
+                    "L_cordões = {} + {} = {} m > 10,0 m (NBR 14565 §8.3.2).",
+                    decimal(telecom.settings.patch_cord_m, 1),
+                    decimal(telecom.settings.work_area_cord_m, 1),
+                    decimal(cords, 1)
+                ),
+            ));
+        }
+        if let Some(worst) = telecom.links.iter().max_by(|a, b| {
+            (a.permanent_link_m / a.permanent_link_limit_m)
+                .total_cmp(&(b.permanent_link_m / b.permanent_link_limit_m))
+        }) {
+            let perm_util = worst.permanent_link_m / worst.permanent_link_limit_m;
+            t_checks.push(Check::new(
+                "Enlace permanente (NBR 14565)",
+                perm_util,
+                if worst.permanent_link_m <= worst.permanent_link_limit_m + 1e-6 {
+                    format!(
+                        "Maior enlace ({} · {}) mede {} m dentro do limite de {:.0} m.",
+                        worst.tag,
+                        worst.category.short_label(),
+                        decimal(worst.permanent_link_m, 1),
+                        worst.permanent_link_limit_m
+                    )
+                } else {
+                    format!(
+                        "Enlace {} ({}) mede {} m e ultrapassa {:.0} m: aproxime o rack, crie rack secundário ou use fibra óptica.",
+                        worst.tag,
+                        worst.category.short_label(),
+                        decimal(worst.permanent_link_m, 1),
+                        worst.permanent_link_limit_m
+                    )
+                },
+                format!(
+                    "L_perm = {} m ≤ {:.0} m (rota {}, {} enlace(s) totais, {} porta(s)).",
+                    decimal(worst.permanent_link_m, 1),
+                    worst.permanent_link_limit_m,
+                    if worst.routed_via_runs { "3D" } else { "ortogonal estimada" },
+                    telecom.links.len(),
+                    telecom.total_ports
+                ),
+            ));
+            let chan_util = worst.channel_m / worst.channel_limit_m;
+            t_checks.push(Check::new(
+                "Comprimento do canal (NBR 14565)",
+                chan_util,
+                if worst.channel_m <= worst.channel_limit_m + 1e-6 {
+                    format!(
+                        "Maior canal ({}) mede {} m dentro do limite de {:.0} m.",
+                        worst.tag,
+                        decimal(worst.channel_m, 1),
+                        worst.channel_limit_m
+                    )
+                } else {
+                    format!(
+                        "Canal {} mede {} m e ultrapassa {:.0} m: encurte a rota ou os cordões.",
+                        worst.tag,
+                        decimal(worst.channel_m, 1),
+                        worst.channel_limit_m
+                    )
+                },
+                format!(
+                    "L_canal = {} m ≤ {:.0} m (NBR 14565 Tabela 5).",
+                    decimal(worst.channel_m, 1),
+                    worst.channel_limit_m
+                ),
+            ));
+        }
+        if let Some(worst_fill) = telecom
+            .pathway_checks
+            .iter()
+            .max_by(|a, b| (a.fill_pct / a.limit_pct).total_cmp(&(b.fill_pct / b.limit_pct)))
+        {
+            t_checks.push(Check::new(
+                "Ocupação de eletrocalha/duto",
+                worst_fill.fill_pct / worst_fill.limit_pct,
+                if worst_fill.fill_pct <= worst_fill.limit_pct + 1e-6 {
+                    format!(
+                        "{} #{} com {} % de ocupação (limite {:.0} %).",
+                        worst_fill.kind.label(),
+                        worst_fill.run_id,
+                        decimal(worst_fill.fill_pct, 1),
+                        worst_fill.limit_pct
+                    )
+                } else {
+                    format!(
+                        "{} #{} com {} % excede {:.0} %: aumente a largura/altura da eletrocalha ou divida os cabos.",
+                        worst_fill.kind.label(),
+                        worst_fill.run_id,
+                        decimal(worst_fill.fill_pct, 1),
+                        worst_fill.limit_pct
+                    )
+                },
+                format!(
+                    "{} cabos ({} mm²) em {} mm² → {} % vs. {:.0} % (NBR 14565 §10.2).",
+                    worst_fill.cable_count,
+                    decimal(worst_fill.cable_area_mm2, 0),
+                    decimal(worst_fill.pathway_area_mm2, 0),
+                    decimal(worst_fill.fill_pct, 1),
+                    worst_fill.limit_pct
+                ),
+            ));
+        }
+        if !telecom.emi_warnings.is_empty() {
+            t_checks.push(Check::new(
+                "Separação eletromagnética (EMI)",
+                0.92,
+                format!(
+                    "{} trecho(s) UTP correm a menos de 50 mm de circuitos de energia: afaste ou use Cat6A blindado/divisória metálica.",
+                    telecom.emi_warnings.len()
+                ),
+                "NBR 14565 §10.3: separação mínima de 50 mm para paralelismo sem blindagem.".to_owned(),
+            ));
+        }
+        if !t_checks.is_empty() {
+            verdicts.push(Verdict {
+                discipline: Discipline::Electrical,
+                element: "Cabeamento estruturado (NBR 14565)".to_owned(),
+                checks: t_checks,
+            });
+        }
+    }
+
     verdicts
 }
 

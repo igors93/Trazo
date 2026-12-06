@@ -166,6 +166,13 @@ pub struct Project {
     )]
     pub electrical: super::electrical::ElectricalSettings,
 
+    /// Structured cabling, voice, Wi-Fi and telecom infrastructure (NBR 14565, T-42).
+    #[serde(
+        default,
+        skip_serializing_if = "super::telecom::TelecomSettings::is_default"
+    )]
+    pub telecom: super::telecom::TelecomSettings,
+
     /// External raster image and PDF underlays with two-point scale calibration (#40).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub underlays: Vec<super::underlay::ImageUnderlay>,
@@ -400,6 +407,8 @@ impl Default for Project {
 
             electrical: super::electrical::ElectricalSettings::default(),
 
+            telecom: super::telecom::TelecomSettings::default(),
+
             underlays: Vec::new(),
 
             xrefs: Vec::new(),
@@ -483,6 +492,7 @@ impl Project {
             run_types: self.run_types.clone(),
             structure: self.structure.clone(),
             electrical: self.electrical,
+            telecom: self.telecom.clone(),
             underlays: self.underlays.clone(),
             xrefs: self.xrefs.clone(),
             workspace_tabs: self.workspace_tabs.clone(),
@@ -556,6 +566,7 @@ impl Project {
             run_types,
             structure,
             electrical,
+            telecom,
             underlays,
             xrefs,
             workspace_tabs,
@@ -614,6 +625,7 @@ impl Project {
             && *run_types == other.run_types
             && *structure == other.structure
             && *electrical == other.electrical
+            && *telecom == other.telecom
             && *underlays == other.underlays
             && *xrefs == other.xrefs
             && *workspace_tabs == other.workspace_tabs
