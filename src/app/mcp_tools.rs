@@ -15,6 +15,7 @@ use super::{FloorPlanApp, OpenResult, Selection};
 mod adaptive;
 mod args;
 mod batch;
+mod classification;
 mod codes;
 mod comfort;
 mod construction_plan;
@@ -316,6 +317,7 @@ impl FloorPlanApp {
             "familias" => self.tool_families(args),
             "trechos" => self.tool_runs(args),
             "cabeamento_estruturado" => self.tool_telecom(args),
+            "classificacao_bim" => self.tool_classification(args),
             "componente_adaptativo" => self.tool_adaptive(args),
             "massa" => self.tool_mass(args),
             "relevo_terreno" => self.tool_terrain_3d(args),

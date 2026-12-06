@@ -102,6 +102,8 @@ enum DocDialog {
     LocationMap,
     /// Comfort and building performance simulations (#130–#134).
     Comfort,
+    /// BIM classification systems, completeness check and reviewed proposals (T-43).
+    Classification,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

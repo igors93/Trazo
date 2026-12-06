@@ -337,6 +337,56 @@ impl Project {
                 self.phasing.phase_name(entry.created).to_owned(),
             ));
         }
+        if is("Classificação") {
+            return self
+                .element_classification(element, self.classification.active_system)
+                .map(|a| ParamValue::Text(format!("{} — {}", a.code, a.title)));
+        }
+        if is("CódigoClassificação") {
+            return self
+                .element_classification(element, self.classification.active_system)
+                .map(|a| ParamValue::Text(a.code.clone()));
+        }
+        for (alias, sys) in [
+            (
+                "NBR15965",
+                crate::domain::classification::ClassificationSystem::Nbr15965,
+            ),
+            (
+                "Uniclass",
+                crate::domain::classification::ClassificationSystem::Uniclass2015,
+            ),
+            (
+                "OmniClass",
+                crate::domain::classification::ClassificationSystem::OmniClass,
+            ),
+            (
+                "UniFormat",
+                crate::domain::classification::ClassificationSystem::UniFormat,
+            ),
+            (
+                "MasterFormat",
+                crate::domain::classification::ClassificationSystem::MasterFormat,
+            ),
+            (
+                "COBie",
+                crate::domain::classification::ClassificationSystem::Cobie24,
+            ),
+            (
+                "SINAPI",
+                crate::domain::classification::ClassificationSystem::Sinapi,
+            ),
+            (
+                "TCPO",
+                crate::domain::classification::ClassificationSystem::Tcpo,
+            ),
+        ] {
+            if is(alias) {
+                return self
+                    .element_classification(element, sys)
+                    .map(|a| ParamValue::Text(a.code.clone()));
+            }
+        }
         match element {
             Element::Wall(id) => {
                 let wall = self.walls.iter().find(|wall| wall.id == id)?;

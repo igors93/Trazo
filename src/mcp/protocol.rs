@@ -1729,6 +1729,42 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "classificacao_bim",
+            title: "Classificação BIM (NBR 15965, Uniclass, OmniClass, COBie, SINAPI)",
+            description: "Gerenciador de Classificação BIM (T-43): suporta ABNT NBR 15965 (todas as 13 tabelas 0M..5I), Uniclass 2015, OmniClass, UniFormat, MasterFormat, COBie 2.4 e tabelas SINAPI/TCPO ou personalizadas importadas pelo usuário via .csv/.tsv/.xlsx (sem embutir tabelas proprietárias). verificar/resumo: checa completude por categoria e tipos sem código. listar_sistemas / buscar_codigos: consulta sistemas e códigos. definir_sistema: troca o sistema ativo. classificar / remover: atribuição manual determinística por GUID em tipo ou elemento. propor / sugerir: cria propostas de IA ou motor de regras pendentes de revisão humana obrigatória (nunca grava direto sem aprovação). revisar_proposta: aprova ou rejeita uma proposta item a item. importar_tabela: importa CSV/TSV/XLSX (ex.: SINAPI/TCPO/NBR 15965). cruzamento_orcamento: cruza códigos classificados com quantitativos reais do modelo e preços unitários importados. exportar_csv / exportar_cobie: exporta planilha CSV ou COBie 2.4.",
+            properties: json!({
+                "acao": {
+                    "type": "string",
+                    "enum": ["verificar", "resumo", "listar_sistemas", "buscar_codigos", "definir_sistema", "classificar", "remover", "propor", "sugerir", "revisar_proposta", "importar_tabela", "cruzamento_orcamento", "exportar_csv", "exportar_cobie"],
+                    "description": "O que fazer; padrão verificar."
+                },
+                "sistema": {
+                    "type": "string",
+                    "enum": ["nbr_15965", "uniclass_2015", "omniclass", "uniformat", "masterformat", "cobie_2_4", "sinapi", "tcpo", "personalizada"],
+                    "description": "Sistema de classificação alvo (padrão: sistema ativo do projeto)."
+                },
+                "tipo": string("classificar/propor/remover: chave do tipo do elemento (ex.: 'Paredes: Bloco cerâmico 14')."),
+                "elemento_id": integer("classificar/propor/remover: id de um elemento específico para override individual."),
+                "guid": string("classificar/remover: GUID do elemento ou da atribuição."),
+                "codigo": string("classificar/propor: código de classificação (ex.: '3R.30.10', 'EF_25_10', '87495')."),
+                "titulo": string("classificar/propor: título opcional do código."),
+                "justificativa": string("propor: explicação em linguagem clara do motivo da sugestão."),
+                "confianca": number("propor: confiança entre 0 e 1 (padrão 0,85)."),
+                "id": integer("revisar_proposta: id da proposta pendente."),
+                "decisao": { "type": "string", "enum": ["aprovar", "rejeitar"], "description": "revisar_proposta: aprovar ou rejeitar." },
+                "revisor": string("revisar_proposta: nome ou registro de quem revisou."),
+                "busca": string("buscar_codigos: termo de busca por código, título ou palavra-chave."),
+                "tabela": string("buscar_codigos: filtro de tabela (ex.: '0M'..'5I' na NBR 15965)."),
+                "limite": integer("buscar_codigos: máximo de resultados (padrão 40)."),
+                "nome": string("importar_tabela: nome amigável da tabela importada."),
+                "caminho": string("importar_tabela/exportar_csv/exportar_cobie: caminho do arquivo (.csv, .tsv ou .xlsx)."),
+                "csv": string("importar_tabela: conteúdo CSV/TSV inline opcional.")
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
+        Tool {
             name: "escada_avancada",
             title: "Escadas e rampas avançadas",
             description: "Escadas e rampas avançadas sobre uma escada ou rampa já criada ('id'), T-26: leque faz a volta em L (ou em U com meia_volta) com degraus em leque em volta de um pequeno olho, simples ou balanceada (os degraus vizinhos também se estreitam); espiral em volta de um pilar (raio_interno, giro_graus, horario); sketch distribui os degraus ao longo de uma linha de caminhamento desenhada; multipavimento recebe a altura de piso a piso de cada pavimento e ajusta o número de espelhos de cada lance; construcao escolhe monolítica, longarinas, viga central ou degraus engastados e pré-dimensiona a peça; abrir_laje cria a abertura na laje de cima onde a altura livre não bastaria; rampa_arco faz a rampa em curva (raio na linha de centro) e camadas monta a rampa como laje inclinada por camadas. Os guarda-corpos acompanham a forma. verificar confere degrau a degrau — piso na linha de caminhamento, ponta estreita, Blondel, espelhos de cada lance, leque permitido, espiral com altura livre, raio de rampa curva — pelas regras de escada da norma ativa (NBR 9050/9077) e dá o pré-dimensionamento.",
@@ -2163,7 +2199,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 101);
+        assert_eq!(tools.len(), 102);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2228,7 +2264,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 101);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 102);
     }
 }
 

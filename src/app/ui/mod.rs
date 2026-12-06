@@ -2,6 +2,7 @@ use eframe::egui::{self, Margin, Ui};
 
 mod browser;
 mod circulation;
+mod classification;
 mod codes;
 mod comfort;
 mod command_palette;
@@ -179,6 +180,7 @@ impl FloorPlanApp {
         self.graphics_dialog(&context);
         self.phasing_dialog(&context);
         self.parameters_dialog(&context);
+        self.classification_dialog(&context);
         self.publish_dialog(&context);
         self.shortcuts_dialog(&context);
         self.families_dialog(&context);

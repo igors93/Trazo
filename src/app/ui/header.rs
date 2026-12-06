@@ -432,6 +432,17 @@ impl FloorPlanApp {
         }
         if menu_item(
             ui,
+            Some(Icon::Layers),
+            "Classificação BIM (NBR 15965 / SINAPI)...",
+            "",
+        )
+        .clicked()
+        {
+            self.active_doc_dialog = DocDialog::Classification;
+            ui.close();
+        }
+        if menu_item(
+            ui,
             Some(Icon::CirculationCheck),
             "Circulação e interferências...",
             "",

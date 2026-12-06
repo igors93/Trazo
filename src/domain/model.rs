@@ -241,6 +241,13 @@ pub struct Project {
     )]
     pub parameters: super::parameters::ProjectParameters,
 
+    /// BIM classification systems (NBR 15965, Uniclass, OmniClass, COBie, SINAPI/TCPO) and reviewed proposals (T-43).
+    #[serde(
+        default,
+        skip_serializing_if = "super::classification::ProjectClassification::is_empty"
+    )]
+    pub classification: super::classification::ProjectClassification,
+
     /// `.pat` hatch patterns imported or made (T-19).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pat_patterns: Vec<super::pat::PatPattern>,
@@ -425,6 +432,7 @@ impl Default for Project {
             graphics: super::graphics::ProjectGraphics::default(),
             phasing: super::phasing::Phasing::default(),
             parameters: super::parameters::ProjectParameters::default(),
+            classification: super::classification::ProjectClassification::default(),
             pat_patterns: Vec::new(),
             custom_colors: Vec::new(),
             publishing: super::publishing::Publishing::default(),
@@ -504,6 +512,7 @@ impl Project {
             graphics: self.graphics.clone(),
             phasing: self.phasing.clone(),
             parameters: self.parameters.clone(),
+            classification: self.classification.clone(),
             pat_patterns: self.pat_patterns.clone(),
             custom_colors: self.custom_colors.clone(),
             pinned: self.pinned.clone(),
@@ -578,6 +587,7 @@ impl Project {
             graphics,
             phasing,
             parameters,
+            classification,
             pat_patterns,
             custom_colors,
             pinned,
@@ -637,6 +647,7 @@ impl Project {
             && *graphics == other.graphics
             && *phasing == other.phasing
             && *parameters == other.parameters
+            && *classification == other.classification
             && *pat_patterns == other.pat_patterns
             && *custom_colors == other.custom_colors
             && *pinned == other.pinned

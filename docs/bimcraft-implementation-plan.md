@@ -85,7 +85,7 @@ Rendering is a view of the project model. It must not become an independent stor
 | T-40 | Planned | Deeper NBR 5410 workflows, 3D cable trays, and editable distribution boards. |
 | T-41 | Planned | Lightning-protection discipline under NBR 5419. |
 | T-42 | Complete | Data, voice, and structured cabling under NBR 14565. |
-| T-43 | Planned | BIM classification systems, completeness checks, and reviewed AI suggestions. |
+| T-43 | Complete | BIM classification systems, completeness checks, and reviewed AI suggestions. |
 
 Each engineering result needs inputs, method, standard or declared assumption, applicability range, validation case, and a clear route to professional review. The [engineering guide](engineering.md) documents implemented methods.
 

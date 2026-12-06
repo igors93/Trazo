@@ -209,6 +209,7 @@ impl FloorPlanApp {
                 }
                 if let Some(selected) = self.selection {
                     self.custom_parameters_section(ui, selected);
+                    self.classification_inspector_section(ui, selected);
                     self.element_identity_section(ui, selected.id());
                 }
             });

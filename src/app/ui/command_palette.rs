@@ -343,6 +343,14 @@ impl FloorPlanApp {
                 action: PaletteAction::Dialog(DocDialog::Parameters),
             },
             PaletteItem {
+                category: "Engenharia",
+                label: "Classificação BIM (NBR 15965, Uniclass, OmniClass, COBie, SINAPI)".to_owned(),
+                shortcut: "",
+                keywords: "classificacao bim nbr 15965 uniclass omniclass uniformat masterformat cobie sinapi tcpo propostas ia completude",
+                icon: Icon::Layers,
+                action: PaletteAction::Dialog(DocDialog::Classification),
+            },
+            PaletteItem {
                 category: "Terreno",
                 label: "Local da obra (mapa offline)".to_owned(),
                 shortcut: "",

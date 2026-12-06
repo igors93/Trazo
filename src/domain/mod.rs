@@ -6,6 +6,7 @@ pub mod blocks;
 pub mod cache;
 pub mod cantilevers;
 pub mod circulation;
+pub mod classification;
 pub mod codes;
 pub mod colors;
 pub mod comfort;

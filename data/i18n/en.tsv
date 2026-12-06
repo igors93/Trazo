@@ -1431,3 +1431,22 @@ Exibir tags na planta	Show tags on plan
 3. Ocupação de eletrocalhas (≤ 50 %) e dutos (≤ 40 %)	3. Cable tray (≤ 50 %) and conduit (≤ 40 %) fill
 4. Lista de compras de cabeamento estruturado (10 % sobra)	4. Structured cabling shopping list (10 % spare)
 5. Elevação do Rack 19" e Diagrama (prévia)	5. 19" Rack Elevation and Diagram (preview)
+
+# BIM Classification (T-43)
+Classificação BIM	BIM Classification
+Classificação BIM (NBR 15965 / SINAPI)...	BIM Classification (NBR 15965 / SINAPI)...
+Classificação BIM (NBR 15965, Uniclass, OmniClass, COBie, SINAPI)	BIM Classification (NBR 15965, Uniclass, OmniClass, COBie, SINAPI)
+Classificação BIM · NBR 15965, Uniclass, OmniClass, COBie e SINAPI	BIM Classification · NBR 15965, Uniclass, OmniClass, COBie and SINAPI
+Gerenciar classificações...	Manage classifications...
+Sugerir classificações	Suggest classifications
+Importar tabela CSV/XLSX...	Import CSV/XLSX table...
+Exportar XLSX	Export XLSX
+Exportar COBie 2.4	Export COBie 2.4
+Aprovar todas revisadas	Approve all reviewed
+Aprovar	Approve
+Rejeitar	Reject
+Tipos e atribuições	Types and assignments
+Catálogo e NBR 15965	Catalog and NBR 15965
+Quantitativos × SINAPI	Quantities × SINAPI
+Sistema ativo:	Active system:
+Filtrar códigos:	Filter codes:
