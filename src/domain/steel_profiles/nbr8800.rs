@@ -2,26 +2,28 @@
 //!
 //! Uses ABNT NBR 8800 partial resistance factor `γa1 = 1.10`, load factor `1.40` (consistent with
 //! Trazo's preliminary structural load envelope when full NBR 8681 combinations are not passed
-//! explicitly), Annex G bending resistance (lateral-torsional, flange and web local buckling),
-//! shear capacity, and §§5.3 and 5.5 for combined compression and bending of columns.
+//! explicitly), Annex D bending resistance (lateral-torsional, flange and web local buckling),
+//! shear resistance in §5.4.3, and §§5.3 and 5.5 for combined compression and bending of columns.
 //!
-//! The beam bending check covers what Annex G gives formulas for and the section library can
+//! The beam bending check covers what Annex D gives formulas for and the section library can
 //! describe: rolled doubly symmetric I/H and rolled channels `U` bent about the major axis (the
-//! channel taken as loaded without torsion, as Tabela G.1 requires), and rectangular or circular
+//! channel taken as loaded without torsion, as Tabela D.1 requires), and rectangular or circular
 //! hollow sections. It takes `Cb = 1,0`, since it sees the peak moment and not the diagram between
-//! bracings. Cold-formed sheets (ABNT NBR 14762), angles, tees and slender webs (Annex H) are
-//! refused rather than given a resistance.
+//! bracings. The bending method excludes cold-formed sheets (ABNT NBR 14762), angles, tees
+//! and slender webs (Annex E).
 
 use std::f64::consts::PI;
 
 use super::{STEEL_E_MPA, SectionProfile, Shape, SteelGrade};
 
 mod column;
+mod shear;
 pub use column::{SteelColumnCheck, SteelColumnDemand, check_steel_column_with_demands};
+pub use shear::{ShearAxis, ShearResistance, shear_resistance};
 
 /// Partial resistance factor for yielding/instability in NBR 8800 Table 3 (`γa1`).
 pub const GAMMA_A1: f64 = 1.10;
-/// Deflection limit `L/350` for steel floor/roof beams under frequent/service loads (NBR 8800 Annex C).
+/// Deflection limit `L/350` adopted for the preliminary check (NBR 8800 Annex B).
 pub const BEAM_DEFLECTION_RATIO: f64 = 350.0;
 /// Recommended compression slenderness limit in NBR 8800:2024 §5.3.7.
 pub const MAX_COMPRESSION_SLENDERNESS: f64 = 200.0;
@@ -30,12 +32,12 @@ pub const MIN_COLUMN_BUCKLING_FACTOR: f64 = 0.5;
 /// Moment gradient factor of the lateral-torsional check: the value NBR 8800 §5.4.2.3 always
 /// permits, because the check knows only the peak moment of the span.
 pub const LTB_CB: f64 = 1.0;
-/// Residual stress of rolled sections, `σr = 0,30·fy` (NBR 8800 Tabela G.1, nota 1).
+/// Residual stress of rolled sections, `σr = 0,30·fy` (NBR 8800 Tabela D.1).
 const RESIDUAL_STRESS_RATIO: f64 = 0.30;
 /// Ceiling `MRk ≤ 1,50·W·fy` on any bending resistance (NBR 8800 §5.4.2.2).
 const ELASTIC_MODULUS_CAP: f64 = 1.50;
 
-/// Limit state that sets a beam's bending resistance (NBR 8800 Anexo G).
+/// Limit state that sets a beam's bending resistance (NBR 8800 Anexo D).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlexureMode {
     /// Plastic moment (or the `1,50·W·fy` ceiling): no buckling mode reduces it.
@@ -83,7 +85,7 @@ impl BucklingRegime {
     }
 }
 
-/// Lateral-torsional buckling of a beam (NBR 8800 Anexo G, FLT).
+/// Lateral-torsional buckling of a beam (NBR 8800 Anexo D, FLT).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LtbCheck {
     /// Unbraced length of the compression flange `Lb` (m).
@@ -111,13 +113,14 @@ pub struct SteelBeamCheck {
     pub mass_kg_m: f64,
     /// Design bending moment demand `Msd` (kN·m).
     pub msd_knm: f64,
-    /// Design bending resistance `MRd` (kN·m): the least of the Annex G limit states (0 when the
+    /// Design bending resistance `MRd` (kN·m): the least of the Annex D limit states (0 when the
     /// section is refused).
     pub mrd_knm: f64,
     /// Design shear demand `Vsd` (kN).
     pub vsd_kn: f64,
-    /// Design shear resistance `VRd` (kN).
+    /// Design shear resistance `VRd` (kN), zero if the check is out of scope.
     pub vrd_kn: f64,
+    pub shear: Result<ShearResistance, String>,
     /// Service deflection using steel `Es·Ix` (mm).
     pub deflection_mm: f64,
     pub deflection_limit_mm: f64,
@@ -138,6 +141,7 @@ pub struct SteelBeamCheck {
 impl SteelBeamCheck {
     pub fn ok(&self) -> bool {
         self.out_of_scope.is_none()
+            && self.shear.is_ok()
             && self.flexure_ratio <= 1.0 + 1e-9
             && self.shear_ratio <= 1.0 + 1e-9
             && self.deflection_ratio <= 1.0 + 1e-9
@@ -159,7 +163,7 @@ struct BendingLimits {
     compact: bool,
 }
 
-/// Lateral-torsional terms of Annex G in lengths (mm) and N·mm.
+/// Lateral-torsional terms of Annex D in lengths (mm) and N·mm.
 struct LtbTerms {
     lp_mm: f64,
     lr_mm: f64,
@@ -167,7 +171,7 @@ struct LtbTerms {
     regime: BucklingRegime,
 }
 
-/// Nominal resistance of one limit state (NBR 8800 Anexo G, G.2.1): `Mpl` up to `λp`, a straight
+/// Nominal resistance of one limit state (NBR 8800 Anexo D, D.2.1): `Mpl` up to `λp`, a straight
 /// line down to `Mr` at `λr` (scaled by `Cb` for FLT), then `Mcr`; never above `Mpl`.
 fn nominal_moment(
     lambda: f64,
@@ -190,7 +194,7 @@ fn nominal_moment(
 
 fn slender_web(profile: &SectionProfile, lambda: f64, lambda_r: f64) -> String {
     format!(
-        "{}: alma esbelta (h/tw = {lambda:.0} > λr = {lambda_r:.0}); viga de alma esbelta segue o Anexo H da ABNT NBR 8800, que esta verificação não cobre.",
+        "{}: alma esbelta (h/tw = {lambda:.0} > λr = {lambda_r:.0}); viga de alma esbelta segue o Anexo E da ABNT NBR 8800:2024, que esta verificação não cobre.",
         profile.name
     )
 }
@@ -224,7 +228,7 @@ fn rhs_effective_modulus_mm3(profile: &SectionProfile, fy: f64, b_flat: f64) -> 
     inertia / (0.5 * h + y_bar.abs())
 }
 
-/// Annex G limit states of a section bent about its major axis, or why the method refuses it.
+/// Annex D limit states of a section bent about its major axis, or why the method refuses it.
 fn bending_limits(profile: &SectionProfile, fy: f64, lb_mm: f64) -> Result<BendingLimits, String> {
     let e = STEEL_E_MPA;
     let root = (e / fy).sqrt();
@@ -309,7 +313,7 @@ fn bending_limits(profile: &SectionProfile, fy: f64, lb_mm: f64) -> Result<Bendi
         }
         Shape::Rhs => {
             let t = profile.thickness_mm;
-            // Flat widths taken as the outer dimension less 3t (NBR 8800 Tabela G.1, nota 7).
+            // Flat width approximation used by the beam bending model.
             let b_flat = profile.width_mm - 3.0 * t;
             let lambda_f = b_flat / t;
             let wef = rhs_effective_modulus_mm3(profile, fy, b_flat);
@@ -410,9 +414,9 @@ pub fn check_steel_beam(
     vsd_kn: f64,
     deflection_mm: f64,
     unbraced_fraction: f64,
+    shear_length_m: Option<f64>,
 ) -> SteelBeamCheck {
     let fy = grade.fy_mpa();
-    let area_m2 = profile.area_m2();
     let ceiling_nmm = (profile.zx_mm3() * fy).min(ELASTIC_MODULUS_CAP * profile.wx_mm3() * fy);
     let design_knm = |mrk_nmm: f64| (mrk_nmm.min(ceiling_nmm) * 1e-6 / GAMMA_A1).max(1e-6);
     let lb_m = length_m * unbraced_fraction.clamp(0.05, 1.0);
@@ -448,20 +452,15 @@ pub fn check_steel_beam(
         msd_knm.abs() / mrd_knm
     };
 
-    let aw_m2 = match profile.shape {
-        Shape::I | Shape::U | Shape::Ue => {
-            let web_t = if profile.web_mm > 0.0 {
-                profile.web_mm
-            } else {
-                profile.thickness_mm
-            };
-            (profile.depth_mm * web_t) * 1e-6
-        }
-        Shape::Rhs => (2.0 * profile.depth_mm * profile.thickness_mm) * 1e-6,
-        Shape::Chs => area_m2 * 0.50,
-        Shape::L | Shape::T => (profile.depth_mm * profile.web_mm.max(profile.thickness_mm)) * 1e-6,
+    let shear = if vsd_kn.is_finite() {
+        shear_resistance(profile, grade, ShearAxis::Major, shear_length_m)
+    } else {
+        Err("Força cortante solicitante inválida.".to_owned())
     };
-    let vrd_kn = (0.60 * aw_m2 * fy * 1000.0 / GAMMA_A1).max(0.1);
+    let vrd_kn = shear.as_ref().map_or(0.0, |result| result.vrd_kn);
+    let shear_ratio = shear
+        .as_ref()
+        .map_or(f64::INFINITY, |result| vsd_kn.abs() / result.vrd_kn);
     let deflection_limit_mm = (length_m * 1000.0 / BEAM_DEFLECTION_RATIO).max(1.0);
 
     SteelBeamCheck {
@@ -475,6 +474,7 @@ pub fn check_steel_beam(
         mrd_knm,
         vsd_kn,
         vrd_kn,
+        shear,
         deflection_mm,
         deflection_limit_mm,
         compact,
@@ -482,7 +482,7 @@ pub fn check_steel_beam(
         ltb,
         out_of_scope,
         flexure_ratio,
-        shear_ratio: vsd_kn.abs() / vrd_kn,
+        shear_ratio,
         deflection_ratio: deflection_mm.abs() / deflection_limit_mm,
     }
 }
@@ -543,11 +543,12 @@ mod tests {
             55.0,
             8.0,
             0.25,
+            None,
         );
         assert!(res.mrd_knm > 75.0 && res.mrd_knm < 130.0);
         assert!(res.vrd_kn > 150.0);
         assert!(res.ok());
-        // Lb = 1,25 m sits between Lp and Lr: independent Annex G value 87,7 kN·m.
+        // Lb = 1,25 m sits between Lp and Lr: independent Annex D value 87,7 kN·m.
         let ltb = res.ltb.as_ref().expect("FLT applies to I sections");
         assert_eq!(ltb.regime, BucklingRegime::Inelastic);
         assert!((res.mrd_knm - 87.66).abs() < 0.5, "MRd {}", res.mrd_knm);
@@ -574,13 +575,15 @@ mod tests {
 
     fn unbraced_beam(name: &str, grade: SteelGrade, span_m: f64, msd_knm: f64) -> SteelBeamCheck {
         let profile = catalog::lookup(name).expect("catalog profile");
-        check_steel_beam(1, "V", &profile, grade, span_m, msd_knm, 1.0, 1.0, 1.0)
+        check_steel_beam(
+            1, "V", &profile, grade, span_m, msd_knm, 1.0, 1.0, 1.0, None,
+        )
     }
 
-    /// Reference values computed apart from Trazo with the NBR 8800 Anexo G formulas on the same
+    /// Reference values computed apart from Trazo with the NBR 8800 Anexo D formulas on the same
     /// plate geometry, `Cb = 1`: `MRd,FLT / (Mpl/γa1)` of W 200x19.3 in A572 Gr.50.
     #[test]
-    fn lateral_torsional_buckling_follows_annex_g_past_the_old_045_floor() {
+    fn lateral_torsional_buckling_follows_annex_d_past_the_old_045_floor() {
         let profile = catalog::lookup("W 200x19.3").expect("beam");
         let mpl_design = profile.zx_mm3() * 345.0 * 1e-6 / GAMMA_A1;
         let mut last = f64::INFINITY;
@@ -597,7 +600,7 @@ mod tests {
             let factor = ltb.mrd_knm / mpl_design;
             assert!(
                 (factor - expected).abs() < 0.01,
-                "Lb = {span} m: factor {factor:.3}, Annex G {expected}"
+                "Lb = {span} m: factor {factor:.3}, Annex D {expected}"
             );
             assert_eq!(ltb.regime, regime, "Lb = {span} m");
             assert!((ltb.lp_m - 0.913).abs() < 0.01 && (ltb.lr_m - 2.831).abs() < 0.02);
@@ -634,6 +637,7 @@ mod tests {
             1.0,
             1.0,
             1.0,
+            None,
         );
         let ltb = free.ltb.as_ref().expect("FLT");
         assert_eq!(ltb.regime, BucklingRegime::Inelastic);
@@ -649,6 +653,7 @@ mod tests {
             1.0,
             1.0,
             0.25,
+            None,
         );
         assert_eq!(
             braced.ltb.as_ref().expect("FLT").regime,
@@ -669,6 +674,10 @@ mod tests {
             assert!(res.out_of_scope.is_some(), "{name} must be refused");
             assert!(res.flexure_ratio.is_infinite() && !res.ok(), "{name}");
             assert!(res.ltb.is_none(), "{name}");
+            assert!(
+                res.shear.is_err() && res.shear_ratio.is_infinite(),
+                "{name}"
+            );
         }
         assert!(
             unbraced_beam("Ue 140x40x12x1.25", SteelGrade::Zar230, 3.0, 1.0)
@@ -676,7 +685,7 @@ mod tests {
                 .is_some_and(|why| why.contains("NBR 14762"))
         );
 
-        // A welded-looking I with a slender web belongs to Annex H.
+        // A welded-looking I with a slender web belongs to Annex E.
         let slender = SectionProfile {
             shape: Shape::I,
             name: "I 600x3".to_owned(),
@@ -699,8 +708,9 @@ mod tests {
             1.0,
             1.0,
             1.0,
+            None,
         );
-        assert!(res.out_of_scope.is_some_and(|why| why.contains("Anexo H")));
+        assert!(res.out_of_scope.is_some_and(|why| why.contains("Anexo E")));
 
         // A rolled channel stays in scope, with lateral-torsional buckling.
         let channel = unbraced_beam("U 152x12.2", SteelGrade::A36, 3.0, 1.0);

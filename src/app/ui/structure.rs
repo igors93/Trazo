@@ -1847,16 +1847,19 @@ impl FloorPlanApp {
                                             ui.label("—");
                                         }
                                         if let Some(sb) = report.steel_beams.iter().find(|b| b.beam_id == span.beam) {
-                                            if let Some(reason) = &sb.out_of_scope {
+                                            if let Some(reason) = sb.out_of_scope.as_ref().or(sb.shear.as_ref().err()) {
                                                 ui.label("Fora do escopo da NBR 8800").on_hover_text(reason);
                                             } else {
                                                 ui.label(format!(
                                                     "M {:.1}/{:.1} · V {:.1}/{:.1} ({:.0}%)",
                                                     sb.msd_knm,
                                                     sb.mrd_knm,
-                                                    sb.vsd_kn,
+                                                    sb.vsd_kn.abs(),
                                                     sb.vrd_kn,
                                                     sb.max_utilization() * 100.0
+                                                )).on_hover_text(sb.shear.as_ref().map_or_else(
+                                                    |reason| reason.clone(),
+                                                    |resistance| format!("{} · {}", resistance.mode.label(), resistance.detail()),
                                                 ));
                                             }
                                             status(ui, sb.ok());

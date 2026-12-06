@@ -443,7 +443,7 @@ fn sized_structure_verdicts(
                         "Flexão (NBR 8800)",
                         reason.clone(),
                         format!(
-                            "{} ({}): flexão não verificada. O método cobre perfis I/H e U laminados e tubos retangulares ou circulares (NBR 8800 Anexo G).",
+                            "{} ({}): flexão não verificada. O método cobre perfis I/H e U laminados e tubos retangulares ou circulares (NBR 8800:2024 Anexo D).",
                             sb.profile_name, sb.grade_label
                         ),
                     ),
@@ -474,7 +474,7 @@ fn sized_structure_verdicts(
                             )
                         },
                         format!(
-                            "NBR 8800 Anexo G (γa1 = 1,10, seção {}): Msd = {} kN·m, MRd = {} kN·m, governado por {} ({}).",
+                            "NBR 8800:2024 Anexo D (γa1 = 1,10, seção {}): Msd = {} kN·m, MRd = {} kN·m, governado por {} ({}).",
                             if sb.compact {
                                 "compacta"
                             } else {
@@ -487,26 +487,32 @@ fn sized_structure_verdicts(
                         ),
                     ),
                 };
-                let mut checks = vec![
-                    flexure,
-                    Check::new(
+                let shear = match &sb.shear {
+                    Ok(resistance) => Check::new(
                         "Cortante (NBR 8800)",
                         sb.shear_ratio,
-                        if sb.shear_ratio <= 1.0 + 1e-9 {
-                            format!(
-                                "Cortante Vsd = {} ≤ VRd = {} kN.",
-                                decimal(sb.vsd_kn, 1),
-                                decimal(sb.vrd_kn, 1)
-                            )
-                        } else {
-                            "Cortante acima de VRd da alma: escolha perfil com alma mais espessa."
-                                .to_owned()
-                        },
                         format!(
-                            "VRd = 0,60·Aw·fy/γa1 = {} kN (NBR 8800 §5.4.3).",
-                            decimal(sb.vrd_kn, 1)
+                            "Cortante Vsd = {} {} VRd = {} kN. Limite por {}.",
+                            decimal(sb.vsd_kn.abs(), 1),
+                            if sb.shear_ratio <= 1.0 + 1e-9 {
+                                "≤"
+                            } else {
+                                ">"
+                            },
+                            decimal(sb.vrd_kn, 1),
+                            resistance.mode.label(),
                         ),
+                        resistance.detail(),
                     ),
+                    Err(reason) => Check::fail(
+                        "Cortante (NBR 8800)",
+                        reason.clone(),
+                        "Resistência ao cisalhamento não determinada.".to_owned(),
+                    ),
+                };
+                let mut checks = vec![
+                    flexure,
+                    shear,
                     Check::new(
                         "Flecha ELS (L/350)",
                         sb.deflection_ratio,
@@ -521,7 +527,7 @@ fn sized_structure_verdicts(
                                 .to_owned()
                         },
                         format!(
-                            "E = 200 GPa ({}), δ = {} mm ≤ L/350 = {} mm (NBR 8800 Anexo C).",
+                            "E = 200 GPa ({}), δ = {} mm, limite L/350 = {} mm adotado no pré-dimensionamento (NBR 8800:2024 Anexo B).",
                             sb.profile_name,
                             decimal(sb.deflection_mm, 1),
                             decimal(sb.deflection_limit_mm, 1)
@@ -554,7 +560,7 @@ fn sized_structure_verdicts(
                             )
                         },
                         format!(
-                            "NBR 8800 Anexo G, FLT em regime {}: Lb = {} m (mesa comprimida tomada sem travamento ao longo do trecho), Lp = {} m, Lr = {} m, Cb = {} (sem gradiente de momento, a favor da segurança), MRd,FLT = {} kN·m ({}).",
+                            "NBR 8800:2024 Anexo D, FLT em regime {}: Lb = {} m (mesa comprimida tomada sem travamento ao longo do trecho), Lp = {} m, Lr = {} m, Cb = {} (sem gradiente de momento, a favor da segurança), MRd,FLT = {} kN·m ({}).",
                             ltb.regime.label(),
                             decimal(ltb.lb_m, 2),
                             decimal(ltb.lp_m, 2),

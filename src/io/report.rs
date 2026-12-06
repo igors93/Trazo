@@ -1835,16 +1835,20 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
             let mut rows = Vec::new();
             for sb in &report.steel_beams {
                 let name = format!("Viga {}", sb.label);
-                let (moment, utilisation) = if sb.out_of_scope.is_some() {
-                    (
-                        format!("{}/—", decimal(sb.msd_knm, 1)),
-                        "fora do escopo".to_owned(),
-                    )
+                let moment = if sb.out_of_scope.is_some() {
+                    format!("{}/—", decimal(sb.msd_knm, 1))
                 } else {
-                    (
-                        format!("{}/{}", decimal(sb.msd_knm, 1), decimal(sb.mrd_knm, 1)),
-                        format!("{:.0}%", sb.max_utilization() * 100.0),
-                    )
+                    format!("{}/{}", decimal(sb.msd_knm, 1), decimal(sb.mrd_knm, 1))
+                };
+                let shear = if sb.shear.is_err() {
+                    format!("{}/—", decimal(sb.vsd_kn.abs(), 1))
+                } else {
+                    format!("{}/{}", decimal(sb.vsd_kn.abs(), 1), decimal(sb.vrd_kn, 1))
+                };
+                let utilisation = if sb.out_of_scope.is_some() || sb.shear.is_err() {
+                    "fora do escopo".to_owned()
+                } else {
+                    format!("{:.0}%", sb.max_utilization() * 100.0)
                 };
                 rows.push((
                     light_of.get(&name).copied(),
@@ -1852,7 +1856,7 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
                         name,
                         sb.profile_name.clone(),
                         moment,
-                        format!("{}/{}", decimal(sb.vsd_kn, 1), decimal(sb.vrd_kn, 1)),
+                        shear,
                         format!(
                             "{}/{} mm",
                             decimal(sb.deflection_mm, 1),

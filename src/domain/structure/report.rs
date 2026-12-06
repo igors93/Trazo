@@ -40,6 +40,55 @@ struct BeamPointLoad {
     is_roof: bool,
 }
 
+/// Conservative upper bound on Lv for either end of a circular tube span.
+/// Use the zero inside the span only when the downward load diagram contains it.
+fn circular_shear_length_m(
+    length_m: f64,
+    load_kn_m: f64,
+    shear_left_kn: f64,
+    point_loads: &[(f64, f64)],
+) -> Option<f64> {
+    if !length_m.is_finite()
+        || !load_kn_m.is_finite()
+        || !shear_left_kn.is_finite()
+        || length_m <= 0.0
+        || load_kn_m <= 0.0
+        || shear_left_kn < 0.0
+    {
+        return None;
+    }
+    if point_loads.iter().any(|&(x, load)| {
+        !x.is_finite() || x < 0.0 || x > length_m || !load.is_finite() || load < 0.0
+    }) {
+        return None;
+    }
+    let mut sorted = point_loads.to_vec();
+    sorted.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    sorted.dedup_by(|next, previous| {
+        if next.0 != previous.0 {
+            return false;
+        }
+        previous.1 += next.1;
+        true
+    });
+    let mut current_x = 0.0;
+    let mut shear = shear_left_kn;
+    for (end_x, force) in sorted.into_iter().chain(std::iter::once((length_m, 0.0))) {
+        let before_load = shear - load_kn_m * (end_x - current_x);
+        if before_load <= 0.0 {
+            let zero_x = current_x + shear / load_kn_m;
+            return Some(zero_x.max(length_m - zero_x));
+        }
+        shear = before_load - force;
+        if shear < 0.0 {
+            // A sign change across a point load need not contain a modeled zero.
+            return None;
+        }
+        current_x = end_x;
+    }
+    None
+}
+
 #[derive(Default)]
 struct ColumnCombinationActions {
     compression_kn: f64,
@@ -1074,6 +1123,11 @@ impl Project {
                 if let Some(spec) = self.structure.steel_members.get(id)
                     && let Some(profile) = spec.resolve()
                 {
+                    let lv_m = if profile.shape == crate::domain::steel_profiles::Shape::Chs {
+                        circular_shear_length_m(*length, w, v_left, pts)
+                    } else {
+                        None
+                    };
                     let check = crate::domain::steel_profiles::nbr8800::check_steel_beam(
                         *id,
                         &line.label,
@@ -1084,8 +1138,13 @@ impl Project {
                         1.4 * v_left.abs().max(v_right.abs()),
                         span_deflection_mm,
                         spec.unbraced_fraction,
+                        lv_m,
                     );
                     if let Some(reason) = &check.out_of_scope {
+                        report
+                            .warnings
+                            .push(format!("{} (aço): {reason}", line.label));
+                    } else if let Err(reason) = &check.shear {
                         report
                             .warnings
                             .push(format!("{} (aço): {reason}", line.label));
