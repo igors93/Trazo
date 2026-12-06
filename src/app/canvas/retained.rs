@@ -1033,12 +1033,18 @@ pub(crate) fn collect_static_plan_shapes(
             let Some(poly) = project.room_polygon(room) else {
                 continue;
             };
-            let fill = room
-                .fill
-                .as_ref()
-                .and_then(|f| f.background)
-                .map(|[r, g, b]| Color32::from_rgba_unmultiplied(r, g, b, 190))
-                .unwrap_or(theme::ROOM_FILL);
+            // Same fill as the immediate painter: the two-layer hatch's
+            // background, else a solid hatch's colour (T-19).
+            let fill = match (room.fill.as_ref().and_then(|f| f.background), room.hatch) {
+                (Some([r, g, b]), _) => Color32::from_rgba_unmultiplied(r, g, b, 190),
+                (None, Some(style))
+                    if style.pattern == crate::domain::hatch::HatchPattern::Solid =>
+                {
+                    let [r, g, b] = style.color;
+                    Color32::from_rgba_unmultiplied(r, g, b, 175)
+                }
+                _ => theme::ROOM_FILL,
+            };
             for tri in crate::domain::geometry::triangulate_polygon(&poly) {
                 out.push(TaggedShape {
                     element: Some(Selection::Room(room.id)),
@@ -1279,6 +1285,40 @@ mod tests {
         let after_color = cache.built.as_ref().unwrap().exact.vertices[span_start].color;
         assert_eq!(after_color, base_color);
         assert_eq!(cache.stats().full_rebuilds, 0);
+    }
+
+    #[test]
+    fn a_solid_room_hatch_fills_the_room_as_the_immediate_painter_does() {
+        use crate::domain::hatch::{HatchPattern, HatchStyle};
+        let mut project = Project::default();
+        let pool = project
+            .add_room(Point::new(0.0, 0.0), Point::new(2.5, 8.0), "Piscina")
+            .expect("room");
+        project
+            .set_room_hatch(
+                pool,
+                Some(HatchStyle {
+                    color: [159, 212, 242],
+                    ..HatchStyle::for_pattern(HatchPattern::Solid)
+                }),
+            )
+            .expect("hatch");
+        let view = ViewTransform {
+            rect: Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0)),
+            scale: 40.0,
+            pan: Vec2::ZERO,
+        };
+        let fills: Vec<Color32> = collect_static_plan_shapes(&project, view, false, false)
+            .into_iter()
+            .filter(|s| s.element == Some(Selection::Room(pool)))
+            .filter_map(|s| match s.shape {
+                Shape::Path(path) => Some(path.fill),
+                _ => None,
+            })
+            .collect();
+        let water = Color32::from_rgba_unmultiplied(159, 212, 242, 175);
+        assert!(!fills.is_empty());
+        assert!(fills.iter().all(|fill| *fill == water), "{fills:?}");
     }
 
     #[test]
