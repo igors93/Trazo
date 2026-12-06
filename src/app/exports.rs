@@ -358,4 +358,59 @@ impl FloorPlanApp {
                 Err(error) => format!("Erro ao exportar o projeto hidrossanitário: {error}"),
             };
     }
+
+    /// Exports the full BIM project to IFC2x3, IFC4 or IFC4.3 (T-44, #86).
+    pub(super) fn export_ifc(&mut self, schema: crate::io::ifc::IfcSchema) {
+        let default_name = format!("{}-{}.ifc", self.document_name(), schema.key());
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Modelo BIM IFC (STEP)", &["ifc"])
+            .set_file_name(&default_name)
+            .save_file()
+        else {
+            return;
+        };
+        let opts = crate::io::ifc::IfcExportOptions {
+            schema,
+            ..crate::io::ifc::IfcExportOptions::default()
+        };
+        self.message = match crate::io::ifc::export_ifc_file(&self.project, &path, &opts) {
+            Ok(report) => {
+                if report.omissions.is_empty() {
+                    format!("{} Salvo em {}", report.summary, path.display())
+                } else {
+                    format!(
+                        "{} Observação: {} Salvo em {}",
+                        report.summary,
+                        report.omissions.join(" "),
+                        path.display()
+                    )
+                }
+            }
+            Err(error) => format!("Não foi possível exportar IFC: {error}"),
+        };
+    }
+
+    /// Imports an IFC2x3 / IFC4 / IFC4.3 model with MemoryBudget protection (T-44, #86).
+    pub(super) fn import_ifc(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Modelo BIM IFC (IFC2x3 / IFC4 / IFC4.3)", &["ifc"])
+            .pick_file()
+        else {
+            return;
+        };
+        let previous = self.project.clone();
+        match crate::io::ifc::import_ifc_file(&path, &crate::io::ifc::IfcImportOptions::default()) {
+            Ok((imported, report)) => {
+                self.project = imported;
+                self.active_tab_floor_id = self.project.floors.active_floor_id;
+                self.record_change(previous);
+                self.fit_view_requested();
+                self.message = report.summary;
+            }
+            Err(error) => {
+                self.project = previous;
+                self.message = format!("Não foi possível importar IFC: {error}");
+            }
+        }
+    }
 }

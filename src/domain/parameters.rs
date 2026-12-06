@@ -178,6 +178,16 @@ pub struct TypeValue {
     pub value: ParamValue,
 }
 
+/// An external IFC property set (e.g. from Eberick, TQS, Revit or ArchiCAD)
+/// preserved by element GUID for lossless IFC round-trip (T-44).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExternalPropertySet {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub properties: std::collections::BTreeMap<String, String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProjectParameters {
@@ -187,6 +197,9 @@ pub struct ProjectParameters {
     pub instance_values: Vec<InstanceValue>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub type_values: Vec<TypeValue>,
+    /// External IFC Psets (Eberick/TQS/Revit/etc.) keyed by element UUID string (T-44).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub external_psets: std::collections::BTreeMap<String, Vec<ExternalPropertySet>>,
 }
 
 /// A `.trazoparams` dictionary.
@@ -235,7 +248,7 @@ fn fold(text: &str) -> String {
 
 impl ProjectParameters {
     pub fn is_empty(&self) -> bool {
-        self.definitions.is_empty()
+        self.definitions.is_empty() && self.external_psets.is_empty()
     }
 
     pub fn by_name(&self, name: &str) -> Option<&ParameterDef> {

@@ -524,6 +524,7 @@ The PDF/A-2b files carry the XMP metadata, an sRGB output intent with its ICC pr
 | **PNG** | High-resolution image. |
 | **SVG** | Editable vector drawing for other drawing programs. |
 | **DXF** | AutoCAD, QCAD and LibreCAD exchange (import and export) with layers, colours, units, walls, openings, fixtures, drawings, dimensions, texts and hatches. |
+| **IFC** | Full BIM interoperability in **IFC4** (recommended), **IFC4.3 (ADD2)** and **IFC2x3** (automatic downgrade with explicit omission report): multi-storey walls with composite layers, openings, spaces with quantities, slabs, roofs, stairs/ramps, structure with 3D rebar, MEP/telecom systems, BIM classifications (T-43), SIRGAS 2000 georeferencing (T-30) and lossless round-trip preservation of external vendor Psets (Eberick, TQS, Revit, ArchiCAD). Import via *Arquivo › Importar e referências › Importar IFC* and export via *Exportar › Modelo BIM IFC*. |
 | **CSV** | Area, door and window and quantity schedules for spreadsheets. |
 
 ## Files and data safety

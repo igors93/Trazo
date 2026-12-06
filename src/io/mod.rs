@@ -5,6 +5,7 @@ pub mod crash_log;
 pub mod dwg;
 pub mod dxf;
 pub mod export;
+pub mod ifc;
 pub mod instance;
 pub mod keymap;
 pub mod memory;

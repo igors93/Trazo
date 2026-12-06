@@ -744,7 +744,7 @@ Interface levels organise the available controls without restricting the model o
 | # | Item | Priority | Size | Status |
 | --- | --- | --- | --- | --- |
 | 85 | 3D massing preview: extruded walls, openings, slabs and the structure, orbit view | P2 | XL | ⬜ |
-| 86 | IFC export of walls, spaces, openings, floors and structural elements, for BIM workflows | P2 | L | ⬜ |
+| 86 | IFC export and import of walls, spaces, openings, floors, structural/MEP/telecom elements, classifications and georeferencing (IFC2x3, IFC4 and IFC4.3) for BIM workflows | P2 | L | ✅ |
 
 ### N. Executive & municipal architectural sheets
 

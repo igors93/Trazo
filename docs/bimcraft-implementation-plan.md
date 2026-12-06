@@ -93,7 +93,7 @@ Each engineering result needs inputs, method, standard or declared assumption, a
 
 | Item | Recorded status | Scope |
 | --- | --- | --- |
-| T-44 | Planned | IFC4, IFC4.3, and IFC2x3 import/export with independent validation. |
+| T-44 | Complete | IFC4, IFC4.3, and IFC2x3 import/export with independent validation. |
 | T-45 | Planned | Native DWG read/write in an isolated subprocess. |
 | T-46 | Planned | Optional, read-only Revit file import. |
 | T-47 | Planned | PTS, XYZ, PLY, LAS, and E57 point clouds. |

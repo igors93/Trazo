@@ -331,6 +331,17 @@ impl FloorPlanApp {
             }
         });
         submenu(ui, Icon::Import, "Importar e referências", |ui| {
+            if menu_item(
+                ui,
+                Some(Icon::Import),
+                "Importar IFC (IFC2x3 / IFC4 / IFC4.3)...",
+                "",
+            )
+            .clicked()
+            {
+                self.import_ifc();
+                ui.close();
+            }
             if menu_item(ui, Some(Icon::Import), "Importar DXF (AutoCAD)...", "").clicked() {
                 self.import_dxf();
                 ui.close();
@@ -816,6 +827,27 @@ impl FloorPlanApp {
             self.export_dwg();
             ui.close();
         }
+        submenu(ui, Icon::Export, "Modelo BIM IFC...", |ui| {
+            if menu_item(ui, Some(Icon::Export), "IFC4 (padrão recomendado)...", "").clicked() {
+                self.export_ifc(crate::io::ifc::IfcSchema::Ifc4);
+                ui.close();
+            }
+            if menu_item(ui, Some(Icon::Export), "IFC4.3 (ADD2)...", "").clicked() {
+                self.export_ifc(crate::io::ifc::IfcSchema::Ifc4x3);
+                ui.close();
+            }
+            if menu_item(
+                ui,
+                Some(Icon::Export),
+                "IFC2x3 (compatibilidade legada)...",
+                "",
+            )
+            .clicked()
+            {
+                self.export_ifc(crate::io::ifc::IfcSchema::Ifc2x3);
+                ui.close();
+            }
+        });
         if menu_item(ui, Some(Icon::Table), "Quantitativos CSV...", "").clicked() {
             self.export_csv();
             ui.close();

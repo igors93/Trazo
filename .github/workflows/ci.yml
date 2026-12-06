@@ -39,3 +39,31 @@ jobs:
 
       - name: Run tests
         run: cargo test --workspace --all-targets --all-features
+
+  ifc-validation:
+    name: Independent IFC2x3 / IFC4 / IFC4.3 validation (IfcOpenShell)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restore the Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Export canonical samples to IFC2x3, IFC4 and IFC4.3
+        run: cargo run -- --export-ifc-samples target/ifc-samples
+
+      - name: Set up Python and IfcOpenShell
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install IfcOpenShell
+        run: python -m pip install --upgrade pip ifcopenshell
+
+      - name: Validate EXPRESS schema and 3D geometry
+        run: python scripts/validate_ifc.py target/ifc-samples

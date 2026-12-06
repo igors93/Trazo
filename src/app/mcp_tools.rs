@@ -30,6 +30,7 @@ mod families;
 mod gate_tests;
 mod georef;
 mod graphics;
+mod ifc;
 mod markups;
 mod openings_fixtures;
 mod parameters;
@@ -521,6 +522,7 @@ impl FloorPlanApp {
                 }
             }
             "exportar_planta" => self.tool_export(args),
+            "ifc" => self.tool_ifc(args),
             "importar_dxf" => {
                 let input = text(args, "caminho").ok_or("Informe 'caminho' do arquivo DXF.")?;
                 let path = resolve_path(&input, "dxf");

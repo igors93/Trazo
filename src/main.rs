@@ -49,6 +49,54 @@ fn main() -> eframe::Result {
         return Ok(());
     }
 
+    // `trazo --export-ifc-samples <DIR>`: headless export of canonical samples
+    // across IFC4, IFC4.3 and IFC2x3 for independent CI validation (T-44).
+    if let Some(pos) = cli_args
+        .iter()
+        .position(|argument| argument == "--export-ifc-samples")
+    {
+        let Some(out_dir) = cli_args.get(pos + 1).map(std::path::PathBuf::from) else {
+            eprintln!("Informe um diretório após --export-ifc-samples.");
+            std::process::exit(2);
+        };
+        if let Err(err) = std::fs::create_dir_all(&out_dir) {
+            eprintln!("Erro ao criar diretório {}: {err}", out_dir.display());
+            std::process::exit(1);
+        }
+        for sample in [
+            domain::samples::SampleProject::CasaTerrea,
+            domain::samples::SampleProject::Sobrado,
+            domain::samples::SampleProject::AreaGourmet,
+        ] {
+            let project = sample.build();
+            let stem = sample
+                .file_name()
+                .strip_suffix(".json")
+                .unwrap_or(sample.file_name());
+            for schema in io::ifc::IfcSchema::ALL {
+                let path = out_dir.join(format!("{stem}-{}.ifc", schema.key()));
+                let opts = io::ifc::IfcExportOptions {
+                    schema,
+                    ..io::ifc::IfcExportOptions::default()
+                };
+                match io::ifc::export_ifc_file(&project, &path, &opts) {
+                    Ok(rep) => println!(
+                        "OK {} ({}, {} produtos, {} entidades)",
+                        path.display(),
+                        rep.schema.file_schema(),
+                        rep.product_count,
+                        rep.total_entities
+                    ),
+                    Err(err) => {
+                        eprintln!("Erro ao exportar {}: {err}", path.display());
+                        std::process::exit(1);
+                    }
+                }
+            }
+        }
+        return Ok(());
+    }
+
     let initial_file = io::updates::parse_startup_file(std::env::args_os());
 
     let mut options = eframe::NativeOptions {

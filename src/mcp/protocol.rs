@@ -2124,6 +2124,26 @@ fn catalogue() -> Vec<Tool> {
             read_only: false,
             destructive: false,
         },
+        Tool {
+            name: "ifc",
+            title: "IFC completo (IFC2x3 / IFC4 / IFC4.3)",
+            description: "Interoperabilidade BIM completa via STEP ISO 10303-21: exporta IFC4 (nativo), IFC4.3 (ADD2) ou IFC2x3 (downgrade automático com divulgação explícita de omissões); importa projetos IFC2x3/IFC4/IFC4.3 a partir da geometria real preservando Psets externos (Eberick, TQS, Revit, ArchiCAD), classificações e georreferenciamento; e executa survey diagnóstico estritamente anônimo (sem nomes, coordenadas ou GlobalIds).",
+            properties: json!({
+                "acao": { "type": "string", "enum": ["exportar", "importar", "survey"], "description": "Ação: exportar (padrão), importar ou survey (diagnóstico anônimo)." },
+                "esquema": { "type": "string", "enum": ["ifc4", "ifc4x3", "ifc2x3"], "description": "Esquema IFC alvo para exportação (padrão ifc4)." },
+                "caminho": string("Caminho do arquivo .ifc (opcional na exportação — padrão Documentos\\Trazo; obrigatório em importar e survey)."),
+                "incluir_espacos": boolean("Na exportação: incluir IfcSpace e Qto_SpaceBaseQuantities (padrão true)."),
+                "incluir_estrutura": boolean("Na exportação: incluir pilares, vigas e fundações (padrão true)."),
+                "incluir_armaduras": boolean("Na exportação: incluir barras 3D IfcReinforcingBar (padrão true)."),
+                "incluir_mep": boolean("Na exportação: incluir trechos e dispositivos MEP/elétrica/SPDA/telecom e IfcSystem (padrão true)."),
+                "incluir_mobiliario": boolean("Na exportação: incluir mobiliário e louças (padrão true)."),
+                "preservar_psets": boolean("Na importação: preservar Psets externos (Eberick/TQS/Revit) para round-trip (padrão true)."),
+                "importar_classificacoes": boolean("Na importação: importar IfcClassificationReference para o gerenciador BIM (padrão true)."),
+            }),
+            required: &[],
+            read_only: false,
+            destructive: false,
+        },
     ];
     for tool in &mut tools {
         if matches!(tool.name, "pavimentos" | "circulacao" | "vistas_tecnicas") {
@@ -2222,7 +2242,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 103);
+        assert_eq!(tools.len(), 104);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2287,7 +2307,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 103);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 104);
     }
 }
 
