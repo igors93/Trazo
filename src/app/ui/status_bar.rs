@@ -89,13 +89,15 @@ Clique para ver como conectar uma IA."
                 let total = self.project.elements().len();
                 let selected = self.selection_count();
                 if total_width >= 1120.0 || selected > 0 {
+                    // Built from whole words: a "{} elemento" template would
+                    // also catch other texts that end in that word.
+                    let tr = crate::i18n::tr;
                     let count = if selected > 0 {
-                        format!(
-                            "{selected} de {total} selecionado{}",
-                            if selected == 1 { "" } else { "s" }
-                        )
+                        let word = if selected == 1 { "selecionado" } else { "selecionados" };
+                        format!("{selected} {} {total} {}", tr("de"), tr(word))
                     } else {
-                        format!("{total} elemento{}", if total == 1 { "" } else { "s" })
+                        let word = if total == 1 { "elemento" } else { "elementos" };
+                        format!("{total} {}", tr(word))
                     };
                     ui.label(RichText::new(count).size(12.0).color(MUTED));
                     divider(ui);

@@ -44,11 +44,12 @@ pub(super) struct AiActivity {
 /// "agora", "há 12 s", "há 3 min", "há 2 h".
 pub(super) fn time_ago(at: Instant) -> String {
     let seconds = at.elapsed().as_secs();
+    let tr = crate::i18n::trf;
     match seconds {
-        0..=4 => "agora".to_owned(),
-        5..=59 => format!("há {seconds} s"),
-        60..=3599 => format!("há {} min", seconds / 60),
-        _ => format!("há {} h", seconds / 3600),
+        0..=4 => crate::i18n::tr("agora").to_owned(),
+        5..=59 => tr("há {} s", &[&seconds]),
+        60..=3599 => tr("há {} min", &[&(seconds / 60)]),
+        _ => tr("há {} h", &[&(seconds / 3600)]),
     }
 }
 
@@ -169,7 +170,8 @@ impl FloorPlanApp {
             painter.add(Shape::line(points, Stroke::new(2.0, color)));
         }
         if let Some(tool) = self.ai_activity.busy_tool() {
-            paint_ai_badge(painter, view.rect, &format!("IA trabalhando · {tool}"));
+            let text = crate::i18n::trf("IA trabalhando · {}", &[&tool]);
+            paint_ai_badge(painter, view.rect, &text);
         }
     }
 }

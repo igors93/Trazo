@@ -333,7 +333,9 @@ impl FloorPlanApp {
                             let label = active
                                 .and_then(|id| names.iter().find(|(v, _)| *v == id))
                                 .map(|(_, name)| name.clone())
-                                .unwrap_or_else(|| "Planta (sem vista)".to_owned());
+                                .unwrap_or_else(|| {
+                                    crate::i18n::tr("Planta (sem vista)").to_owned()
+                                });
                             egui::ComboBox::from_id_salt("active_plan_view")
                                 .width(150.0)
                                 .selected_text(egui::RichText::new(label).size(11.5))

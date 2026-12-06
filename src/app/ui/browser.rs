@@ -29,7 +29,7 @@ impl FloorPlanApp {
             .map(|terrain| Row {
                 selection: Selection::Terrain(terrain.id),
                 members: Vec::new(),
-                label: "Terreno".to_owned(),
+                label: crate::i18n::tr("Terreno").to_owned(),
                 value: format!("{:.2} m²", terrain.area()).replace('.', ","),
             })
             .collect();
@@ -53,7 +53,7 @@ impl FloorPlanApp {
             .map(|(index, wall)| Row {
                 selection: Selection::Wall(wall.id),
                 members: Vec::new(),
-                label: format!("Parede {:02}", index + 1),
+                label: format!("{} {:02}", crate::i18n::tr("Parede"), index + 1),
                 value: format_meters(wall.length()),
             })
             .collect();
@@ -66,7 +66,7 @@ impl FloorPlanApp {
                 .map(|(index, opening)| Row {
                     selection: Selection::Opening(opening.id),
                     members: Vec::new(),
-                    label: format!("{} {:02}", opening.kind.label(), index + 1),
+                    label: format!("{} {:02}", crate::i18n::tr(opening.kind.label()), index + 1),
                     value: format_meters(opening.width()),
                 })
                 .collect()
@@ -77,7 +77,7 @@ impl FloorPlanApp {
             .map(|fixture| Row {
                 selection: Selection::Fixture(fixture.id),
                 members: Vec::new(),
-                label: fixture.kind.label().to_owned(),
+                label: crate::i18n::tr(fixture.kind.label()).to_owned(),
                 value: format!("{:.2} × {:.2}", fixture.width, fixture.depth).replace('.', ","),
             })
             .collect();
@@ -134,7 +134,7 @@ impl FloorPlanApp {
                     .map(|drawing| Row {
                         selection: Selection::Drawing(drawing.id),
                         members: Vec::new(),
-                        label: drawing.shape.label().to_owned(),
+                        label: crate::i18n::tr(drawing.shape.label()).to_owned(),
                         value: format_meters(drawing.shape.length()),
                     })
                     .collect(),
@@ -151,7 +151,7 @@ impl FloorPlanApp {
                             selection: *group.members.last()?,
                             members: group.members.clone(),
                             label: group.name.clone(),
-                            value: format!("{} itens", group.members.len()),
+                            value: format!("{} {}", group.members.len(), crate::i18n::tr("itens")),
                         })
                     })
                     .collect(),
@@ -172,7 +172,7 @@ impl FloorPlanApp {
                         Row {
                             selection: b.element(),
                             members,
-                            label: constraint.kind.label(),
+                            label: crate::i18n::tr_text(&constraint.kind.label()).into_owned(),
                             value: constraint.kind.symbol(),
                         }
                     })
@@ -220,7 +220,9 @@ impl FloorPlanApp {
                         .iter()
                         .filter(|row| {
                             row.label.to_lowercase().contains(&filter)
-                                || group.title.to_lowercase().contains(&filter)
+                                || crate::i18n::tr(group.title)
+                                    .to_lowercase()
+                                    .contains(&filter)
                         })
                         .map(|row| row.selection)
                 })
@@ -260,7 +262,9 @@ impl FloorPlanApp {
                         .filter(|row| {
                             filter.is_empty()
                                 || row.label.to_lowercase().contains(&filter)
-                                || group.title.to_lowercase().contains(&filter)
+                                || crate::i18n::tr(group.title)
+                                    .to_lowercase()
+                                    .contains(&filter)
                         })
                         .collect();
                     if !filter.is_empty() && rows.is_empty() {
@@ -327,7 +331,8 @@ impl FloorPlanApp {
                 TEXT_2,
                 ACCENT,
             );
-            let badge = painter.layout_no_wrap("aberta".to_owned(), regular(11.0), MUTED);
+            let badge =
+                painter.layout_no_wrap(crate::i18n::tr("aberta").to_owned(), regular(11.0), MUTED);
             let badge_w = badge.size().x;
             painter.galley(
                 Pos2::new(
@@ -337,11 +342,11 @@ impl FloorPlanApp {
                 badge,
                 MUTED,
             );
-            let view_title = self
+            let floor = self
                 .project
                 .active_floor()
-                .map(|floor| format!("Planta baixa · {}", floor.name))
-                .unwrap_or_else(|| "Planta baixa · Térreo".to_owned());
+                .map_or(crate::i18n::tr("Térreo"), |floor| floor.name.as_str());
+            let view_title = format!("{} · {floor}", crate::i18n::tr("Planta baixa"));
             let max_title_w = (rect.width() - 60.0 - badge_w - 20.0).max(24.0);
             let title_galley =
                 truncated_galley(painter, &view_title, strong(12.5), TEXT, max_title_w);
@@ -420,7 +425,7 @@ impl FloorPlanApp {
         painter.text(
             Pos2::new(rect.left() + 46.0, rect.center().y),
             Align2::LEFT_CENTER,
-            title,
+            crate::i18n::tr(title),
             title_font,
             title_ink,
         );
@@ -443,7 +448,10 @@ impl FloorPlanApp {
             count_ink,
         );
         if empty {
-            response.on_hover_text(format!("Nenhum item em {title}"));
+            response.on_hover_text(crate::i18n::trf(
+                "Nenhum item em {}",
+                &[&crate::i18n::tr(title)],
+            ));
             return false;
         }
         response.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -503,9 +511,9 @@ impl FloorPlanApp {
         );
         let response = response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(
+            .on_hover_text(crate::i18n::tr(
                 "Clique para selecionar · Shift ou Ctrl+clique soma ou retira · duplo clique para aproximar",
-            );
+            ));
         let adding = ui.input(|input| input.modifiers.shift || input.modifiers.command);
         // A group's row selects its members together.
         if !row.members.is_empty() {

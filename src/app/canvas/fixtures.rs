@@ -121,8 +121,11 @@ pub fn paint_fixture(painter: &Painter, view: ViewTransform, fixture: &Fixture, 
     }
     if fixture.kind.needs_label() {
         let (x, y) = fixture.extent();
-        let galley =
-            painter.layout_no_wrap(fixture.kind.label().to_owned(), theme::regular(10.5), ink);
+        let galley = painter.layout_no_wrap(
+            crate::i18n::tr(fixture.kind.label()).to_owned(),
+            theme::regular(10.5),
+            ink,
+        );
         let room = egui::vec2(view.pixels(x) - 6.0, view.pixels(y) - 4.0);
         if galley.size().x <= room.x && galley.size().y <= room.y {
             let center = view.to_screen(fixture.center);

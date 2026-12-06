@@ -120,7 +120,7 @@ impl FloorPlanApp {
                                 ui.spacing_mut().item_spacing.x = 6.0;
 
                                 // Active tool pill
-                                let name = tool_name(tool);
+                                let name = crate::i18n::tr(tool_name(tool));
                                 let galley = ui.painter().layout_no_wrap(
                                     name.to_owned(),
                                     strong(12.5),
@@ -712,7 +712,11 @@ impl FloorPlanApp {
             }
         };
         caption(ui, "Selecionado:");
-        ui.label(RichText::new(label).font(strong(13.0)).color(TEXT));
+        ui.label(
+            RichText::new(crate::i18n::tr(label))
+                .font(strong(13.0))
+                .color(TEXT),
+        );
         chip(ui, &detail);
         divider(ui);
         if tip(

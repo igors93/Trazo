@@ -130,12 +130,16 @@ impl FloorPlanApp {
         self.mcp_actions += 1;
         // Shown on the plan: the highlight, the badge and the log.
         self.note_ai_action(name, &output, &before);
+        // Translated here: the status line cannot match a catalog entry
+        // once the "IA · " prefix is in front of the tool's message.
+        let ai = crate::i18n::tr("IA");
         self.message = if output.is_error {
-            format!("IA · {}", output.text)
+            format!("{ai} · {}", crate::i18n::tr_text(&output.text))
         } else if protocol::is_read_only(name) {
             "IA consultou a planta.".to_owned()
         } else {
-            format!("IA · {}", output.text.lines().next().unwrap_or_default())
+            let first = output.text.lines().next().unwrap_or_default();
+            format!("{ai} · {}", crate::i18n::tr_text(first))
         };
         output
     }

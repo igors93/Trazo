@@ -303,7 +303,7 @@ pub fn paint_snap_marker(painter: &Painter, position: Pos2, kind: SnapKind) {
 
     if !matches!(kind, SnapKind::Grid | SnapKind::Endpoint | SnapKind::Face) {
         let galley = painter.layout_no_wrap(
-            kind.label().to_owned(),
+            crate::i18n::tr(kind.label()).to_owned(),
             theme::regular(11.0),
             theme::ACCENT_TEXT,
         );

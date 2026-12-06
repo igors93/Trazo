@@ -1360,3 +1360,53 @@ Fundações (sapatas e baldrames)	Foundations (footings and ground beams)
 Apoiada em {} sapata(s) corrida(s): {}.	Resting on {} strip footing(s): {}.
 Margem de encadernação (25 mm à esquerda, ABNT)	Binding margin (25 mm on the left, ABNT)
 Desligue para folhas que não vão ser furadas e arquivadas: a margem esquerda fica igual às outras e o desenho ganha a largura.	Turn off for sheets that will not be punched and filed: the left margin matches the others and the drawing gains the width.
+
+# Project browser, view label, search and element count
+Vistas	Views
+aberta	open
+Planta baixa	Floor plan
+Térreo	Ground floor
+itens	items
+Nenhum item em {}	No items in {}
+Clique para selecionar · Shift ou Ctrl+clique soma ou retira · duplo clique para aproximar	Click to select · Shift or Ctrl+click adds or removes · double-click to zoom in
+Selecionar os {} encontrados	Select the {} found
+Filtro ▾	Filter ▾
+Filtro ativo ▾	Filter on ▾
+metros	metres
+Buscar	Search
+elemento	element
+elementos	elements
+de	of
+selecionado	selected
+selecionados	selected
+Ponta	Endpoint
+Meio	Midpoint
+Na parede	On wall
+Guia	Guide
+
+# Connect an AI: activity, times and the working badge
+· {} ação(ões) da IA nesta sessão	· {} AI action(s) this session
+Ou cole em Configurações › Desenvolvedor › Editar configuração (claude_desktop_config.json):	Or paste it in Settings › Developer › Edit Config (claude_desktop_config.json):
+Nenhuma ação ainda. Cada alteração da IA aparece na planta com um contorno roxo.	No actions yet. Each change the AI makes shows on the plan with a purple outline.
+{} alteração(ões)	{} change(s)
+agora	now
+há {} s	{} s ago
+há {} min	{} min ago
+há {} h	{} h ago
+IA trabalhando · {}	AI working · {}
+Cômodo "{}" criado (id {}), {} × {}.	Room "{}" created (id {}), {} × {}.
+Cômodo "{}" criado (id {}), {} cantos, {}.	Room "{}" created (id {}), {} corners, {}.
+Clique em um elemento para selecionar.	Click an element to select it.
+Porta inserida na parede {} (id {}), {}.	Door inserted in wall {} (id {}), {}.
+Janela inserida na parede {} (id {}), {}.	Window inserted in wall {} (id {}), {}.
+IA consultou a planta.	AI read the plan.
+
+# Hatch patterns
+Sem hachura	No hatch
+Piso cerâmico (30×30)	Ceramic tile (30×30)
+Porcelanato / Pedra (60×60)	Porcelain / Stone (60×60)
+Madeira / Laminado	Wood / Laminate
+Alvenaria (45°)	Masonry (45°)
+Concreto (cruzada)	Concrete (cross-hatch)
+Tijolo aparente	Exposed brick
+Preenchimento sólido	Solid fill

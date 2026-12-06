@@ -1235,11 +1235,14 @@ impl FloorPlanApp {
                 let w = field_width(ui);
                 egui::ComboBox::from_id_salt(("room_hatch_combo", id))
                     .width(w)
-                    .selected_text(RichText::new(current_hatch.label()).size(12.0))
+                    .selected_text(RichText::new(crate::i18n::tr(current_hatch.label())).size(12.0))
                     .show_ui(ui, |ui| {
                         for pattern in crate::domain::hatch::HatchPattern::ALL {
                             if ui
-                                .selectable_label(current_hatch == pattern, pattern.label())
+                                .selectable_label(
+                                    current_hatch == pattern,
+                                    crate::i18n::tr(pattern.label()),
+                                )
                                 .clicked()
                             {
                                 chosen_hatch = Some(pattern);
@@ -1856,11 +1859,11 @@ impl FloorPlanApp {
     }
 
     fn project_inspector(&mut self, ui: &mut Ui) {
-        let floor_title = self
+        let floor = self
             .project
             .active_floor()
-            .map(|floor| format!("Planta baixa · {}", floor.name))
-            .unwrap_or_else(|| "Planta baixa · Térreo".to_owned());
+            .map_or(crate::i18n::tr("Térreo"), |floor| floor.name.as_str());
+        let floor_title = format!("{} · {floor}", crate::i18n::tr("Planta baixa"));
         type_card(ui, Icon::Plan, &floor_title, "Propriedades do projeto");
 
         section(ui, "project_identity", "Identificação", |ui| {

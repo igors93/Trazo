@@ -873,9 +873,11 @@ fn separator(ui: &mut Ui) {
 
 /// Compact quick-command search pill (`Ctrl+K`) in the dark App Bar.
 fn search_pill_button(ui: &mut Ui) -> egui::Response {
-    let label = ui
-        .painter()
-        .layout_no_wrap("Buscar".to_owned(), regular(12.0), APP_BAR_TEXT);
+    let label = ui.painter().layout_no_wrap(
+        crate::i18n::tr("Buscar").to_owned(),
+        regular(12.0),
+        APP_BAR_TEXT,
+    );
     let hint = ui
         .painter()
         .layout_no_wrap("Ctrl+K".to_owned(), strong(10.0), APP_BAR_MUTED);
@@ -919,7 +921,9 @@ fn search_pill_button(ui: &mut Ui) -> egui::Response {
         hint,
         APP_BAR_MUTED,
     );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Buscar"));
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::tr("Buscar"))
+    });
     tip(
         response,
         "Buscar qualquer comando, ferramenta, cálculo ou cômodo (Ctrl+K)",
@@ -929,9 +933,11 @@ fn search_pill_button(ui: &mut Ui) -> egui::Response {
 
 /// The call to action at the right of the menu bar, with a crisp dropdown chevron.
 fn export_button(ui: &mut Ui) -> egui::Response {
-    let label = ui
-        .painter()
-        .layout_no_wrap("Exportar".to_owned(), strong(12.0), Color32::WHITE);
+    let label = ui.painter().layout_no_wrap(
+        crate::i18n::tr("Exportar").to_owned(),
+        strong(12.0),
+        Color32::WHITE,
+    );
     let width = 28.0 + label.size().x + 22.0;
     let (rect, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
     let painter = ui.painter();
@@ -969,7 +975,9 @@ fn export_button(ui: &mut Ui) -> egui::Response {
         Color32::WHITE,
         Color32::WHITE,
     );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Exportar"));
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::tr("Exportar"))
+    });
     tip(
         response,
         "Exportar a planta e seus dados em PNG, PDF, SVG, DXF ou CSV",

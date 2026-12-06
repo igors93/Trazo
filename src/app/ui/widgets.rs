@@ -805,7 +805,9 @@ pub fn code_block(ui: &mut Ui, code: &str) -> bool {
                     copy = ui
                         .add(
                             egui::Button::new(
-                                RichText::new("Copiar").size(12.0).color(ACCENT_TEXT),
+                                RichText::new(crate::i18n::tr("Copiar"))
+                                    .size(12.0)
+                                    .color(ACCENT_TEXT),
                             )
                             .corner_radius(5)
                             .min_size(vec2(64.0, 24.0)),

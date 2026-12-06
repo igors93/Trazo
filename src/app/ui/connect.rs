@@ -225,9 +225,9 @@ impl FloorPlanApp {
                         McpStatus::Listening(_) => {
                             ui.label(RichText::new(crate::i18n::tr("Servidor ativo")).font(strong(13.0)).color(TEXT));
                             ui.label(
-                                RichText::new(format!(
+                                RichText::new(crate::i18n::trf(
                                     "· {} ação(ões) da IA nesta sessão",
-                                    self.mcp_actions
+                                    &[&self.mcp_actions],
                                 ))
                                 .size(12.0)
                                 .color(MUTED),
@@ -295,9 +295,9 @@ impl FloorPlanApp {
             })
             .show(ui, |ui| {
                 ui.label(
-                    RichText::new(
+                    RichText::new(crate::i18n::tr(
                         "Ou cole em Configurações › Desenvolvedor › Editar configuração (claude_desktop_config.json):",
-                    )
+                    ))
                     .size(12.0)
                     .color(TEXT_2),
                 );
@@ -443,9 +443,9 @@ impl FloorPlanApp {
         ui.add_space(4.0);
         if self.ai_activity.log.is_empty() {
             ui.label(
-                RichText::new(
+                RichText::new(crate::i18n::tr(
                     "Nenhuma ação ainda. Cada alteração da IA aparece na planta com um contorno roxo.",
-                )
+                ))
                 .size(12.0)
                 .color(MUTED),
             );
@@ -470,10 +470,12 @@ impl FloorPlanApp {
                                 .size(11.5)
                                 .color(TEXT_2),
                         );
+                        let summary = crate::i18n::tr_text(&action.summary);
                         let detail = if action.changed > 0 {
-                            format!("{} · {} alteração(ões)", action.summary, action.changed)
+                            let changed = crate::i18n::trf("{} alteração(ões)", &[&action.changed]);
+                            format!("{summary} · {changed}")
                         } else {
-                            action.summary.clone()
+                            summary.into_owned()
                         };
                         ui.add(
                             egui::Label::new(RichText::new(detail).size(11.5).color(MUTED))
