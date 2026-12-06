@@ -25,7 +25,7 @@ use crate::domain::{
     roof::{Roof, SkeletonRoof},
     runs::{self, Run, RunGeom, RunType},
     shafts::Shaft,
-    structure::{Beam, StructureReport},
+    structure::{Beam, ColumnPosition, StructureReport},
     verdict::Light,
 };
 
@@ -166,7 +166,19 @@ pub(super) fn sync_scene(
     let mut slab_lights: HashMap<u64, Light> = HashMap::new();
     if let Some(rep) = &struct_report {
         for c in &rep.columns {
-            let light = if !c.ok() {
+            let light = if let Some(check) = rep.steel_columns.iter().find(|sc| sc.column_id == c.id)
+            {
+                if !check.ok() || c.position == ColumnPosition::Isolated {
+                    Light::Red
+                } else {
+                    Light::from_utilisation(
+                        check
+                            .axial_ratio
+                            .max(check.slenderness_ratio)
+                            .max(check.interaction_ratio),
+                    )
+                }
+            } else if project.structure.steel_members.contains_key(&c.id) || !c.ok() {
                 Light::Red
             } else if c.area_needed_cm2 / c.area_cm2.max(1.0) > 0.85 {
                 Light::Yellow

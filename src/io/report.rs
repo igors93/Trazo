@@ -1124,16 +1124,33 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
                 .columns
                 .iter()
                 .map(|c| {
+                    let spec = project.structure.steel_members.get(&c.id);
+                    let steel = report.steel_columns.iter().find(|check| check.column_id == c.id);
+                    let needed_area = if spec.is_some() {
+                        "—".to_owned()
+                    } else {
+                        format!("{:.0}", c.area_needed_cm2.max(360.0))
+                    };
+                    let area = if let Some(check) = steel {
+                        decimal(check.gross_area_mm2 / 100.0, 1)
+                    } else if spec.is_some() {
+                        "—".to_owned()
+                    } else {
+                        format!("{:.0}", c.area_cm2)
+                    };
                     (
                         light_of.get(&format!("Pilar {}", c.label)).copied(),
                         vec![
                             c.label.clone(),
-                            section_cm(c.width_m, c.depth_m),
+                            spec.map_or_else(
+                                || section_cm(c.width_m, c.depth_m),
+                                |spec| spec.profile_name.clone(),
+                            ),
                             c.position.label().to_owned(),
                             decimal(c.load_kn, 1),
                             decimal(c.upper_load_kn, 1),
-                            format!("{:.0}", c.area_needed_cm2.max(360.0)),
-                            format!("{:.0}", c.area_cm2),
+                            needed_area,
+                            area,
                         ],
                     )
                 })
@@ -1141,12 +1158,12 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
             pages.table(
                 &[
                     "Pilar",
-                    "Seção (cm)",
+                    "Seção",
                     "Posição",
                     "N (kN)",
                     "De cima (kN)",
                     "Ac nec. (cm²)",
-                    "Ac (cm²)",
+                    "Área (cm²)",
                 ],
                 &[1.2, 1.5, 1.9, 1.3, 1.6, 1.8, 1.4],
                 &rows,

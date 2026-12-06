@@ -1752,14 +1752,40 @@ impl FloorPlanApp {
                             titles(ui, &["Pilar", "Seção", "Posição", "Carga", "Área necessária", "Área", "Altura", "Esbeltez", "Situação"]);
                             for column in &report.columns {
                                 ui.label(RichText::new(&column.label).font(strong(12.5)));
-                                ui.label(format!("{} cm", section_cm(column.width_m, column.depth_m)));
+                                 let spec = self.project.structure.steel_members.get(&column.id);
+                                 let steel = (!report_stale)
+                                     .then(|| report.steel_columns.iter().find(|check| check.column_id == column.id))
+                                     .flatten();
+                                 ui.label(spec.map_or_else(
+                                     || format!("{} cm", section_cm(column.width_m, column.depth_m)),
+                                     |spec| spec.profile_name.clone(),
+                                 ));
                                 ui.label(column.position.label());
                                 ui.label(format!("{} kN", decimal(column.load_kn, 1)));
-                                ui.label(format!("{:.0} cm²", column.area_needed_cm2.max(360.0)));
-                                ui.label(format!("{:.0} cm²", column.area_cm2));
+                                 if spec.is_some() {
+                                     ui.label("—");
+                                     ui.label(steel.map_or("—".to_owned(), |sc| format!("{:.1} cm²", sc.gross_area_mm2 / 100.0)));
+                                 } else {
+                                     ui.label(format!("{:.0} cm²", column.area_needed_cm2.max(360.0)));
+                                     ui.label(format!("{:.0} cm²", column.area_cm2));
+                                 }
                                 ui.label(format!("{} m", decimal(column.height_m, 2)));
-                                ui.label(format!("λ {:.0}", column.slenderness));
-                                status(ui, column.ok());
+                                 if spec.is_some() {
+                                     if let Some(check) = steel {
+                                         ui.label(format!("KL/r {:.0}", check.slenderness));
+                                         if let Some(reason) = &check.out_of_scope {
+                                             ui.label(RichText::new("Verificação incompleta").color(WARNING)).on_hover_text(reason);
+                                         } else {
+                                             status(ui, check.ok());
+                                         }
+                                     } else {
+                                         ui.label("—");
+                                         ui.label("Aguardando verificação");
+                                     }
+                                 } else {
+                                     ui.label(format!("λ {:.0}", column.slenderness));
+                                     status(ui, column.ok());
+                                 }
                                 ui.end_row();
                             }
                         });
