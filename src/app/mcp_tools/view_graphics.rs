@@ -104,6 +104,7 @@ impl FloorPlanApp {
             "duplicar_vista" => self.duplicate_plan_view(args),
             "recortar_vista" => self.crop_plan_view(args),
             "grade" => self.background_grid(args),
+            "unidades" => self.project_units(args),
             "referencia" => self.trace_reference(args),
             "vv_categoria" => self.vv_category(args),
             "vv_elemento" => self.vv_element(args),
@@ -313,6 +314,56 @@ impl FloorPlanApp {
             Ok(Change::new(format!(
                 "Grade de {:.2} m com {} divisões a {:.1}°; o encaixe segue a grade.",
                 grid.spacing_m, grid.divisions, grid.angle_deg
+            )))
+        })
+    }
+
+    fn project_units(&mut self, args: &Value) -> Result<ToolOutput, String> {
+        use crate::domain::geometry::{LengthUnit, UnitSettings};
+        let mut next = if flag(args, "padrao") {
+            UnitSettings::default()
+        } else {
+            self.project.units
+        };
+        if let Some(unit_raw) = text(args, "unidade") {
+            let unit = LengthUnit::from_key(&unit_raw).ok_or_else(|| {
+                format!("Unidade desconhecida '{unit_raw}'; use mm, cm, m, in ou ft.")
+            })?;
+            next.length = unit;
+            if optional_count(args, "precisao")?.is_none() {
+                next.precision = unit.default_precision();
+            }
+        }
+        if let Some(prec) = optional_count(args, "precisao")? {
+            next.precision = prec.min(255) as u8;
+        }
+        if let (Some(x), Some(y)) = (
+            super::number(args, "origem_x")?,
+            super::number(args, "origem_y")?,
+        ) {
+            next.ucs_origin = super::to_model(x, y);
+        }
+        if let Some(angle) = super::number(args, "angulo")? {
+            next.ucs_angle_deg = angle;
+        }
+        if let Some(snap_mm) = super::number(args, "tolerancia_captura_mm")? {
+            next.snap_tolerance_m = snap_mm / 1000.0;
+        }
+        if let Some(join_mm) = super::number(args, "tolerancia_uniao_mm")? {
+            next.join_tolerance_m = join_mm / 1000.0;
+        }
+        next.validate()?;
+        self.apply_change(Some("As unidades e tolerâncias já eram essas."), |project| {
+            project.set_units(next)?;
+            Ok(Change::new(format!(
+                "Unidades: {} ({} casas), UCS ({:.2}; {:.2}, {:.1}°), tolerâncias {:.0}/{:.0} mm.",
+                next.length.symbol(),
+                next.precision,
+                next.ucs_origin.x,
+                -next.ucs_origin.y,
+                next.ucs_angle_deg,
+                next.snap_tolerance_m * 1000.0,
+                next.join_tolerance_m * 1000.0,
             )))
         })
     }

@@ -1,6 +1,5 @@
 use super::super::{FloorPlanApp, McpStatus, theme::*};
 use super::icons::{self, Icon};
-use super::inspector::format_point;
 use super::widgets::{icon_button_sized, tip, toggle_pill};
 use crate::mcp;
 use eframe::egui::{self, Align, Pos2, RichText, Sense, Stroke, Ui, vec2};
@@ -176,10 +175,186 @@ Clique para ver como conectar uma IA."
                 }
                 divider(ui);
 
+                let unit_sym = self.project.units.length.symbol();
+                let ucs_tag = if self.project.units.has_custom_ucs() {
+                    format!("{unit_sym} · UCS")
+                } else {
+                    unit_sym.to_owned()
+                };
+                ui.menu_button(
+                    RichText::new(ucs_tag).size(11.5).strong().color(ACCENT_TEXT),
+                    |ui| {
+                        ui.set_min_width(250.0);
+                        ui.label(RichText::new("Unidades e Sistema de Coordenadas").strong());
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.label("Unidade:");
+                            for unit in crate::domain::geometry::LengthUnit::ALL {
+                                let selected = self.project.units.length == unit;
+                                if ui.selectable_label(selected, unit.symbol()).clicked() {
+                                    let previous = self.project.clone();
+                                    let mut next = self.project.units;
+                                    next.length = unit;
+                                    next.precision = unit.default_precision();
+                                    if self.project.set_units(next).is_ok() {
+                                        self.record_change(previous);
+                                        self.message =
+                                            format!("Unidade do projeto: {}.", unit.label());
+                                    }
+                                }
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Casas decimais:");
+                            for p in 0..=4u8 {
+                                if ui
+                                    .selectable_label(
+                                        self.project.units.precision == p,
+                                        p.to_string(),
+                                    )
+                                    .clicked()
+                                {
+                                    let previous = self.project.clone();
+                                    let mut next = self.project.units;
+                                    next.precision = p;
+                                    if self.project.set_units(next).is_ok() {
+                                        self.record_change(previous);
+                                    }
+                                }
+                            }
+                        });
+                        ui.separator();
+                        ui.label(RichText::new("Grade de fundo").strong());
+                        let mut grid = self.project.graphics.grid;
+                        let mut grid_changed = false;
+                        ui.horizontal(|ui| {
+                            ui.label("Espaçamento (m):");
+                            grid_changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut grid.spacing_m)
+                                        .range(0.05..=100.0)
+                                        .speed(0.05)
+                                        .fixed_decimals(2),
+                                )
+                                .changed();
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Subdivisões:");
+                            grid_changed |= ui
+                                .add(egui::DragValue::new(&mut grid.divisions).range(1..=20))
+                                .changed();
+                            ui.label("Ângulo (°):");
+                            grid_changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut grid.angle_deg)
+                                        .range(-180.0..=180.0)
+                                        .speed(1.0)
+                                        .fixed_decimals(1),
+                                )
+                                .changed();
+                        });
+                        if grid_changed && grid.validate().is_ok() {
+                            self.project.graphics.grid = grid;
+                        }
+                        if !self.project.graphics.grid.is_default()
+                            && ui.small_button("Restaurar grade padrão").clicked()
+                        {
+                            let previous = self.project.clone();
+                            self.project.graphics.grid =
+                                crate::domain::graphics::BackgroundGrid::default();
+                            self.record_change(previous);
+                        }
+                        ui.separator();
+                        ui.label(RichText::new("Origem UCS e Tolerâncias").strong());
+                        let mut next_units = self.project.units;
+                        let mut ucs_changed = false;
+                        let mut ucs_y_up = -next_units.ucs_origin.y;
+                        ui.horizontal(|ui| {
+                            ui.label("Origem X:");
+                            ucs_changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut next_units.ucs_origin.x)
+                                        .speed(0.1)
+                                        .fixed_decimals(2),
+                                )
+                                .changed();
+                            ui.label("Y:");
+                            if ui
+                                .add(
+                                    egui::DragValue::new(&mut ucs_y_up)
+                                        .speed(0.1)
+                                        .fixed_decimals(2),
+                                )
+                                .changed()
+                            {
+                                next_units.ucs_origin.y = -ucs_y_up;
+                                ucs_changed = true;
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Rotação UCS (°):");
+                            ucs_changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut next_units.ucs_angle_deg)
+                                        .range(-180.0..=180.0)
+                                        .speed(1.0)
+                                        .fixed_decimals(1),
+                                )
+                                .changed();
+                        });
+                        let mut snap_mm = next_units.snap_tolerance_m * 1000.0;
+                        let mut join_mm = next_units.join_tolerance_m * 1000.0;
+                        ui.horizontal(|ui| {
+                            ui.label("Tol. captura (mm):");
+                            if ui
+                                .add(
+                                    egui::DragValue::new(&mut snap_mm)
+                                        .range(1.0..=500.0)
+                                        .speed(1.0)
+                                        .fixed_decimals(0),
+                                )
+                                .changed()
+                            {
+                                next_units.snap_tolerance_m = snap_mm / 1000.0;
+                                ucs_changed = true;
+                            }
+                            ui.label("União (mm):");
+                            if ui
+                                .add(
+                                    egui::DragValue::new(&mut join_mm)
+                                        .range(1.0..=100.0)
+                                        .speed(1.0)
+                                        .fixed_decimals(0),
+                                )
+                                .changed()
+                            {
+                                next_units.join_tolerance_m = join_mm / 1000.0;
+                                ucs_changed = true;
+                            }
+                        });
+                        if ucs_changed && next_units.validate().is_ok() {
+                            self.project.units = next_units;
+                        }
+                        if self.project.units.has_custom_ucs()
+                            && ui.small_button("Restaurar origem global (0, 0)").clicked()
+                        {
+                            let previous = self.project.clone();
+                            let mut reset = self.project.units;
+                            reset.ucs_origin = crate::domain::geometry::Point::ORIGIN;
+                            reset.ucs_angle_deg = 0.0;
+                            if self.project.set_units(reset).is_ok() {
+                                self.record_change(previous);
+                            }
+                        }
+                    },
+                );
+
                 let coordinates = self
                     .cursor_world
-                    .map(|point| format!("{} m", format_point(point)))
-                    .unwrap_or_else(|| "X —  Y —".to_owned());
+                    .map(|point| self.project.units.format_coords(point))
+                    .unwrap_or_else(|| {
+                        format!("X —  Y — {}", self.project.units.length.symbol())
+                    });
                 let galley = ui.painter().layout_no_wrap(coordinates, mono(12.0), TEXT_2);
                 let width = galley.size().x.max(146.0);
                 let (rect, response) =
@@ -192,7 +367,10 @@ Clique para ver como conectar uma IA."
                     galley,
                     TEXT_2,
                 );
-                tip(response, "Coordenadas do cursor (Y para cima, em metros)");
+                tip(
+                    response,
+                    "Coordenadas do cursor (Y para cima, no sistema de coordenadas e unidade ativos)",
+                );
                 divider(ui);
 
                 // The message takes whatever room is left, cleanly truncated with full hover tooltip.

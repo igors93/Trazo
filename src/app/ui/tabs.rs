@@ -852,7 +852,7 @@ impl FloorPlanApp {
                 );
             }
             self.paint_side_view_label(&painter, rect, &side.floor_name, side.discipline);
-            overlay::paint_scale_bar(&painter, view);
+            overlay::paint_scale_bar(&painter, view, &side.base_project.units);
             overlay::paint_north_arrow(&painter, rect);
         }
 

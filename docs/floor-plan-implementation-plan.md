@@ -48,7 +48,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Marquee zoom-window tool, zoom-to-selection shortcut, and optional top/left graduated screen rulers along the canvas frame.
   - **Preliminary plan:** Add zoom-window and zoom-selection commands in `src/app/viewport.rs` and `src/app/shortcuts.rs`; render optional edge rulers with cursor ticks in `src/app/canvas/overlay.rs`.
 
-- [ ] **1.2 Grid, Coordinate System & Units** — `Partial`
+- [x] **1.2 Grid, Coordinate System & Units** — `Partial`
   - **Current state:** Adaptive metric grid (`0.25 m` / `1 m` / `5 m`), screen-to-world coordinates, and georeferencing exist (`src/app/canvas/background.rs`, `src/domain/geometry.rs`, `src/domain/georef.rs`), but display/input is hardcoded to metres (`format_meters`).
   - **Missing / to improve:** Configurable unit system (`mm`, `cm`, `m`, `in`, `ft`), customizable grid spacing, user coordinate origin (UCS / local origin), and configurable geometric snap/join tolerances.
   - **Preliminary plan:** Introduce a `UnitSettings` struct and formatter in `src/domain/geometry.rs` (persisted on `Project` in `src/domain/model.rs`), expose unit/grid/tolerance controls in `src/app/ui/status_bar.rs` and `src/app/ui/dialogs.rs`, and wire formatting across inspector, status bar, and dimensions.

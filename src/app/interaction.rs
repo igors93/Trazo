@@ -38,7 +38,8 @@ impl FloorPlanApp {
                 Tool::Draw(_) => &self.draw_points,
                 _ => &[],
             };
-            let threshold = self.screen_metres(12.0).clamp(0.12, 0.40);
+            let tol = self.project.units.snap_tolerance_m;
+            let threshold = self.screen_metres(12.0).max(tol).clamp(0.05, 0.50);
             Some(find_snap(
                 &self.project,
                 draft_points,
@@ -1737,12 +1738,13 @@ impl FloorPlanApp {
         for (start, end) in &self.measurements {
             canvas::paint_measurement(painter, view, *start, *end);
         }
+        overlay::paint_ucs_origin(painter, view, &self.project.units);
         if self.show_rulers {
             let cursor_screen = self.cursor_world.map(|pt| view.to_screen(pt));
-            overlay::paint_screen_rulers(painter, view, cursor_screen);
+            overlay::paint_screen_rulers(painter, view, cursor_screen, &self.project.units);
         }
         self.paint_view_label(painter, view.rect);
-        overlay::paint_scale_bar(painter, view);
+        overlay::paint_scale_bar(painter, view, &self.project.units);
         overlay::paint_north_arrow(painter, view.rect);
     }
 

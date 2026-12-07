@@ -66,10 +66,16 @@ pub fn ruler_step_meters(scale: f32) -> f64 {
 }
 
 /// Paints optional graduated top and left screen rulers along the canvas frame,
-/// displaying world coordinates (Y-up) and live cursor tick markers.
-pub fn paint_screen_rulers(painter: &Painter, view: ViewTransform, cursor: Option<Pos2>) {
+/// displaying coordinates in the active `UnitSettings` (with UCS origin offset)
+/// and live cursor tick markers.
+pub fn paint_screen_rulers(
+    painter: &Painter,
+    view: ViewTransform,
+    cursor: Option<Pos2>,
+    units: &crate::domain::geometry::UnitSettings,
+) {
     const TOP_H: f32 = 20.0;
-    const LEFT_W: f32 = 28.0;
+    const LEFT_W: f32 = 30.0;
     if view.rect.width() < LEFT_W + 80.0 || view.rect.height() < TOP_H + 80.0 {
         return;
     }
@@ -98,14 +104,31 @@ pub fn paint_screen_rulers(painter: &Painter, view: ViewTransform, cursor: Optio
     let top_left_world = view.to_world(Pos2::new(top_rect.left(), left_rect.top()));
     let bottom_right_world = view.to_world(Pos2::new(top_rect.right(), left_rect.bottom()));
 
-    // Horizontal (X) ruler ticks
-    let first_x = (top_left_world.x / minor).floor() as i64;
-    let last_x = (bottom_right_world.x / minor).ceil() as i64;
+    let format_tick = |metres: f64| -> String {
+        let converted = units.length.from_metres(metres);
+        if converted.abs() < 1e-4 {
+            "0".to_owned()
+        } else if (converted - converted.round()).abs() < 1e-2 {
+            format!("{:.0}", converted.round())
+        } else {
+            let formatted = format!("{converted:.1}");
+            if units.length.uses_imperial() {
+                formatted
+            } else {
+                formatted.replace('.', ",")
+            }
+        }
+    };
+
+    // Horizontal (X) ruler ticks relative to UCS origin X
+    let origin_x = units.ucs_origin.x;
+    let first_x = ((top_left_world.x - origin_x) / minor).floor() as i64;
+    let last_x = ((bottom_right_world.x - origin_x) / minor).ceil() as i64;
     if last_x - first_x <= 2000 {
         for idx in first_x..=last_x {
-            let wx = idx as f64 * minor;
+            let rel_x = idx as f64 * minor;
             let sx = view
-                .to_screen(crate::domain::geometry::Point::new(wx, 0.0))
+                .to_screen(crate::domain::geometry::Point::new(origin_x + rel_x, 0.0))
                 .x;
             if sx < top_rect.left() || sx > top_rect.right() {
                 continue;
@@ -120,11 +143,10 @@ pub fn paint_screen_rulers(painter: &Painter, view: ViewTransform, cursor: Optio
                 if is_major { tick_major } else { tick_minor },
             );
             if is_major {
-                let label = meters_label(wx as f32);
                 painter.text(
                     Pos2::new(sx + 2.0, top_rect.top() + 2.0),
                     Align2::LEFT_TOP,
-                    label,
+                    format_tick(rel_x),
                     font.clone(),
                     theme::TEXT_2,
                 );
@@ -132,14 +154,15 @@ pub fn paint_screen_rulers(painter: &Painter, view: ViewTransform, cursor: Optio
         }
     }
 
-    // Vertical (Y-up) ruler ticks
-    let first_y = (top_left_world.y / minor).floor() as i64;
-    let last_y = (bottom_right_world.y / minor).ceil() as i64;
+    // Vertical (Y-up) ruler ticks relative to UCS origin Y
+    let origin_y = units.ucs_origin.y;
+    let first_y = ((top_left_world.y - origin_y) / minor).floor() as i64;
+    let last_y = ((bottom_right_world.y - origin_y) / minor).ceil() as i64;
     if last_y - first_y <= 2000 {
         for idx in first_y..=last_y {
-            let wy = idx as f64 * minor;
+            let rel_y = idx as f64 * minor;
             let sy = view
-                .to_screen(crate::domain::geometry::Point::new(0.0, wy))
+                .to_screen(crate::domain::geometry::Point::new(0.0, origin_y + rel_y))
                 .y;
             if sy < left_rect.top() || sy > left_rect.bottom() {
                 continue;
@@ -154,12 +177,11 @@ pub fn paint_screen_rulers(painter: &Painter, view: ViewTransform, cursor: Optio
                 if is_major { tick_major } else { tick_minor },
             );
             if is_major {
-                let display_y = if wy.abs() < 1e-6 { 0.0 } else { -wy };
-                let label = meters_label(display_y as f32);
+                let display_y = if rel_y.abs() < 1e-6 { 0.0 } else { -rel_y };
                 painter.text(
                     Pos2::new(left_rect.left() + 2.0, sy + 1.0),
                     Align2::LEFT_TOP,
-                    label,
+                    format_tick(display_y),
                     font.clone(),
                     theme::TEXT_2,
                 );
@@ -196,9 +218,47 @@ pub fn paint_screen_rulers(painter: &Painter, view: ViewTransform, cursor: Optio
     painter.text(
         corner_rect.center(),
         Align2::CENTER_CENTER,
-        "m",
+        units.length.symbol(),
         font,
         theme::MUTED,
+    );
+}
+
+/// Paints a small X/Y axis triad at the custom UCS origin when active.
+pub fn paint_ucs_origin(
+    painter: &Painter,
+    view: ViewTransform,
+    units: &crate::domain::geometry::UnitSettings,
+) {
+    if !units.has_custom_ucs() {
+        return;
+    }
+    let origin = view.to_screen(units.ucs_origin);
+    if !view.rect.expand(40.0).contains(origin) {
+        return;
+    }
+    let (sin, cos) = units.ucs_angle_deg.to_radians().sin_cos();
+    let arm = 26.0_f32;
+    let x_end = origin + vec2((cos as f32) * arm, -(sin as f32) * arm);
+    let y_end = origin + vec2(-(sin as f32) * arm, -(cos as f32) * arm);
+    let x_color = Color32::from_rgb(205, 62, 54);
+    let y_color = Color32::from_rgb(38, 148, 88);
+    painter.line_segment([origin, x_end], Stroke::new(1.8, x_color));
+    painter.line_segment([origin, y_end], Stroke::new(1.8, y_color));
+    painter.circle(origin, 3.2, Color32::WHITE, Stroke::new(1.4, theme::TEXT));
+    painter.text(
+        x_end + vec2(4.0, 0.0),
+        Align2::LEFT_CENTER,
+        "X",
+        theme::strong(10.0),
+        x_color,
+    );
+    painter.text(
+        y_end + vec2(0.0, -6.0),
+        Align2::CENTER_BOTTOM,
+        "Y",
+        theme::strong(10.0),
+        y_color,
     );
 }
 
@@ -232,14 +292,6 @@ pub fn paint_zoom_window_box(painter: &Painter, start: Pos2, end: Pos2) {
     painter.galley(badge.min + vec2(5.0, 2.0), galley, color);
 }
 
-fn meters_label(value: f32) -> String {
-    if value.fract().abs() < 1e-3 {
-        format!("{value:.0}")
-    } else {
-        format!("{value}").replace('.', ",")
-    }
-}
-
 /// Height of the scale bar's baseline above the bottom of the view.
 const SCALE_BAR_BASELINE: f32 = 22.0;
 /// How far the scale bar's plate rises above its baseline.
@@ -248,15 +300,34 @@ const SCALE_BAR_PLATE_RISE: f32 = 30.0;
 /// floating controls at the bottom left stay above it.
 pub const SCALE_BAR_TOP: f32 = SCALE_BAR_BASELINE + SCALE_BAR_PLATE_RISE;
 
-/// A four-part graphic scale at the bottom left of the view.
-pub fn paint_scale_bar(painter: &Painter, view: ViewTransform) {
+/// A four-part graphic scale at the bottom left of the view, formatted in the
+/// active project display unit.
+pub fn paint_scale_bar(
+    painter: &Painter,
+    view: ViewTransform,
+    units: &crate::domain::geometry::UnitSettings,
+) {
     let meters = scale_bar_length(view.scale);
     let length = meters * view.scale;
     if length < 20.0 {
         return;
     }
     let font = theme::regular(10.5);
-    let end_label = format!("{} m", meters_label(meters));
+    let fmt_val = |m: f64| -> String {
+        let converted = units.length.from_metres(m);
+        if (converted - converted.round()).abs() < 1e-2 {
+            format!("{:.0}", converted.round())
+        } else {
+            let s = format!("{converted:.1}");
+            if units.length.uses_imperial() {
+                s
+            } else {
+                s.replace('.', ",")
+            }
+        }
+    };
+    let mid_label = fmt_val(f64::from(meters) / 2.0);
+    let end_label = format!("{} {}", fmt_val(f64::from(meters)), units.length.symbol());
     // The labels are centred on the ticks: the plate leaves the same room
     // past the "0" on the left and past the end label on the right.
     let half_zero = painter
@@ -310,7 +381,7 @@ pub fn paint_scale_bar(painter: &Painter, view: ViewTransform) {
     painter.text(
         Pos2::new(bar.center().x, label_y),
         Align2::CENTER_CENTER,
-        meters_label(meters / 2.0),
+        mid_label,
         font.clone(),
         theme::TEXT_2,
     );

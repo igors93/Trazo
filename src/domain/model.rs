@@ -344,6 +344,13 @@ pub struct Project {
     )]
     pub info: super::parameters::ProjectInformation,
 
+    /// Display/input length units, User Coordinate System (UCS) and geometric tolerances.
+    #[serde(
+        default,
+        skip_serializing_if = "super::geometry::UnitSettings::is_default"
+    )]
+    pub units: super::geometry::UnitSettings,
+
     next_id: u64,
 }
 
@@ -462,12 +469,19 @@ impl Default for Project {
             georeference: super::georef::Georeference::default(),
             comfort: super::comfort::ComfortSettings::default(),
             info: super::parameters::ProjectInformation::default(),
+            units: super::geometry::UnitSettings::default(),
             next_id: 1,
         }
     }
 }
 
 impl Project {
+    /// Updates project display units, UCS origin/angle and geometric tolerances.
+    pub fn set_units(&mut self, units: super::geometry::UnitSettings) -> Result<(), String> {
+        units.validate()?;
+        self.units = units;
+        Ok(())
+    }
     /// Everything the undo history keeps outside its chunked plan
     /// collections (walls, rooms, openings, fixtures, drawings, dimensions,
     /// notes, markups, circulations, conduits), which are left empty. Every
@@ -543,6 +557,7 @@ impl Project {
             comfort: self.comfort.clone(),
             publishing: self.publishing.clone(),
             info: self.info.clone(),
+            units: self.units,
             next_id: self.next_id,
         }
     }
@@ -619,6 +634,7 @@ impl Project {
             comfort,
             publishing,
             info,
+            units,
             next_id,
         } = self;
         *version == other.version
@@ -680,6 +696,7 @@ impl Project {
             && *comfort == other.comfort
             && *publishing == other.publishing
             && *info == other.info
+            && *units == other.units
             && *next_id == other.next_id
     }
 }
