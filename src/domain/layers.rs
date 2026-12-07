@@ -431,6 +431,18 @@ impl Project {
                 drawing.layer_id = None;
             }
         }
+        // Left pointing at the deleted id, notes and runs would be adopted by
+        // the next layer made, which takes the same id (the highest plus one).
+        for note in &mut self.notes {
+            if note.layer_id == Some(id) {
+                note.layer_id = None;
+            }
+        }
+        for run in &mut self.runs {
+            if run.layer_id == Some(id) {
+                run.layer_id = None;
+            }
+        }
         if self.active_layer_id == Some(id) {
             self.active_layer_id = None;
         }
@@ -527,5 +539,29 @@ mod tests {
         assert_eq!(project.walls[0].layer_id, None);
         assert_eq!(project.drawings[0].layer_id, None);
         assert!(project.is_wall_visible(&project.walls[0]));
+    }
+
+    #[test]
+    fn notes_on_a_deleted_layer_are_not_adopted_by_the_next_one() {
+        use crate::domain::notes::NoteKind;
+        let mut project = Project::default();
+        let site = project
+            .add_layer("Obra", [0, 0, 0], 0.2, LineType::Solid)
+            .unwrap();
+        project.active_layer_id = Some(site);
+        project
+            .add_note(Point::new(1.0, 1.0), "Local da escada", NoteKind::Text)
+            .unwrap();
+
+        project.delete_layer(site).unwrap();
+        // The next layer takes the same id; hiding it must not hide the note.
+        let next = project
+            .add_layer("Rascunho", [0, 0, 0], 0.2, LineType::Solid)
+            .unwrap();
+        assert_eq!(next, site);
+        project.toggle_layer_visibility(next);
+
+        assert_eq!(project.notes[0].layer_id, None);
+        assert!(project.is_note_visible(&project.notes[0]));
     }
 }
