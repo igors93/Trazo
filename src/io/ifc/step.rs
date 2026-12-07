@@ -672,7 +672,12 @@ pub fn decode_step_string(raw: &str) -> String {
                     let mut j = 0usize;
                     let mut utf16 = Vec::new();
                     while j + 4 <= hex_block.len() {
-                        if let Ok(unit) = u16::from_str_radix(&hex_block[j..j + 4], 16) {
+                        // `get`, not indexing: a malformed block may hold UTF-8
+                        // text, and slicing inside a character would panic.
+                        if let Some(unit) = hex_block
+                            .get(j..j + 4)
+                            .and_then(|hex| u16::from_str_radix(hex, 16).ok())
+                        {
                             utf16.push(unit);
                         }
                         j += 4;
@@ -681,17 +686,24 @@ pub fn decode_step_string(raw: &str) -> String {
                     i += 4 + end_rel + 4;
                     continue;
                 }
-            } else if raw[i..].starts_with("\\X\\") && i + 5 <= bytes.len() {
-                if let Ok(byte) = u8::from_str_radix(&raw[i + 3..i + 5], 16) {
+            } else if raw[i..].starts_with("\\X\\") {
+                // Files from other tools may break the rules with UTF-8 text
+                // here: read only what is plainly hex, so `i` stays on a
+                // character boundary instead of panicking mid-character.
+                if let Some(byte) = raw
+                    .get(i + 3..i + 5)
+                    .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+                {
                     out.push(char::from(byte));
                     i += 5;
                     continue;
                 }
-            } else if raw[i..].starts_with("\\S\\") && i + 4 <= bytes.len() {
-                let code = bytes[i + 3].wrapping_add(128);
-                out.push(char::from(code));
-                i += 4;
-                continue;
+            } else if raw[i..].starts_with("\\S\\") {
+                if let Some(&code) = bytes.get(i + 3).filter(|code| code.is_ascii()) {
+                    out.push(char::from(code.wrapping_add(128)));
+                    i += 4;
+                    continue;
+                }
             } else if bytes.get(i + 1) == Some(&b'\\') {
                 out.push('\\');
                 i += 2;
@@ -785,6 +797,24 @@ mod tests {
         );
         let inner = &encoded[1..encoded.len() - 1].replace("''", "'");
         assert_eq!(decode_step_string(inner), original);
+    }
+
+    #[test]
+    fn malformed_escapes_with_utf8_text_decode_without_panicking() {
+        // The rules want ASCII after each escape; some exporters write UTF-8.
+        for raw in [
+            "Sala \\X\\É",
+            "Sala \\X\\Éx",
+            "Cômodo \\S\\é fim",
+            "\\X2\\00É9\\X0\\ quarto",
+        ] {
+            let decoded = decode_step_string(raw);
+            assert!(!decoded.is_empty(), "{raw:?}");
+        }
+        // Well-formed escapes still decode.
+        assert_eq!(decode_step_string("\\X2\\00E7\\X0\\"), "ç");
+        assert_eq!(decode_step_string("\\X\\E9"), "é");
+        assert_eq!(decode_step_string("S\\S\\co"), "São");
     }
 
     #[test]
