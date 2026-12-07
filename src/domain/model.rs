@@ -1328,8 +1328,9 @@ impl Project {
     }
 
     /// Places a fixture centred at `center` without checking collisions against
-    /// walls or other fixtures (used by importers and ergonomics-diagnostic
-    /// tests that intentionally construct overlapping layouts).
+    /// walls or other fixtures. Test-only: diagnostic tests build overlapping
+    /// layouts on purpose, while the editor and the MCP always check.
+    #[cfg(test)]
     pub fn add_fixture_unchecked(
         &mut self,
         kind: FixtureKind,
@@ -1534,6 +1535,9 @@ impl Project {
 
     /// Moves a fixture, stopping at the terrain's edge and smoothly sliding
     /// along walls, openings and other fixtures without penetrating them.
+    /// Test-only shorthand that drops the error; the app uses
+    /// [`Self::move_fixture_checked`] so a refusal reaches the user.
+    #[cfg(test)]
     pub fn move_fixture(&mut self, id: u64, delta: Point) {
         let _ = self.move_fixture_checked(id, delta);
     }
@@ -2022,7 +2026,9 @@ impl Project {
     /// seamlessly as the user sketches. Where a straight wall already runs on
     /// the same line only the missing stretches are built, so walls are never
     /// doubled; returns the first new wall, or `None` when nothing was missing
-    /// or a collision would occur.
+    /// or a collision would occur. Test-only shorthand: the app uses
+    /// [`Self::add_wall_connected_checked`] so the reason reaches the user.
+    #[cfg(test)]
     pub fn add_wall_connected(&mut self, start: Point, end: Point) -> Option<u64> {
         self.add_wall_connected_checked(start, end).ok()
     }

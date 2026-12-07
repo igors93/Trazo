@@ -26,7 +26,9 @@ impl Project {
     }
 
     /// Moves wall `id` by `delta`, ignoring the move if it would break any
-    /// opening or connected room.
+    /// opening or connected room. Test-only shorthand: the app uses
+    /// [`Self::move_wall_checked`] so a refusal reaches the user.
+    #[cfg(test)]
     pub fn move_wall(&mut self, id: u64, delta: Point) {
         let _ = self.move_wall_checked(id, delta);
     }
