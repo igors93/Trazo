@@ -2004,8 +2004,7 @@ impl Project {
                 thickness,
                 &[],
                 &[],
-                true,
-                true,
+                super::collision::WallJoining::Drawn,
             )
             .map_err(|conflict| conflict.message)?;
         }

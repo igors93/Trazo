@@ -39,6 +39,28 @@ const OPENING_CONFLICT_MARGIN: f64 = 0.02;
 /// Number of convex quadrilateral pieces used to approximate an arc wall.
 const ARC_COLLISION_SEGMENTS: usize = 16;
 
+/// How a wall being placed may meet the walls already there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WallJoining {
+    /// A wall drawn by hand: it may cross walls (both are split there, away
+    /// from openings) and run over stretches already walled, since only the
+    /// missing pieces get built.
+    Drawn,
+    /// A wall moved, resized, offset or pasted: it may neither cross another
+    /// wall nor run over one.
+    Placed,
+}
+
+impl WallJoining {
+    fn allows_crossings(self) -> bool {
+        self == Self::Drawn
+    }
+
+    fn allows_collinear_overlap(self) -> bool {
+        self == Self::Drawn
+    }
+}
+
 /// Vertical occupation layer of a fixture, separating buried foundations,
 /// floor-standing furniture/equipment, in-wall structural posts, wall-mounted
 /// electrical/telecom points, ceiling fixtures, and roof water tanks.
@@ -1058,13 +1080,8 @@ impl Project {
     }
 
     /// Validates a straight wall segment `start -> end` with `thickness` against
-    /// existing walls, openings, and floor fixtures.
-    ///
-    /// - `allow_crossings`: `true` when drawing a new connected wall (which
-    ///   auto-splits valid X-crossings away from openings), `false` when
-    ///   moving/resizing/offsetting/pasting walls.
-    /// - `allow_collinear_overlap`: `true` when `add_wall_connected` will
-    ///   subtract already-walled collinear stretches before creating pieces.
+    /// existing walls, openings, and floor fixtures; `joining` says whether
+    /// it may cross walls and run over walled stretches (see [`WallJoining`]).
     pub fn check_wall_placement(
         &self,
         start: Point,
@@ -1072,8 +1089,7 @@ impl Project {
         thickness: f64,
         ignore_walls: &[u64],
         ignore_fixtures: &[u64],
-        allow_crossings: bool,
-        allow_collinear_overlap: bool,
+        joining: WallJoining,
     ) -> Result<(), PlacementConflict> {
         let Some(obb) = straight_wall_obb(start, end, thickness) else {
             return Ok(());
@@ -1118,8 +1134,8 @@ impl Project {
                 thickness,
                 other,
                 &openings,
-                allow_crossings,
-                allow_collinear_overlap,
+                joining.allows_crossings(),
+                joining.allows_collinear_overlap(),
             ) {
                 return Err(conflict);
             }
@@ -1181,8 +1197,7 @@ impl Project {
                 wall.thickness(),
                 &[wid],
                 ignore_fixtures,
-                false,
-                false,
+                WallJoining::Placed,
             )?;
         }
         Ok(())

@@ -473,8 +473,7 @@ impl Project {
                 wall.thickness(),
                 &new_wall_ids,
                 &new_fixture_ids,
-                false,
-                false,
+                crate::domain::collision::WallJoining::Placed,
             )
             .map_err(|conflict| conflict.message)?;
         }
@@ -579,8 +578,7 @@ impl Project {
                 wall.thickness(),
                 &wall_ids,
                 &fixture_ids,
-                false,
-                false,
+                crate::domain::collision::WallJoining::Placed,
             )
             .map_err(|conflict| conflict.message)?;
         }

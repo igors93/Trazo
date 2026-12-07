@@ -29,7 +29,14 @@ pub(super) fn paint_preview(
                     .is_none_or(|t| t.contains(a) && t.contains(b))
                 && !project.segment_already_walled(a, b)
                 && project
-                    .check_wall_placement(a, b, thickness, &[], &[], true, true)
+                    .check_wall_placement(
+                        a,
+                        b,
+                        thickness,
+                        &[],
+                        &[],
+                        crate::domain::collision::WallJoining::Drawn,
+                    )
                     .is_ok();
             let color = if valid { valid_color } else { invalid_color };
             painter.line_segment(

@@ -177,8 +177,15 @@ impl Project {
                 let Shape::Line { start, end } = offset_shape(&line, distance, toward)? else {
                     return Err("Deslocamento inválido.".to_owned());
                 };
-                self.check_wall_placement(start, end, wall.thickness(), &[], &[], false, false)
-                    .map_err(|conflict| conflict.message)?;
+                self.check_wall_placement(
+                    start,
+                    end,
+                    wall.thickness(),
+                    &[],
+                    &[],
+                    crate::domain::collision::WallJoining::Placed,
+                )
+                .map_err(|conflict| conflict.message)?;
                 let new_id = self
                     .add_wall(start, end)
                     .ok_or("A parede deslocada precisa caber dentro do terreno.")?;
