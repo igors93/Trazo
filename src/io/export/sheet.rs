@@ -1787,7 +1787,7 @@ fn scaled_sheet_svg_with_overlay(
             color: wall_color,
             bold: false,
         };
-        for note in &project.notes {
+        for note in project.notes.iter().filter(|note| project.is_note_visible(note)) {
             let anchor = pt(note.position);
             if crop.is_some() && !sheet_labels.contains(anchor) {
                 continue;

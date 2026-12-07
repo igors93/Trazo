@@ -315,6 +315,20 @@ impl Project {
             .unwrap_or(true)
     }
 
+    pub fn effective_note_layer(&self, note: &super::notes::AnnotationNote) -> Option<&Layer> {
+        note.layer_id
+            .and_then(|id| self.layer(id))
+            .or_else(|| self.layer_for_category(LayerCategory::Annotations))
+    }
+
+    /// Whether a text, callout or symbol shows: the layer it was placed on
+    /// rules, as for walls and drawings, so hiding that layer hides it.
+    pub fn is_note_visible(&self, note: &super::notes::AnnotationNote) -> bool {
+        self.effective_note_layer(note)
+            .map(|layer| layer.visible)
+            .unwrap_or(true)
+    }
+
     pub fn is_drawing_locked(&self, drawing: &Drawing) -> bool {
         self.effective_drawing_layer(drawing)
             .map(|layer| layer.locked)

@@ -217,7 +217,7 @@ pub(super) fn sheet_bounds(project: &Project, overlay: Option<&Project>) -> (Poi
         }
     }
     if project.category_visible(LayerCategory::Annotations) {
-        for note in &project.notes {
+        for note in project.notes.iter().filter(|note| project.is_note_visible(note)) {
             include(note.position);
             if let NoteKind::Callout { target } = note.kind {
                 include(target);

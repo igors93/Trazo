@@ -3462,7 +3462,7 @@ impl Project {
         // street name in front of it) must not be cut off the export.
         if self.category_visible(super::layers::LayerCategory::Annotations) {
             const PAD: f64 = 0.5;
-            for note in &self.notes {
+            for note in self.notes.iter().filter(|note| self.is_note_visible(note)) {
                 let mut points = vec![note.position];
                 if let super::notes::NoteKind::Callout { target } = note.kind {
                     points.push(target);

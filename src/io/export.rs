@@ -1142,7 +1142,7 @@ fn document_with_options(
 
     if project.category_visible(crate::domain::layers::LayerCategory::Annotations) {
         use crate::domain::notes::{NoteKind, TechnicalSymbol};
-        for note in &project.notes {
+        for note in project.notes.iter().filter(|note| project.is_note_visible(note)) {
             let (x, y) = point(note.position);
             let text = escaped(&project.note_text(note));
             // Plain texts turn about their insertion point (clockwise on the
@@ -1492,6 +1492,32 @@ pub fn csv(project: &Project, path: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::domain::model::OpeningKind;
+
+    #[test]
+    fn a_note_on_a_hidden_layer_stays_out_of_the_drawing() {
+        use crate::domain::{layers::LineType, notes::NoteKind};
+        let mut project = Project::default();
+        project
+            .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+            .unwrap();
+        let site = project
+            .add_layer("Obra", [0, 0, 0], 0.2, LineType::Solid)
+            .unwrap();
+        project.active_layer_id = Some(site);
+        project
+            .add_note(Point::new(1.0, 1.0), "Local da escada", NoteKind::Text)
+            .unwrap();
+        project.active_layer_id = None;
+        project
+            .add_note(Point::new(2.0, 2.0), "Piso ceramico", NoteKind::Text)
+            .unwrap();
+
+        project.toggle_layer_visibility(site);
+
+        let markup = document(&project).markup;
+        assert!(markup.contains("Piso ceramico"));
+        assert!(!markup.contains("Local da escada"));
+    }
 
     /// A contact sheet exercises the production fixture exporter and provides
     /// a reproducible visual QA artifact when TRAZO_INTERIOR_PREVIEW_DIR is set.

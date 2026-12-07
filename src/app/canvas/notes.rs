@@ -48,7 +48,7 @@ fn paint_leader(painter: &Painter, place: Pos2, text: Rect) {
 pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Project) {
     use crate::domain::notes::{NoteKind, TechnicalSymbol};
     let ink = Stroke::new(1.2, theme::TEXT);
-    for note in &project.notes {
+    for note in project.notes.iter().filter(|note| project.is_note_visible(note)) {
         let pos = view.to_screen(note.position);
         let font = theme::regular((note.font_size as f32).clamp(9.0, 22.0));
         match note.kind {
