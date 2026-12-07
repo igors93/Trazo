@@ -838,6 +838,7 @@ fn consider(
 /// passes near the start or the pointer (the draft's previous side
 /// included), else a whole multiple of 90°, 45°, 30°, 15° or 5°. `None`
 /// when the pointer is too close to the start or no guide is near.
+#[cfg(test)]
 pub fn angle_guide(
     project: &Project,
     draft_points: &[Point],

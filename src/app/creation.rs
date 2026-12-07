@@ -252,7 +252,8 @@ impl FloorPlanApp {
                 );
             }
             Tool::ZoomWindow => {
-                if self.zoom_window(start, end) {
+                let zoomed = self.zoom_window(start, end);
+                if zoomed {
                     self.tool = Tool::Move;
                 }
             }
@@ -498,7 +499,7 @@ impl FloorPlanApp {
         };
         let start = self.draft_start();
         let aim = self.draft_aim.or(self.cursor_world);
-        let Some(point) = spec.resolve(start, aim) else {
+        let Some(point) = spec.resolve_in_ucs(&self.project.units, start, aim) else {
             self.message =
                 "Defina o primeiro ponto (ou digite coordenadas X;Y) antes da distância ou ângulo."
                     .to_owned();

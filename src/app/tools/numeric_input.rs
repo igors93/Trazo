@@ -134,11 +134,17 @@ pub(in crate::app) fn parse_numeric_input_with_unit(
 
 impl NumericSpec {
     /// Resolves this input into a concrete world point given the active
-    /// `start` point (if any) and the current `aim` point (snapped pointer).
-    pub(in crate::app) fn resolve(self, start: Option<Point>, aim: Option<Point>) -> Option<Point> {
+    /// `units` (UCS origin/angle), `start` point (if any), and current `aim`
+    /// point (snapped pointer).
+    pub(in crate::app) fn resolve_in_ucs(
+        self,
+        units: &crate::domain::geometry::UnitSettings,
+        start: Option<Point>,
+        aim: Option<Point>,
+    ) -> Option<Point> {
         match self {
-            // Plan coordinates grow downwards on screen; typed ones go up.
-            NumericSpec::Absolute(x, y) => Some(Point::new(x, -y).rounded()),
+            // Typed absolute coordinates follow the active UCS (Y up).
+            NumericSpec::Absolute(x, y) => Some(units.ucs_to_world(x, y).rounded()),
             NumericSpec::Relative(dx, dy) => {
                 let from = start?;
                 Some(Point::new(from.x + dx, from.y - dy).rounded())
@@ -181,6 +187,15 @@ impl NumericSpec {
                 Some(Point::new(from.x + sx * width, from.y + sy * height).rounded())
             }
         }
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn resolve(self, start: Option<Point>, aim: Option<Point>) -> Option<Point> {
+        self.resolve_in_ucs(
+            &crate::domain::geometry::UnitSettings::default(),
+            start,
+            aim,
+        )
     }
 
     pub(in crate::app) fn requires_start(self) -> bool {

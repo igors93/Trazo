@@ -105,7 +105,7 @@ pub fn paint_screen_rulers(
     let bottom_right_world = view.to_world(Pos2::new(top_rect.right(), left_rect.bottom()));
 
     let format_tick = |metres: f64| -> String {
-        let converted = units.length.from_metres(metres);
+        let converted = units.length.convert_from_metres(metres);
         if converted.abs() < 1e-4 {
             "0".to_owned()
         } else if (converted - converted.round()).abs() < 1e-2 {
@@ -360,7 +360,7 @@ pub fn paint_scale_bar(
     }
     let font = theme::regular(10.5);
     let fmt_val = |m: f64| -> String {
-        let converted = units.length.from_metres(m);
+        let converted = units.length.convert_from_metres(m);
         if (converted - converted.round()).abs() < 1e-2 {
             format!("{:.0}", converted.round())
         } else {

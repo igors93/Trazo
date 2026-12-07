@@ -99,7 +99,7 @@ impl LengthUnit {
         }
     }
 
-    pub fn from_metres(self, metres: f64) -> f64 {
+    pub fn convert_from_metres(self, metres: f64) -> f64 {
         metres / self.metres_per_unit()
     }
 
@@ -197,7 +197,7 @@ impl UnitSettings {
 
     /// Formats a length in metres as a number in the active unit (no unit suffix).
     pub fn format_number(&self, metres: f64) -> String {
-        let converted = self.length.from_metres(metres);
+        let converted = self.length.convert_from_metres(metres);
         let clean = if converted.abs() < 10f64.powi(-(i32::from(self.precision) + 1)) {
             0.0
         } else {
@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn length_unit_conversions_and_formatting_round_trip() {
         for unit in LengthUnit::ALL {
-            let back = unit.to_metres(unit.from_metres(2.5));
+            let back = unit.to_metres(unit.convert_from_metres(2.5));
             assert!((back - 2.5).abs() < 1e-9, "{unit:?}: {back}");
             assert_eq!(LengthUnit::from_key(unit.symbol()), Some(unit));
         }

@@ -632,8 +632,9 @@ impl FloorPlanApp {
                 )
             })
             .flatten();
-        let numeric_point =
-            numeric_spec.and_then(|spec| spec.resolve(self.draft_start(), snapped.or(world)));
+        let numeric_point = numeric_spec.and_then(|spec| {
+            spec.resolve_in_ucs(&self.project.units, self.draft_start(), snapped.or(world))
+        });
         let preview_cursor = numeric_point.or(snapped);
 
         let preview = match (self.draft_start(), preview_cursor, self.tool) {

@@ -726,6 +726,7 @@ fn extend_shape(shape: &Shape, at: Point, edges: &[Curve]) -> Result<Shape, Stri
 
 impl Project {
     /// Uniformly scales `elements` about `center` by `factor`.
+    #[cfg(test)]
     pub fn scale_elements(
         &mut self,
         elements: &[Element],
