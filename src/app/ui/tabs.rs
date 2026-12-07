@@ -1,7 +1,11 @@
 //! The tab strip above the plan, and a second tab's plan shown beside the
 //! active one with its own tab strip, draggable divider and navigation bar.
 
-use eframe::egui::{self, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, vec2};
+use std::sync::Arc;
+
+use eframe::egui::{
+    self, Color32, CursorIcon, Galley, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, vec2,
+};
 
 use super::super::canvas::{self, PaintOptions, ViewTransform, overlay};
 use super::super::tabs::{TabInfo, TabPane};
@@ -13,6 +17,85 @@ use super::widgets::{
 
 /// Height of the tab strip.
 const STRIP: f32 = 31.0;
+
+/// Horizontal run of a tab's slanted sides. Neighbouring tabs overlap by
+/// this much, like file folders.
+const SLANT: f32 = 8.0;
+
+/// What sits at the right end of a tab.
+enum TabMark {
+    None,
+    Close { hot: bool },
+    Unsaved,
+}
+
+/// Everything needed to paint one tab, so the shown and the dragged tab
+/// can be painted after the others, on top of the neighbours they overlap.
+struct TabFace {
+    rect: Rect,
+    fill: Color32,
+    stroke: Stroke,
+    accent_top: bool,
+    raised: bool,
+    label: Arc<Galley>,
+    ink: Color32,
+    close: Rect,
+    mark: TabMark,
+}
+
+impl TabFace {
+    fn paint(self, painter: &egui::Painter) {
+        let r = self.rect;
+        let top = r.top() + 0.5;
+        let outline = vec![
+            r.left_bottom(),
+            Pos2::new(r.left() + SLANT, top),
+            Pos2::new(r.right() - SLANT, top),
+            r.right_bottom(),
+        ];
+        painter.add(Shape::convex_polygon(
+            outline.clone(),
+            self.fill,
+            Stroke::NONE,
+        ));
+        // Sides and top only: the strip's bottom edge closes the tab, and
+        // stays open under the shown one.
+        painter.add(Shape::line(outline, self.stroke));
+        if self.accent_top {
+            painter.line_segment(
+                [
+                    Pos2::new(r.left() + SLANT + 1.0, r.top() + 1.5),
+                    Pos2::new(r.right() - SLANT - 1.0, r.top() + 1.5),
+                ],
+                Stroke::new(2.0, ACCENT),
+            );
+        }
+
+        let y = r.center().y;
+        painter.galley(
+            Pos2::new(r.left() + SLANT + 7.0, y - self.label.size().y / 2.0),
+            self.label,
+            self.ink,
+        );
+
+        let c = self.close.center();
+        match self.mark {
+            TabMark::Close { hot } => {
+                if hot {
+                    painter.circle_filled(c, 8.0, ACCENT_SOFT);
+                }
+                let arm = 3.5;
+                let stroke = Stroke::new(1.3, if hot { TEXT } else { MUTED });
+                painter.line_segment([c + vec2(-arm, -arm), c + vec2(arm, arm)], stroke);
+                painter.line_segment([c + vec2(-arm, arm), c + vec2(arm, -arm)], stroke);
+            }
+            TabMark::Unsaved => {
+                painter.circle_filled(c, 3.5, WARNING);
+            }
+            TabMark::None => {}
+        }
+    }
+}
 
 /// What a click in a tab strip asks for, applied after drawing it.
 enum TabAction {
@@ -297,12 +380,6 @@ impl FloorPlanApp {
 
         let mut action = None;
         let mut shown_span: Option<(f32, f32)> = None;
-        let top_round = egui::CornerRadius {
-            nw: 6,
-            ne: 6,
-            sw: 0,
-            se: 0,
-        };
 
         let pane_focused = pane_filter.is_none_or(|pane| pane == self.active_pane());
         let drag_key = ui.make_persistent_id(("tab_strip_drag_tab_id", pane_filter));
@@ -323,17 +400,15 @@ impl FloorPlanApp {
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(1.0, 0.0);
+                        // Negative spacing: each tab's left slant overlaps the
+                        // previous tab's right slant.
+                        ui.spacing_mut().item_spacing = vec2(-SLANT, 0.0);
                         ui.add_space(6.0);
-                        let max_title_w = if split { 155.0 } else { 235.0 };
+                        let max_title_w = if split { 140.0 } else { 180.0 };
+                        let mut on_top: Vec<TabFace> = Vec::new();
 
-                        for (pos, &(index, info)) in visible_tabs.iter().enumerate() {
+                        for &(index, info) in &visible_tabs {
                             let is_shown = if split { info.shown } else { info.active };
-                            let font = if is_shown {
-                                strong(12.5)
-                            } else {
-                                regular(12.5)
-                            };
                             let ink = if info.active {
                                 TEXT
                             } else if is_shown {
@@ -341,13 +416,18 @@ impl FloorPlanApp {
                             } else {
                                 MUTED
                             };
-                            let label =
-                                truncated_galley(ui.painter(), &info.title, font, ink, max_title_w);
+                            let label = truncated_galley(
+                                ui.painter(),
+                                &info.title,
+                                regular(12.5),
+                                ink,
+                                max_title_w,
+                            );
                             let text_width = label.size().x.min(max_title_w);
                             let (slot, response) = ui
                                 .push_id(("tab_item", info.tab_id), |ui| {
                                     ui.allocate_exact_size(
-                                        vec2(text_width + 44.0, STRIP),
+                                        vec2(text_width + 2.0 * SLANT + 34.0, STRIP),
                                         Sense::click_and_drag(),
                                     )
                                 })
@@ -356,9 +436,8 @@ impl FloorPlanApp {
                                 Pos2::new(slot.left(), slot.top() + 5.0),
                                 slot.max,
                             );
-                            let y = tab.center().y;
                             let close = Rect::from_center_size(
-                                Pos2::new(tab.right() - 15.0, y),
+                                Pos2::new(tab.right() - SLANT - 11.0, tab.center().y),
                                 vec2(18.0, 18.0),
                             );
                             let pointer_on_tab = response
@@ -380,100 +459,51 @@ impl FloorPlanApp {
                                 active_drag_id == Some(info.tab_id) && response.dragged();
 
                             let hovered = response.hovered();
-                            let painter = ui.painter();
 
-                            if is_dragged {
-                                painter.rect(
-                                    tab,
-                                    top_round,
+                            let outline = Stroke::new(1.0, BORDER_STRONG);
+                            let (fill, stroke) = if is_dragged {
+                                (
                                     if is_shown { CANVAS } else { ACCENT_SOFTER },
                                     Stroke::new(1.4, ACCENT),
-                                    StrokeKind::Inside,
-                                );
-                                painter.line_segment(
-                                    [
-                                        Pos2::new(tab.left() + 6.0, tab.top() + 1.0),
-                                        Pos2::new(tab.right() - 6.0, tab.top() + 1.0),
-                                    ],
-                                    Stroke::new(2.0, ACCENT),
-                                );
-                                if is_shown {
-                                    shown_span = Some((
-                                        tab.left().max(tabs_rect.left()),
-                                        tab.right().min(tabs_rect.right()),
-                                    ));
-                                }
+                                )
                             } else if is_shown {
-                                painter.rect(
-                                    tab,
-                                    top_round,
-                                    CANVAS,
-                                    Stroke::new(1.0, BORDER),
-                                    StrokeKind::Inside,
-                                );
-                                painter.line_segment(
-                                    [
-                                        Pos2::new(tab.left() + 1.0, tab.bottom() - 0.5),
-                                        Pos2::new(tab.right() - 1.0, tab.bottom() - 0.5),
-                                    ],
-                                    Stroke::new(2.0, CANVAS),
-                                );
-                                // Clean accent top bar on the active tab (single or split pane).
-                                if info.active && pane_focused {
-                                    painter.line_segment(
-                                        [
-                                            Pos2::new(tab.left() + 6.0, tab.top() + 1.0),
-                                            Pos2::new(tab.right() - 6.0, tab.top() + 1.0),
-                                        ],
-                                        Stroke::new(2.0, ACCENT),
-                                    );
-                                }
+                                (CANVAS, outline)
+                            } else if hovered {
+                                (ACCENT_SOFTER, outline)
+                            } else {
+                                (PANEL_ALT, outline)
+                            };
+                            let mark = if hovered || (is_shown && !info.dirty) {
+                                TabMark::Close { hot: over_close }
+                            } else if info.dirty {
+                                TabMark::Unsaved
+                            } else {
+                                TabMark::None
+                            };
+                            let face = TabFace {
+                                rect: tab,
+                                fill,
+                                stroke,
+                                // Accent top bar: the dragged tab, and the active
+                                // tab of the focused pane.
+                                accent_top: is_dragged
+                                    || (is_shown && info.active && pane_focused),
+                                raised: is_dragged,
+                                label,
+                                ink,
+                                close,
+                                mark,
+                            };
+                            if is_shown {
                                 shown_span = Some((
                                     tab.left().max(tabs_rect.left()),
                                     tab.right().min(tabs_rect.right()),
                                 ));
-                            } else if hovered {
-                                painter.rect_filled(tab, top_round, ACCENT_SOFTER);
                             }
-
-                            let x = tab.left() + 13.0;
-                            painter.galley(
-                                Pos2::new(x, y - label.size().y / 2.0),
-                                label,
-                                ink,
-                            );
-
-                            if hovered || (is_shown && !info.dirty) {
-                                if over_close {
-                                    painter.circle_filled(close.center(), 9.0, ACCENT_SOFT);
-                                }
-                                let arm = 3.5;
-                                let stroke =
-                                    Stroke::new(1.4, if over_close { TEXT } else { MUTED });
-                                let c = close.center();
-                                painter.line_segment(
-                                    [c + vec2(-arm, -arm), c + vec2(arm, arm)],
-                                    stroke,
-                                );
-                                painter.line_segment(
-                                    [c + vec2(-arm, arm), c + vec2(arm, -arm)],
-                                    stroke,
-                                );
-                            } else if info.dirty {
-                                painter.circle_filled(close.center(), 3.5, WARNING);
-                            }
-
-                            let next_shown = visible_tabs.get(pos + 1).is_some_and(|(_, next)| {
-                                if split { next.shown } else { next.active }
-                            });
-                            if !is_shown && !next_shown && !hovered && !is_dragged {
-                                painter.line_segment(
-                                    [
-                                        Pos2::new(tab.right() + 0.5, tab.top() + 6.0),
-                                        Pos2::new(tab.right() + 0.5, tab.bottom() - 6.0),
-                                    ],
-                                    Stroke::new(1.0, BORDER_STRONG),
-                                );
+                            if is_shown || is_dragged {
+                                on_top.push(face);
+                            } else {
+                                face.paint(ui.painter());
                             }
 
                             tab_rects.push((index, info.tab_id, tab));
@@ -593,8 +623,15 @@ impl FloorPlanApp {
                             });
                         }
 
-                        // New tab button ('+') right after the last tab of this strip.
-                        ui.add_space(4.0);
+                        // The dragged tab goes over the shown one.
+                        on_top.sort_by_key(|face| face.raised);
+                        for face in on_top {
+                            face.paint(ui.painter());
+                        }
+
+                        // New tab button ('+') right after the last tab of this
+                        // strip; the space undoes the negative tab spacing.
+                        ui.add_space(SLANT + 4.0);
                         let (slot, response) =
                             ui.allocate_exact_size(vec2(26.0, STRIP), Sense::click());
                         let button = Rect::from_center_size(
