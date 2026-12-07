@@ -127,6 +127,51 @@ enum RibbonTab {
     Output,
 }
 
+/// Measurement modes for `Tool::Measure`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::app) enum MeasureMode {
+    #[default]
+    Distance,
+    Perimeter,
+    Angle,
+    Area,
+    Volume,
+}
+
+impl MeasureMode {
+    pub(in crate::app) const ALL: [MeasureMode; 5] = [
+        MeasureMode::Distance,
+        MeasureMode::Perimeter,
+        MeasureMode::Angle,
+        MeasureMode::Area,
+        MeasureMode::Volume,
+    ];
+
+    pub(in crate::app) fn label(self) -> &'static str {
+        match self {
+            Self::Distance => "Distância",
+            Self::Perimeter => "Perímetro",
+            Self::Angle => "Ângulo",
+            Self::Area => "Área",
+            Self::Volume => "Volume 3D",
+        }
+    }
+
+    pub(in crate::app) fn hint(self) -> &'static str {
+        match self {
+            Self::Distance => "Mede distância entre dois pontos",
+            Self::Perimeter => "Clique em vários pontos e Enter para medir o perímetro",
+            Self::Angle => "Clique no vértice e em dois pontos dos lados para medir o ângulo",
+            Self::Area => {
+                "Clique nos cantos do polígono e Enter (ou feche no 1º) para medir a área"
+            }
+            Self::Volume => {
+                "Clique nos cantos da base e Enter para medir volume 3D (usando o pé-direito atual)"
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Tool {
     Wall,
@@ -376,6 +421,10 @@ pub struct FloorPlanApp {
     fixture_load_text: String,
     /// Distances measured with the ruler in this session (never saved).
     measurements: Vec<(Point, Point)>,
+    /// Active measurement mode (Distance, Perimeter, Angle, Area, Volume).
+    measure_mode: MeasureMode,
+    /// Multi-point vertices collected for Perimeter, Angle, Area or Volume mode.
+    measure_points: Vec<Point>,
     /// Walls and rooms follow the block module while drawn.
     modulation_enabled: bool,
     /// Dimension chains (cotas) around the building.

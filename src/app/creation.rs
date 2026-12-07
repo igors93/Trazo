@@ -31,6 +31,7 @@ impl FloorPlanApp {
         self.wall_chain_origin = None;
         self.polygon_draft.clear();
         self.draw_points.clear();
+        self.measure_points.clear();
         self.draft_input.clear();
         self.modify_anchor = None;
         self.modify_target = None;
@@ -238,9 +239,13 @@ impl FloorPlanApp {
                 let (dx, dy) = ((end.x - start.x).abs(), (end.y - start.y).abs());
                 self.message = format!(
                     "Medida: {}{}. Meça de novo ou Esc para limpar.",
-                    crate::domain::geometry::format_meters(start.distance(end)),
+                    self.project.units.format_length(start.distance(end)),
                     if dx > 0.005 && dy > 0.005 {
-                        format!(" (Δx {:.2} · Δy {:.2})", dx, dy).replace('.', ",")
+                        format!(
+                            " (Δx {} · Δy {})",
+                            self.project.units.format_length(dx),
+                            self.project.units.format_length(dy)
+                        )
                     } else {
                         String::new()
                     }
@@ -454,24 +459,22 @@ impl FloorPlanApp {
                     }
                 }
             },
-            Tool::Room | Tool::Terrain | Tool::Measure | Tool::ZoomWindow => {
-                match self.creation_state {
-                    CreationState::Idle => {
-                        self.creation_state = CreationState::WaitingSecondPoint { start: point };
-                        self.message = if self.tool == Tool::ZoomWindow {
-                            "Clique no canto oposto da janela de zoom. Esc cancela.".to_owned()
-                        } else {
-                            "Clique no segundo ponto ou digite a medida (ex.: 3,47 · 3,5<45 · 3x4) e Enter."
+            Tool::Room | Tool::Terrain | Tool::ZoomWindow => match self.creation_state {
+                CreationState::Idle => {
+                    self.creation_state = CreationState::WaitingSecondPoint { start: point };
+                    self.message = if self.tool == Tool::ZoomWindow {
+                        "Clique no canto oposto da janela de zoom. Esc cancela.".to_owned()
+                    } else {
+                        "Clique no segundo ponto ou digite a medida (ex.: 3,47 · 3,5<45 · 3x4) e Enter."
                                 .to_owned()
-                        };
-                    }
-                    CreationState::WaitingSecondPoint { start }
-                    | CreationState::Dragging { start } => {
-                        self.complete_creation(start, point);
-                        self.creation_state = CreationState::Idle;
-                    }
+                    };
                 }
-            }
+                CreationState::WaitingSecondPoint { start } | CreationState::Dragging { start } => {
+                    self.complete_creation(start, point);
+                    self.creation_state = CreationState::Idle;
+                }
+            },
+            Tool::Measure => self.add_measure_point(point),
             Tool::RoomPolygon => self.add_polygon_point(point),
             Tool::Draw(kind) => self.add_draw_point(kind, point),
             Tool::Modify(kind) => self.modify_click(kind, point),
@@ -485,9 +488,11 @@ impl FloorPlanApp {
         if self.commit_modify_input(&raw) {
             return;
         }
-        let Some(spec) = tools::numeric_input::parse_numeric_input(&raw) else {
+        let Some(spec) =
+            tools::numeric_input::parse_numeric_input_with_unit(&raw, self.project.units.length)
+        else {
             self.message = format!(
-                "Entrada \"{raw}\" inválida. Use ex.: 3,47 · 3,5<45 · 3,5x4,0 · @2;1 · 1,5;2,0"
+                "Entrada \"{raw}\" inválida. Use ex.: 3,47 · 150cm · 3,5<45 · 3,5x4,0 · @2;1"
             );
             return;
         };
@@ -501,5 +506,176 @@ impl FloorPlanApp {
         };
         self.draft_input.clear();
         self.apply_canvas_point(point);
+    }
+
+    /// Handles a click in `Tool::Measure` across Distance, Perimeter, Angle,
+    /// Area, and 3D Volume modes.
+    pub(super) fn add_measure_point(&mut self, point: Point) {
+        use super::MeasureMode;
+        match self.measure_mode {
+            MeasureMode::Distance => match self.creation_state {
+                CreationState::Idle => {
+                    self.creation_state = CreationState::WaitingSecondPoint { start: point };
+                    self.message = "Clique no segundo ponto para medir a distância.".to_owned();
+                }
+                CreationState::WaitingSecondPoint { start } | CreationState::Dragging { start } => {
+                    self.complete_creation(start, point);
+                    self.creation_state = CreationState::Idle;
+                }
+            },
+            MeasureMode::Angle => {
+                self.measure_points.push(point);
+                match self.measure_points.len() {
+                    1 => {
+                        self.message =
+                            "Vértice marcado. Clique no primeiro lado do ângulo.".to_owned();
+                    }
+                    2 => {
+                        self.message = "Primeiro lado marcado. Clique no segundo lado.".to_owned();
+                    }
+                    _ => {
+                        let pts = std::mem::take(&mut self.measure_points);
+                        let v1 = pts[1].minus(pts[0]).normalized();
+                        let v2 = pts[2].minus(pts[0]).normalized();
+                        if let (Some(a), Some(b)) = (v1, v2) {
+                            let deg = a.dot(b).clamp(-1.0, 1.0).acos().to_degrees();
+                            self.message = format!(
+                                "Ângulo medido: {:.2}° (complementar: {:.2}°).",
+                                deg,
+                                (180.0 - deg).max(0.0)
+                            )
+                            .replace('.', ",");
+                        } else {
+                            self.message = "Os pontos do ângulo precisam ser distintos.".to_owned();
+                        }
+                    }
+                }
+            }
+            MeasureMode::Perimeter | MeasureMode::Area | MeasureMode::Volume => {
+                let closes = matches!(self.measure_mode, MeasureMode::Area | MeasureMode::Volume)
+                    && self.measure_points.len() >= 3
+                    && self
+                        .measure_points
+                        .first()
+                        .is_some_and(|first| first.near(point, self.screen_metres(10.0).max(0.05)));
+                if closes {
+                    self.finish_measure_draft();
+                    return;
+                }
+                self.measure_points.push(point);
+                self.message = format!(
+                    "{} ponto(s). Clique no próximo ponto ou Enter/duplo clique para concluir.",
+                    self.measure_points.len()
+                );
+            }
+        }
+    }
+
+    pub(super) fn finish_measure_draft(&mut self) {
+        use super::MeasureMode;
+        let pts = std::mem::take(&mut self.measure_points);
+        match self.measure_mode {
+            MeasureMode::Perimeter => {
+                if pts.len() < 2 {
+                    self.message =
+                        "Clique em pelo menos 2 pontos para medir o perímetro.".to_owned();
+                    return;
+                }
+                let total: f64 = pts.windows(2).map(|w| w[0].distance(w[1])).sum();
+                self.message = format!(
+                    "Perímetro medido ({} trechos): {}.",
+                    pts.len() - 1,
+                    self.project.units.format_length(total)
+                );
+            }
+            MeasureMode::Area => {
+                if pts.len() < 3 {
+                    self.message = "Clique em pelo menos 3 cantos para medir a área.".to_owned();
+                    return;
+                }
+                let area = crate::domain::geometry::polygon_area(&pts);
+                let perim = crate::domain::geometry::polygon_perimeter(&pts);
+                self.message = format!(
+                    "Área medida: {} (perímetro: {}).",
+                    self.project.units.format_area(area),
+                    self.project.units.format_length(perim)
+                );
+            }
+            MeasureMode::Volume => {
+                if pts.len() < 3 {
+                    self.message =
+                        "Clique em pelo menos 3 cantos da base para medir o volume 3D.".to_owned();
+                    return;
+                }
+                let area = crate::domain::geometry::polygon_area(&pts);
+                let height = self.project.wall_height;
+                let vol_m3 = area * height;
+                let vol_str = if self.project.units.length.uses_imperial() {
+                    format!("{:.2} ft³", vol_m3 * 35.314_666_7)
+                } else {
+                    format!("{:.2} m³", vol_m3).replace('.', ",")
+                };
+                self.message = format!(
+                    "Volume 3D estimado: {vol_str} (base {} × pé-direito {}).",
+                    self.project.units.format_area(area),
+                    self.project.units.format_length(height)
+                );
+            }
+            MeasureMode::Distance | MeasureMode::Angle => {}
+        }
+    }
+
+    pub(super) fn undo_measure_point(&mut self) {
+        if self.measure_points.pop().is_some() {
+            self.message = format!(
+                "Último ponto de medição desfeito; restam {}.",
+                self.measure_points.len()
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::MeasureMode;
+    use eframe::egui;
+
+    #[test]
+    fn measure_modes_compute_angle_perimeter_area_and_volume() {
+        let context = egui::Context::default();
+        let mut app = FloorPlanApp::new(&context);
+        app.set_tool(Tool::Measure);
+
+        app.measure_mode = MeasureMode::Angle;
+        app.add_measure_point(Point::ORIGIN);
+        app.add_measure_point(Point::new(3.0, 0.0));
+        app.add_measure_point(Point::new(0.0, 3.0));
+        assert!(app.message.contains("90,00°"), "{}", app.message);
+
+        app.measure_mode = MeasureMode::Area;
+        for pt in [
+            Point::new(0.0, 0.0),
+            Point::new(4.0, 0.0),
+            Point::new(4.0, 3.0),
+            Point::new(0.0, 3.0),
+        ] {
+            app.add_measure_point(pt);
+        }
+        app.finish_measure_draft();
+        assert!(app.message.contains("12,00 m²"), "{}", app.message);
+
+        app.measure_mode = MeasureMode::Volume;
+        app.project.wall_height = 3.0;
+        for pt in [
+            Point::new(0.0, 0.0),
+            Point::new(2.0, 0.0),
+            Point::new(2.0, 2.0),
+            Point::new(0.0, 2.0),
+        ] {
+            app.add_measure_point(pt);
+        }
+        app.finish_measure_draft();
+        assert!(app.message.contains("12,00 m³"), "{}", app.message);
     }
 }

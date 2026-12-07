@@ -36,7 +36,8 @@ mod views;
 mod walls;
 
 pub use drafts::{
-    paint_draft_ruler, paint_fragment_ghost, paint_modify_guide, paint_polygon_draft,
+    paint_draft_ruler, paint_dynamic_input_hud, paint_fragment_ghost, paint_measure_draft,
+    paint_modify_guide, paint_polygon_draft,
 };
 pub use drawings::paint_draw_draft;
 

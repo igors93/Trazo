@@ -352,21 +352,40 @@ impl FloorPlanApp {
                                     }
                                     Tool::Move => self.selection_options(ui),
                                     Tool::Measure => {
+                                        for mode in super::super::MeasureMode::ALL {
+                                            if toggle_pill(
+                                                ui,
+                                                mode.label(),
+                                                self.measure_mode == mode,
+                                                mode.hint(),
+                                            )
+                                            .clicked()
+                                            {
+                                                self.measure_mode = mode;
+                                                self.measure_points.clear();
+                                                self.creation_state =
+                                                    super::super::CreationState::Idle;
+                                            }
+                                        }
+                                        divider(ui);
                                         caption(ui, "Medidas");
                                         chip(ui, &self.measurements.len().to_string());
                                         if ui
-                                            .add_enabled_ui(!self.measurements.is_empty(), |ui| {
-                                                secondary_button(ui, "Limpar")
-                                            })
+                                            .add_enabled_ui(
+                                                !self.measurements.is_empty()
+                                                    || !self.measure_points.is_empty(),
+                                                |ui| secondary_button(ui, "Limpar"),
+                                            )
                                             .inner
                                             .clicked()
                                         {
                                             self.measurements.clear();
+                                            self.measure_points.clear();
                                         }
                                         divider(ui);
                                         caption(
                                             ui,
-                                            "Clique em dois pontos · F8 orto · Esc limpa.",
+                                            "Enter conclui polígonos · F8 orto · Esc limpa.",
                                         );
                                     }
                                     Tool::ZoomWindow => {

@@ -63,7 +63,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Core **Scale** (proportional resize from base point/reference) and **Explode** (decompose composite objects into primitives); Fillet, Chamfer, and Stretch follow in Phase 3.1.
   - **Preliminary plan:** Implement `scale_elements` and `explode_elements` in `src/domain/model/modify.rs` and `src/domain/transform.rs`, wire them into `ModifyKind` (`src/app/tools/modify.rs`, `src/app/ui/toolbar/edit.rs`), and expose via `src/app/mcp_tools/editing.rs`.
 
-- [ ] **1.5 Exact Numeric Input & Measurement Tools** — `Exists — enhance`
+- [x] **1.5 Exact Numeric Input & Measurement Tools** — `Exists — enhance`
   - **Current state:** Direct keyboard input supports distance, polar (`3,5<45`), angle lock (`<30`), rectangle dimensions (`3,5x4,0`), relative (`@dx;dy`), and absolute (`x;y`) coordinates (`src/app/tools/numeric_input.rs`); `Tool::Measure` measures point-to-point distance (`src/app/interaction.rs`).
   - **Missing / to improve:** Live dynamic on-canvas length/angle HUD inputs (Tab-switchable while drafting), unit suffix parsing (`cm`, `mm`, `ft`, `in`), and multi-mode measurement for **perimeter**, **angle**, **area**, and **3D volume**.
   - **Preliminary plan:** Add unit-aware parsing in `src/app/tools/numeric_input.rs`, render interactive dynamic input boxes in `src/app/canvas/drafts.rs`, and expand `Tool::Measure` in `src/app/interaction.rs` and `src/app/ui/options_bar/drafting.rs` with Distance, Perimeter, Angle, Area, and Volume modes.

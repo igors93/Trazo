@@ -267,10 +267,13 @@ impl FloorPlanApp {
                 undo_point: plain(Key::Backspace),
                 numeric_commit: typing_numeric && key_unmodified(Key::Enter, false),
                 numeric_backspace: typing_numeric && key_unmodified(Key::Backspace, true),
-                cycle_wall_reference: matches!(
-                    self.tool,
-                    Tool::Wall | Tool::Room | Tool::RoomPolygon
-                ) && key_unmodified(Key::Tab, false),
+                numeric_tab_angle: typing_numeric && key_unmodified(Key::Tab, false),
+                cycle_wall_reference: !typing_numeric
+                    && matches!(
+                        self.tool,
+                        Tool::Wall | Tool::Room | Tool::RoomPolygon
+                    )
+                    && key_unmodified(Key::Tab, false),
                 snap: pressed(Key::F3) && free,
                 grid: pressed(Key::F7) && free,
                 ortho: pressed(Key::F8) && free,
@@ -381,6 +384,9 @@ impl FloorPlanApp {
         if actions.numeric_backspace {
             self.draft_input.pop();
         }
+        if actions.numeric_tab_angle && !self.draft_input.contains('<') {
+            self.draft_input.push('<');
+        }
         if actions.numeric_commit {
             self.commit_numeric_input();
         }
@@ -435,6 +441,14 @@ impl FloorPlanApp {
             }
             if actions.undo_point {
                 self.undo_polygon_point();
+            }
+        }
+        if self.tool == Tool::Measure && !self.measure_points.is_empty() {
+            if actions.finish_polygon {
+                self.finish_measure_draft();
+            }
+            if actions.undo_point {
+                self.undo_measure_point();
             }
         }
         if actions.snap {
@@ -492,6 +506,7 @@ struct ShortcutActions {
     undo_point: bool,
     numeric_commit: bool,
     numeric_backspace: bool,
+    numeric_tab_angle: bool,
     cycle_wall_reference: bool,
     snap: bool,
     grid: bool,

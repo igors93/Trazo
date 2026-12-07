@@ -133,6 +133,194 @@ pub fn paint_modify_guide(
     );
 }
 
+/// Paints a floating two-box dynamic CAD input HUD beside the cursor showing
+/// live segment length (in project units) and angle in degrees; highlights the
+/// field currently being typed (`Tab` jumps from length to `<angle>`).
+pub fn paint_dynamic_input_hud(
+    painter: &Painter,
+    view: ViewTransform,
+    start: Point,
+    end: Point,
+    typed: &str,
+    units: &crate::domain::geometry::UnitSettings,
+) {
+    let dist = start.distance(end);
+    if !dist.is_finite() {
+        return;
+    }
+    let dx = end.x - start.x;
+    let dy_up = -(end.y - start.y);
+    let angle_deg = dy_up.atan2(dx).to_degrees();
+    let angle_clean = if angle_deg.abs() < 0.05 {
+        0.0
+    } else {
+        angle_deg
+    };
+
+    let editing_angle = typed.contains('<');
+    let editing_len = !typed.is_empty() && !editing_angle;
+
+    let len_text = if editing_len {
+        typed.to_owned()
+    } else if let Some((left, _)) = typed.split_once('<')
+        && !left.trim().is_empty()
+    {
+        left.trim().to_owned()
+    } else {
+        units.format_length(dist)
+    };
+    let ang_text = if let Some((_, right)) = typed.split_once('<')
+        && !right.trim().is_empty()
+    {
+        format!("∠ {}°", right.trim())
+    } else {
+        format!("∠ {:.1}°", angle_clean).replace('.', ",")
+    };
+
+    let anchor = view.to_screen(end) + egui::vec2(14.0, -28.0);
+    let font = theme::mono(11.0);
+    let len_galley = painter.layout_no_wrap(
+        len_text,
+        font.clone(),
+        if editing_len {
+            theme::ACCENT_TEXT
+        } else {
+            theme::TEXT
+        },
+    );
+    let ang_galley = painter.layout_no_wrap(
+        ang_text,
+        font,
+        if editing_angle {
+            theme::ACCENT_TEXT
+        } else {
+            theme::TEXT_2
+        },
+    );
+
+    let len_rect = Rect::from_min_size(anchor, len_galley.size() + egui::vec2(10.0, 5.0));
+    let ang_rect = Rect::from_min_size(
+        Pos2::new(len_rect.right() + 4.0, anchor.y),
+        ang_galley.size() + egui::vec2(10.0, 5.0),
+    );
+
+    let draw_box = |rect: Rect, galley, active: bool| {
+        painter.rect(
+            rect,
+            3.0,
+            if active {
+                theme::ACCENT_SOFTER
+            } else {
+                theme::PANEL
+            },
+            Stroke::new(
+                if active { 1.4 } else { 1.0 },
+                if active {
+                    theme::ACCENT
+                } else {
+                    theme::BORDER_STRONG
+                },
+            ),
+            egui::StrokeKind::Inside,
+        );
+        painter.galley(rect.min + egui::vec2(5.0, 2.5), galley, theme::TEXT);
+    };
+    draw_box(len_rect, len_galley, editing_len);
+    draw_box(ang_rect, ang_galley, editing_angle);
+}
+
+/// Live preview for multi-point Measure modes (Perimeter, Angle, Area, Volume).
+pub fn paint_measure_draft(
+    painter: &Painter,
+    view: ViewTransform,
+    mode: crate::app::MeasureMode,
+    points: &[Point],
+    cursor: Option<Point>,
+    wall_height_m: f64,
+    units: &crate::domain::geometry::UnitSettings,
+) {
+    use crate::app::MeasureMode;
+    let mut pts = points.to_vec();
+    if let Some(c) = cursor {
+        pts.push(c);
+    }
+    if pts.len() < 2 {
+        return;
+    }
+    let color = theme::ACCENT;
+    let screen: Vec<Pos2> = pts.iter().map(|p| view.to_screen(*p)).collect();
+
+    if matches!(mode, MeasureMode::Area | MeasureMode::Volume) && pts.len() >= 3 {
+        for tri in crate::domain::geometry::triangulate_polygon(&pts) {
+            painter.add(Shape::convex_polygon(
+                tri.into_iter().map(|p| view.to_screen(p)).collect(),
+                color.gamma_multiply(0.12),
+                Stroke::NONE,
+            ));
+        }
+        painter.add(Shape::closed_line(screen.clone(), Stroke::new(1.6, color)));
+    } else if mode == MeasureMode::Angle {
+        // Vertex is pts[0]; rays go to pts[1] and optionally pts[2].
+        painter.line_segment([screen[0], screen[1]], Stroke::new(1.6, color));
+        if screen.len() >= 3 {
+            painter.line_segment([screen[0], screen[2]], Stroke::new(1.6, color));
+        }
+    } else {
+        painter.add(Shape::line(screen.clone(), Stroke::new(1.6, color)));
+    }
+
+    for &p in &screen {
+        painter.circle_filled(p, 3.0, color);
+    }
+
+    let summary = match mode {
+        MeasureMode::Perimeter => {
+            let total: f64 = pts.windows(2).map(|w| w[0].distance(w[1])).sum();
+            format!("Perímetro: {}", units.format_length(total))
+        }
+        MeasureMode::Angle if pts.len() >= 3 => {
+            let v1 = pts[1].minus(pts[0]).normalized();
+            let v2 = pts[2].minus(pts[0]).normalized();
+            if let (Some(a), Some(b)) = (v1, v2) {
+                let deg = a.dot(b).clamp(-1.0, 1.0).acos().to_degrees();
+                format!("Ângulo: {:.1}°", deg).replace('.', ",")
+            } else {
+                String::new()
+            }
+        }
+        MeasureMode::Area if pts.len() >= 3 => {
+            let area = crate::domain::geometry::polygon_area(&pts);
+            format!("Área: {}", units.format_area(area))
+        }
+        MeasureMode::Volume if pts.len() >= 3 => {
+            let vol = crate::domain::geometry::polygon_area(&pts) * wall_height_m;
+            if units.length.uses_imperial() {
+                format!("Volume: {:.2} ft³", vol * 35.314_666_7)
+            } else {
+                format!("Volume: {:.2} m³", vol).replace('.', ",")
+            }
+        }
+        _ => String::new(),
+    };
+    if !summary.is_empty()
+        && let Some(&anchor) = screen.last()
+    {
+        let galley = painter.layout_no_wrap(summary, theme::strong(11.5), theme::ACCENT_TEXT);
+        let rect = Rect::from_min_size(
+            anchor + egui::vec2(10.0, 10.0),
+            galley.size() + egui::vec2(10.0, 5.0),
+        );
+        painter.rect(
+            rect,
+            3.0,
+            theme::PANEL,
+            Stroke::new(1.0, theme::ACCENT_RING),
+            egui::StrokeKind::Inside,
+        );
+        painter.galley(rect.min + egui::vec2(5.0, 2.5), galley, theme::ACCENT_TEXT);
+    }
+}
+
 /// The graduated ruler beside the side being drawn (T-12): a tick every
 /// 10 cm while they stay apart on screen (else every 50 cm or metre),
 /// longer ticks every half metre, the metres numbered; and at the start,

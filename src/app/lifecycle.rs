@@ -251,6 +251,8 @@ impl FloorPlanApp {
             fixture_depth_text: String::new(),
             fixture_load_text: String::new(),
             measurements: Vec::new(),
+            measure_mode: super::MeasureMode::default(),
+            measure_points: Vec::new(),
             modulation_enabled: preferences.modulation,
             show_dimensions: preferences.dimensions,
             masonry_width_text: String::new(),

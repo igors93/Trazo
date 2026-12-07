@@ -3,7 +3,7 @@
 //! (`3,5x4,0`), relative offset (`@2,0;-1,5`) or absolute coordinates
 //! (`1,5;2,0`) and press Enter to commit the exact point.
 
-use crate::domain::geometry::{EPSILON, Point, format_meters};
+use crate::domain::geometry::{EPSILON, LengthUnit, Point, format_meters};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::app) enum NumericSpec {
@@ -32,6 +32,32 @@ fn parse_number(raw: &str) -> Option<f64> {
     value.is_finite().then_some(value)
 }
 
+/// Parses a length with an optional unit suffix (`mm`, `cm`, `m`, `in`, `"`,
+/// `ft`, `'`), converting bare numbers using `default_unit` into metres.
+pub(in crate::app) fn parse_length_in_unit(raw: &str, default_unit: LengthUnit) -> Option<f64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    for (suffix, unit) in [
+        ("mm", LengthUnit::Millimetres),
+        ("cm", LengthUnit::Centimetres),
+        ("in", LengthUnit::Inches),
+        ("ft", LengthUnit::Feet),
+        ("\"", LengthUnit::Inches),
+        ("'", LengthUnit::Feet),
+        ("m", LengthUnit::Metres),
+    ] {
+        if let Some(num_part) = lower.strip_suffix(suffix) {
+            let val = parse_number(num_part)?;
+            return Some(unit.to_metres(val));
+        }
+    }
+    let val = parse_number(trimmed)?;
+    Some(default_unit.to_metres(val))
+}
+
 fn split_pair(raw: &str) -> Option<(&str, &str)> {
     if let Some(pair) = raw.split_once(';') {
         return Some(pair);
@@ -42,8 +68,18 @@ fn split_pair(raw: &str) -> Option<(&str, &str)> {
     parts.next().is_none().then_some((first, second))
 }
 
-/// Parses typed CAD input, accepting both Brazilian comma and dot decimals.
+/// Parses typed CAD input assuming metres for bare numbers.
+#[allow(dead_code)]
 pub(in crate::app) fn parse_numeric_input(raw: &str) -> Option<NumericSpec> {
+    parse_numeric_input_with_unit(raw, LengthUnit::Metres)
+}
+
+/// Parses typed CAD input using `default_unit` for bare numbers and supporting
+/// explicit unit suffixes (`mm`, `cm`, `m`, `in`, `ft`).
+pub(in crate::app) fn parse_numeric_input_with_unit(
+    raw: &str,
+    default_unit: LengthUnit,
+) -> Option<NumericSpec> {
     let text = raw.trim();
     if text.is_empty() {
         return None;
@@ -55,10 +91,10 @@ pub(in crate::app) fn parse_numeric_input(raw: &str) -> Option<NumericSpec> {
         return Some(NumericSpec::Angle(angle_deg));
     }
 
-    // Polar distance + angle: `3,5<45` or `@3,5<45`.
+    // Polar distance + angle: `3,5<45` or `@350cm<45`.
     if let Some((dist_part, angle_part)) = text.split_once('<') {
         let dist_str = dist_part.trim().strip_prefix('@').unwrap_or(dist_part);
-        let distance = parse_number(dist_str)?;
+        let distance = parse_length_in_unit(dist_str, default_unit)?;
         let angle_deg = parse_number(angle_part)?;
         return (distance > EPSILON).then_some(NumericSpec::Polar {
             distance,
@@ -66,19 +102,19 @@ pub(in crate::app) fn parse_numeric_input(raw: &str) -> Option<NumericSpec> {
         });
     }
 
-    // Relative coordinates: `@3,0;2,0` or `@3,0 2,0`.
+    // Relative coordinates: `@3,0;2,0` or `@300cm 200cm`.
     if let Some(rest) = text.strip_prefix('@') {
         let (dx_str, dy_str) = split_pair(rest.trim())?;
-        let dx = parse_number(dx_str)?;
-        let dy = parse_number(dy_str)?;
+        let dx = parse_length_in_unit(dx_str, default_unit)?;
+        let dy = parse_length_in_unit(dy_str, default_unit)?;
         return Some(NumericSpec::Relative(dx, dy));
     }
 
-    // Dimensions: `3,5x4,0`, `3.5X4`, `3,5×4,0`, `3,5*4,0`.
+    // Dimensions: `3,5x4,0`, `350cmx400cm`, `3,5×4,0`, `3,5*4,0`.
     for sep in ['x', 'X', '×', '*'] {
         if let Some((w_str, h_str)) = text.split_once(sep) {
-            let width = parse_number(w_str)?;
-            let height = parse_number(h_str)?;
+            let width = parse_length_in_unit(w_str, default_unit)?;
+            let height = parse_length_in_unit(h_str, default_unit)?;
             return (width > EPSILON && height > EPSILON)
                 .then_some(NumericSpec::Dimensions { width, height });
         }
@@ -86,13 +122,13 @@ pub(in crate::app) fn parse_numeric_input(raw: &str) -> Option<NumericSpec> {
 
     // Absolute coordinates: `1,5;2,0` or `1,5 2,0`.
     if let Some((x_str, y_str)) = split_pair(text) {
-        let x = parse_number(x_str)?;
-        let y = parse_number(y_str)?;
+        let x = parse_length_in_unit(x_str, default_unit)?;
+        let y = parse_length_in_unit(y_str, default_unit)?;
         return Some(NumericSpec::Absolute(x, y));
     }
 
-    // Single number: distance along pointer direction (`3,47`).
-    let distance = parse_number(text)?;
+    // Single number: distance along pointer direction (`3,47`, `150cm`, `10ft`).
+    let distance = parse_length_in_unit(text, default_unit)?;
     (distance > EPSILON).then_some(NumericSpec::Distance(distance))
 }
 
@@ -202,7 +238,31 @@ pub(in crate::app) fn accepts_char(ch: char, already_typing: bool) -> bool {
         ch.is_ascii_digit()
             || matches!(
                 ch,
-                ',' | '.' | ';' | '<' | '@' | '-' | '+' | 'x' | 'X' | '×' | '*' | ' '
+                ',' | '.'
+                    | ';'
+                    | '<'
+                    | '@'
+                    | '-'
+                    | '+'
+                    | 'x'
+                    | 'X'
+                    | '×'
+                    | '*'
+                    | ' '
+                    | 'm'
+                    | 'M'
+                    | 'c'
+                    | 'C'
+                    | 'i'
+                    | 'I'
+                    | 'n'
+                    | 'N'
+                    | 'f'
+                    | 'F'
+                    | 't'
+                    | 'T'
+                    | '\''
+                    | '"'
             )
     } else {
         ch.is_ascii_digit() || matches!(ch, '-' | '@' | '<')
@@ -215,6 +275,22 @@ mod tests {
 
     #[test]
     fn parses_all_cad_numeric_input_formats() {
+        assert_eq!(
+            parse_numeric_input_with_unit("150cm", LengthUnit::Metres),
+            Some(NumericSpec::Distance(1.5))
+        );
+        assert_eq!(
+            parse_numeric_input_with_unit("2500mm", LengthUnit::Metres),
+            Some(NumericSpec::Distance(2.5))
+        );
+        assert_eq!(
+            parse_numeric_input_with_unit("10ft", LengthUnit::Metres),
+            Some(NumericSpec::Distance(3.048))
+        );
+        assert_eq!(
+            parse_numeric_input_with_unit("350", LengthUnit::Centimetres),
+            Some(NumericSpec::Distance(3.5))
+        );
         assert_eq!(
             parse_numeric_input("3,47"),
             Some(NumericSpec::Distance(3.47))

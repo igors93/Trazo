@@ -502,8 +502,9 @@ impl FloorPlanApp {
 
         let creation_tool = matches!(
             self.tool,
-            Tool::Wall | Tool::Room | Tool::Terrain | Tool::Measure | Tool::ZoomWindow
-        );
+            Tool::Wall | Tool::Room | Tool::Terrain | Tool::ZoomWindow
+        ) || (self.tool == Tool::Measure
+            && self.measure_mode == super::MeasureMode::Distance);
         if creation_tool
             && response.drag_started_by(PointerButton::Primary)
             && self.creation_state == CreationState::Idle
@@ -614,10 +615,21 @@ impl FloorPlanApp {
         {
             self.finish_drawing(kind, false);
         }
+        if self.tool == Tool::Measure
+            && !self.measure_points.is_empty()
+            && response.double_clicked()
+        {
+            self.finish_measure_draft();
+        }
 
         // An angle to turn by or an offset distance is not a point.
         let numeric_spec = (!self.draft_input.is_empty() && !self.typing_angle_or_offset())
-            .then(|| super::tools::numeric_input::parse_numeric_input(&self.draft_input))
+            .then(|| {
+                super::tools::numeric_input::parse_numeric_input_with_unit(
+                    &self.draft_input,
+                    self.project.units.length,
+                )
+            })
             .flatten();
         let numeric_point =
             numeric_spec.and_then(|spec| spec.resolve(self.draft_start(), snapped.or(world)));
@@ -841,10 +853,34 @@ impl FloorPlanApp {
                 .filter(|_| !self.draw_points.is_empty());
             canvas::paint_draw_draft(&painter, view, draft.as_ref(), &self.draw_points);
         }
-        if self.tool == Tool::Measure
-            && let (Some(start), Some(end)) = (self.draft_start(), preview_cursor)
+        if self.tool == Tool::Measure {
+            if !self.measure_points.is_empty() {
+                canvas::paint_measure_draft(
+                    &painter,
+                    view,
+                    self.measure_mode,
+                    &self.measure_points,
+                    preview_cursor,
+                    self.project.wall_height,
+                    &self.project.units,
+                );
+            } else if let (Some(start), Some(end)) = (self.draft_start(), preview_cursor) {
+                canvas::paint_measurement(&painter, view, start, end);
+            }
+        }
+        if matches!(
+            self.tool,
+            Tool::Wall | Tool::Room | Tool::RoomPolygon | Tool::Draw(_) | Tool::Terrain
+        ) && let (Some(start), Some(end)) = (self.draft_start(), preview_cursor)
         {
-            canvas::paint_measurement(&painter, view, start, end);
+            canvas::paint_dynamic_input_hud(
+                &painter,
+                view,
+                start,
+                end,
+                &self.draft_input,
+                &self.project.units,
+            );
         }
         if self.tool == Tool::ZoomWindow
             && let (Some(start), Some(end)) = (self.draft_start(), world)
