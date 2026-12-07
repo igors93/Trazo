@@ -501,12 +501,16 @@ impl FloorPlanApp {
 
         let creation_tool = matches!(
             self.tool,
-            Tool::Wall | Tool::Room | Tool::Terrain | Tool::Measure
+            Tool::Wall | Tool::Room | Tool::Terrain | Tool::Measure | Tool::ZoomWindow
         );
         if creation_tool
             && response.drag_started_by(PointerButton::Primary)
             && self.creation_state == CreationState::Idle
-            && let Some(point) = snapped
+            && let Some(point) = if self.tool == Tool::ZoomWindow {
+                world
+            } else {
+                snapped
+            }
         {
             self.creation_state = CreationState::Dragging { start: point };
         }
@@ -523,7 +527,12 @@ impl FloorPlanApp {
             }
             if let CreationState::Dragging { start } = self.creation_state {
                 drag_finished_this_frame = true;
-                if let Some(point) = snapped {
+                let finish_point = if self.tool == Tool::ZoomWindow {
+                    world
+                } else {
+                    snapped
+                };
+                if let Some(point) = finish_point {
                     let has_dragged = match self.tool {
                         Tool::Wall => start.distance(point) >= 0.25,
                         Tool::Room => {
@@ -533,6 +542,7 @@ impl FloorPlanApp {
                             (start.x - point.x).abs() >= 0.25 && (start.y - point.y).abs() >= 0.25
                         }
                         Tool::Measure => start.distance(point) >= 0.03,
+                        Tool::ZoomWindow => start.distance(point) >= self.screen_metres(8.0),
                         _ => false,
                     };
                     if has_dragged {
@@ -563,6 +573,11 @@ impl FloorPlanApp {
                 | Tool::Measure
                 | Tool::RoomPolygon
                 | Tool::Draw(_) => self.apply_canvas_point(point),
+                Tool::ZoomWindow => {
+                    if let Some(raw) = world {
+                        self.apply_canvas_point(raw);
+                    }
+                }
                 Tool::Modify(kind) if kind.uses_selection() => self.apply_canvas_point(point),
                 // Offset, trim and extend act where the element was clicked.
                 Tool::Modify(kind) => {
@@ -828,6 +843,11 @@ impl FloorPlanApp {
             && let (Some(start), Some(end)) = (self.draft_start(), preview_cursor)
         {
             canvas::paint_measurement(&painter, view, start, end);
+        }
+        if self.tool == Tool::ZoomWindow
+            && let (Some(start), Some(end)) = (self.draft_start(), world)
+        {
+            overlay::paint_zoom_window_box(&painter, view.to_screen(start), view.to_screen(end));
         }
         // The graduated ruler and the angle at the start (T-12).
         if self.angle_guides_enabled
@@ -1716,6 +1736,10 @@ impl FloorPlanApp {
     fn paint_view_aids(&self, painter: &egui::Painter, view: ViewTransform) {
         for (start, end) in &self.measurements {
             canvas::paint_measurement(painter, view, *start, *end);
+        }
+        if self.show_rulers {
+            let cursor_screen = self.cursor_world.map(|pt| view.to_screen(pt));
+            overlay::paint_screen_rulers(painter, view, cursor_screen);
         }
         self.paint_view_label(painter, view.rect);
         overlay::paint_scale_bar(painter, view);

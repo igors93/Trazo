@@ -21,6 +21,7 @@ pub(super) fn tool_icon(tool: Tool) -> Icon {
         Tool::Opening(OpeningKind::Gate) => Icon::Gate,
         Tool::Fixture(kind) => Icon::Fixture(kind),
         Tool::Measure => Icon::Ruler,
+        Tool::ZoomWindow => Icon::ZoomIn,
         Tool::Draw(kind) => Icon::Glyph(kind.glyph()),
         Tool::Markup(_) => Icon::TextNote,
         Tool::Modify(kind) => Icon::Glyph(kind.glyph()),
@@ -42,6 +43,7 @@ pub(super) fn tool_name(tool: Tool) -> &'static str {
         Tool::Opening(OpeningKind::Gate) => "Portão",
         Tool::Fixture(kind) => kind.label(),
         Tool::Measure => "Medir",
+        Tool::ZoomWindow => "Zoom janela",
         Tool::Draw(kind) => kind.label(),
         Tool::Markup(_) => "Marcações",
         Tool::Modify(kind) => kind.label(),
@@ -365,6 +367,12 @@ impl FloorPlanApp {
                                         caption(
                                             ui,
                                             "Clique em dois pontos · F8 orto · Esc limpa.",
+                                        );
+                                    }
+                                    Tool::ZoomWindow => {
+                                        caption(
+                                            ui,
+                                            "Arraste ou clique em dois cantos para aproximar · Esc cancela.",
                                         );
                                     }
                                 }

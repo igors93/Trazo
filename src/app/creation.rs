@@ -69,8 +69,10 @@ impl FloorPlanApp {
         self.fixture_preset = None;
         self.cancel_creation();
         self.markup_state.cancel_draft();
-        // Moving, copying, turning and mirroring act on the selection.
-        if !matches!(tool, Tool::Modify(kind) if kind.uses_selection()) {
+        // Moving, copying, turning, mirroring and zoom-window keep the selection.
+        if !matches!(tool, Tool::ZoomWindow)
+            && !matches!(tool, Tool::Modify(kind) if kind.uses_selection())
+        {
             self.clear_selection();
         }
         self.message = match tool {
@@ -108,6 +110,9 @@ impl FloorPlanApp {
             Tool::Constrain(kind) => kind.hint(),
             Tool::Measure => {
                 "Clique em dois pontos para medir. Encaixa em cantos, faces e batentes; nada é alterado."
+            }
+            Tool::ZoomWindow => {
+                "Arraste ou clique em dois cantos opostos para aproximar a janela desejada (ZW). Esc cancela."
             }
         }
         .to_owned();
@@ -240,6 +245,11 @@ impl FloorPlanApp {
                         String::new()
                     }
                 );
+            }
+            Tool::ZoomWindow => {
+                if self.zoom_window(start, end) {
+                    self.tool = Tool::Move;
+                }
             }
             _ => {}
         }
@@ -444,18 +454,24 @@ impl FloorPlanApp {
                     }
                 }
             },
-            Tool::Room | Tool::Terrain | Tool::Measure => match self.creation_state {
-                CreationState::Idle => {
-                    self.creation_state = CreationState::WaitingSecondPoint { start: point };
-                    self.message =
-                        "Clique no segundo ponto ou digite a medida (ex.: 3,47 · 3,5<45 · 3x4) e Enter."
-                            .to_owned();
+            Tool::Room | Tool::Terrain | Tool::Measure | Tool::ZoomWindow => {
+                match self.creation_state {
+                    CreationState::Idle => {
+                        self.creation_state = CreationState::WaitingSecondPoint { start: point };
+                        self.message = if self.tool == Tool::ZoomWindow {
+                            "Clique no canto oposto da janela de zoom. Esc cancela.".to_owned()
+                        } else {
+                            "Clique no segundo ponto ou digite a medida (ex.: 3,47 · 3,5<45 · 3x4) e Enter."
+                                .to_owned()
+                        };
+                    }
+                    CreationState::WaitingSecondPoint { start }
+                    | CreationState::Dragging { start } => {
+                        self.complete_creation(start, point);
+                        self.creation_state = CreationState::Idle;
+                    }
                 }
-                CreationState::WaitingSecondPoint { start } | CreationState::Dragging { start } => {
-                    self.complete_creation(start, point);
-                    self.creation_state = CreationState::Idle;
-                }
-            },
+            }
             Tool::RoomPolygon => self.add_polygon_point(point),
             Tool::Draw(kind) => self.add_draw_point(kind, point),
             Tool::Modify(kind) => self.modify_click(kind, point),

@@ -45,12 +45,39 @@ impl FloorPlanApp {
         if self.fit_pending {
             self.fit_view(rect);
         } else if let Some((min, max)) = self.zoom_target.take() {
-            self.fit_bounds(rect, min, max, 120.0);
+            self.fit_bounds(rect, min, max, 240.0);
         } else if let Some(previous_center) = self.last_canvas_center {
             self.pan += previous_center - rect.center();
         }
         self.last_canvas_center = Some(rect.center());
         self.last_canvas_rect = Some(rect);
+    }
+
+    /// Zooms the viewport to frame the marquee rectangle between `a` and `b`.
+    pub(super) fn zoom_window(&mut self, a: Point, b: Point) -> bool {
+        let min = Point::new(a.x.min(b.x), a.y.min(b.y));
+        let max = Point::new(a.x.max(b.x), a.y.max(b.y));
+        if (max.x - min.x).abs() < 0.05 && (max.y - min.y).abs() < 0.05 {
+            self.message = "Janela de zoom muito pequena; arraste uma área maior.".to_owned();
+            return false;
+        }
+        if let Some(rect) = self.last_canvas_rect {
+            self.fit_bounds(rect, min, max, 240.0);
+        } else {
+            self.zoom_target = Some((min, max));
+        }
+        self.message = format!("Zoom na janela aplicado ({:.0}%).", self.zoom_percent());
+        true
+    }
+
+    /// Zooms to the current selection, or reports when nothing is selected.
+    pub(super) fn zoom_to_current_selection(&mut self) {
+        if let Some(selection) = self.selection {
+            self.zoom_to_selection(selection);
+            self.message = "Enquadrado na seleção.".to_owned();
+        } else {
+            self.message = "Selecione um ou mais elementos para aproximar (Shift+F).".to_owned();
+        }
     }
 
     /// Zooms by `factor` around the centre of the view.
@@ -179,5 +206,43 @@ impl FloorPlanApp {
         } else {
             usize::MAX
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::FloorPlanApp;
+
+    #[test]
+    fn zoom_window_frames_box_and_rejects_tiny_area() {
+        let context = egui::Context::default();
+        let mut app = FloorPlanApp::new(&context);
+        app.last_canvas_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(800.0, 600.0),
+        ));
+        assert!(!app.zoom_window(Point::new(1.0, 1.0), Point::new(1.01, 1.01)));
+        assert!(app.zoom_window(Point::new(0.0, 0.0), Point::new(4.0, 3.0)));
+        assert!(app.scale > 100.0);
+    }
+
+    #[test]
+    fn zoom_to_current_selection_and_rulers_toggle() {
+        let context = egui::Context::default();
+        let mut app = FloorPlanApp::new(&context);
+        let wall = app
+            .project
+            .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0));
+        assert!(wall.is_some());
+        if let Some(wall_id) = wall {
+            app.set_selection(Some(Selection::Wall(wall_id)));
+            app.zoom_to_current_selection();
+            assert!(app.zoom_target.is_some());
+        }
+        assert!(!app.show_rulers);
+        app.toggle_rulers();
+        assert!(app.show_rulers);
+        assert!(app.current_settings().show_rulers);
     }
 }

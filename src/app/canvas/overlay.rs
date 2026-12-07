@@ -53,6 +53,185 @@ pub fn scale_bar_length(scale: f32) -> f32 {
         .unwrap_or(STEPS[0])
 }
 
+/// Major tick spacing (in metres) for graduated screen rulers at `scale` px/m.
+pub fn ruler_step_meters(scale: f32) -> f64 {
+    const STEPS: [f64; 13] = [
+        0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0,
+    ];
+    STEPS
+        .iter()
+        .copied()
+        .find(|&meters| (meters as f32) * scale >= 56.0)
+        .unwrap_or(1000.0)
+}
+
+/// Paints optional graduated top and left screen rulers along the canvas frame,
+/// displaying world coordinates (Y-up) and live cursor tick markers.
+pub fn paint_screen_rulers(painter: &Painter, view: ViewTransform, cursor: Option<Pos2>) {
+    const TOP_H: f32 = 20.0;
+    const LEFT_W: f32 = 28.0;
+    if view.rect.width() < LEFT_W + 80.0 || view.rect.height() < TOP_H + 80.0 {
+        return;
+    }
+    let bg = Color32::from_rgba_unmultiplied(248, 250, 252, 232);
+    let border = Stroke::new(1.0, theme::BORDER);
+    let tick_major = Stroke::new(1.0, theme::BORDER_STRONG);
+    let tick_minor = Stroke::new(0.8, theme::BORDER);
+    let font = theme::regular(9.5);
+
+    let top_rect = Rect::from_min_max(
+        Pos2::new(view.rect.left() + LEFT_W, view.rect.top()),
+        Pos2::new(view.rect.right(), view.rect.top() + TOP_H),
+    );
+    let left_rect = Rect::from_min_max(
+        Pos2::new(view.rect.left(), view.rect.top() + TOP_H),
+        Pos2::new(view.rect.left() + LEFT_W, view.rect.bottom()),
+    );
+    let corner_rect = Rect::from_min_size(view.rect.left_top(), vec2(LEFT_W, TOP_H));
+
+    painter.rect_filled(top_rect, 0.0, bg);
+    painter.rect_filled(left_rect, 0.0, bg);
+    painter.rect_filled(corner_rect, 0.0, theme::PANEL_ALT);
+
+    let major = ruler_step_meters(view.scale);
+    let minor = major / 5.0;
+    let top_left_world = view.to_world(Pos2::new(top_rect.left(), left_rect.top()));
+    let bottom_right_world = view.to_world(Pos2::new(top_rect.right(), left_rect.bottom()));
+
+    // Horizontal (X) ruler ticks
+    let first_x = (top_left_world.x / minor).floor() as i64;
+    let last_x = (bottom_right_world.x / minor).ceil() as i64;
+    if last_x - first_x <= 2000 {
+        for idx in first_x..=last_x {
+            let wx = idx as f64 * minor;
+            let sx = view
+                .to_screen(crate::domain::geometry::Point::new(wx, 0.0))
+                .x;
+            if sx < top_rect.left() || sx > top_rect.right() {
+                continue;
+            }
+            let is_major = idx.rem_euclid(5) == 0;
+            let tick_len = if is_major { 8.0 } else { 4.0 };
+            painter.line_segment(
+                [
+                    Pos2::new(sx, top_rect.bottom() - tick_len),
+                    Pos2::new(sx, top_rect.bottom()),
+                ],
+                if is_major { tick_major } else { tick_minor },
+            );
+            if is_major {
+                let label = meters_label(wx as f32);
+                painter.text(
+                    Pos2::new(sx + 2.0, top_rect.top() + 2.0),
+                    Align2::LEFT_TOP,
+                    label,
+                    font.clone(),
+                    theme::TEXT_2,
+                );
+            }
+        }
+    }
+
+    // Vertical (Y-up) ruler ticks
+    let first_y = (top_left_world.y / minor).floor() as i64;
+    let last_y = (bottom_right_world.y / minor).ceil() as i64;
+    if last_y - first_y <= 2000 {
+        for idx in first_y..=last_y {
+            let wy = idx as f64 * minor;
+            let sy = view
+                .to_screen(crate::domain::geometry::Point::new(0.0, wy))
+                .y;
+            if sy < left_rect.top() || sy > left_rect.bottom() {
+                continue;
+            }
+            let is_major = idx.rem_euclid(5) == 0;
+            let tick_len = if is_major { 7.0 } else { 3.5 };
+            painter.line_segment(
+                [
+                    Pos2::new(left_rect.right() - tick_len, sy),
+                    Pos2::new(left_rect.right(), sy),
+                ],
+                if is_major { tick_major } else { tick_minor },
+            );
+            if is_major {
+                let display_y = if wy.abs() < 1e-6 { 0.0 } else { -wy };
+                let label = meters_label(display_y as f32);
+                painter.text(
+                    Pos2::new(left_rect.left() + 2.0, sy + 1.0),
+                    Align2::LEFT_TOP,
+                    label,
+                    font.clone(),
+                    theme::TEXT_2,
+                );
+            }
+        }
+    }
+
+    // Live cursor indicators on both rulers
+    if let Some(pos) = cursor {
+        let marker = Stroke::new(1.5, theme::ACCENT);
+        if pos.x >= top_rect.left() && pos.x <= top_rect.right() {
+            painter.line_segment(
+                [
+                    Pos2::new(pos.x, top_rect.top()),
+                    Pos2::new(pos.x, top_rect.bottom()),
+                ],
+                marker,
+            );
+        }
+        if pos.y >= left_rect.top() && pos.y <= left_rect.bottom() {
+            painter.line_segment(
+                [
+                    Pos2::new(left_rect.left(), pos.y),
+                    Pos2::new(left_rect.right(), pos.y),
+                ],
+                marker,
+            );
+        }
+    }
+
+    painter.line_segment([top_rect.left_bottom(), top_rect.right_bottom()], border);
+    painter.line_segment([left_rect.right_top(), left_rect.right_bottom()], border);
+    painter.rect_stroke(corner_rect, 0.0, border, StrokeKind::Inside);
+    painter.text(
+        corner_rect.center(),
+        Align2::CENTER_CENTER,
+        "m",
+        font,
+        theme::MUTED,
+    );
+}
+
+/// A marquee zoom-window frame dragged between `start` and `end`.
+pub fn paint_zoom_window_box(painter: &Painter, start: Pos2, end: Pos2) {
+    let rect = Rect::from_two_pos(start, end);
+    let color = theme::ACCENT;
+    painter.rect_filled(rect, 0.0, color.gamma_multiply(0.08));
+    let corners = [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+        rect.left_top(),
+    ];
+    painter.extend(Shape::dashed_line(
+        &corners,
+        Stroke::new(1.4, color),
+        6.0,
+        4.0,
+    ));
+    let galley = painter.layout_no_wrap("Zoom janela".to_owned(), theme::regular(11.0), color);
+    let badge = Rect::from_min_size(end + vec2(10.0, 10.0), galley.size() + vec2(10.0, 4.0));
+    painter.rect(
+        badge,
+        3.0,
+        Color32::WHITE,
+        Stroke::new(1.0, color.gamma_multiply(0.6)),
+        StrokeKind::Inside,
+    );
+    painter.galley(badge.min + vec2(5.0, 2.0), galley, color);
+}
+
 fn meters_label(value: f32) -> String {
     if value.fract().abs() < 1e-3 {
         format!("{value:.0}")
@@ -504,5 +683,13 @@ mod tests {
     fn navigation_bar_sits_inside_the_view() {
         let view = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
         assert!(view.contains_rect(navigation_rect(view)));
+    }
+
+    #[test]
+    fn ruler_step_keeps_major_ticks_readable() {
+        for scale in [3.0, 8.0, 20.0, 60.0, 120.0, 240.0] {
+            let px = (ruler_step_meters(scale) as f32) * scale;
+            assert!(px >= 56.0, "scale {scale}: {px}px");
+        }
     }
 }

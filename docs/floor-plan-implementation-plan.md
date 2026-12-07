@@ -43,7 +43,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
 
 ## Phase 1 — Basic CAD Editor (Level 1)
 
-- [ ] **1.1 Vector Canvas with Zoom & Pan** — `Exists — enhance`
+- [x] **1.1 Vector Canvas with Zoom & Pan** — `Exists — enhance`
   - **Current state:** GPU-accelerated retained 2D canvas with sharp zoom, pan, fit-to-view, and floating scale bar (`src/app/canvas.rs`, `src/app/canvas/retained.rs`, `src/app/viewport.rs`, `src/app/canvas/overlay.rs`).
   - **Missing / to improve:** Marquee zoom-window tool, zoom-to-selection shortcut, and optional top/left graduated screen rulers along the canvas frame.
   - **Preliminary plan:** Add zoom-window and zoom-selection commands in `src/app/viewport.rs` and `src/app/shortcuts.rs`; render optional edge rulers with cursor ticks in `src/app/canvas/overlay.rs`.

@@ -140,6 +140,8 @@ enum Tool {
     Fixture(FixtureKind),
     /// Measures between two points without touching the project.
     Measure,
+    /// Drags or clicks two corners to zoom into a target window.
+    ZoomWindow,
     /// Draws lines, polylines, rectangles, arcs, circles and splines.
     Draw(tools::DrawKind),
     /// Review shapes; None selects and moves existing marks.
@@ -283,6 +285,7 @@ pub struct FloorPlanApp {
     /// The group being edited in isolation (`GE`).
     editing_group: Option<u64>,
     show_minimap: bool,
+    show_rulers: bool,
     /// The interface language, applied to this thread with
     /// [`crate::i18n::set_language`] and saved with the preferences.
     language: crate::i18n::Language,

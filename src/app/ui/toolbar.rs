@@ -687,12 +687,26 @@ impl FloorPlanApp {
             {
                 self.zoom_by(0.8);
             }
+            if tip(
+                ribbon_button(
+                    ui,
+                    Icon::ZoomIn,
+                    "Janela",
+                    self.tool == Tool::ZoomWindow,
+                    false,
+                ),
+                "Arrastar ou clicar em dois cantos para aproximar uma janela (ZW)",
+            )
+            .clicked()
+            {
+                self.set_tool(Tool::ZoomWindow);
+            }
             let selection = self.selection;
             if ui
                 .add_enabled_ui(selection.is_some(), |ui| {
                     tip(
                         ribbon_button(ui, Icon::Search, "Seleção", false, false),
-                        "Aproximar do elemento selecionado",
+                        "Aproximar do elemento selecionado (Shift+F · ZS)",
                     )
                 })
                 .inner
@@ -711,6 +725,14 @@ impl FloorPlanApp {
             .clicked()
             {
                 self.toggle_grid();
+            }
+            if tip(
+                ribbon_button(ui, Icon::Ruler, "Réguas", self.show_rulers, false),
+                "Mostrar ou ocultar as réguas graduadas nas bordas da tela (ZR)",
+            )
+            .clicked()
+            {
+                self.toggle_rulers();
             }
             if tip(
                 ribbon_button(ui, Icon::Ruler, "Cotas", self.show_dimensions, false),

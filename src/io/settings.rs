@@ -41,6 +41,8 @@ pub struct Settings {
     pub ui_scale_percent: u16,
     /// The overview of the whole plan in a corner (T-21).
     pub show_minimap: bool,
+    /// Optional graduated top and left screen rulers along the canvas edge.
+    pub show_rulers: bool,
     /// The properties panel floating in its own window (T-21).
     pub properties_floating: bool,
     /// The interface language; English unless the person picks another.
@@ -67,6 +69,7 @@ impl Default for Settings {
             light_mode: None,
             ui_scale_percent: 100,
             show_minimap: true,
+            show_rulers: false,
             properties_floating: false,
             language: crate::i18n::Language::default(),
         }

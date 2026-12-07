@@ -17,7 +17,7 @@ use crate::domain::model::OpeningKind;
 const SEQUENCE_WINDOW: f64 = 0.7;
 
 /// The default codes and the commands they run.
-pub(super) const DEFAULT_KEYMAP: [(&str, &str); 25] = [
+pub(super) const DEFAULT_KEYMAP: [(&str, &str); 29] = [
     ("WA", "parede"),
     ("DR", "porta"),
     ("WN", "janela"),
@@ -43,6 +43,10 @@ pub(super) const DEFAULT_KEYMAP: [(&str, &str); 25] = [
     ("PT", "pintar_face_3d"),
     ("FY", "voo_3d"),
     ("TD", "vista_3d_vinculada"),
+    ("ZW", "zoom_janela"),
+    ("ZS", "zoom_selecao"),
+    ("ZE", "enquadrar"),
+    ("ZR", "reguas_tela"),
 ];
 
 /// What a command does, for the shortcuts dialog.
@@ -73,6 +77,10 @@ pub(super) fn command_label(command: &str) -> &'static str {
         "pintar_face_3d" => "Pintar face 3D (PT)",
         "voo_3d" => "Fly Mode 3D (FY)",
         "vista_3d_vinculada" => "Vista 3D vinculada 2D+3D (TD)",
+        "zoom_janela" => "Zoom por janela (ZW)",
+        "zoom_selecao" => "Zoom na seleção (ZS)",
+        "enquadrar" => "Enquadrar tudo (ZE)",
+        "reguas_tela" => "Alternar réguas de tela (ZR)",
         _ => "?",
     }
 }
@@ -248,6 +256,10 @@ impl FloorPlanApp {
                     self.message = "Vista 3D Vinculada (TD) desativada.".to_owned();
                 }
             }
+            "zoom_janela" => self.set_tool(Tool::ZoomWindow),
+            "zoom_selecao" => self.zoom_to_current_selection(),
+            "enquadrar" => self.fit_view_requested(),
+            "reguas_tela" => self.toggle_rulers(),
             _ => self.message = format!("Comando desconhecido: {command}."),
         }
     }

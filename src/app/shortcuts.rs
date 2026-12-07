@@ -34,6 +34,16 @@ impl FloorPlanApp {
         self.show_grid = !self.show_grid;
     }
 
+    pub(super) fn toggle_rulers(&mut self) {
+        self.show_rulers = !self.show_rulers;
+        self.message = if self.show_rulers {
+            "Réguas de tela ativadas (ZR para ocultar)."
+        } else {
+            "Réguas de tela ocultadas."
+        }
+        .to_owned();
+    }
+
     pub(super) fn handle_shortcuts(&mut self, context: &egui::Context) {
         let blocking_dialog = self.pending_room.is_some()
             || self.pending_action.is_some()
@@ -252,6 +262,7 @@ impl FloorPlanApp {
                             if modifiers.shift && !modifiers.ctrl && !modifiers.command && !modifiers.alt)
                     }),
                 fit: plain(Key::F),
+                fit_selection: shifted(Key::F),
                 finish_polygon: plain(Key::Enter),
                 undo_point: plain(Key::Backspace),
                 numeric_commit: typing_numeric && key_unmodified(Key::Enter, false),
@@ -407,6 +418,9 @@ impl FloorPlanApp {
         if actions.fit {
             self.fit_view_requested();
         }
+        if actions.fit_selection {
+            self.zoom_to_current_selection();
+        }
         if let Tool::Draw(kind) = self.tool {
             if actions.finish_polygon {
                 self.finish_drawing(kind, false);
@@ -473,6 +487,7 @@ struct ShortcutActions {
     flip_side: bool,
     flip_hinge: bool,
     fit: bool,
+    fit_selection: bool,
     finish_polygon: bool,
     undo_point: bool,
     numeric_commit: bool,
