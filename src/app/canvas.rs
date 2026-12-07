@@ -742,12 +742,7 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
     }
 }
 
-fn paint_fixture_ghost(
-    painter: &Painter,
-    view: ViewTransform,
-    project: &Project,
-    ghost: &Fixture,
-) {
+fn paint_fixture_ghost(painter: &Painter, view: ViewTransform, project: &Project, ghost: &Fixture) {
     let fits = project.fixture_fits(ghost);
     let conflict = fits
         .then(|| project.check_fixture_placement(ghost, None).err())

@@ -3,9 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use super::drawing::Drawing;
 use super::fixtures::{self, Fixture, FixtureKind};
-use super::geometry::{
-    JOIN_TOLERANCE, Point, nearest_point_on_segment, round_to_resolution,
-};
+use super::geometry::{JOIN_TOLERANCE, Point, nearest_point_on_segment, round_to_resolution};
 
 mod arrange;
 mod auto_rooms;

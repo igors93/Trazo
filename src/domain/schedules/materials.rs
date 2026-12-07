@@ -1,8 +1,8 @@
 //! Masonry & materials schedule (*Quadro de Materiais e Alvenaria*), using
 //! each wall's own masonry height and `Masonry::blocks_per_square_metre` (B20).
 
-use crate::domain::decimal::DecimalCommas;
 use super::{ScheduleConfig, ScheduleTable, fmt_area, fmt_len};
+use crate::domain::decimal::DecimalCommas;
 use crate::domain::{masonry::Masonry, model::Project};
 
 type MasonryKey = (String, i32, i32, i32, i32);

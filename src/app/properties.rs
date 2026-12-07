@@ -2,8 +2,8 @@
 //! element, and applying what the person types: wall length and height,
 //! room size, opening sizes, fixture sizes and masonry.
 
-use crate::domain::decimal::DecimalCommas;
 use super::{FloorPlanApp, Selection};
+use crate::domain::decimal::DecimalCommas;
 use crate::domain::model::OpeningKind;
 
 impl FloorPlanApp {

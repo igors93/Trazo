@@ -1,8 +1,8 @@
 //! Terrain commands: creating the lot from typed dimensions, centring the
 //! plan on it, subdividing it and detecting enclosed rooms.
 
-use crate::domain::decimal::DecimalCommas;
 use super::{FloorPlanApp, Selection};
+use crate::domain::decimal::DecimalCommas;
 use crate::domain::geometry::Point;
 
 impl FloorPlanApp {

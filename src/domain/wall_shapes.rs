@@ -82,7 +82,11 @@ impl WallProfile {
     /// Moves the profile `metres` further along the wall: what the wall's
     /// start moving back by that much needs, since the profile counts from it.
     pub fn shift_along(&mut self, metres: f64) {
-        for point in self.outline.iter_mut().chain(self.holes.iter_mut().flatten()) {
+        for point in self
+            .outline
+            .iter_mut()
+            .chain(self.holes.iter_mut().flatten())
+        {
             point[0] += metres;
         }
     }
@@ -676,7 +680,10 @@ mod tests {
         let tail = project.walls.iter().find(|w| w.id == tail_id).unwrap();
         // Nothing of the face is lost or counted twice.
         let pieces = head.face_area(storey) + tail.face_area(storey);
-        assert!((pieces - whole_area).abs() < 1e-9, "{pieces} vs {whole_area}");
+        assert!(
+            (pieces - whole_area).abs() < 1e-9,
+            "{pieces} vs {whole_area}"
+        );
         for piece in [head, tail] {
             let profile = piece.shape.profile.as_ref().unwrap();
             assert!(profile.validate(piece.length()).is_ok());
@@ -722,11 +729,16 @@ mod tests {
         project
             .add_wall(Point::new(-0.5, -2.0), Point::new(-0.5, 2.0))
             .unwrap();
-        project.walls.iter_mut().find(|w| w.id == id).unwrap().shape.profile =
-            Some(WallProfile {
-                outline: vec![[0.0, 0.0], [3.0, 0.0], [3.0, 2.0], [0.0, 2.0]],
-                holes: vec![],
-            });
+        project
+            .walls
+            .iter_mut()
+            .find(|w| w.id == id)
+            .unwrap()
+            .shape
+            .profile = Some(WallProfile {
+            outline: vec![[0.0, 0.0], [3.0, 0.0], [3.0, 2.0], [0.0, 2.0]],
+            holes: vec![],
+        });
 
         project
             .extend_element(Element::Wall(id), Point::new(1.1, 0.0))

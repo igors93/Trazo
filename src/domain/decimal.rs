@@ -48,7 +48,10 @@ mod tests {
             format!("{:.1}% [mín. {:.1}%]", 12.34, 8.0).decimal_commas(),
             "12,3% [mín. 8,0%]"
         );
-        assert_eq!("12.5 un./m² · Lat. -23.55°".decimal_commas(), "12,5 un./m² · Lat. -23,55°");
+        assert_eq!(
+            "12.5 un./m² · Lat. -23.55°".decimal_commas(),
+            "12,5 un./m² · Lat. -23,55°"
+        );
         assert_eq!("planta.pdf…".decimal_commas(), "planta.pdf…");
         assert_eq!("".decimal_commas(), "");
     }

@@ -1142,7 +1142,11 @@ fn document_with_options(
 
     if project.category_visible(crate::domain::layers::LayerCategory::Annotations) {
         use crate::domain::notes::{NoteKind, TechnicalSymbol};
-        for note in project.notes.iter().filter(|note| project.is_note_visible(note)) {
+        for note in project
+            .notes
+            .iter()
+            .filter(|note| project.is_note_visible(note))
+        {
             let (x, y) = point(note.position);
             let text = escaped(&project.note_text(note));
             // Plain texts turn about their insertion point (clockwise on the

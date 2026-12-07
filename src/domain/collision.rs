@@ -725,11 +725,7 @@ pub fn fixture_pair_overlap(
 
 /// Checks whether `fixture` (footprint polygon `poly`) intrudes into `wall`'s
 /// physical masonry band beyond `tolerance`.
-pub fn fixture_wall_overlap(
-    poly: &[Point],
-    wall: &Wall,
-    tolerance: f64,
-) -> Option<SatOverlap> {
+pub fn fixture_wall_overlap(poly: &[Point], wall: &Wall, tolerance: f64) -> Option<SatOverlap> {
     let f_aabb = aabb_of(poly)?;
     let w_aabb = wall_world_bounds(wall, 0.0);
     if aabb_disjoint(f_aabb, w_aabb) {
@@ -818,8 +814,8 @@ fn check_straight_wall_pair(
             if min_perp < half_sum - WALL_PARALLEL_OVERLAP_TOL {
                 // When drawing a new wall via `add_wall_connected`, exact collinear
                 // stretches (perp <= 2 cm) are subtracted by `uncovered_stretches`.
-                let collinear = b0.minus(a0).dot(n_a).abs() <= 0.02
-                    && b1.minus(a0).dot(n_a).abs() <= 0.02;
+                let collinear =
+                    b0.minus(a0).dot(n_a).abs() <= 0.02 && b1.minus(a0).dot(n_a).abs() <= 0.02;
                 if !(allow_collinear_overlap && collinear) {
                     let depth = (half_sum - min_perp).max(0.0);
                     return Some(PlacementConflict {
@@ -1404,7 +1400,8 @@ mod tests {
             angle_rad,
             electrical: kind.default_electrical(),
             structural_load_kn: kind.default_structural_load_kn(),
-            pile: (kind == FixtureKind::PileCap).then(crate::domain::fixtures::PileCapSpec::default),
+            pile: (kind == FixtureKind::PileCap)
+                .then(crate::domain::fixtures::PileCapSpec::default),
         }
     }
 
@@ -1432,7 +1429,10 @@ mod tests {
         // Exact SAT reports no overlap and exact distance ~0.15 m.
         assert!(fixture_pair_overlap(&a, &b, 2.8).is_none());
         let dist = convex_min_distance(&a.footprint(), &b.footprint());
-        assert!((dist - 0.15).abs() < 1e-3, "expected ~0.15 m gap, got {dist}");
+        assert!(
+            (dist - 0.15).abs() < 1e-3,
+            "expected ~0.15 m gap, got {dist}"
+        );
 
         // Adding both into a project succeeds and ergonomics flags zero collisions.
         let mut project = Project::default();
@@ -1515,7 +1515,14 @@ mod tests {
             .unwrap();
         // Place a 0.40 m wide toilet centered on the wall at x = 4.37 m (between 12-sample points).
         let err = project
-            .add_fixture_checked(FixtureKind::Toilet, Point::new(4.37, 0.0), 0.40, 0.65, 0, 0.0)
+            .add_fixture_checked(
+                FixtureKind::Toilet,
+                Point::new(4.37, 0.0),
+                0.40,
+                0.65,
+                0,
+                0.0,
+            )
             .unwrap_err();
         assert!(err.contains("parede"), "unexpected error: {err}");
 
@@ -1562,23 +1569,51 @@ mod tests {
 
         // Footing under column: different Z-layers (Buried vs StructuralInWall) -> allowed.
         project
-            .add_fixture_checked(FixtureKind::Column, Point::new(0.0, 2.0), 0.20, 0.20, 0, 0.0)
+            .add_fixture_checked(
+                FixtureKind::Column,
+                Point::new(0.0, 2.0),
+                0.20,
+                0.20,
+                0,
+                0.0,
+            )
             .unwrap();
         project
-            .add_fixture_checked(FixtureKind::Footing, Point::new(0.0, 2.0), 0.80, 0.80, 0, 0.0)
+            .add_fixture_checked(
+                FixtureKind::Footing,
+                Point::new(0.0, 2.0),
+                0.80,
+                0.80,
+                0,
+                0.0,
+            )
             .unwrap();
 
         // Second column stacked on first column -> blocked.
         assert!(
             project
-                .add_fixture_checked(FixtureKind::Column, Point::new(0.02, 2.0), 0.20, 0.20, 0, 0.0)
+                .add_fixture_checked(
+                    FixtureKind::Column,
+                    Point::new(0.02, 2.0),
+                    0.20,
+                    0.20,
+                    0,
+                    0.0
+                )
                 .is_err()
         );
 
         // Column placed inside the door opening -> blocked.
         assert!(
             project
-                .add_fixture_checked(FixtureKind::Column, Point::new(2.5, 0.0), 0.20, 0.20, 0, 0.0)
+                .add_fixture_checked(
+                    FixtureKind::Column,
+                    Point::new(2.5, 0.0),
+                    0.20,
+                    0.20,
+                    0,
+                    0.0
+                )
                 .is_err()
         );
 
@@ -1600,16 +1635,37 @@ mod tests {
         // Low outlet (0.30 m) and High outlet (2.20 m) at same XY -> allowed (disjoint Z).
         let (ow, od) = FixtureKind::OutletLow.default_size();
         project
-            .add_fixture_checked(FixtureKind::OutletLow, Point::new(1.0, 0.16), ow, od, 0, 0.0)
+            .add_fixture_checked(
+                FixtureKind::OutletLow,
+                Point::new(1.0, 0.16),
+                ow,
+                od,
+                0,
+                0.0,
+            )
             .unwrap();
         project
-            .add_fixture_checked(FixtureKind::OutletHigh, Point::new(1.0, 0.16), ow, od, 0, 0.0)
+            .add_fixture_checked(
+                FixtureKind::OutletHigh,
+                Point::new(1.0, 0.16),
+                ow,
+                od,
+                0,
+                0.0,
+            )
             .unwrap();
 
         // Duplicate low outlet at the exact same XY and height -> blocked.
         assert!(
             project
-                .add_fixture_checked(FixtureKind::OutletLow, Point::new(1.0, 0.16), ow, od, 0, 0.0)
+                .add_fixture_checked(
+                    FixtureKind::OutletLow,
+                    Point::new(1.0, 0.16),
+                    ow,
+                    od,
+                    0,
+                    0.0
+                )
                 .is_err()
         );
 
@@ -1716,13 +1772,11 @@ mod tests {
             .add_fixture_checked(FixtureKind::Table, Point::new(2.5, 1.5), 1.0, 0.8, 0, 0.0)
             .unwrap();
         project.move_fixture(table_id, Point::new(0.8, -2.0));
-        let moved = project
-            .fixtures
-            .iter()
-            .find(|f| f.id == table_id)
-            .unwrap();
+        let moved = project.fixtures.iter().find(|f| f.id == table_id).unwrap();
         assert!(
-            project.check_fixture_placement(moved, Some(table_id)).is_ok(),
+            project
+                .check_fixture_placement(moved, Some(table_id))
+                .is_ok(),
             "slid table must never penetrate the wall"
         );
         assert!(
@@ -1753,11 +1807,18 @@ mod tests {
         // Two metres on is free floor beyond the wall, but the wall is in the way.
         let result = project.move_fixture_checked(table, Point::new(2.0, 0.0));
 
-        assert!(result.is_err(), "a move that did not happen was reported as done");
+        assert!(
+            result.is_err(),
+            "a move that did not happen was reported as done"
+        );
         let after = project.fixtures.iter().find(|f| f.id == table).unwrap();
         assert!(after.center.near(center, 1e-6));
         // Standing still stays a quiet no-op.
-        assert!(project.move_fixture_checked(table, Point::new(0.0, 0.0)).is_ok());
+        assert!(
+            project
+                .move_fixture_checked(table, Point::new(0.0, 0.0))
+                .is_ok()
+        );
     }
 
     #[test]
@@ -1790,18 +1851,31 @@ mod tests {
             .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Quarto")
             .unwrap();
         let bed = project
-            .add_fixture_checked(FixtureKind::BedSingle, Point::new(2.0, 1.5), 0.9, 1.9, 0, 0.0)
+            .add_fixture_checked(
+                FixtureKind::BedSingle,
+                Point::new(2.0, 1.5),
+                0.9,
+                1.9,
+                0,
+                0.0,
+            )
             .unwrap();
 
         // Moving room + bed together by (+2, +1) succeeds.
         project
-            .move_elements(&[Element::Room(room), Element::Fixture(bed)], Point::new(2.0, 1.0))
+            .move_elements(
+                &[Element::Room(room), Element::Fixture(bed)],
+                Point::new(2.0, 1.0),
+            )
             .expect("moving room and contained fixture together must succeed");
 
         // Trying to copy/paste the bed slightly shifted (overlapping itself) fails.
         assert!(
             project
-                .copy_elements(&[Element::Fixture(bed)], &Transform::Translate(Point::new(0.2, 0.0)))
+                .copy_elements(
+                    &[Element::Fixture(bed)],
+                    &Transform::Translate(Point::new(0.2, 0.0))
+                )
                 .is_err()
         );
     }

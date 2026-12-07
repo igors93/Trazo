@@ -174,7 +174,10 @@ impl FloorPlanApp {
                     self.project.masonry.thickness(),
                 );
                 let previous = self.project.clone();
-                match self.project.add_wall_connected_checked(wall_start, wall_end) {
+                match self
+                    .project
+                    .add_wall_connected_checked(wall_start, wall_end)
+                {
                     Ok(_) => {
                         if !self.record_change(previous) {
                             return;

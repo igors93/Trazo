@@ -9,10 +9,10 @@
 //! weight of the walls on beams and foundations, and the height of the
 //! columns standing in the wall (own weight, bar lengths and slenderness).
 
-use crate::domain::decimal::DecimalCommas;
 use super::fixtures::Fixture;
 use super::geometry::{Point, distance_to_segment};
 use super::model::{Opening, Project, Wall};
+use crate::domain::decimal::DecimalCommas;
 
 /// Lowest and highest wall top accepted, metres.
 pub const MIN_WALL_HEIGHT_M: f64 = 0.5;
