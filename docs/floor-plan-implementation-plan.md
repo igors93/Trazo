@@ -58,7 +58,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Regular **Polygon** (N-sided), **Ellipse**, **Point** (coordinate marker), **Construction / Auxiliary Line** (infinite reference line/ray), standalone **Hatch & Solid Fill** on arbitrary closed 2D shapes, and alternate arc/circle input modes (center-start-end, 2-pt/3-pt).
   - **Preliminary plan:** Extend `Shape` in `src/domain/drawing/mod.rs` with `Ellipse`, `PointMarker`, `ConstructionLine`, and optional `fill`/`hatch` on closed shapes; add creation workflows to `src/app/tools/draw.rs`, `src/app/canvas/drawings.rs`, `src/io/export/drawings.rs`, and `src/app/mcp_tools/drawings.rs`.
 
-- [ ] **1.4 Object Selection & Core Editing** — `Partial`
+- [x] **1.4 Object Selection & Core Editing** — `Partial`
   - **Current state:** Window/crossing selection, filters, Select Similar, Move, Copy, Rotate, Mirror, Offset, Trim, Extend, Split (Break), Join, Align, Distribute, Group/Ungroup, Repeat (linear/polar Array), Pin, and Match Properties exist (`src/app/selection.rs`, `src/app/tools/modify.rs`, `src/app/tools/arrange.rs`, `src/domain/editing_aids.rs`).
   - **Missing / to improve:** Core **Scale** (proportional resize from base point/reference) and **Explode** (decompose composite objects into primitives); Fillet, Chamfer, and Stretch follow in Phase 3.1.
   - **Preliminary plan:** Implement `scale_elements` and `explode_elements` in `src/domain/model/modify.rs` and `src/domain/transform.rs`, wire them into `ModifyKind` (`src/app/tools/modify.rs`, `src/app/ui/toolbar/edit.rs`), and expose via `src/app/mcp_tools/editing.rs`.

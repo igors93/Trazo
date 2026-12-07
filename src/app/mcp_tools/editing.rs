@@ -174,6 +174,7 @@ impl FloorPlanApp {
                 Transform::Translate(Point::new(dx, -dy))
             }
             "girar" => Transform::rotate_degrees(center, required_number(args, "angulo")?),
+            "escalar" => Transform::scale(center, required_number(args, "fator")?)?,
             "espelhar" => match text(args, "eixo").as_deref() {
                 Some("vertical") | None if args.get("x1").is_none() => {
                     Transform::mirror(center, Point::new(center.x, center.y + 1.0))?
@@ -189,7 +190,7 @@ impl FloorPlanApp {
             },
             other => {
                 return Err(format!(
-                    "Operação '{other}' desconhecida: mover, girar ou espelhar."
+                    "Operação '{other}' desconhecida: mover, girar, escalar ou espelhar."
                 ));
             }
         };
@@ -367,8 +368,15 @@ impl FloorPlanApp {
                 };
                 Ok((format!("Dividido em {} partes.", pieces.len()), pieces))
             }
+            "explodir" => {
+                let pieces = project.explode_elements(&[target])?;
+                Ok((
+                    format!("Explodido em {} elemento(s).", pieces.len()),
+                    pieces,
+                ))
+            }
             other => Err(format!(
-                "Operação '{other}' desconhecida: aparar, estender, deslocar ou dividir."
+                "Operação '{other}' desconhecida: aparar, estender, deslocar, dividir ou explodir."
             )),
         })
     }

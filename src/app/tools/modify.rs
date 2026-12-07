@@ -20,6 +20,8 @@ pub(in crate::app) enum ModifyKind {
     Rotate,
     /// Mirror the selection across an axis.
     Mirror,
+    /// Scale the selection proportionally from a base point.
+    Scale,
     /// A parallel copy of a wall or drawing.
     Offset,
     /// Cut a wall or drawing back to the nearest crossings.
@@ -31,11 +33,12 @@ pub(in crate::app) enum ModifyKind {
 }
 
 impl ModifyKind {
-    pub(in crate::app) const ALL: [ModifyKind; 8] = [
+    pub(in crate::app) const ALL: [ModifyKind; 9] = [
         ModifyKind::Move,
         ModifyKind::Copy,
         ModifyKind::Rotate,
         ModifyKind::Mirror,
+        ModifyKind::Scale,
         ModifyKind::Offset,
         ModifyKind::Trim,
         ModifyKind::Extend,
@@ -48,6 +51,7 @@ impl ModifyKind {
             ModifyKind::Copy => "Copiar",
             ModifyKind::Rotate => "Girar",
             ModifyKind::Mirror => "Espelhar",
+            ModifyKind::Scale => "Escalar",
             ModifyKind::Offset => "Deslocar",
             ModifyKind::Trim => "Aparar",
             ModifyKind::Extend => "Estender",
@@ -61,6 +65,7 @@ impl ModifyKind {
             ModifyKind::Copy => Glyph::Copy,
             ModifyKind::Rotate => Glyph::Rotate,
             ModifyKind::Mirror => Glyph::Mirror,
+            ModifyKind::Scale => Glyph::Offset,
             ModifyKind::Offset => Glyph::Offset,
             ModifyKind::Trim => Glyph::Trim,
             ModifyKind::Extend => Glyph::Extend,
@@ -85,13 +90,20 @@ impl ModifyKind {
     pub(in crate::app) fn uses_selection(self) -> bool {
         matches!(
             self,
-            ModifyKind::Move | ModifyKind::Copy | ModifyKind::Rotate | ModifyKind::Mirror
+            ModifyKind::Move
+                | ModifyKind::Copy
+                | ModifyKind::Rotate
+                | ModifyKind::Mirror
+                | ModifyKind::Scale
         )
     }
 
     /// Whether "keep the original" applies.
     pub(in crate::app) fn can_keep_original(self) -> bool {
-        matches!(self, ModifyKind::Rotate | ModifyKind::Mirror)
+        matches!(
+            self,
+            ModifyKind::Rotate | ModifyKind::Mirror | ModifyKind::Scale
+        )
     }
 
     pub(in crate::app) fn hint(self) -> &'static str {
@@ -105,6 +117,9 @@ impl ModifyKind {
             }
             ModifyKind::Mirror => {
                 "Clique em dois pontos do eixo de espelhamento (F8 trava na horizontal/vertical)."
+            }
+            ModifyKind::Scale => {
+                "Clique no ponto base e digite o fator de escala (ex.: 2 · 0,5) e Enter, ou arraste a distância."
             }
             ModifyKind::Offset => {
                 "Digite a distância (ex.: 0,15) e Enter, clique na parede ou desenho e depois no lado."
@@ -481,6 +496,54 @@ impl FloorPlanApp {
         );
     }
 
+    /// Uniformly scales the selection about its centre (or active base anchor).
+    pub(in crate::app) fn scale_selection_by(&mut self, factor: f64) {
+        let Some(center) = self.modify_anchor.or_else(|| self.selection_center()) else {
+            self.message = "Selecione algo para escalar.".to_owned();
+            return;
+        };
+        let Ok(transform) = Transform::scale(center, factor) else {
+            self.message = "Fator de escala inválido.".to_owned();
+            return;
+        };
+        let keep = self.modify_keep;
+        self.transform_selection(
+            &transform,
+            keep,
+            &format!("Seleção escalada em {:.2}×.", factor).replace('.', ","),
+        );
+    }
+
+    /// Explodes composite selected elements (groups, blocks, rooms, polylines,
+    /// rectangles, polygons, splines, ellipses) into primitive pieces.
+    pub(in crate::app) fn explode_selection(&mut self) {
+        let items = self.selected();
+        if items.is_empty() {
+            self.message = "Selecione algo para explodir.".to_owned();
+            return;
+        }
+        if items.iter().any(|&item| self.selection_is_locked(item)) {
+            self.message = "A camada deste elemento está bloqueada.".to_owned();
+            return;
+        }
+        let previous = self.project.clone();
+        match self.project.explode_elements(&items) {
+            Ok(result) => {
+                if !self.record_change(previous) {
+                    return;
+                }
+                let count = result.len();
+                self.set_selection_set(result);
+                self.sync_inspector_fields();
+                self.message = format!("Explodido em {count} elemento(s) individuais.");
+            }
+            Err(error) => {
+                self.project = previous;
+                self.message = error;
+            }
+        }
+    }
+
     /// The transform a base-point tool makes from `anchor` to `point`.
     pub(in crate::app) fn modify_transform(
         kind: ModifyKind,
@@ -494,6 +557,13 @@ impl FloorPlanApp {
                 angle: (point.y - anchor.y).atan2(point.x - anchor.x),
             }),
             ModifyKind::Mirror => Transform::mirror(anchor, point).ok(),
+            ModifyKind::Scale => {
+                let dist = anchor.distance(point);
+                (dist >= 0.05).then(|| Transform::Scale {
+                    center: anchor,
+                    factor: dist.clamp(0.05, 100.0),
+                })
+            }
             _ => None,
         }
     }
@@ -529,7 +599,11 @@ impl FloorPlanApp {
     /// tools, as clicked for offset, trim and extend).
     pub(in crate::app) fn modify_click(&mut self, kind: ModifyKind, point: Point) {
         match kind {
-            ModifyKind::Move | ModifyKind::Copy | ModifyKind::Rotate | ModifyKind::Mirror => {
+            ModifyKind::Move
+            | ModifyKind::Copy
+            | ModifyKind::Rotate
+            | ModifyKind::Mirror
+            | ModifyKind::Scale => {
                 let Some(anchor) = self.modify_anchor else {
                     self.modify_anchor = Some(point);
                     self.message = match kind {
@@ -537,6 +611,9 @@ impl FloorPlanApp {
                             "Centro marcado. Clique na direção do ângulo ou digite os graus (ex.: 45) e Enter."
                         }
                         ModifyKind::Mirror => "Clique no segundo ponto do eixo.",
+                        ModifyKind::Scale => {
+                            "Ponto base marcado. Digite o fator de escala (ex.: 2 · 0,5) e Enter, ou clique."
+                        }
                         _ => "Ponto base marcado. Clique no destino ou digite a distância (3,47 · @2;1).",
                     }
                     .to_owned();
@@ -636,12 +713,14 @@ impl FloorPlanApp {
                 self.modify_anchor = None;
                 self.transform_selection(&transform, false, "Seleção movida.");
             }
-            ModifyKind::Rotate | ModifyKind::Mirror => {
+            ModifyKind::Rotate | ModifyKind::Mirror | ModifyKind::Scale => {
                 self.modify_anchor = None;
                 let keep = self.modify_keep;
                 let done = match (kind, keep) {
                     (ModifyKind::Rotate, false) => "Seleção girada.",
                     (ModifyKind::Rotate, true) => "Cópia girada criada.",
+                    (ModifyKind::Scale, false) => "Seleção escalada.",
+                    (ModifyKind::Scale, true) => "Cópia escalada criada.",
                     (_, false) => "Seleção espelhada.",
                     (_, true) => "Cópia espelhada criada.",
                 };
@@ -705,6 +784,25 @@ impl FloorPlanApp {
                     ModifyKind::Rotate,
                     Transform::rotate_degrees(center, degrees),
                 );
+                true
+            }
+            Tool::Modify(ModifyKind::Scale) => {
+                let center = self.modify_anchor.or_else(|| self.selection_center());
+                let Some(center) = center else {
+                    return false;
+                };
+                let factor = raw.trim().replace(',', ".").parse::<f64>().ok();
+                match factor.and_then(|f| Transform::scale(center, f).ok()) {
+                    Some(transform) => {
+                        self.draft_input.clear();
+                        self.apply_modify(ModifyKind::Scale, transform);
+                    }
+                    None => {
+                        self.message = format!(
+                            "Fator \"{raw}\" inválido. Use um valor positivo, ex.: 2 ou 0,5."
+                        );
+                    }
+                }
                 true
             }
             Tool::Modify(ModifyKind::Offset) => {

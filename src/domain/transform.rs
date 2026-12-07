@@ -21,6 +21,11 @@ pub enum Transform {
         a: Point,
         b: Point,
     },
+    /// Scales uniformly about `center` by positive `factor`.
+    Scale {
+        center: Point,
+        factor: f64,
+    },
 }
 
 /// `angle` brought into (-π, π].
@@ -48,11 +53,29 @@ impl Transform {
         }
     }
 
+    /// Uniform scaling about `center` by `factor` (0.05..=100.0).
+    pub fn scale(center: Point, factor: f64) -> Result<Self, String> {
+        if !center.is_finite() || !factor.is_finite() || !(0.05..=100.0).contains(&factor) {
+            return Err("Fator de escala inválido (use valores entre 0,05 e 100).".to_owned());
+        }
+        Ok(Transform::Scale { center, factor })
+    }
+
+    pub fn scale_factor(&self) -> Option<f64> {
+        match *self {
+            Transform::Scale { factor, .. } => Some(factor),
+            _ => None,
+        }
+    }
+
     pub fn is_valid(&self) -> bool {
         match *self {
             Transform::Translate(delta) => delta.is_finite(),
             Transform::Rotate { center, angle } => center.is_finite() && angle.is_finite(),
             Transform::Mirror { a, b } => a.is_finite() && b.is_finite() && a.distance(b) >= 1e-3,
+            Transform::Scale { center, factor } => {
+                center.is_finite() && factor.is_finite() && (0.05..=100.0).contains(&factor)
+            }
         }
     }
 
@@ -88,13 +111,17 @@ impl Transform {
                 a.translated(foot.scaled(2.0))
                     .translated(offset.scaled(-1.0))
             }
+            Transform::Scale { center, factor } => {
+                let offset = point.minus(center);
+                center.translated(offset.scaled(factor))
+            }
         }
     }
 
     /// Where a direction at `angle` radians points afterwards.
     pub fn apply_angle(&self, angle: f64) -> f64 {
         normalize_angle(match *self {
-            Transform::Translate(_) => angle,
+            Transform::Translate(_) | Transform::Scale { .. } => angle,
             Transform::Rotate { angle: turn, .. } => angle + turn,
             Transform::Mirror { a, b } => {
                 let axis = (b.y - a.y).atan2(b.x - a.x);
@@ -115,6 +142,7 @@ impl Transform {
 
     /// The shape afterwards.
     pub fn apply_shape(&self, shape: &Shape) -> Shape {
+        let factor = self.scale_factor().unwrap_or(1.0);
         match shape {
             Shape::Arc {
                 center,
@@ -123,9 +151,13 @@ impl Transform {
                 sweep,
             } => Shape::Arc {
                 center: self.apply(*center),
-                radius: *radius,
+                radius: *radius * factor,
                 start: self.apply_angle(*start),
                 sweep: if self.reflects() { -sweep } else { *sweep },
+            },
+            Shape::Circle { center, radius } => Shape::Circle {
+                center: self.apply(*center),
+                radius: *radius * factor,
             },
             Shape::Ellipse {
                 center,
@@ -134,8 +166,8 @@ impl Transform {
                 rotation,
             } => Shape::Ellipse {
                 center: self.apply(*center),
-                rx: *rx,
-                ry: *ry,
+                rx: *rx * factor,
+                ry: *ry * factor,
                 rotation: self.apply_angle(*rotation),
             },
             Shape::ConstructionLine { origin, direction } => {

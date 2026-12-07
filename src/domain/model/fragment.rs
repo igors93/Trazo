@@ -119,6 +119,14 @@ impl Fragment {
                 "Objetos (bancadas, pias, mesas...) só giram em múltiplos de 90° e só espelham em eixos horizontais, verticais ou a 45°.",
             )?;
             fixture.center = transform.apply(fixture.center);
+            if let Some(factor) = transform.scale_factor() {
+                let w = (fixture.width * factor).max(0.05);
+                let d = (fixture.depth * factor).max(0.05);
+                if crate::domain::fixtures::valid_size(fixture.kind, w, d) {
+                    fixture.width = w;
+                    fixture.depth = d;
+                }
+            }
         }
         for wall in &mut self.walls {
             wall.start = transform.apply(wall.start);

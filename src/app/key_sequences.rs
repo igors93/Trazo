@@ -17,7 +17,7 @@ use crate::domain::model::OpeningKind;
 const SEQUENCE_WINDOW: f64 = 0.7;
 
 /// The default codes and the commands they run.
-pub(super) const DEFAULT_KEYMAP: [(&str, &str); 29] = [
+pub(super) const DEFAULT_KEYMAP: [(&str, &str); 31] = [
     ("WA", "parede"),
     ("DR", "porta"),
     ("WN", "janela"),
@@ -26,6 +26,8 @@ pub(super) const DEFAULT_KEYMAP: [(&str, &str); 29] = [
     ("MV", "mover"),
     ("TR", "aparar"),
     ("SL", "dividir"),
+    ("SC", "escalar"),
+    ("XP", "explodir"),
     ("MA", "igualar_propriedades"),
     ("PN", "fixar"),
     ("UP", "soltar"),
@@ -60,6 +62,8 @@ pub(super) fn command_label(command: &str) -> &'static str {
         "mover" => "Mover",
         "aparar" => "Aparar",
         "dividir" => "Dividir",
+        "escalar" => "Escalar seleção (SC)",
+        "explodir" => "Explodir objetos compostos (XP)",
         "igualar_propriedades" => "Igualar propriedades",
         "fixar" => "Fixar (não mover nem apagar)",
         "soltar" => "Soltar",
@@ -195,6 +199,8 @@ impl FloorPlanApp {
             "mover" => self.set_tool(Tool::Modify(ModifyKind::Move)),
             "aparar" => self.set_tool(Tool::Modify(ModifyKind::Trim)),
             "dividir" => self.set_tool(Tool::Modify(ModifyKind::Split)),
+            "escalar" => self.choose_modify_tool(ModifyKind::Scale),
+            "explodir" => self.explode_selection(),
             "igualar_propriedades" => self.match_selection_properties(),
             "fixar" => self.pin_selection(true),
             "soltar" => self.pin_selection(false),

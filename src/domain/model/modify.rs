@@ -724,10 +724,159 @@ fn extend_shape(shape: &Shape, at: Point, edges: &[Curve]) -> Result<Shape, Stri
     Ok(longer)
 }
 
+impl Project {
+    /// Uniformly scales `elements` about `center` by `factor`.
+    pub fn scale_elements(
+        &mut self,
+        elements: &[Element],
+        center: Point,
+        factor: f64,
+    ) -> Result<(), String> {
+        let transform = crate::domain::transform::Transform::scale(center, factor)?;
+        self.transform_elements(elements, &transform)
+    }
+
+    /// Explodes composite elements (groups, block instances, rooms, polylines,
+    /// rectangles, polygons, splines, ellipses) into independent primitive
+    /// elements, returning the resulting selection.
+    pub fn explode_elements(&mut self, elements: &[Element]) -> Result<Vec<Element>, String> {
+        if elements.is_empty() {
+            return Err("Selecione algo para explodir.".to_owned());
+        }
+        let mut tx = self.clone();
+        let mut out: Vec<Element> = Vec::new();
+        let mut exploded_any = false;
+
+        // 1. Dissolve any group containing selected elements.
+        let ungrouped = tx.ungroup_elements(elements);
+        if ungrouped > 0 {
+            exploded_any = true;
+        }
+
+        // 2. Dissolve any block instance owning selected elements.
+        let before_blocks = tx.block_instances.len();
+        tx.block_instances
+            .retain(|inst| !inst.members.iter().any(|m| elements.contains(m)));
+        if tx.block_instances.len() < before_blocks {
+            exploded_any = true;
+        }
+
+        // 3. Decompose rooms into their walls and compound 2D shapes into lines.
+        for &elem in elements {
+            match elem {
+                Element::Room(id) => {
+                    if let Some(pos) = tx.rooms.iter().position(|r| r.id == id) {
+                        let room = tx.rooms.remove(pos);
+                        for wall_id in room.wall_ids {
+                            let w = Element::Wall(wall_id);
+                            if !out.contains(&w) {
+                                out.push(w);
+                            }
+                        }
+                        exploded_any = true;
+                    }
+                }
+                Element::Drawing(id) => {
+                    let Some(drawing) = tx.drawing(id).cloned() else {
+                        continue;
+                    };
+                    let segments: Option<Vec<(Point, Point)>> = match &drawing.shape {
+                        Shape::Polyline { points, closed } if points.len() >= 2 => {
+                            let mut segs: Vec<(Point, Point)> =
+                                points.windows(2).map(|pair| (pair[0], pair[1])).collect();
+                            if *closed
+                                && let (Some(&last), Some(&first)) = (points.last(), points.first())
+                            {
+                                segs.push((last, first));
+                            }
+                            (segs.len() >= 2).then_some(segs)
+                        }
+                        Shape::Spline { .. } | Shape::Ellipse { .. } => {
+                            let pts = drawing.shape.outline();
+                            let segs: Vec<(Point, Point)> =
+                                pts.windows(2).map(|pair| (pair[0], pair[1])).collect();
+                            (segs.len() >= 2).then_some(segs)
+                        }
+                        _ => None,
+                    };
+                    if let Some(segs) = segments {
+                        tx.delete_drawing(id);
+                        for (a, b) in segs {
+                            if a.distance(b) < MIN_PIECE {
+                                continue;
+                            }
+                            if let Ok(new_id) = tx.add_drawing(Shape::Line { start: a, end: b }) {
+                                if let Some(d) = tx.drawings.iter_mut().find(|d| d.id == new_id) {
+                                    d.layer_id = drawing.layer_id;
+                                }
+                                out.push(Element::Drawing(new_id));
+                            }
+                        }
+                        exploded_any = true;
+                    } else if !out.contains(&elem) {
+                        out.push(elem);
+                    }
+                }
+                other => {
+                    if !out.contains(&other) {
+                        out.push(other);
+                    }
+                }
+            }
+        }
+
+        if !exploded_any {
+            return Err(
+                "Nada para explodir: selecione uma polilinha, retângulo, polígono, elipse, spline, grupo, bloco ou cômodo."
+                    .to_owned(),
+            );
+        }
+        if let Some(reason) = tx.pinned_violation(self) {
+            return Err(reason);
+        }
+        *self = tx;
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::model::OpeningKind;
+
+    #[test]
+    fn scale_and_explode_modify_elements_transactionally() {
+        let mut project = Project::default();
+        let rect_id = project
+            .add_drawing(Shape::rectangle(Point::new(0.0, 0.0), Point::new(2.0, 1.0)))
+            .unwrap();
+        let circle_id = project
+            .add_drawing(Shape::Circle {
+                center: Point::new(4.0, 0.0),
+                radius: 1.0,
+            })
+            .unwrap();
+        project
+            .scale_elements(
+                &[Element::Drawing(rect_id), Element::Drawing(circle_id)],
+                Point::ORIGIN,
+                2.0,
+            )
+            .unwrap();
+        assert!((project.drawing(rect_id).unwrap().shape.length() - 12.0).abs() < 1e-6);
+        assert!(matches!(
+            project.drawing(circle_id).unwrap().shape,
+            Shape::Circle { center, radius }
+                if center.near(Point::new(8.0, 0.0), 1e-6) && (radius - 2.0).abs() < 1e-6
+        ));
+
+        let pieces = project
+            .explode_elements(&[Element::Drawing(rect_id)])
+            .unwrap();
+        assert_eq!(pieces.len(), 4);
+        assert!(project.drawing(rect_id).is_none());
+        assert!(pieces.iter().all(|e| matches!(e, Element::Drawing(_))));
+    }
 
     /// A cross of two lines and a wall across them.
     fn cross() -> (Project, u64, u64) {

@@ -19,7 +19,7 @@ impl FloorPlanApp {
     /// placed) or the offset distance, rather than a point.
     fn typing_angle_or_offset(&self) -> bool {
         match self.tool {
-            Tool::Modify(ModifyKind::Rotate) => self.modify_anchor.is_some(),
+            Tool::Modify(ModifyKind::Rotate | ModifyKind::Scale) => self.modify_anchor.is_some(),
             Tool::Modify(ModifyKind::Offset) => true,
             _ => false,
         }

@@ -101,6 +101,7 @@ impl FloorPlanApp {
                 ModifyKind::Copy,
                 ModifyKind::Rotate,
                 ModifyKind::Mirror,
+                ModifyKind::Scale,
             ] {
                 self.modify_button(ui, kind);
             }
@@ -179,6 +180,18 @@ impl FloorPlanApp {
                     .clicked()
                 {
                     self.group_selection();
+                }
+                if ui
+                    .add_enabled_ui(selected, |ui| {
+                        tip(
+                            ribbon_small(ui, Icon::Glyph(Glyph::Ungroup), "Explodir", false),
+                            "Decompõe polilinhas, retângulos, polígonos, grupos, blocos ou cômodos em elementos simples (XP)",
+                        )
+                    })
+                    .inner
+                    .clicked()
+                {
+                    self.explode_selection();
                 }
                 if ui
                     .add_enabled_ui(grouped, |ui| {

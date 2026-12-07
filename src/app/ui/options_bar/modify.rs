@@ -19,10 +19,20 @@ impl FloorPlanApp {
                 (ModifyKind::Rotate, true) => "2. clique no ângulo ou digite os graus",
                 (ModifyKind::Mirror, false) => "1. primeiro ponto do eixo",
                 (ModifyKind::Mirror, true) => "2. segundo ponto do eixo",
+                (ModifyKind::Scale, false) => "1. clique no ponto base ou use fator abaixo",
+                (ModifyKind::Scale, true) => "2. digite o fator (ex.: 2 · 0,5) e Enter, ou clique",
                 (_, false) => "1. clique no ponto base",
                 (_, true) => "2. clique no destino ou digite a distância",
             };
             caption(ui, step);
+            if kind == ModifyKind::Scale {
+                divider(ui);
+                for (label, factor) in [("0,5×", 0.5), ("1,5×", 1.5), ("2×", 2.0)] {
+                    if ui.small_button(label).clicked() {
+                        self.scale_selection_by(factor);
+                    }
+                }
+            }
             if kind.can_keep_original() {
                 divider(ui);
                 if toggle_pill(
