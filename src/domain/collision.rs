@@ -1723,6 +1723,29 @@ mod tests {
     }
 
     #[test]
+    fn a_fixture_blocked_on_its_way_is_not_reported_as_moved() {
+        let mut project = Project::default();
+        project
+            .add_wall_connected_checked(Point::new(3.0, 0.0), Point::new(3.0, 4.0))
+            .unwrap();
+        let face = 3.0 - project.masonry.thickness() * 0.5;
+        // Pressed into the wall face right up to the intrusion it tolerates.
+        let center = Point::new(face - 0.5 + WALL_INTRUSION_TOL - 0.000_05, 2.0);
+        let table = project
+            .add_fixture_checked(FixtureKind::Table, center, 1.0, 0.8, 0, 0.0)
+            .unwrap();
+
+        // Two metres on is free floor beyond the wall, but the wall is in the way.
+        let result = project.move_fixture_checked(table, Point::new(2.0, 0.0));
+
+        assert!(result.is_err(), "a move that did not happen was reported as done");
+        let after = project.fixtures.iter().find(|f| f.id == table).unwrap();
+        assert!(after.center.near(center, 1e-6));
+        // Standing still stays a quiet no-op.
+        assert!(project.move_fixture_checked(table, Point::new(0.0, 0.0)).is_ok());
+    }
+
+    #[test]
     fn legacy_overlapping_fixture_can_escape_out_of_collision() {
         let mut project = Project::default();
         project

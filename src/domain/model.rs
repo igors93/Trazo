@@ -1548,6 +1548,10 @@ impl Project {
             return Err("Deslocamento inválido.".to_owned());
         }
         let Some(safe_delta) = self.slide_fixture_delta(id, delta) else {
+            // Standing still is not a failure (a drag frame without motion).
+            if delta.length() <= 1e-9 {
+                return Ok(());
+            }
             let mut probe = self.fixtures[index];
             probe.center = probe.center.translated(delta);
             if !self.fixture_fits(&probe) {
@@ -1556,7 +1560,10 @@ impl Project {
             if let Err(conflict) = self.check_fixture_placement(&probe, Some(id)) {
                 return Err(conflict.message);
             }
-            return Ok(());
+            // The destination is free but a wall or object lies on the way:
+            // nothing moved, and saying so keeps callers (the MCP among them)
+            // from reporting a move that never happened.
+            return Err("Há uma parede ou objeto no caminho; o objeto não foi movido.".to_owned());
         };
         self.fixtures[index].center = self.fixtures[index].center.translated(safe_delta);
         Ok(())
