@@ -1,4 +1,6 @@
 /target/
 *.trazo.json
 __pycache__/
+# Clones of other projects kept only as temporary reference
+/_tmp_*/
 
