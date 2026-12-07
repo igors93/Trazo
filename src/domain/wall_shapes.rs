@@ -78,6 +78,55 @@ impl WallProfile {
     pub fn top(&self) -> f64 {
         self.outline.iter().map(|p| p[1]).fold(0.0, f64::max)
     }
+
+    /// The part of the profile between `from` and `to` metres along the
+    /// wall, moved to start at 0: the profile of a piece cut from the wall.
+    /// `None` when the outline leaves no face there.
+    pub fn slice(&self, from: f64, to: f64) -> Option<WallProfile> {
+        let cut = |ring: &[[f64; 2]]| -> Vec<[f64; 2]> {
+            clip_to_band(ring, from, to)
+                .into_iter()
+                .map(|p| [p[0] - from, p[1]])
+                .collect()
+        };
+        let outline = cut(&self.outline);
+        if outline.len() < 3 || area_of(&outline) < 0.01 {
+            return None;
+        }
+        let holes = self
+            .holes
+            .iter()
+            .map(|hole| cut(hole))
+            .filter(|hole| hole.len() >= 3 && area_of(hole) > 1e-6)
+            .collect();
+        Some(WallProfile { outline, holes })
+    }
+}
+
+/// The ring clipped to `from <= x <= to` (Sutherland–Hodgman: exact for a
+/// band, whatever the ring's shape).
+fn clip_to_band(ring: &[[f64; 2]], from: f64, to: f64) -> Vec<[f64; 2]> {
+    let right_of_start = clip_half(ring, from, |x| x >= from);
+    clip_half(&right_of_start, to, |x| x <= to)
+}
+
+/// The ring clipped to the side of the vertical line `x = line` where
+/// `inside` holds.
+fn clip_half(ring: &[[f64; 2]], line: f64, inside: impl Fn(f64) -> bool) -> Vec<[f64; 2]> {
+    let mut out = Vec::with_capacity(ring.len() + 2);
+    for (i, &a) in ring.iter().enumerate() {
+        let b = ring[(i + 1) % ring.len()];
+        let (a_in, b_in) = (inside(a[0]), inside(b[0]));
+        if a_in {
+            out.push(a);
+        }
+        if a_in != b_in {
+            // One end on each side, so the edge is not vertical.
+            let t = (line - a[0]) / (b[0] - a[0]);
+            out.push([line, a[1] + t * (b[1] - a[1])]);
+        }
+    }
+    out
 }
 
 /// How a wall runs and stands between its two ends.
@@ -109,6 +158,27 @@ pub struct WallShape {
 impl WallShape {
     pub fn is_plain(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// The shape of the piece between `from` and `to` metres along a
+    /// straight wall `length` long, when the wall is cut: the profile is cut
+    /// to that stretch, and an end that refuses to join keeps refusing only
+    /// where it is still one of the wall's own ends, since a cut end must
+    /// join the piece beside it. Slant, curtain and room bounding carry over.
+    pub fn piece(&self, from: f64, to: f64, length: f64) -> WallShape {
+        let keeps_start = from <= 1e-6;
+        let keeps_end = to >= length - 1e-6;
+        WallShape {
+            profile: self
+                .profile
+                .as_ref()
+                .and_then(|profile| profile.slice(from, to)),
+            disallow_join: [
+                keeps_start && self.disallow_join[0],
+                keeps_end && self.disallow_join[1],
+            ],
+            ..self.clone()
+        }
     }
 }
 
@@ -571,6 +641,67 @@ mod tests {
             .validate(4.0)
             .is_err()
         );
+    }
+
+    #[test]
+    fn a_split_wall_gives_each_piece_its_own_stretch_of_the_profile() {
+        let mut project = Project::default();
+        let id = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+            .unwrap();
+        let storey = project.wall_height;
+        let whole_area = {
+            let wall = project.walls.iter_mut().find(|w| w.id == id).unwrap();
+            wall.shape.disallow_join = [true, true];
+            wall.shape.slant_deg = 10.0;
+            // A gable with a small cut-out near the start.
+            wall.shape.profile = Some(WallProfile {
+                outline: vec![[0.0, 0.0], [4.0, 0.0], [4.0, 2.0], [2.0, 3.0], [0.0, 2.0]],
+                holes: vec![vec![[1.0, 1.0], [1.5, 1.0], [1.5, 1.5], [1.0, 1.5]]],
+            });
+            wall.face_area(storey)
+        };
+
+        let tail_id = project.split_wall_at(id, Point::new(1.5, 0.0)).unwrap();
+
+        let head = project.walls.iter().find(|w| w.id == id).unwrap();
+        let tail = project.walls.iter().find(|w| w.id == tail_id).unwrap();
+        // Nothing of the face is lost or counted twice.
+        let pieces = head.face_area(storey) + tail.face_area(storey);
+        assert!((pieces - whole_area).abs() < 1e-9, "{pieces} vs {whole_area}");
+        for piece in [head, tail] {
+            let profile = piece.shape.profile.as_ref().unwrap();
+            assert!(profile.validate(piece.length()).is_ok());
+            assert!((piece.shape.slant_deg - 10.0).abs() < 1e-12);
+        }
+        // The cut ends join; the wall's own ends still refuse to.
+        assert_eq!(head.shape.disallow_join, [true, false]);
+        assert_eq!(tail.shape.disallow_join, [false, true]);
+    }
+
+    #[test]
+    fn an_arc_wall_is_not_trimmed_along_its_chord() {
+        use crate::domain::element::Element;
+        let mut project = Project::default();
+        let arc = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+            .unwrap();
+        project
+            .add_wall(Point::new(2.0, -2.0), Point::new(2.0, 2.0))
+            .unwrap();
+        project
+            .walls
+            .iter_mut()
+            .find(|w| w.id == arc)
+            .unwrap()
+            .shape
+            .sagitta_m = 0.5;
+        let before = project.walls.clone();
+
+        let result = project.trim_element(Element::Wall(arc), Point::new(1.0, 0.0));
+
+        assert!(result.is_err_and(|e| e.contains("arco")));
+        assert_eq!(project.walls, before);
     }
 
     #[test]

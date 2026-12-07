@@ -2145,11 +2145,15 @@ impl Project {
             self.walls[wall_idx].height_end_m,
         ) = first;
 
+        // Each piece keeps its own stretch of the profile; the cut ends join.
+        let whole = self.walls[wall_idx].shape.clone();
+        self.walls[wall_idx].shape = whole.piece(0.0, split_dist, total_len);
+        let shape = whole.piece(split_dist, total_len, total_len);
+
         let new_id = self.id();
         let built_with = self.walls[wall_idx].masonry.clone();
         let assembly = self.walls[wall_idx].assembly.clone();
         let layer_id = self.walls[wall_idx].layer_id;
-        let shape = self.walls[wall_idx].shape.clone();
         let framing = self.walls[wall_idx].framing.clone();
 
         self.walls.push(Wall {

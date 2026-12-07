@@ -238,6 +238,11 @@ impl Project {
             .find(|wall| wall.id == id)
             .cloned()
             .ok_or("Parede não encontrada.")?;
+        // Cut along its chord, an arc would change its curve (T-22): arcs are
+        // not cut into pieces, as when walls split at junctions.
+        if wall.is_arc() {
+            return Err("Paredes em arco não podem ser aparadas.".to_owned());
+        }
         let points = [wall.start, wall.end];
         let lengths = running_lengths(&points);
         let length = lengths[1];
@@ -285,6 +290,7 @@ impl Project {
             if let Some(kept) = tx.walls.iter_mut().find(|w| w.id == id) {
                 kept.end = cut_from;
                 (kept.height_m, kept.height_end_m) = head;
+                kept.shape = wall.shape.piece(0.0, from, length);
             }
             let second = keep_end.then(|| tx.id());
             if let Some(new_id) = second {
@@ -297,7 +303,7 @@ impl Project {
                     layer_id: wall.layer_id,
                     height_m: tail.0,
                     height_end_m: tail.1,
-                    shape: wall.shape.clone(),
+                    shape: wall.shape.piece(to, length, length),
                     framing: wall.framing.clone(),
                 });
                 touched.push(new_id);
@@ -317,6 +323,7 @@ impl Project {
             if let Some(kept) = tx.walls.iter_mut().find(|w| w.id == id) {
                 kept.start = cut_to;
                 (kept.height_m, kept.height_end_m) = tail;
+                kept.shape = wall.shape.piece(to, length, length);
             }
             for (opening_id, center) in moved {
                 if let Some(opening) = tx.openings.iter_mut().find(|o| o.id == opening_id) {
