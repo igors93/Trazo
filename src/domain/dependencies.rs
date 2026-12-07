@@ -22,6 +22,7 @@
 //! and structural calculations remain subject to Trazo's technical checks and
 //! applicability limits.
 
+use crate::domain::decimal::DecimalCommas;
 use std::collections::HashMap;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -744,7 +745,7 @@ impl Project {
                             "Pilar #{} está a {:.2} m da parede mais próxima (#{}).",
                             col.id, dist, nearest_wall.id
                         )
-                        .replace('.', ","),
+                        .decimal_commas(),
                         suggestion:
                             "Revise o alinhamento estrutural após mudanças arquitetônicas ou confirme pilar isolado."
                                 .to_owned(),
@@ -851,7 +852,7 @@ impl Project {
                         "Pilar superior {} ({}) desalinhado do pavimento atual ({:.1} kN).",
                         misaligned.column_label, misaligned.floor_name, misaligned.load_kn
                     )
-                    .replace('.', ","),
+                    .decimal_commas(),
                     suggestion: if misaligned.transfer_beam.is_some() {
                         "Confira a viga de transição que recebe esta carga pontual.".to_owned()
                     } else {

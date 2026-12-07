@@ -5,6 +5,7 @@
 //! - Tab 3: Acoustic estimate of walls and floors — NBR 15575-3 / 15575-4 (#133)
 //! - Tab 4: Residential energy use estimate & photovoltaic offset (#134)
 
+use crate::domain::decimal::DecimalCommas;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 
 use super::super::{DocDialog, FloorPlanApp, theme::*};
@@ -802,7 +803,7 @@ impl FloorPlanApp {
                             RoomDaylightVentilation::format_fraction(r.light_ratio),
                             r.light_min * 100.0,
                         )
-                        .replace('.', ",");
+                        .decimal_commas();
                         ui.label(RichText::new(light_txt).color(light_color(r.light_status)));
 
                         let vent_txt = format!(
@@ -811,7 +812,7 @@ impl FloorPlanApp {
                             RoomDaylightVentilation::format_fraction(r.vent_ratio),
                             r.vent_min * 100.0,
                         )
-                        .replace('.', ",");
+                        .decimal_commas();
                         ui.label(RichText::new(vent_txt).color(light_color(r.vent_status)));
 
                         ui.label(if r.cross_ventilation { "Sim" } else { "Não" });

@@ -42,18 +42,19 @@ pub fn code_verdicts(project: &Project) -> Vec<Verdict> {
             .as_deref()
             .filter(|s| !s.is_empty())
             .unwrap_or("Norma ativa do projeto");
+        // Only the numbers take a decimal comma: the rule's number (6.6.2)
+        // and the source's name keep their points.
         let detail = format!(
-            "Regra {}.{}: {} ({}). Valor: {:.2} {} · Limite: {:.2} {}.",
+            "Regra {}.{}: {} ({}). Valor: {} {} · Limite: {} {}.",
             f.section,
             f.rule,
             source_str,
             f.kind.label(),
-            f.value,
+            crate::domain::decimal::decimal_commas(&format!("{:.2}", f.value)),
             f.unit,
-            f.limit,
+            crate::domain::decimal::decimal_commas(&format!("{:.2}", f.limit)),
             f.unit
-        )
-        .replace('.', ",");
+        );
 
         grouped
             .entry((f.element_kind, f.element_id, f.element_name))

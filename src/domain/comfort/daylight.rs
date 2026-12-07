@@ -13,6 +13,7 @@
 //!   municipal reference minimums when the generic code is active, and
 //! - CSV export and plan overlay badge data.
 
+use crate::domain::decimal::DecimalCommas;
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
@@ -117,7 +118,7 @@ impl RoomDaylightVentilation {
             self.light_ratio * 100.0,
             self.vent_ratio * 100.0
         )
-        .replace('.', ",")
+        .decimal_commas()
     }
 }
 
@@ -440,7 +441,7 @@ pub fn daylight_ventilation_report(project: &Project) -> DaylightVentilationRepo
                 "Amplie ou adicione janelas externas (+{:.2} m² de vão e +{:.2} m² de abertura útil).",
                 light_deficit_m2, vent_deficit_m2
             )
-            .replace('.', ",")
+            .decimal_commas()
         } else if !light_passes {
             format!(
                 "Adicione {:.2} m² de área envidraçada externa para atingir {:.1}% ({}).",
@@ -448,14 +449,14 @@ pub fn daylight_ventilation_report(project: &Project) -> DaylightVentilationRepo
                 light_min * 100.0,
                 RoomDaylightVentilation::format_fraction(light_min)
             )
-            .replace('.', ",")
+            .decimal_commas()
         } else if !vent_passes {
             format!(
                 "Aumente a abertura útil em {:.2} m² (ex.: trocar correr/fixa por maxim-ar ou abrir) para atingir {:.1}%.",
                 vent_deficit_m2,
                 vent_min * 100.0
             )
-            .replace('.', ",")
+            .decimal_commas()
         } else if light_min <= EPS && vent_min <= EPS {
             "Ambiente sem exigência mínima de iluminação/ventilação natural.".to_owned()
         } else if cross_ventilation {

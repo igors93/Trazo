@@ -6,6 +6,7 @@
 //! across boreholes: lowest mean `N` in the pressure bulb, shallowest water
 //! table, and minimum deepest explored depth (NBR 6122 §5.2).
 
+use crate::domain::decimal::DecimalCommas;
 use serde::{Deserialize, Serialize};
 
 use super::SoilKind;
@@ -55,7 +56,7 @@ impl Borehole {
                     "Duas leituras na mesma profundidade ({:.2} m).",
                     pair[1].depth_m
                 )
-                .replace('.', ","));
+                .decimal_commas());
             }
         }
         for reading in &readings {

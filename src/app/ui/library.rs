@@ -1,3 +1,4 @@
+use crate::domain::decimal::DecimalCommas;
 use eframe::egui::{self, Margin, RichText, Stroke};
 
 use super::super::{DocDialog, FloorPlanApp, theme::*};
@@ -632,7 +633,7 @@ impl FloorPlanApp {
                                                     block.element_count(),
                                                     block.attributes.len()
                                                 )
-                                                .replace('.', ","))
+                                                .decimal_commas())
                                                 .size(11.0)
                                                 .color(MUTED),
                                             );

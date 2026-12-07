@@ -2,6 +2,7 @@
 //! element, and applying what the person types: wall length and height,
 //! room size, opening sizes, fixture sizes and masonry.
 
+use crate::domain::decimal::DecimalCommas;
 use super::{FloorPlanApp, Selection};
 use crate::domain::model::OpeningKind;
 
@@ -199,7 +200,7 @@ impl FloorPlanApp {
                     return;
                 }
                 self.sync_inspector_fields();
-                self.message = format!("Objeto com {width:.2} × {depth:.2} m.").replace('.', ",");
+                self.message = format!("Objeto com {width:.2} × {depth:.2} m.").decimal_commas();
             }
             Err(error) => self.message = error,
         }
@@ -285,7 +286,7 @@ impl FloorPlanApp {
                 }
                 self.sync_inspector_fields();
                 self.message = format!("Comprimento da parede alterado para {:.2} m.", new_length)
-                    .replace('.', ",");
+                    .decimal_commas();
             }
             Err(err) => {
                 self.message = err;
@@ -344,7 +345,7 @@ impl FloorPlanApp {
                 "Nome e medidas do cômodo alterados para {:.2} × {:.2} m.",
                 new_w, new_h
             )
-            .replace('.', ",");
+            .decimal_commas();
         } else if name_changed {
             self.message = format!(
                 "Nome do cômodo alterado para \"{}\".",
@@ -355,7 +356,7 @@ impl FloorPlanApp {
                 "Medidas do cômodo alteradas para {:.2} × {:.2} m.",
                 new_w, new_h
             )
-            .replace('.', ",");
+            .decimal_commas();
         }
     }
 
@@ -380,7 +381,7 @@ impl FloorPlanApp {
                 }
                 self.sync_inspector_fields();
                 self.message =
-                    format!("Largura da abertura alterada para {:.2} m.", new_w).replace('.', ",");
+                    format!("Largura da abertura alterada para {:.2} m.", new_w).decimal_commas();
             }
             Err(err) => {
                 self.message = err;

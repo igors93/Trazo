@@ -16,6 +16,7 @@ pub mod conduits;
 pub mod construction;
 pub mod curtain;
 pub mod curves;
+pub mod decimal;
 pub mod dependencies;
 pub mod dimensions;
 pub mod discipline;

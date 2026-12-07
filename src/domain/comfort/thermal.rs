@@ -8,6 +8,7 @@
 //! them against the ABNT NBR 15575-4 / NBR 15575-5 simplified criteria for the
 //! project's NBR 15220-3 bioclimatic zone (ZB 1–8).
 
+use crate::domain::decimal::DecimalCommas;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -740,20 +741,20 @@ pub fn evaluate_wall_assembly(
             "Aumente a espessura/massa da parede (para C_T ≥ 130 kJ/m²·K) e reduza a transmitância U ≤ {:.1} W/m²·K usando bloco mais espesso, camada de ar ou isolante.",
             u_limit
         )
-        .replace('.', ",")
+        .decimal_commas()
     } else if !u_passes {
         if zb >= 3 && alpha > 0.60 {
             format!(
                 "U = {:.2} W/m²·K excede {:.1} W/m²·K para cor escura (α = {:.2}). Pintar a fachada em cor clara (α ≤ 0,60) eleva o limite para 3,7 W/m²·K, ou adicione isolamento térmico.",
                 u_val, u_limit, alpha
             )
-            .replace('.', ",")
+            .decimal_commas()
         } else {
             format!(
                 "U = {:.2} W/m²·K excede o limite de {:.1} W/m²·K (ZB {zb}). Troque para bloco cerâmico mais espesso, parede dupla ou adicione isolamento/lã mineral.",
                 u_val, u_limit
             )
-            .replace('.', ",")
+            .decimal_commas()
         }
     } else if !ct_passes {
         format!(
@@ -1094,19 +1095,19 @@ pub fn evaluate_roof(
                 "Cobertura sem forro resulta em U = {:.2} W/m²·K (limite {:.2} na ZB {zb}). Adicione forro ou laje + manta refletiva (ou telha termoacústica).",
                 u_val, u_min
             )
-            .replace('.', ",")
+            .decimal_commas()
         } else if !settings.roof_reflective_foil {
             format!(
                 "U = {:.2} W/m²·K excede {:.2} W/m²·K na ZB {zb}. Adicione manta térmica aluminizada sob a telha ou isolante (lã de rocha/vidro/EPS) sobre o forro.",
                 u_val, u_min
             )
-            .replace('.', ",")
+            .decimal_commas()
         } else {
             format!(
                 "U = {:.2} W/m²·K excede {:.2} W/m²·K na ZB {zb}. Acrescente isolante térmico (3–5 cm de lã mineral ou EPS) ou use telha mais clara (α ≤ 0,40).",
                 u_val, u_min
             )
-            .replace('.', ",")
+            .decimal_commas()
         }
     } else {
         format!(
@@ -1115,7 +1116,7 @@ pub fn evaluate_roof(
             u_val,
             u_min
         )
-        .replace('.', ",")
+        .decimal_commas()
     };
 
     RoofThermalResult {

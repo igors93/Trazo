@@ -4,6 +4,7 @@
 //! bathroom, office, laundry, electrical/plumbing symbols) and lets users
 //! author and save their own custom items inside the project.
 
+use crate::domain::decimal::DecimalCommas;
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -464,7 +465,7 @@ impl Project {
                 kind.min_size(),
                 super::fixtures::MAX_SIZE
             )
-            .replace('.', ","));
+            .decimal_commas());
         }
         let id = self.library.iter().map(|i| i.id).max().unwrap_or(0) + 1;
         self.library.push(LibraryItem {

@@ -14,6 +14,7 @@
 //! These are preliminary engineering estimates; executive certification under
 //! ABNT NBR 15575 requires laboratory or in-situ ISO 16283 measurements.
 
+use crate::domain::decimal::DecimalCommas;
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
@@ -688,7 +689,7 @@ fn evaluate_wall_acoustic(
             dntw,
             lim_m
         )
-        .replace('.', ",")
+        .decimal_commas()
     };
 
     WallAcousticResult {

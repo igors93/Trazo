@@ -10,6 +10,7 @@
 //! 3. any placed `NorthArrow` symbol note (`rotation_deg`), or
 //! 4. default plan-top = True North (`0°`).
 
+use crate::domain::decimal::DecimalCommas;
 use std::f64::consts::PI;
 
 use serde::{Deserialize, Serialize};
@@ -522,7 +523,7 @@ pub fn resolve_site_location(project: &Project) -> (f64, Option<f64>, String, Lo
         let lon = site.longitude.filter(|v| v.is_finite());
         let label = site
             .location_label()
-            .unwrap_or_else(|| format!("Lat. {:.2}°", lat).replace('.', ","));
+            .unwrap_or_else(|| format!("Lat. {:.2}°", lat).decimal_commas());
         return (lat, lon, label, LocationSource::SiteClimate);
     }
     if let Some(geo) = project.geo_site() {

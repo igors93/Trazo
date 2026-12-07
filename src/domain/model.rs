@@ -1,3 +1,4 @@
+use crate::domain::decimal::DecimalCommas;
 use serde::{Deserialize, Serialize};
 
 use super::drawing::Drawing;
@@ -1383,7 +1384,7 @@ impl Project {
                 kind.min_size(),
                 fixtures::MAX_SIZE
             )
-            .replace('.', ","));
+            .decimal_commas());
         }
         if !center.x.is_finite() || !center.y.is_finite() || !angle_rad.is_finite() {
             return Err("Posição ou ângulo inválido.".to_owned());
@@ -1471,7 +1472,7 @@ impl Project {
                     updated.kind.min_size(),
                     fixtures::MAX_SIZE
                 )
-                .replace('.', ","));
+                .decimal_commas());
             }
             updated.width = width;
             updated.depth = depth;
@@ -2952,7 +2953,7 @@ impl Project {
                 kind.min_width(),
                 kind.max_width()
             )
-            .replace('.', ","));
+            .decimal_commas());
         }
         let wall = self
             .walls

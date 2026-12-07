@@ -1,6 +1,7 @@
 //! Masonry & materials schedule (*Quadro de Materiais e Alvenaria*), using
 //! each wall's own masonry height and `Masonry::blocks_per_square_metre` (B20).
 
+use crate::domain::decimal::DecimalCommas;
 use super::{ScheduleConfig, ScheduleTable, fmt_area, fmt_len};
 use crate::domain::{masonry::Masonry, model::Project};
 
@@ -68,7 +69,7 @@ pub fn build_materials_schedule(project: &Project, config: &ScheduleConfig) -> S
         rows.push(vec![
             "Alvenaria".to_owned(),
             g.name.clone(),
-            format!("{:.1} cm · {:.1} un./m²", g.thickness_cm, g.blocks_per_m2).replace('.', ","),
+            format!("{:.1} cm · {:.1} un./m²", g.thickness_cm, g.blocks_per_m2).decimal_commas(),
         ]);
     } else if groups.is_empty() {
         rows.push(vec![
@@ -79,7 +80,7 @@ pub fn build_materials_schedule(project: &Project, config: &ScheduleConfig) -> S
                 project.masonry.thickness() * 100.0,
                 project.masonry.blocks_per_square_metre()
             )
-            .replace('.', ","),
+            .decimal_commas(),
         ]);
     } else {
         for (_, g) in &groups {
@@ -93,7 +94,7 @@ pub fn build_materials_schedule(project: &Project, config: &ScheduleConfig) -> S
                     g.thickness_cm,
                     g.blocks_per_m2
                 )
-                .replace('.', ","),
+                .decimal_commas(),
             ]);
         }
     }

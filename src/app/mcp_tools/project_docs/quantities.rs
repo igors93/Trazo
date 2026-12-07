@@ -1,5 +1,6 @@
 //! The quantities takeoff and ergonomics check tools.
 
+use crate::domain::decimal::DecimalCommas;
 use serde_json::{Value, json};
 
 use super::super::{number, round, xy};
@@ -189,7 +190,7 @@ impl FloorPlanApp {
             takeoff.floor_with_waste_m2,
             steel_kg
         )
-        .replace('.', ","))
+        .decimal_commas())
         .with_structured(data))
     }
 
@@ -246,7 +247,7 @@ impl FloorPlanApp {
                 report.error_count(),
                 report.warning_count()
             )
-            .replace('.', ","),
+            .decimal_commas(),
         )
         .with_structured(json!({
             "projeto_id": self.active_project_id(),

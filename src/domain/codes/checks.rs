@@ -7,6 +7,7 @@
 //!
 //! Zero hardcoded normative numbers live in this module.
 
+use crate::domain::decimal::DecimalCommas;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -229,7 +230,7 @@ pub fn ramp_findings(project: &Project, element: &CirculationElement) -> Vec<Cod
                     "Aumente o comprimento da rampa para pelo menos {:.2} m ou divida em segmentos com patamar.",
                     req_len
                 )
-                .replace('.', ","),
+                .decimal_commas(),
             });
         }
     } else if rules.slope_max > EPS && slope_pct > rules.slope_max + 0.01 {
@@ -251,7 +252,7 @@ pub fn ramp_findings(project: &Project, element: &CirculationElement) -> Vec<Cod
                 slope_pct, rules.slope_max
             ),
             suggestion: format!("Aumente o comprimento para pelo menos {:.2} m.", req_len)
-                .replace('.', ","),
+                .decimal_commas(),
         });
     }
 
@@ -472,12 +473,12 @@ pub fn room_findings(project: &Project, room: &Room) -> Vec<CodeFinding> {
                 "Área útil {:.2} m² abaixo do mínimo de {:.2} m² para '{}'.",
                 area_m2, rule_kind.area_min, rule_kind.kind
             )
-            .replace('.', ","),
+            .decimal_commas(),
             suggestion: format!(
                 "Amplie o cômodo para atingir pelo menos {:.2} m².",
                 rule_kind.area_min
             )
-            .replace('.', ","),
+            .decimal_commas(),
         });
     }
 
@@ -506,7 +507,7 @@ pub fn room_findings(project: &Project, room: &Room) -> Vec<CodeFinding> {
                     "Aumente a menor largura do cômodo para pelo menos {:.2} m.",
                     rule_kind.side_min / MM_PER_M
                 )
-                .replace('.', ","),
+                .decimal_commas(),
             });
         }
     }
@@ -532,12 +533,12 @@ pub fn room_findings(project: &Project, room: &Room) -> Vec<CodeFinding> {
                 rule_kind.height_min / MM_PER_M,
                 rule_kind.kind
             )
-            .replace('.', ","),
+            .decimal_commas(),
             suggestion: format!(
                 "Eleve o pé-direito do pavimento para pelo menos {:.2} m.",
                 rule_kind.height_min / MM_PER_M
             )
-            .replace('.', ","),
+            .decimal_commas(),
         });
     }
 
@@ -567,12 +568,12 @@ pub fn room_findings(project: &Project, room: &Room) -> Vec<CodeFinding> {
                     area_m2,
                     rule_kind.light_min * PERCENT_SCALE
                 )
-                .replace('.', ","),
+                .decimal_commas(),
                 suggestion: format!(
                     "Adicione ou amplie janelas em parede externa até atingir {:.2} m² de vão.",
                     needed_m2
                 )
-                .replace('.', ","),
+                .decimal_commas(),
             });
         }
 
@@ -596,12 +597,12 @@ pub fn room_findings(project: &Project, room: &Room) -> Vec<CodeFinding> {
                     area_m2,
                     rule_kind.vent_min * PERCENT_SCALE
                 )
-                .replace('.', ","),
+                .decimal_commas(),
                 suggestion: format!(
                     "Amplie a área de abertura útil das janelas (ou troque folha fixa/correr por maxim-ar/abrir) até {:.2} m².",
                     needed_m2
                 )
-                .replace('.', ","),
+                .decimal_commas(),
             });
         }
     }

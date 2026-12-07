@@ -9,6 +9,7 @@
 //! weight of the walls on beams and foundations, and the height of the
 //! columns standing in the wall (own weight, bar lengths and slenderness).
 
+use crate::domain::decimal::DecimalCommas;
 use super::fixtures::Fixture;
 use super::geometry::{Point, distance_to_segment};
 use super::model::{Opening, Project, Wall};
@@ -95,7 +96,7 @@ impl Project {
                     "A altura da parede deve ficar entre {:.2} m e {:.2} m.",
                     MIN_WALL_HEIGHT_M, MAX_WALL_HEIGHT_M
                 )
-                .replace('.', ","));
+                .decimal_commas());
             }
         }
         let storey = self.wall_height;

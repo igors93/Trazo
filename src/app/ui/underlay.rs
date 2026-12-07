@@ -1,6 +1,7 @@
 //! External image and PDF underlay manager and interactive two-point scale
 //! calibration UI (#40).
 
+use crate::domain::decimal::DecimalCommas;
 use std::{collections::HashMap, path::Path};
 
 use eframe::egui::{
@@ -341,7 +342,7 @@ impl FloorPlanApp {
                                     factor,
                                     format_meters(real_m)
                                 )
-                                .replace('.', ",");
+                                .decimal_commas();
                                 self.message = msg.clone();
                                 self.underlay_state.status = Some((true, msg));
                                 self.active_doc_dialog = DocDialog::Underlay;
