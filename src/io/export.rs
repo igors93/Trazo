@@ -1178,12 +1178,17 @@ fn document_with_options(
                     );
                 }
                 NoteKind::Callout { target } => {
+                    // An open circle on the place and a leader to a shoulder
+                    // beside the text, which is centred on its insertion point.
                     let (tx, ty) = point(target);
+                    // Arial at 12 px: about 6,6 px a character.
+                    let width = project.note_text(note).chars().count() as f64 * 6.6;
+                    let [_, (kx, ky), (ex, ey)] =
+                        crate::domain::notes::leader_path((tx, ty), (x, x + width), y, 3.0, 10.0);
                     let _ = writeln!(
                         svg,
-                        "<line x1=\"{x:.1}\" y1=\"{y:.1}\" x2=\"{tx:.1}\" y2=\"{ty:.1}\" stroke=\"#2878d2\" stroke-width=\"1.2\"/><circle cx=\"{tx:.1}\" cy=\"{ty:.1}\" r=\"3\" fill=\"#2878d2\"/><text x=\"{:.1}\" y=\"{:.1}\" font-family=\"Arial, sans-serif\" font-size=\"12\" fill=\"#1c2b3c\">{text}</text>",
-                        x + 6.0,
-                        y - 4.0
+                        "<polyline points=\"{tx:.1},{ty:.1} {kx:.1},{ky:.1} {ex:.1},{ey:.1}\" fill=\"none\" stroke=\"#37475b\" stroke-width=\"1\"/><circle cx=\"{tx:.1}\" cy=\"{ty:.1}\" r=\"3\" fill=\"#ffffff\" stroke=\"#37475b\" stroke-width=\"1\"/><text x=\"{x:.1}\" y=\"{:.1}\" font-family=\"Arial, sans-serif\" font-size=\"12\" fill=\"#1c2b3c\">{text}</text>",
+                        y + 4.0
                     );
                 }
                 NoteKind::Symbol(TechnicalSymbol::LevelMark { .. }) => {

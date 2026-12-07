@@ -379,7 +379,20 @@ pub fn to_dxf_string(project: &Project) -> String {
         let layer = layer_name_by_id(note.layer_id, LayerCategory::Annotations);
         let text_height = (note.font_size * 0.014).clamp(0.10, 0.80);
         if let NoteKind::Callout { target } = note.kind {
-            write_line(&mut entities_buf, &layer, target, note.position, None);
+            // An open circle on the place and a leader to a shoulder beside
+            // the text, which runs right and up from its insertion point
+            // (plan Y grows down), about 0,8 of its height a character.
+            let width = note.text.chars().count() as f64 * text_height * 0.8;
+            let path = crate::domain::notes::leader_path(
+                (target.x, target.y),
+                (note.position.x, note.position.x + width),
+                note.position.y - text_height * 0.5,
+                text_height * 0.3,
+                text_height,
+            );
+            let points: Vec<Point> = path.iter().map(|&(x, y)| Point::new(x, y)).collect();
+            write_polyline(&mut entities_buf, &layer, &points, false, None);
+            write_circle(&mut entities_buf, &layer, target, text_height * 0.25, None);
             bounds.include(target);
         }
         write_text(

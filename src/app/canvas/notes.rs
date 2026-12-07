@@ -18,6 +18,33 @@ pub(super) fn dash_dot(painter: &Painter, points: &[Pos2], stroke: Stroke) {
     ));
 }
 
+/// Radius, in pixels, of the open circle on the place a callout points at.
+const LEADER_CIRCLE: f32 = 3.5;
+
+/// A callout's leader, as on construction sheets: an open circle on the
+/// place, and a line from it to a short shoulder beside the text.
+fn paint_leader(painter: &Painter, place: Pos2, text: Rect) {
+    use crate::domain::notes::leader_path;
+    let stroke = Stroke::new(1.0, theme::TEXT_2);
+    if !text.expand(LEADER_CIRCLE).contains(place) {
+        let path = leader_path(
+            (f64::from(place.x), f64::from(place.y)),
+            (f64::from(text.left()), f64::from(text.right())),
+            f64::from(text.center().y),
+            3.0,
+            10.0,
+        );
+        painter.line(
+            path.iter()
+                .map(|&(x, y)| Pos2::new(x as f32, y as f32))
+                .collect(),
+            stroke,
+        );
+    }
+    // White inside, so the line under it and any hatch stay out of the circle.
+    painter.circle(place, LEADER_CIRCLE, theme::CANVAS, stroke);
+}
+
 pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Project) {
     use crate::domain::notes::{NoteKind, TechnicalSymbol};
     let ink = Stroke::new(1.2, theme::TEXT);
@@ -62,23 +89,14 @@ pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Proj
                 painter.galley(box_rect.min + egui::vec2(5.0, 3.0), galley, theme::TEXT);
             }
             NoteKind::Callout { target } => {
-                let dst = view.to_screen(target);
-                painter.line_segment([pos, dst], Stroke::new(1.1, theme::ACCENT_TEXT));
-                painter.circle_filled(dst, 3.2, theme::ACCENT);
                 let galley =
                     painter.layout_no_wrap(project.note_text(note).into_owned(), font, theme::TEXT);
-                let pill = Rect::from_min_size(
-                    pos + egui::vec2(4.0, -galley.size().y * 0.5 - 3.0),
-                    galley.size() + egui::vec2(8.0, 6.0),
+                let text = Rect::from_min_size(
+                    pos - egui::vec2(0.0, galley.size().y * 0.5),
+                    galley.size(),
                 );
-                painter.rect(
-                    pill,
-                    3.0,
-                    Color32::from_rgba_unmultiplied(255, 255, 255, 235),
-                    Stroke::new(1.0, theme::ACCENT_RING),
-                    egui::StrokeKind::Inside,
-                );
-                painter.galley(pill.min + egui::vec2(4.0, 3.0), galley, theme::TEXT);
+                paint_leader(painter, view.to_screen(target), text);
+                painter.galley(text.min, galley, theme::TEXT);
             }
             NoteKind::Symbol(TechnicalSymbol::LevelMark { .. }) => {
                 painter.circle(pos, 7.0, Color32::WHITE, ink);

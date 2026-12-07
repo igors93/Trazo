@@ -77,6 +77,27 @@ fn default_font_size() -> f64 {
     12.0
 }
 
+/// A callout's leader, as on construction sheets: from the place it points
+/// at to a short horizontal shoulder that ends `gap` beside the text, on the
+/// side the place is on. `text` is the text's left and right edge and
+/// `middle` the height of its first line, all in one frame (canvas pixels,
+/// sheet millimetres or plan metres).
+pub fn leader_path(
+    place: (f64, f64),
+    text: (f64, f64),
+    middle: f64,
+    gap: f64,
+    shoulder: f64,
+) -> [(f64, f64); 3] {
+    let (left, right) = text;
+    let (end, knee) = if place.0 <= (left + right) / 2.0 {
+        (left - gap, left - gap - shoulder)
+    } else {
+        (right + gap, right + gap + shoulder)
+    };
+    [place, (knee, middle), (end, middle)]
+}
+
 pub fn format_elevation(elevation_m: f64) -> String {
     if elevation_m.abs() < 0.0005 {
         "±0,00".to_owned()
@@ -169,6 +190,16 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_leader_ends_in_a_shoulder_on_the_side_of_the_place() {
+        // Text from x 10 to 30, first line at y 5.
+        let below_left = leader_path((4.0, 20.0), (10.0, 30.0), 5.0, 1.0, 3.0);
+        assert_eq!(below_left, [(4.0, 20.0), (6.0, 5.0), (9.0, 5.0)]);
+
+        let right = leader_path((40.0, 9.0), (10.0, 30.0), 5.0, 1.0, 3.0);
+        assert_eq!(right, [(40.0, 9.0), (34.0, 5.0), (31.0, 5.0)]);
+    }
 
     #[test]
     fn notes_callouts_and_technical_symbols_are_created_edited_moved_and_deleted() {

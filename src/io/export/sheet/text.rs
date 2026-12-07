@@ -179,15 +179,37 @@ impl PlanLabels {
                 continue;
             };
             let moved = (rect.center().0 - preferred.0).hypot(rect.center().1 - preferred.1) > 1.3;
-            if let Some(target) = leader_to.or(moved.then_some(anchor)) {
+            if let Some(target) = leader_to {
+                // A callout: an open circle on the place and a leader to a
+                // short shoulder beside the first line. A place under the
+                // text itself needs neither.
+                let near = 0.6;
+                let under_text = (rect.min_x - near..=rect.max_x + near).contains(&target.0)
+                    && (rect.min_y - near..=rect.max_y + near).contains(&target.1);
+                if !under_text {
+                    let middle = rect.min_y + 0.3 + size * 0.65;
+                    let [_, (kx, ky), (ex, ey)] = crate::domain::notes::leader_path(
+                        target,
+                        (rect.min_x, rect.max_x),
+                        middle,
+                        0.0,
+                        1.2,
+                    );
+                    let _ = writeln!(
+                        svg,
+                        "<polyline points=\"{:.2},{:.2} {kx:.2},{ky:.2} {ex:.2},{ey:.2}\" fill=\"none\" stroke=\"#627489\" stroke-width=\"0.16\"/><circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"0.45\" fill=\"#ffffff\" stroke=\"#627489\" stroke-width=\"0.16\"/>",
+                        target.0, target.1, target.0, target.1
+                    );
+                }
+            } else if moved {
                 let end = (
-                    target.0.clamp(rect.min_x, rect.max_x),
-                    target.1.clamp(rect.min_y, rect.max_y),
+                    anchor.0.clamp(rect.min_x, rect.max_x),
+                    anchor.1.clamp(rect.min_y, rect.max_y),
                 );
                 let _ = writeln!(
                     svg,
                     "<line x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"#627489\" stroke-width=\"0.16\"/>",
-                    target.0, target.1, end.0, end.1
+                    anchor.0, anchor.1, end.0, end.1
                 );
             }
             let _ = writeln!(svg, "<g data-sheet-note=\"true\">");
