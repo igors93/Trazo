@@ -351,6 +351,10 @@ pub struct Project {
     )]
     pub units: super::geometry::UnitSettings,
 
+    /// Persistent horizontal and vertical user drafting guide lines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guide_lines: Vec<super::snap::GuideLine>,
+
     next_id: u64,
 }
 
@@ -470,6 +474,7 @@ impl Default for Project {
             comfort: super::comfort::ComfortSettings::default(),
             info: super::parameters::ProjectInformation::default(),
             units: super::geometry::UnitSettings::default(),
+            guide_lines: Vec::new(),
             next_id: 1,
         }
     }
@@ -558,6 +563,7 @@ impl Project {
             publishing: self.publishing.clone(),
             info: self.info.clone(),
             units: self.units,
+            guide_lines: self.guide_lines.clone(),
             next_id: self.next_id,
         }
     }
@@ -635,6 +641,7 @@ impl Project {
             publishing,
             info,
             units,
+            guide_lines,
             next_id,
         } = self;
         *version == other.version
@@ -697,6 +704,7 @@ impl Project {
             && *publishing == other.publishing
             && *info == other.info
             && *units == other.units
+            && *guide_lines == other.guide_lines
             && *next_id == other.next_id
     }
 }

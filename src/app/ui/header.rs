@@ -692,11 +692,25 @@ impl FloorPlanApp {
         if menu_check(ui, "Tangente", "", self.osnap.tangent).clicked() {
             self.osnap.tangent = !self.osnap.tangent;
         }
+        if menu_check(ui, "Quadrante", "", self.osnap.quadrant).clicked() {
+            self.osnap.quadrant = !self.osnap.quadrant;
+        }
+        if menu_check(ui, "Mais próximo", "", self.osnap.nearest).clicked() {
+            self.osnap.nearest = !self.osnap.nearest;
+        }
         if menu_check(ui, "Prolongamento", "", self.osnap.extension).clicked() {
             self.osnap.extension = !self.osnap.extension;
         }
         menu_separator(ui);
-        let all_on = self.osnap == crate::domain::snap::OsnapSettings::default();
+        let all_on = self.osnap.endpoint
+            && self.osnap.midpoint
+            && self.osnap.intersection
+            && self.osnap.center
+            && self.osnap.quadrant
+            && self.osnap.perpendicular
+            && self.osnap.tangent
+            && self.osnap.nearest
+            && self.osnap.extension;
         if menu_item(
             ui,
             Some(if all_on { Icon::Close } else { Icon::Check }),
@@ -709,18 +723,25 @@ impl FloorPlanApp {
         )
         .clicked()
         {
+            let step = self.osnap.polar_step_deg;
             self.osnap = if all_on {
                 crate::domain::snap::OsnapSettings {
                     endpoint: false,
                     midpoint: false,
                     intersection: false,
                     center: false,
+                    quadrant: false,
                     perpendicular: false,
                     tangent: false,
+                    nearest: false,
                     extension: false,
+                    polar_step_deg: step,
                 }
             } else {
-                crate::domain::snap::OsnapSettings::default()
+                crate::domain::snap::OsnapSettings {
+                    polar_step_deg: step,
+                    ..Default::default()
+                }
             };
         }
     }

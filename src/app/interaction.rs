@@ -128,12 +128,13 @@ impl FloorPlanApp {
                 Tool::Draw(_) => &self.draw_points,
                 _ => &[],
             };
-            if let Some(guide) = crate::domain::snap::angle_guide(
+            if let Some(guide) = crate::domain::snap::angle_guide_with_step(
                 &self.project,
                 draft_points,
                 start,
                 result,
                 crate::domain::snap::GUIDE_TOLERANCE_DEG,
+                self.osnap.polar_step_deg,
             ) {
                 result = guide.point;
                 hit = Some(SnapResult {
@@ -1772,6 +1773,7 @@ impl FloorPlanApp {
     }
 
     fn paint_view_aids(&self, painter: &egui::Painter, view: ViewTransform) {
+        overlay::paint_guide_lines(painter, view, &self.project.guide_lines);
         for (start, end) in &self.measurements {
             canvas::paint_measurement(painter, view, *start, *end);
         }

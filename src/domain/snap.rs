@@ -12,6 +12,45 @@ use super::{
     model::Project,
 };
 
+/// A persistent horizontal or vertical user drafting guide line on the plan.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GuideLine {
+    pub id: u64,
+    /// `true` for a horizontal guide (`y = position_m`), `false` for vertical (`x = position_m`).
+    pub horizontal: bool,
+    /// Position in world plan metres (Y-down internal coordinate).
+    pub position_m: f64,
+}
+
+impl Project {
+    /// Adds a persistent horizontal or vertical drafting guide line.
+    pub fn add_guide_line(&mut self, horizontal: bool, position_m: f64) -> Result<u64, String> {
+        if !position_m.is_finite() {
+            return Err("Posição de linha-guia inválida.".to_owned());
+        }
+        let id = self.guide_lines.iter().map(|g| g.id).max().unwrap_or(0) + 1;
+        self.guide_lines.push(GuideLine {
+            id,
+            horizontal,
+            position_m: (position_m * 1000.0).round() / 1000.0,
+        });
+        Ok(id)
+    }
+
+    #[allow(dead_code)]
+    pub fn remove_guide_line(&mut self, id: u64) -> bool {
+        let before = self.guide_lines.len();
+        self.guide_lines.retain(|g| g.id != id);
+        self.guide_lines.len() < before
+    }
+
+    pub fn clear_guide_lines(&mut self) -> usize {
+        let count = self.guide_lines.len();
+        self.guide_lines.clear();
+        count
+    }
+}
+
 /// Which object snap modes are active. All are enabled by default so
 /// beginners benefit automatically while professionals can fine-tune them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,9 +60,13 @@ pub struct OsnapSettings {
     pub midpoint: bool,
     pub intersection: bool,
     pub center: bool,
+    pub quadrant: bool,
     pub perpendicular: bool,
     pub tangent: bool,
+    pub nearest: bool,
     pub extension: bool,
+    /// Custom polar tracking increment in degrees (`0` = adaptive 90/45/30/15/5°).
+    pub polar_step_deg: u16,
 }
 
 impl Default for OsnapSettings {
@@ -33,9 +76,12 @@ impl Default for OsnapSettings {
             midpoint: true,
             intersection: true,
             center: true,
+            quadrant: true,
             perpendicular: true,
             tangent: true,
+            nearest: true,
             extension: true,
+            polar_step_deg: 0,
         }
     }
 }
@@ -46,8 +92,10 @@ impl OsnapSettings {
             || self.midpoint
             || self.intersection
             || self.center
+            || self.quadrant
             || self.perpendicular
             || self.tangent
+            || self.nearest
             || self.extension
     }
 }
@@ -60,8 +108,10 @@ pub enum SnapKind {
     Midpoint,
     /// Crossing between two segments, or between a segment/circle and a circle/arc.
     Intersection,
-    /// Centre of a circle, arc, rectangle or room.
+    /// Centre of a circle, arc, ellipse, rectangle or room.
     Center,
+    /// Cardinal quadrant point (0°/90°/180°/270°) on a circle, arc or ellipse.
+    Quadrant,
     /// Foot of the perpendicular from the active draft start onto a segment or circle.
     Perpendicular,
     /// Point of tangency from the active draft start onto a circle or arc.
@@ -70,7 +120,7 @@ pub enum SnapKind {
     Extension,
     /// A point on the face of a wall (used in measure mode).
     Face,
-    /// A point on the axis of an existing wall (for T-junctions on off-grid or angled walls).
+    /// Nearest point along any wall, CAD segment, guide line or curve.
     Nearest,
     /// A grid intersection.
     Grid,
@@ -86,11 +136,12 @@ impl SnapKind {
             SnapKind::Midpoint => "Meio",
             SnapKind::Intersection => "Interseção",
             SnapKind::Center => "Centro",
+            SnapKind::Quadrant => "Quadrante",
             SnapKind::Perpendicular => "Perpendicular",
             SnapKind::Tangent => "Tangente",
             SnapKind::Extension => "Prolongamento",
             SnapKind::Face => "Face",
-            SnapKind::Nearest => "Na parede",
+            SnapKind::Nearest => "Mais próximo",
             SnapKind::Grid => "Grade",
             SnapKind::Angle => "Guia",
         }
@@ -100,7 +151,7 @@ impl SnapKind {
         match self {
             SnapKind::Endpoint => 0.0,
             SnapKind::Intersection => 0.05 * threshold,
-            SnapKind::Midpoint | SnapKind::Center => 0.10 * threshold,
+            SnapKind::Midpoint | SnapKind::Center | SnapKind::Quadrant => 0.10 * threshold,
             SnapKind::Perpendicular | SnapKind::Tangent => 0.15 * threshold,
             SnapKind::Extension => 0.35 * threshold,
             SnapKind::Face => 0.20 * threshold,
@@ -200,6 +251,44 @@ pub fn find_snap(
         }
     }
 
+    if settings.quadrant {
+        for circle in &circles {
+            for angle in [
+                0.0,
+                std::f64::consts::FRAC_PI_2,
+                std::f64::consts::PI,
+                3.0 * std::f64::consts::FRAC_PI_2,
+            ] {
+                if circle.contains_angle(angle) {
+                    let pt = point_at_angle(circle.center, circle.radius, angle).rounded();
+                    consider(pt, SnapKind::Quadrant, None);
+                }
+            }
+        }
+        for drawing in &project.drawings {
+            if !project.is_drawing_visible(drawing) {
+                continue;
+            }
+            if let Shape::Ellipse {
+                center,
+                rx,
+                ry,
+                rotation,
+            } = drawing.shape
+            {
+                let (sin_r, cos_r) = rotation.sin_cos();
+                for (lx, ly) in [(rx, 0.0), (-rx, 0.0), (0.0, ry), (0.0, -ry)] {
+                    let pt = Point::new(
+                        center.x + lx * cos_r - ly * sin_r,
+                        center.y + lx * sin_r + ly * cos_r,
+                    )
+                    .rounded();
+                    consider(pt, SnapKind::Quadrant, None);
+                }
+            }
+        }
+    }
+
     if settings.intersection {
         collect_intersections(&segments, &circles, |pt| {
             consider(pt, SnapKind::Intersection, None);
@@ -249,16 +338,25 @@ pub fn find_snap(
                 consider(projected, SnapKind::Extension, Some((anchor, projected)));
             }
         }
-        // On-wall nearest snap so partition walls can start or terminate cleanly on
-        // off-grid or angled walls without falling back to the 0.25 m grid.
+    }
+
+    if settings.nearest {
+        // Nearest point along any wall, CAD segment, guide line, circle or arc.
         let near_threshold = threshold * 0.65;
-        for wall in &project.walls {
-            if wall.is_arc() {
-                continue;
-            }
-            let (proj, t) = super::geometry::nearest_point_on_segment(cursor, wall.start, wall.end);
-            if t > 0.02 && t < 0.98 && cursor.distance(proj) < near_threshold {
+        for &(a, b) in &segments {
+            let (proj, t) = super::geometry::nearest_point_on_segment(cursor, a, b);
+            if t > 0.01 && t < 0.99 && cursor.distance(proj) < near_threshold {
                 consider(proj.rounded(), SnapKind::Nearest, None);
+            }
+        }
+        for circle in &circles {
+            if let Some(dir) = cursor.minus(circle.center).normalized() {
+                let pt = circle.center.translated(dir.scaled(circle.radius));
+                if circle.contains_angle(angle_of(circle.center, pt))
+                    && cursor.distance(pt) < near_threshold
+                {
+                    consider(pt.rounded(), SnapKind::Nearest, None);
+                }
             }
         }
     }
@@ -513,6 +611,20 @@ fn collect_geometry(
         }
     }
 
+    for guide in &project.guide_lines {
+        if guide.horizontal {
+            segments.push((
+                Point::new(cursor.x - 100.0, guide.position_m),
+                Point::new(cursor.x + 100.0, guide.position_m),
+            ));
+        } else {
+            segments.push((
+                Point::new(guide.position_m, cursor.y - 100.0),
+                Point::new(guide.position_m, cursor.y + 100.0),
+            ));
+        }
+    }
+
     endpoints.extend(draft_points.iter().copied());
     for pair in draft_points.windows(2) {
         segments.push((pair[0], pair[1]));
@@ -733,6 +845,19 @@ pub fn angle_guide(
     cursor: Point,
     tolerance_deg: f64,
 ) -> Option<AngleGuide> {
+    angle_guide_with_step(project, draft_points, start, cursor, tolerance_deg, 0)
+}
+
+/// Like [`angle_guide`], but when `polar_step_deg > 0` locks polar tracking
+/// strictly to multiples of `polar_step_deg` degrees (e.g. 5°, 15°, 30°, 45°, 90°).
+pub fn angle_guide_with_step(
+    project: &Project,
+    draft_points: &[Point],
+    start: Point,
+    cursor: Point,
+    tolerance_deg: f64,
+    polar_step_deg: u16,
+) -> Option<AngleGuide> {
     let offset = cursor.minus(start);
     let length = offset.length();
     if !length.is_finite() || length < GUIDE_MIN_LENGTH {
@@ -789,12 +914,8 @@ pub fn angle_guide(
     }
     // A line guide wins over a round angle; coarse steps win over fine ones.
     if best.is_none() {
-        for step in GUIDE_STEPS_DEG {
-            let slack = if step >= 15.0 {
-                tolerance
-            } else {
-                tolerance * 0.5
-            };
+        if polar_step_deg > 0 {
+            let step = f64::from(polar_step_deg.clamp(1, 90));
             let nearest = (current / step).round() * step;
             consider(
                 &mut best,
@@ -802,10 +923,27 @@ pub fn angle_guide(
                 nearest,
                 GuideKind::Step(step),
                 None,
-                slack,
+                tolerance,
             );
-            if best.is_some() {
-                break;
+        } else {
+            for step in GUIDE_STEPS_DEG {
+                let slack = if step >= 15.0 {
+                    tolerance
+                } else {
+                    tolerance * 0.5
+                };
+                let nearest = (current / step).round() * step;
+                consider(
+                    &mut best,
+                    current,
+                    nearest,
+                    GuideKind::Step(step),
+                    None,
+                    slack,
+                );
+                if best.is_some() {
+                    break;
+                }
             }
         }
     }
@@ -824,6 +962,72 @@ pub fn angle_guide(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quadrant_nearest_polar_step_and_guide_lines_work() {
+        let mut project = Project::default();
+        project
+            .add_drawing(Shape::Circle {
+                center: Point::new(0.0, 0.0),
+                radius: 2.0,
+            })
+            .unwrap();
+        let hit = find_snap(
+            &project,
+            &[],
+            Point::new(2.05, 0.02),
+            None,
+            0.3,
+            OsnapSettings::default(),
+        );
+        assert_eq!(hit.kind, SnapKind::Quadrant);
+        assert!(hit.point.near(Point::new(2.0, 0.0), 1e-4));
+
+        // General nearest snap on a 2D CAD line.
+        project
+            .add_drawing(Shape::Line {
+                start: Point::new(10.0, 0.0),
+                end: Point::new(14.0, 0.0),
+            })
+            .unwrap();
+        let near_hit = find_snap(
+            &project,
+            &[],
+            Point::new(11.1, 0.03),
+            None,
+            0.3,
+            OsnapSettings::default(),
+        );
+        assert_eq!(near_hit.kind, SnapKind::Nearest);
+        assert!(near_hit.point.near(Point::new(11.1, 0.0), 1e-3));
+
+        // Persistent guide lines intersect and snap cleanly.
+        project.add_guide_line(true, 5.0).unwrap();
+        project.add_guide_line(false, 6.0).unwrap();
+        let guide_hit = find_snap(
+            &project,
+            &[],
+            Point::new(6.02, 5.02),
+            None,
+            0.3,
+            OsnapSettings::default(),
+        );
+        assert_eq!(guide_hit.kind, SnapKind::Intersection);
+        assert!(guide_hit.point.near(Point::new(6.0, 5.0), 1e-3));
+
+        // Custom polar tracking step (45° ignores 30°).
+        let at_30 = Point::new(
+            3.0 * 30f64.to_radians().cos(),
+            -3.0 * 30f64.to_radians().sin(),
+        );
+        assert!(angle_guide_with_step(&project, &[], Point::ORIGIN, at_30, 2.0, 45).is_none());
+        let at_45 = Point::new(
+            3.0 * 45f64.to_radians().cos(),
+            -3.0 * 45f64.to_radians().sin(),
+        );
+        let g45 = angle_guide_with_step(&project, &[], Point::ORIGIN, at_45, 2.0, 45).unwrap();
+        assert!((g45.angle_deg - 45.0).abs() < 1e-6);
+    }
     use crate::domain::drawing::Shape;
 
     #[test]
@@ -959,6 +1163,7 @@ mod tests {
         let no_mid = OsnapSettings {
             midpoint: false,
             extension: false,
+            nearest: false,
             ..Default::default()
         };
         // Midpoint at (2, 0) is ignored when midpoint OSNAP is disabled; falls back to grid.

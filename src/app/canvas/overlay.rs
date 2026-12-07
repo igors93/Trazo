@@ -224,6 +224,52 @@ pub fn paint_screen_rulers(
     );
 }
 
+/// Paints persistent horizontal and vertical user drafting guide lines across
+/// the visible canvas area.
+pub fn paint_guide_lines(
+    painter: &Painter,
+    view: ViewTransform,
+    guides: &[crate::domain::snap::GuideLine],
+) {
+    if guides.is_empty() {
+        return;
+    }
+    let stroke = Stroke::new(1.1, Color32::from_rgba_unmultiplied(14, 152, 178, 175));
+    for guide in guides {
+        if guide.horizontal {
+            let sy = view
+                .to_screen(crate::domain::geometry::Point::new(0.0, guide.position_m))
+                .y;
+            if sy >= view.rect.top() && sy <= view.rect.bottom() {
+                painter.extend(Shape::dashed_line(
+                    &[
+                        Pos2::new(view.rect.left(), sy),
+                        Pos2::new(view.rect.right(), sy),
+                    ],
+                    stroke,
+                    8.0,
+                    5.0,
+                ));
+            }
+        } else {
+            let sx = view
+                .to_screen(crate::domain::geometry::Point::new(guide.position_m, 0.0))
+                .x;
+            if sx >= view.rect.left() && sx <= view.rect.right() {
+                painter.extend(Shape::dashed_line(
+                    &[
+                        Pos2::new(sx, view.rect.top()),
+                        Pos2::new(sx, view.rect.bottom()),
+                    ],
+                    stroke,
+                    8.0,
+                    5.0,
+                ));
+            }
+        }
+    }
+}
+
 /// Paints a small X/Y axis triad at the custom UCS origin when active.
 pub fn paint_ucs_origin(
     painter: &Painter,
@@ -491,6 +537,15 @@ pub fn paint_snap_marker(painter: &Painter, position: Pos2, kind: SnapKind) {
         SnapKind::Center => {
             painter.circle(position, 6.5, fill, stroke);
             painter.circle_filled(position, 1.8, theme::ACCENT);
+        }
+        SnapKind::Quadrant => {
+            let diamond = vec![
+                position + vec2(0.0, -7.0),
+                position + vec2(7.0, 0.0),
+                position + vec2(0.0, 7.0),
+                position + vec2(-7.0, 0.0),
+            ];
+            painter.add(Shape::convex_polygon(diamond, fill, stroke));
         }
         SnapKind::Perpendicular => {
             let base = position + vec2(-6.0, 6.0);

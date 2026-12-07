@@ -68,7 +68,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Live dynamic on-canvas length/angle HUD inputs (Tab-switchable while drafting), unit suffix parsing (`cm`, `mm`, `ft`, `in`), and multi-mode measurement for **perimeter**, **angle**, **area**, and **3D volume**.
   - **Preliminary plan:** Add unit-aware parsing in `src/app/tools/numeric_input.rs`, render interactive dynamic input boxes in `src/app/canvas/drafts.rs`, and expand `Tool::Measure` in `src/app/interaction.rs` and `src/app/ui/options_bar/drafting.rs` with Distance, Perimeter, Angle, Area, and Volume modes.
 
-- [ ] **1.6 Object Snap (OSNAP), Ortho & Polar Tracking** — `Partial`
+- [x] **1.6 Object Snap (OSNAP), Ortho & Polar Tracking** — `Partial`
   - **Current state:** `OsnapSettings` includes Endpoint, Midpoint, Intersection, Center, Perpendicular, Tangent, Extension, plus Grid Snap, Ortho (`F8`), and magnetic angle guides (`F9`: 5°/15°/30°/45°/90°) (`src/domain/snap.rs`, `src/app/listening_dimensions.rs`, `src/app/ui/status_bar.rs`).
   - **Missing / to improve:** **Quadrant** snap (0°/90°/180°/270° on circles, arcs, ellipses), general toggleable **Nearest** snap across all 2D curves/segments (not only wall axes), customizable polar angle steps, persistent draggable **Guide Lines**, and an OSNAP toggle popover in the status bar.
   - **Preliminary plan:** Add `quadrant` and `nearest` flags plus candidate logic in `src/domain/snap.rs`, persist user guide lines in `src/domain/model.rs`, and add an OSNAP/Polar configuration popover in `src/app/ui/status_bar.rs`.

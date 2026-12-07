@@ -133,6 +133,107 @@ Clique para ver como conectar uma IA."
                 self.mcp_pill(ui);
                 divider(ui);
 
+                ui.menu_button(
+                    RichText::new("OSNAP").size(11.0).color(if self.snap_enabled {
+                        ACCENT_TEXT
+                    } else {
+                        MUTED
+                    }),
+                    |ui| {
+                        ui.set_min_width(220.0);
+                        ui.label(RichText::new("Captura de objetos (OSNAP)").strong());
+                        ui.separator();
+                        ui.checkbox(&mut self.osnap.endpoint, "Extremidade (Endpoint)");
+                        ui.checkbox(&mut self.osnap.midpoint, "Ponto médio (Midpoint)");
+                        ui.checkbox(&mut self.osnap.center, "Centro (Center)");
+                        ui.checkbox(&mut self.osnap.intersection, "Interseção (Intersection)");
+                        ui.checkbox(&mut self.osnap.quadrant, "Quadrante (Quadrant)");
+                        ui.checkbox(&mut self.osnap.perpendicular, "Perpendicular");
+                        ui.checkbox(&mut self.osnap.tangent, "Tangente (Tangent)");
+                        ui.checkbox(&mut self.osnap.nearest, "Mais próximo (Nearest)");
+                        ui.checkbox(&mut self.osnap.extension, "Prolongamento (Extension)");
+                        ui.horizontal(|ui| {
+                            if ui.small_button("Todos").clicked() {
+                                let step = self.osnap.polar_step_deg;
+                                self.osnap = crate::domain::snap::OsnapSettings {
+                                    polar_step_deg: step,
+                                    ..Default::default()
+                                };
+                            }
+                            if ui.small_button("Nenhum").clicked() {
+                                self.osnap = crate::domain::snap::OsnapSettings {
+                                    endpoint: false,
+                                    midpoint: false,
+                                    intersection: false,
+                                    center: false,
+                                    quadrant: false,
+                                    perpendicular: false,
+                                    tangent: false,
+                                    nearest: false,
+                                    extension: false,
+                                    polar_step_deg: self.osnap.polar_step_deg,
+                                };
+                            }
+                        });
+                        ui.separator();
+                        ui.label(RichText::new("Rastreamento polar (F9)").strong());
+                        ui.horizontal(|ui| {
+                            for (step, label) in [
+                                (0u16, "Auto"),
+                                (5, "5°"),
+                                (15, "15°"),
+                                (30, "30°"),
+                                (45, "45°"),
+                                (90, "90°"),
+                            ] {
+                                if ui
+                                    .selectable_label(self.osnap.polar_step_deg == step, label)
+                                    .clicked()
+                                {
+                                    self.osnap.polar_step_deg = step;
+                                }
+                            }
+                        });
+                        ui.separator();
+                        ui.label(RichText::new(format!(
+                            "Linhas-guia ({})",
+                            self.project.guide_lines.len()
+                        )).strong());
+                        ui.horizontal(|ui| {
+                            let ref_pt = self
+                                .cursor_world
+                                .unwrap_or(self.project.units.ucs_origin);
+                            if ui.small_button("+ Guia H").clicked() {
+                                let previous = self.project.clone();
+                                if self.project.add_guide_line(true, ref_pt.y).is_ok() {
+                                    self.record_change(previous);
+                                    self.message = format!(
+                                        "Linha-guia horizontal adicionada em Y {}.",
+                                        self.project.units.format_length(-ref_pt.y)
+                                    );
+                                }
+                            }
+                            if ui.small_button("+ Guia V").clicked() {
+                                let previous = self.project.clone();
+                                if self.project.add_guide_line(false, ref_pt.x).is_ok() {
+                                    self.record_change(previous);
+                                    self.message = format!(
+                                        "Linha-guia vertical adicionada em X {}.",
+                                        self.project.units.format_length(ref_pt.x)
+                                    );
+                                }
+                            }
+                            if !self.project.guide_lines.is_empty()
+                                && ui.small_button("Limpar").clicked()
+                            {
+                                let previous = self.project.clone();
+                                self.project.clear_guide_lines();
+                                self.record_change(previous);
+                                self.message = "Linhas-guia removidas.".to_owned();
+                            }
+                        });
+                    },
+                );
                 if toggle_pill(ui, "Encaixe", self.snap_enabled, "Encaixe magnético (F3)").clicked()
                 {
                     self.toggle_snap();
