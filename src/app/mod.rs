@@ -337,6 +337,9 @@ pub struct FloorPlanApp {
     editing_group: Option<u64>,
     show_minimap: bool,
     show_rulers: bool,
+    /// Autosave recovery draft interval in seconds (`0` = immediate).
+    autosave_interval_secs: u16,
+    last_recovery_save: Option<Instant>,
     /// The interface language, applied to this thread with
     /// [`crate::i18n::set_language`] and saved with the preferences.
     language: crate::i18n::Language,

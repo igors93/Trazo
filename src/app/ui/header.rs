@@ -323,6 +323,22 @@ impl FloorPlanApp {
             self.save_as_template();
             ui.close();
         }
+        submenu(ui, Icon::Save, "Salvamento automático", |ui| {
+            for (secs, label) in [
+                (0u16, "Imediato (a cada edição)"),
+                (15, "A cada 15 segundos"),
+                (30, "A cada 30 segundos"),
+                (60, "A cada 1 minuto"),
+                (120, "A cada 2 minutos"),
+                (300, "A cada 5 minutos"),
+            ] {
+                if menu_check(ui, label, "", self.autosave_interval_secs == secs).clicked() {
+                    self.autosave_interval_secs = secs;
+                    self.message = format!("Salvamento automático: {label}.");
+                    ui.close();
+                }
+            }
+        });
         if menu_item(ui, Some(Icon::Print), "Imprimir em escala...", "Ctrl+P").clicked() {
             self.open_print_dialog();
             ui.close();

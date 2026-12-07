@@ -43,6 +43,8 @@ pub struct Settings {
     pub show_minimap: bool,
     /// Optional graduated top and left screen rulers along the canvas edge.
     pub show_rulers: bool,
+    /// Recovery draft autosave interval in seconds (`0` = save on every edit).
+    pub autosave_interval_secs: u16,
     /// The properties panel floating in its own window (T-21).
     pub properties_floating: bool,
     /// The interface language; English unless the person picks another.
@@ -70,6 +72,7 @@ impl Default for Settings {
             ui_scale_percent: 100,
             show_minimap: true,
             show_rulers: false,
+            autosave_interval_secs: 30,
             properties_floating: false,
             language: crate::i18n::Language::default(),
         }

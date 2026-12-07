@@ -106,6 +106,9 @@ pub struct RecentEntry {
     pub wall_count: usize,
     #[serde(default)]
     pub room_count: usize,
+    /// Pinned projects stay at the top of the recent list and are not evicted.
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,12 +152,18 @@ impl RecentFiles {
         Ok(())
     }
 
-    /// Inserts or promotes a recently opened/saved project file (ignoring `.trazot` templates).
+    /// Inserts or promotes a recently opened/saved project file (ignoring `.trazot` templates),
+    /// preserving any pinned status and keeping pinned projects ahead of unpinned ones.
     pub fn record(&mut self, path: &Path, title: &str, wall_count: usize, room_count: usize) {
         if is_template_path(path) {
             return;
         }
         let key = normalize_key(path);
+        let was_pinned = self
+            .entries
+            .iter()
+            .find(|e| e.path == key)
+            .is_some_and(|e| e.pinned);
         self.entries.retain(|e| e.path != key);
         let clean_title = if title.trim().is_empty() {
             path.file_stem()
@@ -163,16 +172,39 @@ impl RecentFiles {
         } else {
             title.trim().to_owned()
         };
-        self.entries.insert(
-            0,
-            RecentEntry {
-                path: key,
-                title: clean_title,
-                wall_count,
-                room_count,
-            },
-        );
-        self.entries.truncate(MAX_RECENT_FILES);
+        let entry = RecentEntry {
+            path: key,
+            title: clean_title,
+            wall_count,
+            room_count,
+            pinned: was_pinned,
+        };
+        let insert_at = if was_pinned {
+            0
+        } else {
+            self.entries.iter().take_while(|e| e.pinned).count()
+        };
+        self.entries.insert(insert_at, entry);
+        let pinned_count = self.entries.iter().filter(|e| e.pinned).count();
+        self.entries.truncate(MAX_RECENT_FILES.max(pinned_count));
+    }
+
+    /// Toggles the pinned status of a recent project and re-orders the list so
+    /// pinned entries always appear first.
+    pub fn toggle_pin(&mut self, path: &Path) -> bool {
+        let key = normalize_key(path);
+        let Some(pos) = self.entries.iter().position(|e| e.path == key) else {
+            return false;
+        };
+        let mut entry = self.entries.remove(pos);
+        entry.pinned = !entry.pinned;
+        let insert_at = if entry.pinned {
+            0
+        } else {
+            self.entries.iter().take_while(|e| e.pinned).count()
+        };
+        self.entries.insert(insert_at, entry);
+        true
     }
 
     #[allow(dead_code)]
@@ -213,9 +245,30 @@ mod tests {
         assert!(recents.entries.is_empty());
         recents.record(&p1, "Casa Principal", 12, 4);
         assert_eq!(recents.entries.len(), 1);
+        let p2 = dir.join("sobrado.trazo");
+        recents.record(&p2, "Sobrado", 20, 6);
+        assert!(recents.toggle_pin(&p1));
+        assert!(recents.entries[0].pinned);
+        assert_eq!(recents.entries[0].path, normalize_key(&p1));
+        let p3 = dir.join("studio.trazo");
+        recents.record(&p3, "Studio", 8, 2);
+        // Pinned entry stays first ahead of newly opened unpinned projects.
+        assert_eq!(recents.entries[0].path, normalize_key(&p1));
+        assert_eq!(recents.entries[1].path, normalize_key(&p3));
         recents.save_to(&rec_cfg).unwrap();
         let reloaded_rec = RecentFiles::load_from(&rec_cfg);
         assert_eq!(reloaded_rec, recents);
+
+        // Saving a `.trazot` template preserves UnitSettings and BackgroundGrid.
+        let mut tpl_project = crate::domain::model::Project::default();
+        tpl_project.units.length = crate::domain::geometry::LengthUnit::Centimetres;
+        tpl_project.units.precision = 1;
+        tpl_project.graphics.grid.spacing_m = 0.5;
+        let tpl_file = dir.join("cm_grid.trazot");
+        crate::io::project_file::save(&tpl_project, &tpl_file).unwrap();
+        let (loaded_tpl, _) = crate::io::project_file::load(&tpl_file).unwrap();
+        assert_eq!(loaded_tpl.units, tpl_project.units);
+        assert_eq!(loaded_tpl.graphics.grid, tpl_project.graphics.grid);
 
         let _ = fs::remove_dir_all(&dir);
     }

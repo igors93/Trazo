@@ -78,7 +78,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Named action descriptions shown in Undo/Redo tooltips and history dropdown, plus memory cap tuning for very large projects.
   - **Preliminary plan:** Store optional action labels alongside entries in `src/domain/history.rs` and surface an undo/redo history list in `src/app/ui/header.rs`.
 
-- [ ] **1.8 Project Persistence (Save, Open & Templates)** — `Exists — enhance`
+- [x] **1.8 Project Persistence (Save, Open & Templates)** — `Exists — enhance`
   - **Current state:** Atomic `.trazo` ZIP save with `.trazo.bak`, schema versioning/migrations, crash recovery, and start-page templates (`src/io/project_file.rs`, `src/io/container.rs`, `src/io/recovery.rs`, `src/io/templates.rs`, `src/app/documents.rs`).
   - **Missing / to improve:** Configurable autosave interval, pinned recent projects, and saving unit/grid preferences per template.
   - **Preliminary plan:** Add autosave interval and recent-project pinning to `src/io/settings.rs` and `src/app/ui/start_page.rs`; include project `UnitSettings` in template serialization (`src/io/templates.rs`).

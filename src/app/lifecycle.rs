@@ -179,6 +179,8 @@ impl FloorPlanApp {
             editing_group: None,
             show_minimap: preferences.show_minimap,
             show_rulers: preferences.show_rulers,
+            autosave_interval_secs: preferences.autosave_interval_secs,
+            last_recovery_save: None,
             language,
             ui_scale: (f32::from(preferences.ui_scale_percent) / 100.0).clamp(0.8, 1.6),
             properties_floating: preferences.properties_floating,
@@ -421,13 +423,23 @@ impl FloorPlanApp {
     }
 
     pub(super) fn save_recovery_if_pending(&mut self) {
-        if self.recovery_pending {
-            match recovery::save(&self.project) {
-                Ok(()) => self.recovery_pending = false,
-                Err(error) => {
-                    self.message = format!("Não foi possível proteger o rascunho: {error}")
-                }
+        if !self.recovery_pending {
+            return;
+        }
+        let interval = std::time::Duration::from_secs(u64::from(self.autosave_interval_secs));
+        let due = interval.is_zero()
+            || self
+                .last_recovery_save
+                .is_none_or(|last| last.elapsed() >= interval);
+        if !due {
+            return;
+        }
+        match recovery::save(&self.project) {
+            Ok(()) => {
+                self.recovery_pending = false;
+                self.last_recovery_save = Some(Instant::now());
             }
+            Err(error) => self.message = format!("Não foi possível proteger o rascunho: {error}"),
         }
     }
 
@@ -442,6 +454,7 @@ impl FloorPlanApp {
             ui_scale_percent: (self.ui_scale * 100.0).round().clamp(80.0, 160.0) as u16,
             show_minimap: self.show_minimap,
             show_rulers: self.show_rulers,
+            autosave_interval_secs: self.autosave_interval_secs,
             properties_floating: self.properties_floating,
             show_browser: self.show_browser,
             show_properties: self.show_properties,

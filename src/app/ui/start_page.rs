@@ -20,6 +20,7 @@ enum StartAction {
     OpenDialog,
     OpenTemplates,
     OpenPath(PathBuf),
+    TogglePinRecent(PathBuf),
     RemoveRecent(PathBuf),
     RecoverDraft,
     DiscardDraft,
@@ -124,8 +125,8 @@ impl FloorPlanApp {
                     }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        let title_width = (inner_width - 30.0).max(0.0);
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let title_width = (inner_width - 54.0).max(0.0);
                         let title = ui.add_sized(
                             [title_width, 22.0],
                             egui::Label::new(
@@ -140,6 +141,25 @@ impl FloorPlanApp {
                             .clicked()
                         {
                             action = Some(StartAction::OpenPath(entry.path.clone()));
+                        }
+                        let pin_tip = if entry.pinned {
+                            format!("Desafixar {filename} do topo")
+                        } else {
+                            format!("Fixar {filename} no topo dos recentes")
+                        };
+                        let pin_btn = ui
+                            .add_sized(
+                                [20.0, 22.0],
+                                egui::Button::new(
+                                    RichText::new(if entry.pinned { "★" } else { "☆" })
+                                        .size(13.0)
+                                        .color(if entry.pinned { ACCENT } else { MUTED }),
+                                )
+                                .frame(false),
+                            )
+                            .on_hover_text(pin_tip);
+                        if pin_btn.clicked() {
+                            action = Some(StartAction::TogglePinRecent(entry.path.clone()));
                         }
                         let remove_label = format!("Remover {filename} dos recentes");
                         let remove =
@@ -413,6 +433,12 @@ impl FloorPlanApp {
                 }
                 StartAction::OpenPath(path) => {
                     let _ = self.open_in_tab(&path);
+                }
+                StartAction::TogglePinRecent(path) => {
+                    self.recent_files.toggle_pin(&path);
+                    if !cfg!(test) {
+                        let _ = self.recent_files.save();
+                    }
                 }
                 StartAction::RemoveRecent(path) => {
                     self.recent_files.remove(&path);

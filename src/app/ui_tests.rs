@@ -379,6 +379,7 @@ fn start_page_recent_cards_fit_the_window_and_distinguish_matching_project_title
                         title: "Minha planta".into(),
                         wall_count: 4,
                         room_count: 0,
+                        pinned: false,
                     }
                 })
                 .collect();
