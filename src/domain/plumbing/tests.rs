@@ -149,7 +149,7 @@ fn several_tanks_share_the_reserve_by_what_each_checked_load_holds() {
     // Two 500 L tanks keep 1000 L: short of 1200 L.
     assert_eq!(weight(&project).light(), Light::Red);
     project
-        .add_fixture(FixtureKind::WaterTank, Point::new(5.0, 8.0), 1.2, 1.2, 0)
+        .add_fixture(FixtureKind::WaterTank, Point::new(4.5, 7.0), 1.2, 1.2, 0)
         .unwrap();
     project.fixtures.last_mut().unwrap().structural_load_kn = Some(10.0);
     // 500 + 500 + 750 = 1750 L ≥ 1200 L.

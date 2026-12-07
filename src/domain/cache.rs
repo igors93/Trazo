@@ -729,6 +729,7 @@ impl Project {
             hash_point(&mut h, w.start);
             hash_point(&mut h, w.end);
             hash_f64(&mut h, w.thickness());
+            hash_f64(&mut h, w.shape.sagitta_m);
         }
         self.openings.len().hash(&mut h);
         for o in &self.openings {

@@ -42,6 +42,17 @@ impl Project {
         delta: Point,
         clamp_to_terrain: bool,
     ) -> Result<(), String> {
+        self.translate_wall_anchors_ignoring(primary_walls, anchors, delta, clamp_to_terrain, &[])
+    }
+
+    pub(super) fn translate_wall_anchors_ignoring(
+        &mut self,
+        primary_walls: &[u64],
+        anchors: &[Point],
+        delta: Point,
+        clamp_to_terrain: bool,
+        ignore_fixtures: &[u64],
+    ) -> Result<(), String> {
         let matches_anchor = |pt: Point| {
             anchors
                 .iter()
@@ -158,6 +169,8 @@ impl Project {
         if !tx.content_inside_buildable_limit() {
             return Err("O movimento ultrapassa o limite de implantação.".to_owned());
         }
+        tx.validate_moved_walls(&affected_walls, ignore_fixtures)
+            .map_err(|conflict| conflict.message)?;
         *self = tx;
         Ok(())
     }

@@ -51,6 +51,8 @@ impl Project {
 
         tx.revalidate_openings_on_walls(&affected_walls)?;
         tx.validate_affected_rooms(&affected_walls)?;
+        tx.validate_moved_walls(&affected_walls, &[])
+            .map_err(|conflict| conflict.message)?;
         *self = tx;
         Ok(())
     }

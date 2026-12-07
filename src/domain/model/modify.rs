@@ -177,11 +177,17 @@ impl Project {
                 let Shape::Line { start, end } = offset_shape(&line, distance, toward)? else {
                     return Err("Deslocamento inválido.".to_owned());
                 };
+                self.check_wall_placement(start, end, wall.thickness(), &[], &[], false, false)
+                    .map_err(|conflict| conflict.message)?;
                 let new_id = self
                     .add_wall(start, end)
                     .ok_or("A parede deslocada precisa caber dentro do terreno.")?;
                 if let Some(added) = self.walls.iter_mut().find(|w| w.id == new_id) {
                     added.masonry = wall.masonry;
+                    added.assembly = wall.assembly;
+                    added.layer_id = wall.layer_id;
+                    added.height_m = wall.height_m;
+                    added.height_end_m = wall.height_end_m;
                 }
                 Ok(Element::Wall(new_id))
             }
@@ -291,7 +297,7 @@ impl Project {
                     layer_id: wall.layer_id,
                     height_m: tail.0,
                     height_end_m: tail.1,
-                    shape: Default::default(),
+                    shape: wall.shape.clone(),
                     framing: wall.framing.clone(),
                 });
                 touched.push(new_id);
@@ -389,6 +395,8 @@ impl Project {
         }
         tx.revalidate_openings_on_walls(&[id])?;
         tx.validate_affected_rooms(&[id])?;
+        tx.validate_moved_walls(&[id], &[])
+            .map_err(|conflict| conflict.message)?;
         *self = tx;
         Ok(())
     }

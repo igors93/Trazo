@@ -59,9 +59,7 @@ impl FloorPlanApp {
             }
             // Joined like a wall drawn by hand: T-junctions and crossings split
             // the walls they meet, and stretches already walled are not doubled.
-            let id = project.add_wall_connected(start, end).ok_or(
-                "Não foi possível criar a parede: ela precisa ter pelo menos 0,25 m e ficar dentro do terreno.",
-            )?;
+            let id = project.add_wall_connected_checked(start, end)?;
             Ok(Change::new(format!(
                 "Parede criada (id {id}), {}.",
                 format_meters(start.distance(end))
@@ -280,14 +278,14 @@ impl FloorPlanApp {
             Some("Não foi possível mover: o terreno ou as paredes vizinhas não deixam espaço nessa direção."),
             |project| {
                 match selection {
-                    Selection::Wall(id) => project.move_wall(id, delta),
+                    Selection::Wall(id) => project.move_wall_checked(id, delta)?,
                     Selection::Room(id) => {
                         if !project.move_room(id, delta) {
                             return Err("Esse cômodo compartilha paredes com outro e não pode ser movido sozinho; mova as paredes individualmente.".to_owned());
                         }
                     }
                     Selection::Terrain(id) => project.move_terrain(id, delta),
-                    Selection::Fixture(id) => project.move_fixture(id, delta),
+                    Selection::Fixture(id) => project.move_fixture_checked(id, delta)?,
                     Selection::Drawing(id) => project.move_drawing(id, delta),
                     Selection::Run(id) => project.move_run(id, delta),
                     Selection::Opening(id) => {

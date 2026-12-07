@@ -540,6 +540,36 @@ impl Fixture {
         }
     }
 
+    /// The four corners of the fixture's oriented bounding box (OBB) in world
+    /// coordinates (back-left, back-right, front-right, front-left).
+    pub fn corners(self) -> [Point; 4] {
+        let (hw, hd) = (self.width * 0.5, self.depth * 0.5);
+        [
+            self.to_world(Point::new(-hw, -hd)),
+            self.to_world(Point::new(hw, -hd)),
+            self.to_world(Point::new(hw, hd)),
+            self.to_world(Point::new(-hw, hd)),
+        ]
+    }
+
+    /// Convex plan footprint polygon used for exact collision, containment and
+    /// ergonomics checks (12-gon for round timber posts, 4-corner OBB for
+    /// rectangular fixtures).
+    pub fn footprint(self) -> Vec<Point> {
+        let round = self.kind == FixtureKind::TimberPost && (self.width - self.depth).abs() < 1e-6;
+        if round {
+            let r = self.width * 0.5;
+            (0..12)
+                .map(|i| {
+                    let a = f64::from(i) * std::f64::consts::TAU / 12.0;
+                    self.to_world(Point::new(r * a.cos(), r * a.sin()))
+                })
+                .collect()
+        } else {
+            self.corners().to_vec()
+        }
+    }
+
     pub fn bounds(&self) -> (Point, Point) {
         let (x, y) = self.extent();
         (

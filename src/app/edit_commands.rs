@@ -57,7 +57,12 @@ impl FloorPlanApp {
                 }
             }
             Selection::Terrain(id) => self.project.move_terrain(id, delta),
-            Selection::Fixture(id) => self.project.move_fixture(id, delta),
+            Selection::Fixture(id) => {
+                if let Err(error) = self.project.move_fixture_checked(id, delta) {
+                    self.message = error;
+                    return;
+                }
+            }
             Selection::Drawing(id) => self.project.move_drawing(id, delta),
             Selection::Run(id) => self.project.move_run(id, delta),
             Selection::Opening(id) => {

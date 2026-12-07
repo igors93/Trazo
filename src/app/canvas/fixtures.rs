@@ -20,6 +20,11 @@ pub fn paint_fixture(painter: &Painter, view: ViewTransform, fixture: &Fixture, 
             theme::ACCENT.gamma_multiply(0.8),
             theme::ACCENT.gamma_multiply(0.08),
         ),
+        FixtureTone::Invalid => (
+            theme::DANGER,
+            theme::DANGER.gamma_multiply(0.85),
+            theme::DANGER.gamma_multiply(0.14),
+        ),
     };
     // Electrical devices are drawn in the electrical colour, with no
     // backing, so walls and furniture show through.

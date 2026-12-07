@@ -302,25 +302,62 @@ impl FloorPlanApp {
                     raw
                 }
             }
-            None => {
-                let step = f64::from(self.paste_count + 1);
-                Point::new(step, step)
-            }
+            None => self.next_clear_copy_delta(&fragment, self.paste_count + 1),
         };
         self.place_copy(&fragment, &Transform::Translate(delta), "colado(s)");
         self.paste_count += 1;
     }
 
-    /// Ctrl+D: a copy of the selection a metre down and to the right.
+    /// Ctrl+D: a copy of the selection placed at the nearest collision-free
+    /// offset beside the original.
     pub(in crate::app) fn duplicate_selection(&mut self) {
         match self.selection_fragment() {
-            Ok(fragment) => self.place_copy(
-                &fragment,
-                &Transform::Translate(Point::new(1.0, 1.0)),
-                "duplicado(s)",
-            ),
+            Ok(fragment) => {
+                let delta = self.next_clear_copy_delta(&fragment, 1);
+                self.place_copy(&fragment, &Transform::Translate(delta), "duplicado(s)");
+            }
             Err(error) => self.message = error,
         }
+    }
+
+    /// Finds a clean, collision-free offset for cursor-less paste / duplicate.
+    /// Tries the classic `(step, step)` offset first; when that would overlap
+    /// existing walls or fixtures, steps cleanly clear of the fragment's span.
+    fn next_clear_copy_delta(&self, fragment: &Fragment, index: u32) -> Point {
+        let base = f64::from(index.max(1));
+        let default_delta = Point::new(base, base);
+        let fits = |delta: Point| {
+            let mut probe = self.project.clone();
+            fragment
+                .transformed(&Transform::Translate(delta))
+                .and_then(|copy| probe.insert_fragment(&copy))
+                .is_ok()
+        };
+        if fits(default_delta) {
+            return default_delta;
+        }
+        let (span_x, span_y) = fragment
+            .bounds()
+            .map(|(lo, hi)| ((hi.x - lo.x).max(0.5), (hi.y - lo.y).max(0.5)))
+            .unwrap_or((1.0, 1.0));
+        let gap = 0.5;
+        let step_x = ((span_x + gap) / 0.25).ceil() * 0.25;
+        let step_y = ((span_y + gap) / 0.25).ceil() * 0.25;
+        for k in 1..=12 {
+            let kf = f64::from(k);
+            for candidate in [
+                Point::new(step_x * kf, 0.0),
+                Point::new(0.0, step_y * kf),
+                Point::new(step_x * kf, step_y * kf),
+                Point::new(-step_x * kf, 0.0),
+                Point::new(0.0, -step_y * kf),
+            ] {
+                if fits(candidate) {
+                    return candidate;
+                }
+            }
+        }
+        default_delta
     }
 
     /// Adds `fragment` transformed as one undo step and selects the copy.

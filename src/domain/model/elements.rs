@@ -109,8 +109,18 @@ impl Project {
         match element {
             Element::Wall(id) => {
                 let wall = self.walls.iter().find(|wall| wall.id == id)?;
-                let half = wall.thickness() / 2.0;
-                Some(band(wall.start, wall.end, half, half))
+                if wall.is_arc() {
+                    let mut outline = wall.band(0.0, 1.0);
+                    if let Some(&first) = outline.first()
+                        && outline.len() >= 3
+                    {
+                        outline.push(first);
+                    }
+                    Some(outline)
+                } else {
+                    let half = wall.thickness() / 2.0;
+                    Some(band(wall.start, wall.end, half, half))
+                }
             }
             Element::Room(id) => {
                 let room = self.rooms.iter().find(|room| room.id == id)?;
@@ -133,8 +143,11 @@ impl Project {
             }
             Element::Fixture(id) => {
                 let fixture = self.fixtures.iter().find(|fixture| fixture.id == id)?;
-                let (low, high) = fixture.bounds();
-                Some(rectangle(low, high))
+                let mut poly = fixture.footprint();
+                if let Some(&first) = poly.first() {
+                    poly.push(first);
+                }
+                Some(poly)
             }
             Element::Drawing(id) => Some(self.drawing(id)?.shape.outline()),
             Element::Run(id) => {
@@ -464,8 +477,8 @@ impl Project {
                 .filter(|wall| walls.contains(&wall.id))
                 .flat_map(|wall| [wall.start, wall.end])
                 .collect();
-            // Clamped already; this also keeps the walls in the buildable limit.
-            tx.translate_wall_anchors(&primary, &anchors, delta, true)?;
+            // Clamped already; ignore fixtures that are moving together with these walls.
+            tx.translate_wall_anchors_ignoring(&primary, &anchors, delta, true, &fixtures)?;
         }
         for fixture in tx.fixtures.iter_mut().filter(|f| fixtures.contains(&f.id)) {
             fixture.center = fixture.center.translated(delta).rounded();
@@ -480,6 +493,25 @@ impl Project {
                 "{} sairia do terreno.",
                 fixture.kind.label().to_owned()
             ));
+        }
+        for &fid in &fixtures {
+            let Some(moved) = tx.fixtures.iter().find(|f| f.id == fid).copied() else {
+                continue;
+            };
+            if let Err(conflict) = tx.check_fixture_placement_ignoring(&moved, &fixtures, &[]) {
+                let allows_escape = self
+                    .fixtures
+                    .iter()
+                    .find(|f| f.id == fid)
+                    .and_then(|orig| {
+                        self.check_fixture_placement_ignoring(orig, &fixtures, &[])
+                            .err()
+                    })
+                    .is_some_and(|prev| conflict.penetration_m < prev.penetration_m - 1e-4);
+                if !allows_escape {
+                    return Err(conflict.message);
+                }
+            }
         }
         for element in elements {
             match *element {

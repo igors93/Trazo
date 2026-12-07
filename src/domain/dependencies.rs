@@ -1129,7 +1129,7 @@ mod tests {
             * 0.5;
         let (ow, od) = FixtureKind::OutletMid.default_size();
         let bad_outlet = project
-            .add_fixture(
+            .add_fixture_unchecked(
                 FixtureKind::OutletMid,
                 Point::new(2.0, 6.0 + half_t + od * 0.5),
                 ow,
@@ -1173,10 +1173,10 @@ mod tests {
             .unwrap();
         // Freestanding table, island counter and car away from walls.
         project
-            .add_fixture(FixtureKind::Table, Point::new(2.5, 2.5), 2.0, 1.0, 0)
+            .add_fixture(FixtureKind::Table, Point::new(2.5, 2.7), 2.0, 1.0, 0)
             .unwrap();
         project
-            .add_fixture(FixtureKind::Counter, Point::new(3.0, 2.0), 1.5, 0.6, 0)
+            .add_fixture(FixtureKind::Counter, Point::new(3.0, 1.5), 1.5, 0.6, 0)
             .unwrap();
         project
             .add_fixture(FixtureKind::Car, Point::new(8.0, 8.0), 1.85, 4.5, 0)

@@ -8,6 +8,7 @@ pub mod cantilevers;
 pub mod circulation;
 pub mod classification;
 pub mod codes;
+pub mod collision;
 pub mod colors;
 pub mod comfort;
 pub mod compare;

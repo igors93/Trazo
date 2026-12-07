@@ -1,28 +1,34 @@
 //! Architectural circulation, interference and furniture functional clearance
 //! verification (ABNT NBR 9050 & residential ergonomics).
 
+use std::collections::HashMap;
+
 use super::{
+    collision::{
+        PlacementLayer, WALL_INTRUSION_TOL, aabb_of, convex_intersection, convex_intersection_area,
+        convex_min_distance, door_swing_polygons, fixture_clearance_obb, fixture_layer,
+        fixture_pair_overlap, fixture_wall_overlap,
+    },
     fixtures::{Fixture, FixtureKind},
-    geometry::{Point, distance_to_segment, line_intersection},
+    geometry::{Point, line_intersection},
     model::{OpeningKind, Project},
     openings::DoorType,
 };
 
-/// Whether `kind` stands on the floor where people walk. Electrical points
-/// sit on walls and ceilings, footings and pile caps are buried and the water
-/// tank is up in the roof, so none of them narrows a passage or collides
-/// with furniture.
+/// Whether `kind` stands on the floor where people walk. Wall/ceiling
+/// electrical points, buried footings/pile caps and roof water tanks do not
+/// narrow passages or collide with furniture; floor-standing `TelecomRack`
+/// does occupy floor space.
 fn occupies_floor(kind: FixtureKind) -> bool {
-    !kind.is_electrical()
-        && !matches!(
-            kind,
-            FixtureKind::Footing | FixtureKind::PileCap | FixtureKind::WaterTank
-        )
+    matches!(
+        fixture_layer(kind),
+        PlacementLayer::Floor | PlacementLayer::StructuralInWall
+    )
 }
 
 /// Columns and timber posts are built into the walls they carry.
 fn sits_in_walls(kind: FixtureKind) -> bool {
-    matches!(kind, FixtureKind::Column | FixtureKind::TimberPost)
+    fixture_layer(kind) == PlacementLayer::StructuralInWall
 }
 
 /// Whether a wall other than `skip_wall` stands between `a` and `b`, so they
@@ -113,52 +119,25 @@ impl ErgonomicsReport {
     }
 }
 
-fn rect_overlap_area(a_min: Point, a_max: Point, b_min: Point, b_max: Point) -> f64 {
-    let ox = (a_max.x.min(b_max.x) - a_min.x.max(b_min.x)).max(0.0);
-    let oy = (a_max.y.min(b_max.y) - a_min.y.max(b_min.y)).max(0.0);
-    ox * oy
+fn poly_center(poly: &[Point], fallback: Point) -> Point {
+    if poly.is_empty() {
+        return fallback;
+    }
+    let inv = 1.0 / poly.len() as f64;
+    let (mut sx, mut sy) = (0.0, 0.0);
+    for &p in poly {
+        sx += p.x;
+        sy += p.y;
+    }
+    Point::new(sx * inv, sy * inv)
 }
 
-fn rect_overlap_center(a_min: Point, a_max: Point, b_min: Point, b_max: Point) -> Point {
-    Point::new(
-        (a_min.x.max(b_min.x) + a_max.x.min(b_max.x)) * 0.5,
-        (a_min.y.max(b_min.y) + a_max.y.min(b_max.y)) * 0.5,
-    )
-}
-
-/// Minimum Euclidean gap between two axis-aligned rectangles (0 if touching/overlapping).
-fn rect_gap(a_min: Point, a_max: Point, b_min: Point, b_max: Point) -> f64 {
-    let dx = (b_min.x - a_max.x).max(a_min.x - b_max.x).max(0.0);
-    let dy = (b_min.y - a_max.y).max(a_min.y - b_max.y).max(0.0);
-    dx.hypot(dy)
-}
-
-/// Computes the axis-aligned functional clearance rectangle directly in front
-/// of `fixture` (in local coordinates: `y` from `+depth/2` to `+depth/2 + clearance`).
+/// Computes the functional clearance zone directly in front of `fixture`
+/// (in local coordinates: `y` from `+depth/2` to `+depth/2 + clearance`).
 pub fn fixture_clearance_zone(fixture: Fixture) -> ClearanceZone {
     let clearance = fixture.kind.front_clearance_m();
-    let hw = fixture.width * 0.5;
-    let hd = fixture.depth * 0.5;
-    let corners = [
-        fixture.to_world(Point::new(-hw, hd)),
-        fixture.to_world(Point::new(hw, hd)),
-        fixture.to_world(Point::new(hw, hd + clearance)),
-        fixture.to_world(Point::new(-hw, hd + clearance)),
-    ];
-    let min = Point::new(
-        corners.iter().map(|p| p.x).fold(f64::INFINITY, f64::min),
-        corners.iter().map(|p| p.y).fold(f64::INFINITY, f64::min),
-    );
-    let max = Point::new(
-        corners
-            .iter()
-            .map(|p| p.x)
-            .fold(f64::NEG_INFINITY, f64::max),
-        corners
-            .iter()
-            .map(|p| p.y)
-            .fold(f64::NEG_INFINITY, f64::max),
-    );
+    let corners = fixture_clearance_obb(fixture);
+    let (min, max) = aabb_of(&corners).unwrap_or((fixture.center, fixture.center));
     ClearanceZone {
         fixture_id: fixture.id,
         label: format!("Área de uso ({:.0} cm)", clearance * 100.0),
@@ -168,41 +147,26 @@ pub fn fixture_clearance_zone(fixture: Fixture) -> ClearanceZone {
     }
 }
 
-/// Checks if a segment `s1 -> s2` intrudes into the interior of AABB `(min, max)`
-/// expanded by `pad` (used to detect walls cutting through a fixture or its usage zone).
-fn segment_intrudes_rect(
-    s1: Point,
-    s2: Point,
-    min: Point,
-    max: Point,
-    margin: f64,
-) -> Option<Point> {
-    let inner_min = Point::new(min.x + margin, min.y + margin);
-    let inner_max = Point::new(max.x - margin, max.y - margin);
-    if inner_min.x >= inner_max.x || inner_min.y >= inner_max.y {
-        return None;
-    }
-    let samples = 12;
-    for i in 0..=samples {
-        let t = i as f64 / samples as f64;
-        let p = s1.lerp(s2, t);
-        if p.x > inner_min.x && p.x < inner_max.x && p.y > inner_min.y && p.y < inner_max.y {
-            return Some(p);
-        }
-    }
-    None
-}
-
-/// Runs circulation, collision, door-swing and furniture-clearance checks on the active floor.
+/// Runs circulation, collision, door-swing and furniture-clearance checks on
+/// the active floor using exact SAT/OBB convex geometry accelerated by
+/// [`crate::domain::spatial::SpatialIndex`].
 pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsReport {
     let min_passage = min_passage_m.clamp(0.45, 1.50);
-    let floor: Vec<Fixture> = project
-        .fixtures
-        .iter()
-        .copied()
-        .filter(|f| occupies_floor(f.kind))
-        .collect();
-    let mut clearance_zones = Vec::with_capacity(floor.len());
+    let spatial = project.cached_spatial_index();
+
+    let mut floor_indices: Vec<usize> = Vec::new();
+    let mut floor_pos_by_project_idx: HashMap<usize, usize> = HashMap::new();
+    let mut footprints: Vec<Vec<Point>> = Vec::new();
+    for (proj_idx, fixture) in project.fixtures.iter().enumerate() {
+        if occupies_floor(fixture.kind) {
+            let local_idx = floor_indices.len();
+            floor_indices.push(proj_idx);
+            floor_pos_by_project_idx.insert(proj_idx, local_idx);
+            footprints.push(fixture.footprint());
+        }
+    }
+
+    let mut clearance_zones = Vec::with_capacity(floor_indices.len());
     let mut issues = Vec::new();
 
     // The distribution board and 19" telecom rack need free access in front.
@@ -212,18 +176,29 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
         clearance_zones.push(fixture_clearance_zone(fixture));
     }
 
-    // 1. Fixture-to-fixture physical collisions & narrow passages.
-    for i in 0..floor.len() {
-        let f1 = floor[i];
+    // 1. Fixture-to-fixture physical collisions & narrow passages (spatial-indexed).
+    let query_pad = min_passage + 0.05;
+    for (i, &proj_i) in floor_indices.iter().enumerate() {
+        let f1 = project.fixtures[proj_i];
         let (a_min, a_max) = f1.bounds();
-        for f2 in floor.iter().skip(i + 1) {
-            let (b_min, b_max) = f2.bounds();
-            let overlap = rect_overlap_area(a_min, a_max, b_min, b_max);
-            if overlap > 0.004 {
+        let poly_a = &footprints[i];
+        let candidates = spatial.fixture_candidates_in_box(
+            Point::new(a_min.x - query_pad, a_min.y - query_pad),
+            Point::new(a_max.x + query_pad, a_max.y + query_pad),
+        );
+        for proj_j in candidates {
+            let Some(&j) = floor_pos_by_project_idx.get(&proj_j) else {
+                continue;
+            };
+            if j <= i {
+                continue;
+            }
+            let f2 = project.fixtures[proj_j];
+            if let Some((sat, _area)) = fixture_pair_overlap(&f1, &f2, project.wall_height) {
                 issues.push(ErgonomicsIssue {
                     severity: IssueSeverity::Error,
                     kind: ErgonomicsIssueKind::FixtureCollision,
-                    location: rect_overlap_center(a_min, a_max, b_min, b_max),
+                    location: sat.contact,
                     message: format!(
                         "Interferência física entre {} e {}.",
                         f1.kind.label(),
@@ -232,14 +207,16 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
                 });
                 continue;
             }
-            // Check narrow circulation gap between nearby non-adjacent furniture (> 5 cm, < min_passage).
-            let gap = rect_gap(a_min, a_max, b_min, b_max);
+            // Check narrow circulation gap between nearby non-adjacent furniture (> 8 cm, < min_passage).
+            let poly_b = &footprints[j];
+            let gap = convex_min_distance(poly_a, poly_b);
+            let (b_min, b_max) = f2.bounds();
             let x_faces = a_min.x.max(b_min.x) < a_max.x.min(b_max.x) - 0.10;
             let y_faces = a_min.y.max(b_min.y) < a_max.y.min(b_max.y) - 0.10;
             if (x_faces || y_faces)
                 && gap > 0.08
                 && gap < min_passage - 0.01
-                && !side_by_side(f1, *f2)
+                && !side_by_side(f1, f2)
                 && !wall_between(project, f1.center, f2.center, None)
             {
                 issues.push(ErgonomicsIssue {
@@ -258,20 +235,28 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
         }
     }
 
-    // 2. Fixture-to-wall intrusion (allowing flush placement against wall faces).
-    for &fixture in floor.iter().filter(|f| !sits_in_walls(f.kind)) {
+    // 2. Fixture-to-wall intrusion via exact SAT against real wall thickness
+    //    (handles straight, diagonal and arc walls without discrete sampling).
+    for (i, &proj_i) in floor_indices.iter().enumerate() {
+        let fixture = project.fixtures[proj_i];
+        if sits_in_walls(fixture.kind) {
+            continue;
+        }
         let (f_min, f_max) = fixture.bounds();
-        for wall in &project.walls {
-            let half_t = wall.thickness() * 0.5;
-            // Margin accounts for wall thickness + 3 cm snapping tolerance.
-            if let Some(hit) = segment_intrudes_rect(wall.start, wall.end, f_min, f_max, 0.04)
-                && distance_to_segment(fixture.center, wall.start, wall.end)
-                    < fixture.width.min(fixture.depth) * 0.5 + half_t - 0.04
-            {
+        let poly = &footprints[i];
+        let wall_candidates = spatial.wall_candidates_in_box(
+            Point::new(f_min.x - 0.25, f_min.y - 0.25),
+            Point::new(f_max.x + 0.25, f_max.y + 0.25),
+        );
+        for wi in wall_candidates {
+            let Some(wall) = project.walls.get(wi) else {
+                continue;
+            };
+            if let Some(sat) = fixture_wall_overlap(poly, wall, WALL_INTRUSION_TOL) {
                 issues.push(ErgonomicsIssue {
                     severity: IssueSeverity::Error,
                     kind: ErgonomicsIssueKind::WallCollision,
-                    location: hit,
+                    location: sat.contact,
                     message: format!("{} invade uma parede.", fixture.kind.label()),
                 });
                 break;
@@ -279,24 +264,38 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
         }
     }
 
-    // 3. Furniture functional clearance zone blocked by another fixture or opposing wall.
+    // 3. Furniture functional clearance zone blocked by another fixture or opposing wall (exact OBB).
     for zone in &clearance_zones {
         let Some(owner) = project.fixtures.iter().find(|f| f.id == zone.fixture_id) else {
             continue;
         };
-        for other in &floor {
+        if zone.depth_m <= 0.01 {
+            continue;
+        }
+        let zone_obb = fixture_clearance_obb(*owner);
+        let (z_min, z_max) = (zone.min, zone.max);
+
+        for proj_j in spatial.fixture_candidates_in_box(z_min, z_max) {
+            let Some(&j) = floor_pos_by_project_idx.get(&proj_j) else {
+                continue;
+            };
+            let other = project.fixtures[proj_j];
             if other.id == zone.fixture_id
                 || wall_between(project, owner.center, other.center, None)
             {
                 continue;
             }
-            let (o_min, o_max) = other.bounds();
-            let overlap = rect_overlap_area(zone.min, zone.max, o_min, o_max);
+            let overlap_poly = convex_intersection(&zone_obb, &footprints[j]);
+            let overlap = if overlap_poly.len() >= 3 {
+                super::geometry::polygon_area(&overlap_poly)
+            } else {
+                0.0
+            };
             if overlap > 0.02 {
                 issues.push(ErgonomicsIssue {
                     severity: IssueSeverity::Warning,
                     kind: ErgonomicsIssueKind::ClearanceBlocked,
-                    location: rect_overlap_center(zone.min, zone.max, o_min, o_max),
+                    location: poly_center(&overlap_poly, owner.center.midpoint(other.center)),
                     message: format!(
                         "Área de uso de {} ({:.0} cm) obstruída por {}.",
                         owner.kind.label(),
@@ -306,13 +305,18 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
                 });
             }
         }
-        for wall in &project.walls {
-            if let Some(hit) = segment_intrudes_rect(wall.start, wall.end, zone.min, zone.max, 0.08)
-            {
+        for wi in spatial.wall_candidates_in_box(
+            Point::new(z_min.x - 0.25, z_min.y - 0.25),
+            Point::new(z_max.x + 0.25, z_max.y + 0.25),
+        ) {
+            let Some(wall) = project.walls.get(wi) else {
+                continue;
+            };
+            if let Some(sat) = fixture_wall_overlap(&zone_obb, wall, 0.08) {
                 issues.push(ErgonomicsIssue {
                     severity: IssueSeverity::Warning,
                     kind: ErgonomicsIssueKind::ClearanceBlocked,
-                    location: hit,
+                    location: sat.contact,
                     message: format!(
                         "Área de uso frontal de {} ({:.0} cm) bloqueada por parede.",
                         owner.kind.label(),
@@ -324,63 +328,57 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
         }
     }
 
-    // 4. Door swing obstruction by furniture.
+    // 4. Door swing obstruction by furniture using exact door sweep arc polygon(s).
     for opening in &project.openings {
-        if opening.kind != OpeningKind::Door {
+        if !matches!(opening.kind, OpeningKind::Door | OpeningKind::SaloonDoor) {
             continue;
         }
-        let door_type = opening.effective_door_type();
+        let door_type = if opening.kind == OpeningKind::SaloonDoor {
+            DoorType::DoubleSwing
+        } else {
+            opening.effective_door_type()
+        };
         if matches!(door_type, DoorType::Sliding | DoorType::PocketSliding) {
             continue;
         }
         let Some(wall) = project.walls.iter().find(|w| w.id == opening.wall_id) else {
             continue;
         };
-        let Some(dir) = wall.end.minus(wall.start).normalized() else {
+        let sweep_polys = door_swing_polygons(wall, opening);
+        if sweep_polys.is_empty() {
             continue;
-        };
-        let normal = Point::new(-dir.y, dir.x);
-        let side = if opening.flip_side {
-            Point::new(-normal.x, -normal.y)
-        } else {
-            normal
-        };
-        let center = wall.start.lerp(wall.end, opening.t);
-        let half_w = opening.width() * 0.5;
-        let reach = match door_type {
-            DoorType::DoubleSwing => half_w,
-            DoorType::Pivot => opening.width() * 0.80,
-            DoorType::Bifold => opening.width() * 0.35,
-            _ => opening.width(),
-        };
-        let p0 = center.translated(dir.scaled(-half_w));
-        let p1 = center.translated(dir.scaled(half_w));
-        let p2 = p1.translated(side.scaled(reach));
-        let p3 = p0.translated(side.scaled(reach));
-        let sweep_min = Point::new(
-            p0.x.min(p1.x).min(p2.x).min(p3.x),
-            p0.y.min(p1.y).min(p2.y).min(p3.y),
-        );
-        let sweep_max = Point::new(
-            p0.x.max(p1.x).max(p2.x).max(p3.x),
-            p0.y.max(p1.y).max(p2.y).max(p3.y),
-        );
-        let swing_middle = center.translated(side.scaled(reach * 0.5));
-        for fixture in &floor {
-            let (f_min, f_max) = fixture.bounds();
-            if rect_overlap_area(sweep_min, sweep_max, f_min, f_max) > 0.02
-                && !wall_between(project, swing_middle, fixture.center, Some(wall.id))
-            {
-                issues.push(ErgonomicsIssue {
-                    severity: IssueSeverity::Error,
-                    kind: ErgonomicsIssueKind::DoorSwingObstruction,
-                    location: rect_overlap_center(sweep_min, sweep_max, f_min, f_max),
-                    message: format!(
-                        "{} bloqueia o raio de abertura da porta ({}).",
-                        fixture.kind.label(),
-                        door_type.short_label()
-                    ),
-                });
+        }
+        let mut reported_fixtures: Vec<u64> = Vec::new();
+        for sweep_poly in &sweep_polys {
+            let Some((s_min, s_max)) = aabb_of(sweep_poly) else {
+                continue;
+            };
+            let swing_middle = poly_center(sweep_poly, wall.point_at(opening.t));
+            for proj_j in spatial.fixture_candidates_in_box(s_min, s_max) {
+                let Some(&j) = floor_pos_by_project_idx.get(&proj_j) else {
+                    continue;
+                };
+                let fixture = project.fixtures[proj_j];
+                if reported_fixtures.contains(&fixture.id) || sits_in_walls(fixture.kind) {
+                    continue;
+                }
+                let area = convex_intersection_area(sweep_poly, &footprints[j]);
+                if area > 0.02
+                    && !wall_between(project, swing_middle, fixture.center, Some(wall.id))
+                {
+                    let ix = convex_intersection(sweep_poly, &footprints[j]);
+                    reported_fixtures.push(fixture.id);
+                    issues.push(ErgonomicsIssue {
+                        severity: IssueSeverity::Error,
+                        kind: ErgonomicsIssueKind::DoorSwingObstruction,
+                        location: poly_center(&ix, fixture.center),
+                        message: format!(
+                            "{} bloqueia o raio de abertura da porta ({}).",
+                            fixture.kind.label(),
+                            door_type.short_label()
+                        ),
+                    });
+                }
             }
         }
     }
@@ -592,9 +590,10 @@ mod tests {
         project
             .add_fixture(FixtureKind::Sofa, Point::new(2.5, 0.55), 1.80, 0.80, 0)
             .unwrap();
-        // Place a second overlapping armchair right on top of the sofa.
+        // Place a second overlapping armchair right on top of the sofa (unchecked
+        // so we can verify ergonomics still flags legacy/imported overlaps).
         project
-            .add_fixture(FixtureKind::Armchair, Point::new(2.6, 0.60), 0.85, 0.85, 0)
+            .add_fixture_unchecked(FixtureKind::Armchair, Point::new(2.6, 0.60), 0.85, 0.85, 0)
             .unwrap();
         // Place a table facing the sofa with a narrow 35 cm gap (< 70 cm).
         project

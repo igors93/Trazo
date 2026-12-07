@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::drawing::Drawing;
 use super::fixtures::{self, Fixture, FixtureKind};
 use super::geometry::{
-    JOIN_TOLERANCE, Point, distance_to_segment, nearest_point_on_segment, round_to_resolution,
+    JOIN_TOLERANCE, Point, nearest_point_on_segment, round_to_resolution,
 };
 
 mod arrange;
@@ -1316,23 +1316,21 @@ impl Project {
         (area, blocks)
     }
 
-    /// Whether `fixture` lies inside the terrain (or there is none).
-    fn fixture_fits(&self, fixture: &Fixture) -> bool {
-        let (low, high) = fixture.bounds();
+    /// Whether `fixture` lies inside the terrain (or there is none), tested
+    /// with its exact oriented corners (OBB) instead of an inflated AABB.
+    pub(crate) fn fixture_fits(&self, fixture: &Fixture) -> bool {
         self.terrain.as_ref().is_none_or(|terrain| {
-            [
-                low,
-                Point::new(high.x, low.y),
-                high,
-                Point::new(low.x, high.y),
-            ]
-            .into_iter()
-            .all(|corner| terrain.contains(corner))
+            fixture
+                .corners()
+                .into_iter()
+                .all(|corner| terrain.contains(corner))
         })
     }
 
-    /// Places a fixture centred at `center`; it must fit in the terrain.
-    pub fn add_fixture(
+    /// Places a fixture centred at `center` without checking collisions against
+    /// walls or other fixtures (used by importers and ergonomics-diagnostic
+    /// tests that intentionally construct overlapping layouts).
+    pub fn add_fixture_unchecked(
         &mut self,
         kind: FixtureKind,
         center: Point,
@@ -1364,6 +1362,65 @@ impl Project {
         let id = self.id();
         self.fixtures.push(Fixture { id, ..fixture });
         Some(id)
+    }
+
+    /// Places a fixture centred at `center` with optional free rotation
+    /// `angle_rad`, rejecting placements outside the terrain or colliding with
+    /// existing walls, openings or incompatible fixtures.
+    pub fn add_fixture_checked(
+        &mut self,
+        kind: FixtureKind,
+        center: Point,
+        width: f64,
+        depth: f64,
+        quarter_turns: u8,
+        angle_rad: f64,
+    ) -> Result<u64, String> {
+        if !fixtures::valid_size(kind, width, depth) {
+            return Err(format!(
+                "Largura e profundidade devem estar entre {:.2} e {:.2} m.",
+                kind.min_size(),
+                fixtures::MAX_SIZE
+            )
+            .replace('.', ","));
+        }
+        if !center.x.is_finite() || !center.y.is_finite() || !angle_rad.is_finite() {
+            return Err("Posição ou ângulo inválido.".to_owned());
+        }
+        let fixture = Fixture {
+            id: 0,
+            kind,
+            center,
+            width,
+            depth,
+            quarter_turns: quarter_turns % 4,
+            angle_rad,
+            electrical: kind.default_electrical(),
+            structural_load_kn: kind.default_structural_load_kn(),
+            pile: (kind == FixtureKind::PileCap).then(fixtures::PileCapSpec::default),
+        };
+        if !self.fixture_fits(&fixture) {
+            return Err("O objeto precisa ficar dentro do terreno.".to_owned());
+        }
+        self.check_fixture_placement(&fixture, None)
+            .map_err(|conflict| conflict.message)?;
+        let id = self.id();
+        self.fixtures.push(Fixture { id, ..fixture });
+        Ok(id)
+    }
+
+    /// Places a fixture centred at `center`; it must fit in the terrain and
+    /// must not collide with existing walls, openings or incompatible fixtures.
+    pub fn add_fixture(
+        &mut self,
+        kind: FixtureKind,
+        center: Point,
+        width: f64,
+        depth: f64,
+        quarter_turns: u8,
+    ) -> Option<u64> {
+        self.add_fixture_checked(kind, center, width, depth, quarter_turns, 0.0)
+            .ok()
     }
 
     /// Updates bored-pile parameters (*diâmetro, profundidade, quantidade, arranque*)
@@ -1427,12 +1484,21 @@ impl Project {
         if !self.fixture_fits(&updated) {
             return Err("O objeto precisa ficar dentro do terreno.".to_owned());
         }
+        let current = self.fixtures[index];
+        if let Err(conflict) = self.check_fixture_placement(&updated, Some(id)) {
+            let allows_escape = self
+                .check_fixture_placement(&current, Some(id))
+                .is_err_and(|prev| conflict.penetration_m < prev.penetration_m - 1e-4);
+            if !allows_escape {
+                return Err(conflict.message);
+            }
+        }
         self.fixtures[index] = updated;
         Ok(())
     }
 
     /// Sets a fixture's orientation to `quarter_turns * 90° + angle_rad`,
-    /// rejecting states that leave the terrain.
+    /// rejecting states that leave the terrain or collide with walls/objects.
     pub fn set_fixture_angle(
         &mut self,
         id: u64,
@@ -1447,24 +1513,53 @@ impl Project {
             .iter()
             .position(|fixture| fixture.id == id)
             .ok_or("Objeto não encontrado.")?;
-        let mut updated = self.fixtures[index];
+        let current = self.fixtures[index];
+        let mut updated = current;
         updated.quarter_turns = quarter_turns % 4;
         updated.angle_rad = angle_rad;
         if !self.fixture_fits(&updated) {
             return Err("Girado, o objeto sairia do terreno.".to_owned());
         }
+        if let Err(conflict) = self.check_fixture_placement(&updated, Some(id)) {
+            let allows_escape = self
+                .check_fixture_placement(&current, Some(id))
+                .is_err_and(|prev| conflict.penetration_m < prev.penetration_m - 1e-4);
+            if !allows_escape {
+                return Err(conflict.message);
+            }
+        }
         self.fixtures[index] = updated;
         Ok(())
     }
 
-    /// Moves a fixture, stopping at the terrain's edge like walls do.
+    /// Moves a fixture, stopping at the terrain's edge and smoothly sliding
+    /// along walls, openings and other fixtures without penetrating them.
     pub fn move_fixture(&mut self, id: u64, delta: Point) {
+        let _ = self.move_fixture_checked(id, delta);
+    }
+
+    /// Moves a fixture with collision prevention & smooth tangential sliding;
+    /// returns `Err` when the fixture is completely blocked in that direction.
+    pub fn move_fixture_checked(&mut self, id: u64, delta: Point) -> Result<(), String> {
         let Some(index) = self.fixtures.iter().position(|fixture| fixture.id == id) else {
-            return;
+            return Err("Objeto não encontrado.".to_owned());
         };
-        let (low, high) = self.fixtures[index].bounds();
-        let delta = self.clamp_delta_to_terrain(low, high, delta);
-        self.fixtures[index].center = self.fixtures[index].center.translated(delta);
+        if !delta.is_finite() {
+            return Err("Deslocamento inválido.".to_owned());
+        }
+        let Some(safe_delta) = self.slide_fixture_delta(id, delta) else {
+            let mut probe = self.fixtures[index];
+            probe.center = probe.center.translated(delta);
+            if !self.fixture_fits(&probe) {
+                return Err("O objeto precisa ficar dentro do terreno.".to_owned());
+            }
+            if let Err(conflict) = self.check_fixture_placement(&probe, Some(id)) {
+                return Err(conflict.message);
+            }
+            return Ok(());
+        };
+        self.fixtures[index].center = self.fixtures[index].center.translated(safe_delta);
+        Ok(())
     }
 
     /// Turns a fixture a quarter turn clockwise about its centre.
@@ -1476,7 +1571,13 @@ impl Project {
             .map(|fixture| fixture.quarter_turns + 1)
             .ok_or("Objeto não encontrado.")?;
         self.update_fixture(id, None, None, Some(turns))
-            .map_err(|_| "Girado, o objeto sairia do terreno.".to_owned())
+            .map_err(|err| {
+                if err.contains("terreno") {
+                    "Girado, o objeto sairia do terreno.".to_owned()
+                } else {
+                    err
+                }
+            })
     }
 
     pub fn delete_fixture(&mut self, id: u64) -> bool {
@@ -1843,32 +1944,80 @@ impl Project {
         start.distance(end) >= 0.24 && self.uncovered_stretches(start, end).is_empty()
     }
 
+    /// Like [`Self::add_wall_connected`], returning a descriptive error when
+    /// the wall would overlap/invade an existing wall, cut through an opening,
+    /// collide with a floor fixture, or leave the buildable limit.
+    pub fn add_wall_connected_checked(&mut self, start: Point, end: Point) -> Result<u64, String> {
+        let len = start.distance(end);
+        if len < 0.24 {
+            return Err(
+                "A parede deve caber dentro do terreno e ter pelo menos 0,25 m.".to_owned(),
+            );
+        }
+        let stretches = self.uncovered_stretches(start, end);
+        if stretches.is_empty() {
+            return Err("Já existe parede em todo esse trecho; nada foi duplicado.".to_owned());
+        }
+        let thickness = self.masonry.thickness();
+        let dir = end.minus(start).scaled(1.0 / len);
+        let at = |d: f64| start.translated(dir.scaled(d)).rounded();
+        let pieces: Vec<(Point, Point)> =
+            if stretches.len() == 1 && stretches[0].0 < 0.05 && stretches[0].1 > len - 0.05 {
+                vec![(start, end)]
+            } else {
+                stretches
+                    .into_iter()
+                    .map(|(from, to)| {
+                        let piece_start = if from < 0.05 { start } else { at(from) };
+                        let piece_end = if to > len - 0.05 { end } else { at(to) };
+                        (piece_start, piece_end)
+                    })
+                    .filter(|(a, b)| a.distance(*b) >= 0.24)
+                    .collect()
+            };
+        if pieces.is_empty() {
+            return Err("Já existe parede em todo esse trecho; nada foi duplicado.".to_owned());
+        }
+        for &(piece_start, piece_end) in &pieces {
+            if !self.point_inside_buildable_limit(piece_start)
+                || !self.point_inside_buildable_limit(piece_end)
+                || !self.point_inside_buildable_limit(piece_start.lerp(piece_end, 0.5))
+            {
+                return Err(
+                    "A parede deve caber dentro do terreno e ter pelo menos 0,25 m.".to_owned(),
+                );
+            }
+            self.check_wall_placement(
+                piece_start,
+                piece_end,
+                thickness,
+                &[],
+                &[],
+                true,
+                true,
+            )
+            .map_err(|conflict| conflict.message)?;
+        }
+        let mut first = None;
+        for (piece_start, piece_end) in pieces {
+            if let Some(id) = self.add_wall_piece_connected(piece_start, piece_end) {
+                first.get_or_insert(id);
+            }
+        }
+        first.ok_or_else(|| {
+            "A parede deve caber dentro do terreno e ter pelo menos 0,25 m.".to_owned()
+        })
+    }
+
     /// Adds a wall from `start` to `end` and automatically splits existing
     /// straight walls at T-junctions and X-crossings (when safe with respect to
     /// existing openings), so enclosed rooms and shared-wall topology update
     /// seamlessly as the user sketches. Where a straight wall already runs on
     /// the same line only the missing stretches are built, so walls are never
-    /// doubled; returns the first new wall, or `None` when nothing was missing.
+    /// doubled; returns the first new wall, or `None` when nothing was missing
+    /// or a collision would occur.
     pub fn add_wall_connected(&mut self, start: Point, end: Point) -> Option<u64> {
-        let len = start.distance(end);
-        if len < 0.24 {
-            return None;
-        }
-        let stretches = self.uncovered_stretches(start, end);
-        if stretches.len() == 1 && stretches[0].0 < 0.05 && stretches[0].1 > len - 0.05 {
-            return self.add_wall_piece_connected(start, end);
-        }
-        let dir = end.minus(start).scaled(1.0 / len);
-        let at = |d: f64| start.translated(dir.scaled(d)).rounded();
-        let mut first = None;
-        for (from, to) in stretches {
-            let piece_end = if to > len - 0.05 { end } else { at(to) };
-            let piece_start = if from < 0.05 { start } else { at(from) };
-            if let Some(id) = self.add_wall_piece_connected(piece_start, piece_end) {
-                first.get_or_insert(id);
-            }
-        }
-        first
+        self.add_wall_connected_checked(start, end).ok()
     }
 
     fn add_wall_piece_connected(&mut self, start: Point, end: Point) -> Option<u64> {
@@ -1987,6 +2136,7 @@ impl Project {
         let built_with = self.walls[wall_idx].masonry.clone();
         let assembly = self.walls[wall_idx].assembly.clone();
         let layer_id = self.walls[wall_idx].layer_id;
+        let shape = self.walls[wall_idx].shape.clone();
         let framing = self.walls[wall_idx].framing.clone();
 
         self.walls.push(Wall {
@@ -1998,7 +2148,7 @@ impl Project {
             layer_id,
             height_m: second.0,
             height_end_m: second.1,
-            shape: Default::default(),
+            shape,
             framing,
         });
 
@@ -3017,6 +3167,8 @@ impl Project {
         if !tx.content_inside_buildable_limit() {
             return Err("O novo comprimento ultrapassa o limite de implantação.".to_owned());
         }
+        tx.validate_moved_walls(&affected_walls, &[])
+            .map_err(|conflict| conflict.message)?;
         *self = tx;
         Ok(())
     }
@@ -3037,14 +3189,23 @@ impl Project {
     }
 
     pub fn nearest_wall(&self, point: Point, max_distance: f64) -> Option<(u64, f64)> {
+        let eval = |wall: &Wall| {
+            let (proj, t) = nearest_point_on_segment(point, wall.start, wall.end);
+            let distance = proj.distance(point);
+            (distance <= max_distance).then_some((wall.id, t, distance))
+        };
+        if self.walls.len() >= 16 {
+            let spatial = self.cached_spatial_index();
+            return spatial
+                .wall_candidates_near(point, max_distance)
+                .into_iter()
+                .filter_map(|i| self.walls.get(i).and_then(eval))
+                .min_by(|a, b| a.2.total_cmp(&b.2))
+                .map(|(id, t, _)| (id, t));
+        }
         self.walls
             .iter()
-            .filter_map(|wall| {
-                let (_, t) = nearest_point_on_segment(point, wall.start, wall.end);
-                let distance = distance_to_segment(point, wall.start, wall.end);
-
-                (distance <= max_distance).then_some((wall.id, t, distance))
-            })
+            .filter_map(eval)
             .min_by(|a, b| a.2.total_cmp(&b.2))
             .map(|(id, t, _)| (id, t))
     }
@@ -3191,7 +3352,7 @@ impl Project {
         true
     }
 
-    fn clamp_delta_to_terrain(&self, min: Point, max: Point, delta: Point) -> Point {
+    pub(crate) fn clamp_delta_to_terrain(&self, min: Point, max: Point, delta: Point) -> Point {
         let Some(terrain) = &self.terrain else {
             return delta;
         };

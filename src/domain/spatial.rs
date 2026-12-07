@@ -113,15 +113,7 @@ impl SpatialIndex {
 
         for (i, wall) in project.walls.iter().enumerate() {
             index.wall_index_by_id.insert(wall.id, i);
-            let pad = wall.thickness() * 0.5 + JOIN_TOLERANCE;
-            let min = Point::new(
-                wall.start.x.min(wall.end.x) - pad,
-                wall.start.y.min(wall.end.y) - pad,
-            );
-            let max = Point::new(
-                wall.start.x.max(wall.end.x) + pad,
-                wall.start.y.max(wall.end.y) + pad,
-            );
+            let (min, max) = super::collision::wall_world_bounds(wall, JOIN_TOLERANCE);
             insert_box(
                 &mut index.wall_tiles,
                 &mut index.walls_everywhere,
@@ -215,12 +207,15 @@ impl SpatialIndex {
         out
     }
 
+    /// Fixture indices whose bounding boxes intersect `[min, max]`, sorted & deduplicated.
+    pub fn fixture_candidates_in_box(&self, min: Point, max: Point) -> Vec<usize> {
+        query_box(&self.fixture_tiles, &self.fixtures_everywhere, min, max)
+    }
+
     /// Fixture indices within `radius` metres of `point`, sorted & deduplicated.
     pub fn fixture_candidates_near(&self, point: Point, radius: f64) -> Vec<usize> {
         let r = radius.abs();
-        query_box(
-            &self.fixture_tiles,
-            &self.fixtures_everywhere,
+        self.fixture_candidates_in_box(
             Point::new(point.x - r, point.y - r),
             Point::new(point.x + r, point.y + r),
         )

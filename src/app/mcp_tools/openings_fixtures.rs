@@ -108,13 +108,14 @@ impl FloorPlanApp {
         };
         let moved_to_wall = against_wall && placed.center != point;
         let mut output = self.apply_change(None, |project| {
-            let id = project
-                .add_fixture(kind, placed.center, width, depth, placed.quarter_turns)
-                .ok_or(format!(
-                    "Não foi possível inserir: o objeto precisa ficar dentro do terreno e medir entre {:.2} e {:.2} m.",
-                    kind.min_size(),
-                    crate::domain::fixtures::MAX_SIZE
-                ).replace('.', ","))?;
+            let id = project.add_fixture_checked(
+                kind,
+                placed.center,
+                width,
+                depth,
+                placed.quarter_turns,
+                placed.angle_rad,
+            )?;
             Ok(Change::new(format!(
                 "{} inserido(a) (id {id}), {} × {}, rotação {}°.",
                 kind.label(),

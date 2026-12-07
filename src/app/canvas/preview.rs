@@ -26,7 +26,11 @@ pub(super) fn paint_preview(
                 && project
                     .terrain
                     .as_ref()
-                    .is_none_or(|t| t.contains(a) && t.contains(b));
+                    .is_none_or(|t| t.contains(a) && t.contains(b))
+                && !project.segment_already_walled(a, b)
+                && project
+                    .check_wall_placement(a, b, thickness, &[], &[], true, true)
+                    .is_ok();
             let color = if valid { valid_color } else { invalid_color };
             painter.line_segment(
                 [view.to_screen(a), view.to_screen(b)],

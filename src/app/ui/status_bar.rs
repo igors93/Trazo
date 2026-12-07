@@ -49,6 +49,10 @@ Clique para ver como conectar uma IA."
         let is_alert = self.message.starts_with("Não ")
             || self.message.starts_with("Erro")
             || self.message.starts_with("Informe ")
+            || self.message.starts_with("Colisão:")
+            || self.message.starts_with("Já existe ")
+            || self.message.starts_with("Sem espaço")
+            || self.message.starts_with("Girado,")
             || self.message.contains("inválid")
             || self.message.contains("fora do");
         ui.horizontal(|ui| {

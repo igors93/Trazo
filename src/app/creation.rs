@@ -174,35 +174,30 @@ impl FloorPlanApp {
                     self.project.masonry.thickness(),
                 );
                 let previous = self.project.clone();
-                if self
-                    .project
-                    .add_wall_connected(wall_start, wall_end)
-                    .is_some()
-                {
-                    if !self.record_change(previous) {
-                        return;
-                    }
-                    self.message = if self.wall_reference
-                        == crate::domain::wall_reference::WallReference::Center
-                    {
-                        if self.wall_chain {
-                            "Parede criada (modo cadeia: clique no próximo ponto ou Esc para encerrar)."
-                                .to_owned()
-                        } else {
-                            "Parede criada.".to_owned()
+                match self.project.add_wall_connected_checked(wall_start, wall_end) {
+                    Ok(_) => {
+                        if !self.record_change(previous) {
+                            return;
                         }
-                    } else {
-                        format!(
-                            "Parede criada ({}).",
-                            self.wall_reference.label().to_lowercase()
-                        )
-                    };
-                } else if self.project.segment_already_walled(wall_start, wall_end) {
-                    self.message =
-                        "Já existe parede em todo esse trecho; nada foi duplicado.".to_owned();
-                } else {
-                    self.message =
-                        "A parede deve caber dentro do terreno e ter pelo menos 0,25 m.".to_owned();
+                        self.message = if self.wall_reference
+                            == crate::domain::wall_reference::WallReference::Center
+                        {
+                            if self.wall_chain {
+                                "Parede criada (modo cadeia: clique no próximo ponto ou Esc para encerrar)."
+                                    .to_owned()
+                            } else {
+                                "Parede criada.".to_owned()
+                            }
+                        } else {
+                            format!(
+                                "Parede criada ({}).",
+                                self.wall_reference.label().to_lowercase()
+                            )
+                        };
+                    }
+                    Err(error) => {
+                        self.message = error;
+                    }
                 }
             }
             Tool::Room => {
@@ -270,8 +265,9 @@ impl FloorPlanApp {
             return None;
         }
         let half_w = width * 0.5;
-        let min_center = half_w;
-        let max_center = len - half_w;
+        let end_margin = 0.08;
+        let min_center = half_w + end_margin;
+        let max_center = len - half_w - end_margin;
         let mut center_d = raw_t * len;
         let fits_len = max_center >= min_center - 1e-4;
         if fits_len {
@@ -308,7 +304,7 @@ impl FloorPlanApp {
             for other in &self.project.openings {
                 if other.wall_id == wall_id {
                     let dist_along = (other.t - t).abs() * len;
-                    let min_dist = (width + other.width()) * 0.5 + 0.05;
+                    let min_dist = (width + other.width()) * 0.5 + 0.10;
                     if dist_along + 1e-4 < min_dist {
                         valid = false;
                         break;

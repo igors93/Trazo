@@ -14,6 +14,7 @@ pub enum FixtureTone {
     Hovered,
     Selected,
     Ghost,
+    Invalid,
 }
 
 /// Draws a fixture's plan symbol (see `domain::fixtures`).

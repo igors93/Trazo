@@ -1375,6 +1375,7 @@ impl FloorPlanApp {
                 fixture.quarter_turns = 0;
                 fixture.angle_rad = (-outward.x).atan2(outward.y);
             }
+            fixture = self.project.resolve_fixture_corner_snap(fixture, 0.85);
         }
         fixture
     }
@@ -1396,19 +1397,15 @@ impl FloorPlanApp {
         }
         let placed = self.fixture_placement(kind, point);
         let previous = self.project.clone();
-        match self.project.add_fixture(
+        match self.project.add_fixture_checked(
             kind,
             placed.center,
             placed.width,
             placed.depth,
             placed.quarter_turns,
+            placed.angle_rad,
         ) {
-            Some(id) => {
-                if placed.angle_rad.abs() > 1e-9
-                    && let Some(f) = self.project.fixtures.iter_mut().find(|f| f.id == id)
-                {
-                    f.angle_rad = placed.angle_rad;
-                }
+            Ok(_) => {
                 if !self.record_change(previous) {
                     return;
                 }
@@ -1417,7 +1414,7 @@ impl FloorPlanApp {
                     kind.label()
                 );
             }
-            None => self.message = "O objeto precisa ficar dentro do terreno.".to_owned(),
+            Err(error) => self.message = error,
         }
     }
 
@@ -1516,7 +1513,12 @@ impl FloorPlanApp {
                 }
             }
             Selection::Terrain(id) => self.project.move_terrain(id, delta),
-            Selection::Fixture(id) => self.project.move_fixture(id, delta),
+            Selection::Fixture(id) => {
+                if let Err(error) = self.project.move_fixture_checked(id, delta) {
+                    self.message = error;
+                    return;
+                }
+            }
             Selection::Drawing(id) => self.project.move_drawing(id, delta),
             Selection::Run(id) => self.project.move_run(id, delta),
             Selection::Opening(id) => {

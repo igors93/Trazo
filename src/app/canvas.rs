@@ -738,7 +738,30 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
         paint_preview(painter, view, project, preview, wall_reference, &occupied);
     }
     if let Some(ghost) = &ghost {
-        paint_fixture(painter, view, ghost, FixtureTone::Ghost);
+        paint_fixture_ghost(painter, view, project, ghost);
+    }
+}
+
+fn paint_fixture_ghost(
+    painter: &Painter,
+    view: ViewTransform,
+    project: &Project,
+    ghost: &Fixture,
+) {
+    let fits = project.fixture_fits(ghost);
+    let conflict = fits
+        .then(|| project.check_fixture_placement(ghost, None).err())
+        .flatten();
+    let tone = if fits && conflict.is_none() {
+        FixtureTone::Ghost
+    } else {
+        FixtureTone::Invalid
+    };
+    paint_fixture(painter, view, ghost, tone);
+    if let Some(conflict) = conflict {
+        let pos = view.to_screen(conflict.location);
+        painter.circle_filled(pos, 5.5, theme::DANGER.gamma_multiply(0.28));
+        painter.circle_stroke(pos, 5.5, Stroke::new(1.5, theme::DANGER));
     }
 }
 
@@ -1090,7 +1113,7 @@ pub fn paint_dynamic_overlays(
         );
     }
     if let Some(ghost) = &options.ghost {
-        paint_fixture(painter, view, ghost, FixtureTone::Ghost);
+        paint_fixture_ghost(painter, view, project, ghost);
     }
 }
 

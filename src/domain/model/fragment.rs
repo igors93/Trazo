@@ -455,6 +455,36 @@ impl Project {
         }
         // Doors and windows carried alone find their wall again (T-19).
         created.extend(tx.rehost_openings(&fragment.hosted)?);
+        let new_wall_ids: Vec<u64> = new_walls.values().copied().collect();
+        let new_fixture_ids: Vec<u64> = created
+            .iter()
+            .filter_map(|el| match el {
+                Element::Fixture(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        for &wid in &new_wall_ids {
+            let Some(wall) = tx.walls.iter().find(|w| w.id == wid) else {
+                continue;
+            };
+            tx.check_wall_placement(
+                wall.start,
+                wall.end,
+                wall.thickness(),
+                &new_wall_ids,
+                &new_fixture_ids,
+                false,
+                false,
+            )
+            .map_err(|conflict| conflict.message)?;
+        }
+        for &fid in &new_fixture_ids {
+            let Some(fixture) = tx.fixtures.iter().find(|f| f.id == fid).copied() else {
+                continue;
+            };
+            tx.check_fixture_placement_ignoring(&fixture, &new_fixture_ids, &new_wall_ids)
+                .map_err(|conflict| conflict.message)?;
+        }
         *self = tx;
         Ok(created)
     }
@@ -536,8 +566,31 @@ impl Project {
             }
         }
         let wall_ids: Vec<u64> = fragment.walls.iter().map(|wall| wall.id).collect();
+        let fixture_ids: Vec<u64> = fragment.fixtures.iter().map(|f| f.id).collect();
         tx.revalidate_openings_on_walls(&wall_ids)?;
         tx.validate_affected_rooms(&wall_ids)?;
+        for &wid in &wall_ids {
+            let Some(wall) = tx.walls.iter().find(|w| w.id == wid) else {
+                continue;
+            };
+            tx.check_wall_placement(
+                wall.start,
+                wall.end,
+                wall.thickness(),
+                &wall_ids,
+                &fixture_ids,
+                false,
+                false,
+            )
+            .map_err(|conflict| conflict.message)?;
+        }
+        for &fid in &fixture_ids {
+            let Some(fixture) = tx.fixtures.iter().find(|f| f.id == fid).copied() else {
+                continue;
+            };
+            tx.check_fixture_placement_ignoring(&fixture, &fixture_ids, &wall_ids)
+                .map_err(|conflict| conflict.message)?;
+        }
         *self = tx;
         Ok(())
     }
