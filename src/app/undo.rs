@@ -9,6 +9,7 @@ use crate::domain::protection::hypotheses::{
 impl FloorPlanApp {
     pub(super) fn undo(&mut self) {
         let before = self.project.clone();
+        let label = self.history.next_undo_label().map(str::to_owned);
         if self.history.undo(&mut self.project) {
             self.sync_report = crate::domain::dependencies::DependencySyncReport::default();
             self.note_plan_change(&before, false);
@@ -24,12 +25,16 @@ impl FloorPlanApp {
             self.cancel_creation();
             self.pending_room = None;
             self.sync_inspector_fields();
-            self.message = "Ação desfeita.".to_owned();
+            self.message = match label {
+                Some(name) => format!("Desfeito: {name}."),
+                None => "Ação desfeita.".to_owned(),
+            };
         }
     }
 
     pub(super) fn redo(&mut self) {
         let before = self.project.clone();
+        let label = self.history.next_redo_label().map(str::to_owned);
         if self.history.redo(&mut self.project) {
             self.sync_report = crate::domain::dependencies::DependencySyncReport::default();
             self.note_plan_change(&before, false);
@@ -45,7 +50,30 @@ impl FloorPlanApp {
             self.cancel_creation();
             self.pending_room = None;
             self.sync_inspector_fields();
-            self.message = "Ação refeita.".to_owned();
+            self.message = match label {
+                Some(name) => format!("Refeito: {name}."),
+                None => "Ação refeita.".to_owned(),
+            };
+        }
+    }
+
+    /// Undoes `steps` actions in sequence (used by the history dropdown).
+    pub(super) fn undo_steps(&mut self, steps: usize) {
+        for _ in 0..steps {
+            if !self.history.can_undo() {
+                break;
+            }
+            self.undo();
+        }
+    }
+
+    /// Redoes `steps` actions in sequence (used by the history dropdown).
+    pub(super) fn redo_steps(&mut self, steps: usize) {
+        for _ in 0..steps {
+            if !self.history.can_redo() {
+                break;
+            }
+            self.redo();
         }
     }
 
@@ -119,7 +147,8 @@ impl FloorPlanApp {
         self.note_plan_change(&previous, false);
         // An AI batch records itself as one step when it ends.
         if self.batch_depth == 0 {
-            self.history.record(previous);
+            let label = crate::domain::history::describe_change(&previous, &self.project);
+            self.history.record_labeled(previous, label);
         }
         self.mark_edited_outside_history();
         true

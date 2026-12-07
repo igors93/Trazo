@@ -103,23 +103,73 @@ impl FloorPlanApp {
                 self.save();
             }
             separator(ui);
+            let undo_tip = match self.history.next_undo_label() {
+                Some(label) => format!("Desfazer: {label} (Ctrl+Z)"),
+                None => "Desfazer (Ctrl+Z)".to_owned(),
+            };
             if ui
                 .add_enabled_ui(self.history.can_undo(), |ui| {
-                    app_bar_icon_button(ui, Icon::Undo, "Desfazer (Ctrl+Z)", false)
+                    app_bar_icon_button(ui, Icon::Undo, &undo_tip, false)
                 })
                 .inner
                 .clicked()
             {
                 self.undo();
             }
+            let redo_tip = match self.history.next_redo_label() {
+                Some(label) => format!("Refazer: {label} (Ctrl+Y)"),
+                None => "Refazer (Ctrl+Y)".to_owned(),
+            };
             if ui
                 .add_enabled_ui(self.history.can_redo(), |ui| {
-                    app_bar_icon_button(ui, Icon::Redo, "Refazer (Ctrl+Y)", false)
+                    app_bar_icon_button(ui, Icon::Redo, &redo_tip, false)
                 })
                 .inner
                 .clicked()
             {
                 self.redo();
+            }
+            if self.history.can_undo() || self.history.can_redo() {
+                let undo_items: Vec<String> = self
+                    .history
+                    .undo_labels()
+                    .into_iter()
+                    .take(15)
+                    .map(str::to_owned)
+                    .collect();
+                let redo_items: Vec<String> = self
+                    .history
+                    .redo_labels()
+                    .into_iter()
+                    .take(10)
+                    .map(str::to_owned)
+                    .collect();
+                ui.menu_button(egui::RichText::new("▾").size(11.0).color(TEXT_2), |ui| {
+                    ui.set_min_width(210.0);
+                    if !undo_items.is_empty() {
+                        ui.label(egui::RichText::new("Desfazer até…").strong().size(11.5));
+                        for (idx, label) in undo_items.iter().enumerate() {
+                            let step = idx + 1;
+                            if ui.button(format!("{step}. {label}")).clicked() {
+                                self.undo_steps(step);
+                                ui.close();
+                            }
+                        }
+                    }
+                    if !redo_items.is_empty() {
+                        if !undo_items.is_empty() {
+                            ui.separator();
+                        }
+                        ui.label(egui::RichText::new("Refazer até…").strong().size(11.5));
+                        for (idx, label) in redo_items.iter().enumerate() {
+                            let step = idx + 1;
+                            if ui.button(format!("{step}. {label}")).clicked() {
+                                self.redo_steps(step);
+                                ui.close();
+                            }
+                        }
+                    }
+                });
             }
             separator(ui);
 

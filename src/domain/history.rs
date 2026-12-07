@@ -82,6 +82,128 @@ pub struct ProjectSnapshot {
     conduits: ChunkedStore<Conduit>,
     metadata: Shared<ProjectMetadata>,
     incremental_bytes: usize,
+    label: String,
+}
+
+/// Automatically derives a concise human-readable action label describing what
+/// changed between `before` and `after`.
+pub fn describe_change(before: &Project, after: &Project) -> String {
+    let diff_count = |a: usize, b: usize, singular: &str, plural: &str| -> Option<String> {
+        if b > a {
+            let n = b - a;
+            Some(if n == 1 {
+                format!("Adicionar {singular}")
+            } else {
+                format!("Adicionar {n} {plural}")
+            })
+        } else if a > b {
+            let n = a - b;
+            Some(if n == 1 {
+                format!("Remover {singular}")
+            } else {
+                format!("Remover {n} {plural}")
+            })
+        } else {
+            None
+        }
+    };
+
+    if let Some(s) = diff_count(before.rooms.len(), after.rooms.len(), "cômodo", "cômodos") {
+        return s;
+    }
+    if let Some(s) = diff_count(before.walls.len(), after.walls.len(), "parede", "paredes") {
+        return s;
+    }
+    if let Some(s) = diff_count(
+        before.openings.len(),
+        after.openings.len(),
+        "abertura",
+        "aberturas",
+    ) {
+        return s;
+    }
+    if let Some(s) = diff_count(
+        before.fixtures.len(),
+        after.fixtures.len(),
+        "objeto",
+        "objetos",
+    ) {
+        return s;
+    }
+    if let Some(s) = diff_count(
+        before.drawings.len(),
+        after.drawings.len(),
+        "desenho 2D",
+        "desenhos 2D",
+    ) {
+        return s;
+    }
+    if let Some(s) = diff_count(
+        before.dimensions.len(),
+        after.dimensions.len(),
+        "cota",
+        "cotas",
+    ) {
+        return s;
+    }
+    if let Some(s) = diff_count(
+        before.notes.len(),
+        after.notes.len(),
+        "anotação",
+        "anotações",
+    ) {
+        return s;
+    }
+    if let Some(s) = diff_count(
+        before.circulations.len(),
+        after.circulations.len(),
+        "escada/rampa",
+        "escadas/rampas",
+    ) {
+        return s;
+    }
+    if let Some(s) = diff_count(
+        before.guide_lines.len(),
+        after.guide_lines.len(),
+        "linha-guia",
+        "linhas-guia",
+    ) {
+        return s;
+    }
+    if before.walls != after.walls {
+        return "Editar paredes".to_owned();
+    }
+    if before.openings != after.openings {
+        return "Editar aberturas".to_owned();
+    }
+    if before.rooms != after.rooms {
+        return "Editar cômodos".to_owned();
+    }
+    if before.fixtures != after.fixtures {
+        return "Editar mobiliário/objetos".to_owned();
+    }
+    if before.drawings != after.drawings {
+        return "Editar desenhos 2D".to_owned();
+    }
+    if before.dimensions != after.dimensions {
+        return "Editar cotas".to_owned();
+    }
+    if before.terrain != after.terrain || before.setbacks != after.setbacks {
+        return "Editar terreno/recuos".to_owned();
+    }
+    if before.units != after.units || before.graphics.grid != after.graphics.grid {
+        return "Alterar unidades/grade".to_owned();
+    }
+    if before.layers != after.layers {
+        return "Alterar camadas".to_owned();
+    }
+    if before.constraints != after.constraints {
+        return "Alterar restrições".to_owned();
+    }
+    if before.groups != after.groups {
+        return "Alterar grupos".to_owned();
+    }
+    "Editar projeto".to_owned()
 }
 
 impl ProjectSnapshot {
@@ -175,6 +297,7 @@ impl ProjectSnapshot {
             conduits,
             metadata,
             incremental_bytes,
+            label: String::new(),
         }
     }
 
@@ -293,7 +416,13 @@ impl History {
     }
 
     pub fn record(&mut self, previous: Project) {
-        let snap = ProjectSnapshot::from_project_sharing(&previous, self.undo.last());
+        self.record_labeled(previous, "Edição");
+    }
+
+    /// Records `previous` with a human-readable `label` describing the action.
+    pub fn record_labeled(&mut self, previous: Project, label: impl Into<String>) {
+        let mut snap = ProjectSnapshot::from_project_sharing(&previous, self.undo.last());
+        snap.label = label.into();
         self.undo_bytes = self.undo_bytes.saturating_add(snap.incremental_bytes);
         self.undo.push(snap);
         while self.undo.len() > self.max_steps
@@ -312,12 +441,57 @@ impl History {
         self.redo.clear();
     }
 
+    pub fn next_undo_label(&self) -> Option<&str> {
+        self.undo
+            .last()
+            .map(|s| s.label.as_str())
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn next_redo_label(&self) -> Option<&str> {
+        self.redo
+            .last()
+            .map(|s| s.label.as_str())
+            .filter(|s| !s.is_empty())
+    }
+
+    /// Labels of undoable actions, newest first.
+    pub fn undo_labels(&self) -> Vec<&str> {
+        self.undo
+            .iter()
+            .rev()
+            .map(|s| {
+                if s.label.is_empty() {
+                    "Edição"
+                } else {
+                    s.label.as_str()
+                }
+            })
+            .collect()
+    }
+
+    /// Labels of redoable actions, newest first.
+    pub fn redo_labels(&self) -> Vec<&str> {
+        self.redo
+            .iter()
+            .rev()
+            .map(|s| {
+                if s.label.is_empty() {
+                    "Edição"
+                } else {
+                    s.label.as_str()
+                }
+            })
+            .collect()
+    }
+
     pub fn undo(&mut self, current: &mut Project) -> bool {
         let Some(previous) = self.undo.pop() else {
             return false;
         };
         self.undo_bytes = self.undo_bytes.saturating_sub(previous.incremental_bytes);
-        let current_snap = ProjectSnapshot::from_project_sharing(current, Some(&previous));
+        let mut current_snap = ProjectSnapshot::from_project_sharing(current, Some(&previous));
+        current_snap.label = previous.label.clone();
         self.redo.push(current_snap);
         *current = previous.to_project();
         true
@@ -327,7 +501,8 @@ impl History {
         let Some(next) = self.redo.pop() else {
             return false;
         };
-        let current_snap = ProjectSnapshot::from_project_sharing(current, self.undo.last());
+        let mut current_snap = ProjectSnapshot::from_project_sharing(current, self.undo.last());
+        current_snap.label = next.label.clone();
         self.undo_bytes = self
             .undo_bytes
             .saturating_add(current_snap.incremental_bytes);
@@ -526,5 +701,23 @@ mod tests {
             history.undo_len() < 20,
             "memory budget should evict oldest snapshots"
         );
+    }
+
+    #[test]
+    fn labeled_history_tracks_and_preserves_action_names() {
+        let mut history = History::new();
+        let mut project = Project::default();
+        let before = project.clone();
+        project.add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0));
+        let label = describe_change(&before, &project);
+        assert_eq!(label, "Adicionar parede");
+        history.record_labeled(before, label);
+        assert_eq!(history.next_undo_label(), Some("Adicionar parede"));
+        assert_eq!(history.undo_labels(), vec!["Adicionar parede"]);
+        assert!(history.undo(&mut project));
+        assert_eq!(history.next_redo_label(), Some("Adicionar parede"));
+        assert_eq!(history.redo_labels(), vec!["Adicionar parede"]);
+        assert!(history.redo(&mut project));
+        assert_eq!(history.next_undo_label(), Some("Adicionar parede"));
     }
 }

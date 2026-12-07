@@ -73,7 +73,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** **Quadrant** snap (0°/90°/180°/270° on circles, arcs, ellipses), general toggleable **Nearest** snap across all 2D curves/segments (not only wall axes), customizable polar angle steps, persistent draggable **Guide Lines**, and an OSNAP toggle popover in the status bar.
   - **Preliminary plan:** Add `quadrant` and `nearest` flags plus candidate logic in `src/domain/snap.rs`, persist user guide lines in `src/domain/model.rs`, and add an OSNAP/Polar configuration popover in `src/app/ui/status_bar.rs`.
 
-- [ ] **1.7 Undo & Redo** — `Exists — enhance`
+- [x] **1.7 Undo & Redo** — `Exists — enhance`
   - **Current state:** Transactional snapshot undo/redo stack with duplicate-state suppression across manual and MCP edits (`src/domain/history.rs`, `src/app/undo.rs`).
   - **Missing / to improve:** Named action descriptions shown in Undo/Redo tooltips and history dropdown, plus memory cap tuning for very large projects.
   - **Preliminary plan:** Store optional action labels alongside entries in `src/domain/history.rs` and surface an undo/redo history list in `src/app/ui/header.rs`.
