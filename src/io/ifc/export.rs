@@ -165,13 +165,20 @@ impl IfcWriter {
 
     /// Creates a styled `IfcProductDefinitionShape` from a single `Body` solid item.
     fn body_shape(&mut self, solid_id: u64, rgb: Option<[u8; 3]>) -> u64 {
+        self.body_shape_of(solid_id, rgb, "SweptSolid")
+    }
+
+    /// As [`Self::body_shape`], declaring the representation type its item
+    /// needs (`IfcShapeRepresentationTypes`): `SweptSolid` takes swept areas,
+    /// a swept disk (a rebar) is an `AdvancedSweptSolid`.
+    fn body_shape_of(&mut self, solid_id: u64, rgb: Option<[u8; 3]>, rep_type: &str) -> u64 {
         if let Some(color) = rgb {
             self.attach_color(solid_id, color);
         }
         let body_rep = self.emit(
             "IFCSHAPEREPRESENTATION",
             &format!(
-                "#{ctx},'Body','SweptSolid',(#{solid_id})",
+                "#{ctx},'Body','{rep_type}',(#{solid_id})",
                 ctx = self.body_subctx
             ),
         );
@@ -242,6 +249,17 @@ impl IfcWriter {
         self.emit("IFCSTYLEDITEM", &format!("#{geom_item_id},(#{style_id}),$"));
     }
 
+    /// A profile's position: omitted at the origin where the schema allows
+    /// it (IFC4), always written in IFC2X3, where `Position` is mandatory.
+    fn profile_position(&mut self, center_x: f64, center_y: f64) -> String {
+        if self.schema != IfcSchema::Ifc2x3 && center_x.abs() < 1e-9 && center_y.abs() < 1e-9 {
+            return "$".to_owned();
+        }
+        let pt = self.pt2(center_x, center_y);
+        let a2 = self.emit("IFCAXIS2PLACEMENT2D", &format!("#{pt},$"));
+        format!("#{a2}")
+    }
+
     /// Extrudes an axis-aligned rectangle `[0..x_len] × [-y_dim/2..+y_dim/2]` or centred `[-x/2..x/2] × [-y/2..y/2]` along +Z.
     fn rect_extrusion(
         &mut self,
@@ -254,13 +272,7 @@ impl IfcWriter {
         let x = x_dim.max(0.005);
         let y = y_dim.max(0.005);
         let h = height.max(0.005);
-        let pos2d = if center_x.abs() < 1e-9 && center_y.abs() < 1e-9 {
-            "$".to_owned()
-        } else {
-            let pt = self.pt2(center_x, center_y);
-            let a2 = self.emit("IFCAXIS2PLACEMENT2D", &format!("#{pt},$"));
-            format!("#{a2}")
-        };
+        let pos2d = self.profile_position(center_x, center_y);
         let profile = self.emit(
             "IFCRECTANGLEPROFILEDEF",
             &format!(".AREA.,$,{pos2d},{},{}", encode_real(x), encode_real(y)),
@@ -311,9 +323,10 @@ impl IfcWriter {
     fn circle_extrusion(&mut self, radius: f64, length: f64) -> u64 {
         let r = radius.max(0.003);
         let l = length.max(0.005);
+        let pos2d = self.profile_position(0.0, 0.0);
         let profile = self.emit(
             "IFCCIRCLEPROFILEDEF",
-            &format!(".AREA.,$,$,{}", encode_real(r)),
+            &format!(".AREA.,$,{pos2d},{}", encode_real(r)),
         );
         let pos3d = self.axis2_3d(self.world_origin, Some(self.dir_z), Some(self.dir_x));
         self.emit(
@@ -727,7 +740,7 @@ pub fn export_project(
     );
     w.owner_history = w.emit(
         "IFCOWNERHISTORY",
-        &format!("#{p_and_o},#{app},$,.ADDED.,$,$,$,1765000000"),
+        &format!("#{p_and_o},#{app},$,.ADDED.,1765000000,$,$,1765000000"),
     );
 
     w.world_origin = w.pt3(0.0, 0.0, 0.0);
@@ -771,7 +784,7 @@ pub fn export_project(
     let u_area = w.emit("IFCSIUNIT", "*,.AREAUNIT.,$,.SQUARE_METRE.");
     let u_vol = w.emit("IFCSIUNIT", "*,.VOLUMEUNIT.,$,.CUBIC_METRE.");
     let u_ang = w.emit("IFCSIUNIT", "*,.PLANEANGLEUNIT.,$,.RADIAN.");
-    let u_mass = w.emit("IFCSIUNIT", "*,.MASSUNIT.,$,.KILOGRAM.");
+    let u_mass = w.emit("IFCSIUNIT", "*,.MASSUNIT.,.KILO.,.GRAM.");
     let units = w.emit(
         "IFCUNITASSIGNMENT",
         &format!("(#{u_len},#{u_area},#{u_vol},#{u_ang},#{u_mass})"),
@@ -1922,12 +1935,36 @@ pub fn export_project(
                 }
                 let mut pt_ids = Vec::with_capacity(bar.path.len());
                 let mut bar_len = 0.0_f64;
-                for (i, &[x, y, z]) in bar.path.iter().enumerate() {
-                    pt_ids.push(w.pt3(x, -y, z));
-                    if i > 0 {
-                        let [px, py, pz] = bar.path[i - 1];
-                        bar_len += ((x - px).powi(2) + (y - py).powi(2) + (z - pz).powi(2)).sqrt();
+                // A closed stirrup would sweep its disk onto its own start, a
+                // solid no kernel can build: the loop stops one bar diameter
+                // short, where the hooks overlap on site.
+                let mut directrix = bar.path.clone();
+                let n = directrix.len();
+                if n >= 3 {
+                    let (first, last, before) = (directrix[0], directrix[n - 1], directrix[n - 2]);
+                    let gap = (bar.diameter_mm / 1000.0).max(0.004);
+                    let d = [
+                        last[0] - before[0],
+                        last[1] - before[1],
+                        last[2] - before[2],
+                    ];
+                    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                    let closed = (0..3).all(|k| (first[k] - last[k]).abs() < 1e-6);
+                    if closed && len > 2.0 * gap {
+                        directrix[n - 1] = [
+                            last[0] - d[0] / len * gap,
+                            last[1] - d[1] / len * gap,
+                            last[2] - d[2] / len * gap,
+                        ];
                     }
+                }
+                for &[x, y, z] in &directrix {
+                    pt_ids.push(w.pt3(x, -y, z));
+                }
+                // The bar's own length, hooks' overlap included.
+                for pair in bar.path.windows(2) {
+                    let ([px, py, pz], [x, y, z]) = (pair[0], pair[1]);
+                    bar_len += ((x - px).powi(2) + (y - py).powi(2) + (z - pz).powi(2)).sqrt();
                 }
                 if bar_len < 0.05 {
                     continue;
@@ -1937,11 +1974,18 @@ pub fn export_project(
                 let diam_m = (bar.diameter_mm / 1000.0).max(0.004);
                 let radius_m = diam_m * 0.5;
                 let area_m2 = std::f64::consts::PI * radius_m * radius_m;
+                // IFC2X3 requires the directrix's parameter range: an
+                // IfcPolyline runs one unit of parameter per segment.
+                let params = if w.schema == IfcSchema::Ifc2x3 {
+                    format!("0.,{}", encode_real((pt_ids.len() - 1) as f64))
+                } else {
+                    "$,$".to_owned()
+                };
                 let solid = w.emit(
                     "IFCSWEPTDISKSOLID",
-                    &format!("#{curve},{},$,$,$", encode_real(radius_m)),
+                    &format!("#{curve},{},$,{params}", encode_real(radius_m)),
                 );
-                let shape = w.body_shape(solid, Some([192, 58, 46]));
+                let shape = w.body_shape_of(solid, Some([192, 58, 46]), "AdvancedSweptSolid");
                 let lp = w.local_placement(Some(storey_lp), 0.0, 0.0, 0.0, 0.0);
                 let guid = w.unique_guid(None, &format!("rebar-{}", bar.id));
                 let role_enum = match bar.role {

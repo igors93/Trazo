@@ -63,7 +63,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install IfcOpenShell
-        run: python -m pip install --upgrade pip ifcopenshell
+        run: python -m pip install --upgrade pip ifcopenshell pytest
 
       - name: Validate EXPRESS schema and 3D geometry
         run: python scripts/validate_ifc.py target/ifc-samples
