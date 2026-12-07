@@ -79,6 +79,14 @@ impl WallProfile {
         self.outline.iter().map(|p| p[1]).fold(0.0, f64::max)
     }
 
+    /// Moves the profile `metres` further along the wall: what the wall's
+    /// start moving back by that much needs, since the profile counts from it.
+    pub fn shift_along(&mut self, metres: f64) {
+        for point in self.outline.iter_mut().chain(self.holes.iter_mut().flatten()) {
+            point[0] += metres;
+        }
+    }
+
     /// The part of the profile between `from` and `to` metres along the
     /// wall, moved to start at 0: the profile of a piece cut from the wall.
     /// `None` when the outline leaves no face there.
@@ -699,6 +707,60 @@ mod tests {
         let before = project.walls.clone();
 
         let result = project.trim_element(Element::Wall(arc), Point::new(1.0, 0.0));
+
+        assert!(result.is_err_and(|e| e.contains("arco")));
+        assert_eq!(project.walls, before);
+    }
+
+    #[test]
+    fn extending_a_wall_from_its_start_carries_the_profile_along() {
+        use crate::domain::element::Element;
+        let mut project = Project::default();
+        let id = project
+            .add_wall(Point::new(1.0, 0.0), Point::new(4.0, 0.0))
+            .unwrap();
+        project
+            .add_wall(Point::new(-0.5, -2.0), Point::new(-0.5, 2.0))
+            .unwrap();
+        project.walls.iter_mut().find(|w| w.id == id).unwrap().shape.profile =
+            Some(WallProfile {
+                outline: vec![[0.0, 0.0], [3.0, 0.0], [3.0, 2.0], [0.0, 2.0]],
+                holes: vec![],
+            });
+
+        project
+            .extend_element(Element::Wall(id), Point::new(1.1, 0.0))
+            .unwrap();
+
+        let wall = project.walls.iter().find(|w| w.id == id).unwrap();
+        let added = wall.length() - 3.0;
+        assert!(added > 1.0);
+        let profile = wall.shape.profile.as_ref().unwrap();
+        // The face stays over the same stretch of ground, now further along.
+        assert!((profile.outline[0][0] - added).abs() < 1e-9);
+        assert!(profile.validate(wall.length()).is_ok());
+    }
+
+    #[test]
+    fn an_arc_wall_is_not_extended_along_its_chord() {
+        use crate::domain::element::Element;
+        let mut project = Project::default();
+        let arc = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+            .unwrap();
+        project
+            .add_wall(Point::new(6.0, -2.0), Point::new(6.0, 2.0))
+            .unwrap();
+        project
+            .walls
+            .iter_mut()
+            .find(|w| w.id == arc)
+            .unwrap()
+            .shape
+            .sagitta_m = 0.5;
+        let before = project.walls.clone();
+
+        let result = project.extend_element(Element::Wall(arc), Point::new(3.9, 0.0));
 
         assert!(result.is_err_and(|e| e.contains("arco")));
         assert_eq!(project.walls, before);

@@ -363,6 +363,10 @@ impl Project {
             .find(|wall| wall.id == id)
             .cloned()
             .ok_or("Parede não encontrada.")?;
+        // Stretched along its chord, an arc would change its curve (T-22).
+        if wall.is_arc() {
+            return Err("Paredes em arco não podem ser estendidas.".to_owned());
+        }
         let at_end = at.distance(wall.end) < at.distance(wall.start);
         let tip = if at_end { wall.end } else { wall.start };
         // An end that already meets a wall (an L, or a T on its side) stays.
@@ -395,6 +399,10 @@ impl Project {
         }
         let new_length = longer.length();
         let added = new_length - old_length;
+        // The profile counts from the start, so it follows a start that moved.
+        if !at_end && let Some(profile) = longer.shape.profile.as_mut() {
+            profile.shift_along(added);
+        }
         // Doors and windows stay where they are on site.
         for opening in tx.openings.iter_mut().filter(|o| o.wall_id == id) {
             let center = opening.t * old_length + if at_end { 0.0 } else { added };
