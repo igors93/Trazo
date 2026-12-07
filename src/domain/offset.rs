@@ -134,6 +134,45 @@ pub fn offset_shape(shape: &Shape, distance: f64, toward: Point) -> Result<Shape
                 closed: *closed,
             }
         }
+        Shape::Ellipse {
+            center,
+            rx,
+            ry,
+            rotation,
+        } => {
+            let (sin_r, cos_r) = (-rotation).sin_cos();
+            let d = toward.minus(*center);
+            let lx = d.x * cos_r - d.y * sin_r;
+            let ly = d.x * sin_r + d.y * cos_r;
+            let norm = (lx / rx).hypot(ly / ry);
+            if (norm - 1.0).abs() <= EPSILON {
+                return Err(on_the_line());
+            }
+            let sign = if norm < 1.0 { -1.0 } else { 1.0 };
+            let (nrx, nry) = (rx + sign * distance, ry + sign * distance);
+            if nrx < MIN_OFFSET || nry < MIN_OFFSET {
+                return Err("A distância é maior que o menor semieixo da elipse.".to_owned());
+            }
+            Shape::Ellipse {
+                center: *center,
+                rx: nrx,
+                ry: nry,
+                rotation: *rotation,
+            }
+        }
+        Shape::PointMarker { .. } => {
+            return Err("Não é possível deslocar um ponto isolado.".to_owned());
+        }
+        Shape::ConstructionLine { origin, direction } => {
+            let dir = direction.normalized().ok_or("Direção inválida.")?;
+            let normal = Point::new(-dir.y, dir.x);
+            let side =
+                side_of(&[*origin, origin.translated(dir)], toward).ok_or_else(on_the_line)?;
+            Shape::ConstructionLine {
+                origin: origin.translated(normal.scaled(side * distance)).rounded(),
+                direction: dir,
+            }
+        }
         Shape::Spline { points, closed } => {
             // The curve's own side, then each control point moved along the
             // curve's normal there.

@@ -115,7 +115,12 @@ fn split_shape(shape: &Shape, at: Point) -> Result<Vec<Shape>, String> {
             "Um círculo precisa de dois cortes: use Aparar, ou divida-o em partes iguais."
                 .to_owned(),
         ),
-        Shape::Spline { .. } => Err("Splines não podem ser divididas.".to_owned()),
+        Shape::Spline { .. }
+        | Shape::Ellipse { .. }
+        | Shape::PointMarker { .. }
+        | Shape::ConstructionLine { .. } => {
+            Err("Este tipo de desenho não pode ser dividido.".to_owned())
+        }
     }
 }
 
@@ -187,7 +192,12 @@ fn divide_shape(shape: &Shape, parts: usize) -> Result<Vec<Shape>, String> {
                 sweep: TAU / n,
             })
             .collect()),
-        Shape::Spline { .. } => Err("Splines não podem ser divididas.".to_owned()),
+        Shape::Spline { .. }
+        | Shape::Ellipse { .. }
+        | Shape::PointMarker { .. }
+        | Shape::ConstructionLine { .. } => {
+            Err("Este tipo de desenho não pode ser dividido.".to_owned())
+        }
     }
 }
 

@@ -53,7 +53,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Configurable unit system (`mm`, `cm`, `m`, `in`, `ft`), customizable grid spacing, user coordinate origin (UCS / local origin), and configurable geometric snap/join tolerances.
   - **Preliminary plan:** Introduce a `UnitSettings` struct and formatter in `src/domain/geometry.rs` (persisted on `Project` in `src/domain/model.rs`), expose unit/grid/tolerance controls in `src/app/ui/status_bar.rs` and `src/app/ui/dialogs.rs`, and wire formatting across inspector, status bar, and dimensions.
 
-- [ ] **1.3 Lines, Geometric Shapes & Creation Tools** — `Partial`
+- [x] **1.3 Lines, Geometric Shapes & Creation Tools** — `Partial`
   - **Current state:** Plain 2D `Shape` supports `Line`, `Polyline`, `Rectangle`, 3-point `Arc`, `Circle`, and `Spline` (`src/domain/drawing/mod.rs`, `src/app/tools/draw.rs`, `src/app/ui/toolbar/drafting.rs`); hatches/fills currently apply to rooms (`src/domain/hatch.rs`, `src/domain/pat.rs`).
   - **Missing / to improve:** Regular **Polygon** (N-sided), **Ellipse**, **Point** (coordinate marker), **Construction / Auxiliary Line** (infinite reference line/ray), standalone **Hatch & Solid Fill** on arbitrary closed 2D shapes, and alternate arc/circle input modes (center-start-end, 2-pt/3-pt).
   - **Preliminary plan:** Extend `Shape` in `src/domain/drawing/mod.rs` with `Ellipse`, `PointMarker`, `ConstructionLine`, and optional `fill`/`hatch` on closed shapes; add creation workflows to `src/app/tools/draw.rs`, `src/app/canvas/drawings.rs`, `src/io/export/drawings.rs`, and `src/app/mcp_tools/drawings.rs`.

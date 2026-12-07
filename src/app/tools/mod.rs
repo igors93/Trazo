@@ -10,5 +10,5 @@ mod room_polygon;
 
 pub(in crate::app) use arrange::RepeatForm;
 pub(in crate::app) use constrain::{ConstraintPick, ConstraintTool};
-pub(in crate::app) use draw::DrawKind;
+pub(in crate::app) use draw::{ArcMode, CircleMode, DrawKind};
 pub(in crate::app) use modify::{ModifyKind, PasteMode, parse_degrees};

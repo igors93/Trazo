@@ -26,12 +26,13 @@ impl FloorPlanApp {
             return;
         };
         let glyph = match &shape {
-            Shape::Line { .. } => crate::app::ui::Glyph::Line,
+            Shape::Line { .. } | Shape::ConstructionLine { .. } => crate::app::ui::Glyph::Line,
             Shape::Polyline { .. } if shape.is_rectangle() => crate::app::ui::Glyph::Rectangle,
             Shape::Polyline { .. } => crate::app::ui::Glyph::Polyline,
             Shape::Arc { .. } => crate::app::ui::Glyph::Arc,
-            Shape::Circle { .. } => crate::app::ui::Glyph::Circle,
+            Shape::Circle { .. } | Shape::Ellipse { .. } => crate::app::ui::Glyph::Circle,
             Shape::Spline { .. } => crate::app::ui::Glyph::Spline,
+            Shape::PointMarker { .. } => crate::app::ui::Glyph::Coincident,
         };
         type_card(ui, Icon::Glyph(glyph), shape.label(), "Desenho 2D");
         self.element_action_bar(ui, crate::app::Selection::Drawing(id));
@@ -79,6 +80,38 @@ impl FloorPlanApp {
                         property_value(ui, &format_point(*center));
                         ui.end_row();
                     }
+                    Shape::Ellipse {
+                        center,
+                        rx,
+                        ry,
+                        rotation,
+                    } => {
+                        property_label(ui, "Semieixo X");
+                        property_value(ui, &format_meters(*rx));
+                        ui.end_row();
+                        property_label(ui, "Semieixo Y");
+                        property_value(ui, &format_meters(*ry));
+                        ui.end_row();
+                        property_label(ui, "Rotação");
+                        property_value(ui, &degrees(*rotation));
+                        ui.end_row();
+                        property_label(ui, "Centro");
+                        property_value(ui, &format_point(*center));
+                        ui.end_row();
+                    }
+                    Shape::PointMarker { position } => {
+                        property_label(ui, "Posição");
+                        property_value(ui, &format_point(*position));
+                        ui.end_row();
+                    }
+                    Shape::ConstructionLine { origin, direction } => {
+                        property_label(ui, "Origem");
+                        property_value(ui, &format_point(*origin));
+                        ui.end_row();
+                        property_label(ui, "Ângulo");
+                        property_value(ui, &degrees((-direction.y).atan2(direction.x)));
+                        ui.end_row();
+                    }
                     Shape::Polyline { points, .. } | Shape::Spline { points, .. } => {
                         property_label(ui, "Pontos");
                         property_value(ui, &points.len().to_string());
@@ -120,6 +153,32 @@ impl FloorPlanApp {
                 ACCENT,
             );
         });
+
+        if shape.is_closed() {
+            let current_hatch = self
+                .project
+                .drawing(id)
+                .and_then(|d| d.hatch)
+                .unwrap_or_default();
+            section(ui, "drawing_hatch", "Hachura e preenchimento", |ui| {
+                let mut selected_pattern = current_hatch.pattern;
+                eframe::egui::ComboBox::from_id_salt("drawing_hatch_pattern")
+                    .selected_text(selected_pattern.label())
+                    .show_ui(ui, |ui| {
+                        for pattern in crate::domain::hatch::HatchPattern::ALL {
+                            ui.selectable_value(&mut selected_pattern, pattern, pattern.label());
+                        }
+                    });
+                if selected_pattern != current_hatch.pattern {
+                    let previous = self.project.clone();
+                    let next = (selected_pattern != crate::domain::hatch::HatchPattern::None)
+                        .then(|| crate::domain::hatch::HatchStyle::for_pattern(selected_pattern));
+                    if self.project.set_drawing_hatch(id, next).is_ok() {
+                        self.record_change(previous);
+                    }
+                }
+            });
+        }
 
         let is_circle = matches!(shape, Shape::Circle { .. });
         let (apply, delete) = actions(ui, is_circle.then_some("Aplicar"), Some("Excluir desenho"));

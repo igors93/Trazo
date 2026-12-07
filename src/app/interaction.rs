@@ -836,7 +836,8 @@ impl FloorPlanApp {
             canvas::paint_polygon_draft(&painter, view, &self.polygon_draft, preview_cursor, false);
         }
         if let Tool::Draw(kind) = self.tool {
-            let draft = Self::shape_from(kind, &self.draw_points, preview_cursor, false)
+            let draft = self
+                .draw_shape_from(kind, &self.draw_points, preview_cursor, false)
                 .filter(|_| !self.draw_points.is_empty());
             canvas::paint_draw_draft(&painter, view, draft.as_ref(), &self.draw_points);
         }

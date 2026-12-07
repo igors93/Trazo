@@ -23,6 +23,9 @@ pub struct Drawing {
     pub shape: Shape,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer_id: Option<u64>,
+    /// Optional hatch or solid fill applied to closed 2D shapes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hatch: Option<super::hatch::HatchStyle>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -50,10 +53,29 @@ pub enum Shape {
         center: Point,
         radius: f64,
     },
+    /// An ellipse centred at `center` with semi-axes `rx`, `ry` and rotation
+    /// `rotation` in radians (plan coordinates).
+    Ellipse {
+        center: Point,
+        rx: f64,
+        ry: f64,
+        #[serde(default)]
+        rotation: f64,
+    },
     /// A smooth curve through its points.
     Spline {
         points: Vec<Point>,
         closed: bool,
+    },
+    /// A coordinate point marker.
+    PointMarker {
+        position: Point,
+    },
+    /// An infinite construction / auxiliary reference line passing through
+    /// `origin` along unit vector `direction`.
+    ConstructionLine {
+        origin: Point,
+        direction: Point,
     },
 }
 
@@ -120,6 +142,112 @@ impl Shape {
         })
     }
 
+    /// Regular N-sided polygon centred at `center` with one vertex at `vertex`.
+    pub fn regular_polygon(center: Point, vertex: Point, sides: usize) -> Option<Self> {
+        let n = sides.clamp(3, 64);
+        let radius = center.distance(vertex);
+        if !center.is_finite() || !vertex.is_finite() || radius < MIN_SIZE {
+            return None;
+        }
+        let base_angle = angle_of(center, vertex);
+        let points = (0..n)
+            .map(|i| {
+                point_at_angle(center, radius, base_angle + TAU * (i as f64) / (n as f64)).rounded()
+            })
+            .collect();
+        Some(Shape::Polyline {
+            points,
+            closed: true,
+        })
+    }
+
+    /// Circle defined by two opposite ends of a diameter.
+    pub fn circle_two_points(a: Point, b: Point) -> Option<Self> {
+        let radius = a.distance(b) * 0.5;
+        if !a.is_finite() || !b.is_finite() || radius < MIN_SIZE {
+            return None;
+        }
+        Some(Shape::Circle {
+            center: a.midpoint(b).rounded(),
+            radius,
+        })
+    }
+
+    /// Circumcircle passing through three non-collinear points.
+    pub fn circle_three_points(a: Point, b: Point, c: Point) -> Option<Self> {
+        match Self::arc_through(a, b, c)? {
+            Shape::Arc { center, radius, .. } => Some(Shape::Circle {
+                center: center.rounded(),
+                radius,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Arc defined by `center`, `start` point (sets radius and start angle),
+    /// and `end` direction (sweeps counter-clockwise on screen / -angle in Y-down).
+    pub fn arc_center_start_end(center: Point, start: Point, end: Point) -> Option<Self> {
+        let radius = center.distance(start);
+        if !center.is_finite()
+            || !start.is_finite()
+            || !end.is_finite()
+            || radius < MIN_SIZE
+            || center.distance(end) < MIN_SIZE
+        {
+            return None;
+        }
+        let from = angle_of(center, start);
+        let to = angle_of(center, end);
+        let mut sweep = (to - from).rem_euclid(TAU);
+        if sweep < 1e-4 {
+            return None;
+        }
+        if sweep > TAU - 1e-4 {
+            sweep = TAU * 0.5;
+        }
+        Some(Shape::Arc {
+            center: center.rounded(),
+            radius,
+            start: from,
+            sweep,
+        })
+    }
+
+    /// Ellipse centred at `center`, with major axis to `major_end` and minor
+    /// semi-axis equal to the perpendicular distance from `minor_pt` to the major axis.
+    pub fn ellipse_from_points(center: Point, major_end: Point, minor_pt: Point) -> Option<Self> {
+        let rx = center.distance(major_end);
+        if !center.is_finite() || !major_end.is_finite() || !minor_pt.is_finite() || rx < MIN_SIZE {
+            return None;
+        }
+        let rotation = angle_of(center, major_end);
+        let major_dir = Point::new(rotation.cos(), rotation.sin());
+        let minor_dir = Point::new(-major_dir.y, major_dir.x);
+        let offset = minor_pt.minus(center);
+        let ry = offset.dot(minor_dir).abs().max(offset.length() * 0.0);
+        if ry < MIN_SIZE {
+            return None;
+        }
+        Some(Shape::Ellipse {
+            center: center.rounded(),
+            rx,
+            ry,
+            rotation,
+        })
+    }
+
+    /// Infinite construction / auxiliary reference line through `a` and `b`.
+    pub fn construction_line(a: Point, b: Point) -> Option<Self> {
+        let dir = b.minus(a).normalized()?;
+        if !a.is_finite() || !b.is_finite() || a.distance(b) < MIN_SIZE {
+            return None;
+        }
+        Some(Shape::ConstructionLine {
+            origin: a.rounded(),
+            direction: dir,
+        })
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Shape::Line { .. } => "Linha",
@@ -127,7 +255,10 @@ impl Shape {
             Shape::Polyline { .. } => "Polilinha",
             Shape::Arc { .. } => "Arco",
             Shape::Circle { .. } => "Círculo",
+            Shape::Ellipse { .. } => "Elipse",
             Shape::Spline { .. } => "Spline",
+            Shape::PointMarker { .. } => "Ponto",
+            Shape::ConstructionLine { .. } => "Linha auxiliar",
         }
     }
 
@@ -147,8 +278,11 @@ impl Shape {
 
     pub fn is_closed(&self) -> bool {
         match self {
-            Shape::Line { .. } | Shape::Arc { .. } => false,
-            Shape::Circle { .. } => true,
+            Shape::Line { .. }
+            | Shape::Arc { .. }
+            | Shape::PointMarker { .. }
+            | Shape::ConstructionLine { .. } => false,
+            Shape::Circle { .. } | Shape::Ellipse { .. } => true,
             Shape::Polyline { closed, .. } | Shape::Spline { closed, .. } => *closed,
         }
     }
@@ -193,6 +327,32 @@ impl Shape {
                     return Err("O círculo precisa de um raio.".to_owned());
                 }
             }
+            Shape::Ellipse {
+                center,
+                rx,
+                ry,
+                rotation,
+            } => {
+                if !finite(&[*center])
+                    || !rx.is_finite()
+                    || !ry.is_finite()
+                    || !rotation.is_finite()
+                    || *rx < MIN_SIZE
+                    || *ry < MIN_SIZE
+                {
+                    return Err("A elipse precisa de dois semieixos positivos.".to_owned());
+                }
+            }
+            Shape::PointMarker { position } => {
+                if !position.is_finite() {
+                    return Err("Coordenada do ponto inválida.".to_owned());
+                }
+            }
+            Shape::ConstructionLine { origin, direction } => {
+                if !origin.is_finite() || !direction.is_finite() || direction.length() < EPSILON {
+                    return Err("A linha auxiliar precisa de uma direção válida.".to_owned());
+                }
+            }
         }
         Ok(())
     }
@@ -214,7 +374,11 @@ impl Shape {
             Shape::Polyline { points, .. } | Shape::Spline { points, .. } => {
                 points.iter_mut().for_each(visit);
             }
-            Shape::Arc { center, .. } | Shape::Circle { center, .. } => visit(center),
+            Shape::Arc { center, .. }
+            | Shape::Circle { center, .. }
+            | Shape::Ellipse { center, .. } => visit(center),
+            Shape::PointMarker { position } => visit(position),
+            Shape::ConstructionLine { origin, .. } => visit(origin),
         }
     }
 
@@ -245,7 +409,35 @@ impl Shape {
                 sweep,
             } => arc(*center, *radius, *start, *sweep),
             Shape::Circle { center, radius } => arc(*center, *radius, 0.0, TAU),
+            Shape::Ellipse {
+                center,
+                rx,
+                ry,
+                rotation,
+            } => {
+                let steps = (ARC_STEPS_PER_QUARTER as usize) * 4;
+                let (sin_r, cos_r) = rotation.sin_cos();
+                (0..=steps)
+                    .map(|i| {
+                        let t = TAU * (i as f64) / (steps as f64);
+                        let lx = rx * t.cos();
+                        let ly = ry * t.sin();
+                        Point::new(
+                            center.x + lx * cos_r - ly * sin_r,
+                            center.y + lx * sin_r + ly * cos_r,
+                        )
+                    })
+                    .collect()
+            }
             Shape::Spline { points, closed } => spline_points(points, *closed, 12),
+            Shape::PointMarker { position } => vec![*position],
+            Shape::ConstructionLine { origin, direction } => {
+                let dir = direction.normalized().unwrap_or(Point::new(1.0, 0.0));
+                vec![
+                    origin.translated(dir.scaled(-50.0)),
+                    origin.translated(dir.scaled(50.0)),
+                ]
+            }
         }
     }
 
@@ -254,6 +446,7 @@ impl Shape {
         match self {
             Shape::Arc { radius, sweep, .. } => radius * sweep.abs(),
             Shape::Circle { radius, .. } => radius * TAU,
+            Shape::PointMarker { .. } | Shape::ConstructionLine { .. } => 0.0,
             _ => self
                 .outline()
                 .windows(2)
@@ -280,6 +473,11 @@ impl Shape {
                     point.distance(first).min(point.distance(last))
                 }
             }
+            Shape::PointMarker { position } => position.distance(point),
+            Shape::ConstructionLine { origin, direction } => {
+                let dir = direction.normalized().unwrap_or(Point::new(1.0, 0.0));
+                point.minus(*origin).cross(dir).abs()
+            }
             _ => self
                 .outline()
                 .windows(2)
@@ -290,6 +488,15 @@ impl Shape {
 
     /// The smallest upright box around the shape.
     pub fn bounds(&self) -> (Point, Point) {
+        if let Shape::ConstructionLine { origin, direction } = self {
+            let dir = direction.normalized().unwrap_or(Point::new(1.0, 0.0));
+            let a = origin.translated(dir.scaled(-2.0));
+            let b = origin.translated(dir.scaled(2.0));
+            return (
+                Point::new(a.x.min(b.x), a.y.min(b.y)),
+                Point::new(a.x.max(b.x), a.y.max(b.y)),
+            );
+        }
         self.outline().iter().fold(
             (
                 Point::new(f64::INFINITY, f64::INFINITY),
@@ -319,8 +526,25 @@ impl Shape {
                 point_at_angle(*center, *radius, *start),
                 point_at_angle(*center, *radius, start + sweep),
             ],
-            Shape::Circle { center, .. } => vec![*center],
+            Shape::Circle { center, .. } | Shape::Ellipse { center, .. } => vec![*center],
+            Shape::PointMarker { position } => vec![*position],
+            Shape::ConstructionLine { origin, direction } => {
+                let dir = direction.normalized().unwrap_or(Point::new(1.0, 0.0));
+                vec![*origin, origin.translated(dir)]
+            }
         }
+    }
+
+    /// Closed polygon approximation for area and hatch clipping, if closed.
+    pub fn closed_polygon(&self) -> Option<Vec<Point>> {
+        if !self.is_closed() {
+            return None;
+        }
+        let mut pts = self.outline();
+        if pts.len() >= 2 && pts.first() == pts.last() {
+            pts.pop();
+        }
+        (pts.len() >= 3).then_some(pts)
     }
 }
 

@@ -213,6 +213,12 @@ pub struct FloorPlanApp {
     polygon_draft: Vec<Point>,
     /// Points clicked with a drawing tool.
     draw_points: Vec<Point>,
+    /// Number of sides for the regular polygon drafting tool (3–64).
+    polygon_sides: usize,
+    /// Input mode for the arc drafting tool.
+    arc_mode: tools::ArcMode,
+    /// Input mode for the circle drafting tool.
+    circle_mode: tools::CircleMode,
     /// Direct numeric input typed while drawing (e.g. `3,47`, `3,5<45`, `3x4`, `1,5;2,0`).
     draft_input: String,
     /// Last snapped canvas point, used as aiming direction for numeric input.

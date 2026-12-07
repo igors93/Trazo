@@ -289,6 +289,21 @@ pub fn to_dxf_string(project: &Project) -> String {
                 write_polyline(&mut entities_buf, &layer, &sampled, *closed, None);
                 bounds.include_slice(&sampled);
             }
+            Shape::Ellipse { .. } => {
+                let sampled = drawing.shape.outline();
+                write_polyline(&mut entities_buf, &layer, &sampled, true, None);
+                bounds.include_slice(&sampled);
+            }
+            Shape::PointMarker { position } => {
+                write_circle(&mut entities_buf, &layer, *position, 0.04, None);
+                bounds.include(*position);
+            }
+            Shape::ConstructionLine { .. } => {
+                let outline = drawing.shape.outline();
+                if outline.len() >= 2 {
+                    write_line(&mut entities_buf, &layer, outline[0], outline[1], None);
+                }
+            }
         }
     }
 

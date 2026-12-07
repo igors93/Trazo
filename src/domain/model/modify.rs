@@ -620,8 +620,11 @@ fn trim_shape(shape: &Shape, at: Point, edges: &[Curve]) -> Result<Vec<Shape>, S
                 sweep: (before - after).rem_euclid(TAU),
             }]
         }
-        Shape::Spline { .. } => {
-            return Err("Splines não podem ser aparadas.".to_owned());
+        Shape::Spline { .. }
+        | Shape::Ellipse { .. }
+        | Shape::PointMarker { .. }
+        | Shape::ConstructionLine { .. } => {
+            return Err("Este tipo de desenho não pode ser aparado.".to_owned());
         }
     };
     if pieces.is_empty() {

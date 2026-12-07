@@ -755,6 +755,7 @@ impl FloorPlanApp {
                     id: 0,
                     shape: offset,
                     layer_id: None,
+                    hatch: None,
                 }],
                 ..Fragment::default()
             });

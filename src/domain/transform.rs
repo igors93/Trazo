@@ -127,6 +127,25 @@ impl Transform {
                 start: self.apply_angle(*start),
                 sweep: if self.reflects() { -sweep } else { *sweep },
             },
+            Shape::Ellipse {
+                center,
+                rx,
+                ry,
+                rotation,
+            } => Shape::Ellipse {
+                center: self.apply(*center),
+                rx: *rx,
+                ry: *ry,
+                rotation: self.apply_angle(*rotation),
+            },
+            Shape::ConstructionLine { origin, direction } => {
+                let a = self.apply(*origin);
+                let b = self.apply(origin.translated(*direction));
+                Shape::ConstructionLine {
+                    origin: a,
+                    direction: b.minus(a).normalized().unwrap_or(*direction),
+                }
+            }
             _ => {
                 let mut moved = shape.clone();
                 moved.for_each_point(|point| *point = self.apply(*point));

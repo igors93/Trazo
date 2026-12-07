@@ -136,6 +136,24 @@ impl Project {
                 point_at_angle(*center, *radius, *start + *sweep * 0.5),
                 point_at_angle(*center, *radius, *start + *sweep),
             ],
+            Shape::Ellipse {
+                center,
+                rx,
+                ry,
+                rotation,
+            } => {
+                let (sin_r, cos_r) = rotation.sin_cos();
+                vec![
+                    *center,
+                    Point::new(center.x + rx * cos_r, center.y + rx * sin_r),
+                    Point::new(center.x - ry * sin_r, center.y + ry * cos_r),
+                ]
+            }
+            Shape::PointMarker { position } => vec![*position],
+            Shape::ConstructionLine { origin, direction } => {
+                let dir = direction.normalized().unwrap_or(Point::new(1.0, 0.0));
+                vec![*origin, origin.translated(dir)]
+            }
         }
     }
 
@@ -195,6 +213,45 @@ impl Project {
                 Shape::arc_through(pts[0], pts[1], pts[2])
                     .ok_or("Os três pontos do arco não podem ficar em linha reta.")?
             }
+            Shape::Ellipse {
+                center,
+                rx,
+                ry,
+                rotation,
+            } => match handle {
+                0 => Shape::Ellipse {
+                    center: target,
+                    rx,
+                    ry,
+                    rotation,
+                },
+                1 => Shape::Ellipse {
+                    center,
+                    rx: center.distance(target),
+                    ry,
+                    rotation: (target.y - center.y).atan2(target.x - center.x),
+                },
+                2 => Shape::Ellipse {
+                    center,
+                    rx,
+                    ry: center.distance(target),
+                    rotation,
+                },
+                _ => return Err("Vértice inválido.".to_owned()),
+            },
+            Shape::PointMarker { .. } => match handle {
+                0 => Shape::PointMarker { position: target },
+                _ => return Err("Vértice inválido.".to_owned()),
+            },
+            Shape::ConstructionLine { origin, direction } => match handle {
+                0 => Shape::ConstructionLine {
+                    origin: target,
+                    direction,
+                },
+                1 => Shape::construction_line(origin, target)
+                    .ok_or("A linha auxiliar precisa de dois pontos diferentes.")?,
+                _ => return Err("Vértice inválido.".to_owned()),
+            },
         };
 
         self.update_drawing(id, next)

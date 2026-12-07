@@ -493,8 +493,22 @@ fn collect_geometry(
                     arc: Some((*start, *sweep)),
                 });
             }
+            Shape::Ellipse { center, .. } => {
+                centers.push(*center);
+            }
             Shape::Spline { points, .. } => {
                 endpoints.extend(points.iter().copied());
+            }
+            Shape::PointMarker { position } => {
+                endpoints.push(*position);
+            }
+            Shape::ConstructionLine { origin, direction } => {
+                let dir = direction.normalized().unwrap_or(Point::new(1.0, 0.0));
+                endpoints.push(*origin);
+                segments.push((
+                    origin.translated(dir.scaled(-50.0)),
+                    origin.translated(dir.scaled(50.0)),
+                ));
             }
         }
     }

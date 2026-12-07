@@ -1,14 +1,40 @@
-//! Lines, arcs, circles and other drawing entities on the plan, and the
-//! shape being drawn.
+//! Lines, arcs, circles, ellipses, points, construction lines and hatched
+//! closed shapes on the plan, plus the shape being drawn.
 
 use eframe::egui::{Color32, Painter, Pos2, Rect, Shape as EguiShape, Stroke, vec2};
 
 use super::{Marks, ViewTransform};
 use crate::app::{Selection, theme};
 use crate::domain::drawing::Shape;
-use crate::domain::geometry::Point;
+use crate::domain::geometry::{Point, triangulate_polygon};
+use crate::domain::hatch::{HatchPattern, HatchStyle, hatch_segments_in_polygon};
 use crate::domain::layers::LineType;
 use crate::domain::model::Project;
+
+fn paint_drawing_hatch(painter: &Painter, view: ViewTransform, shape: &Shape, hatch: HatchStyle) {
+    if hatch.pattern == HatchPattern::None {
+        return;
+    }
+    let Some(poly) = shape.closed_polygon() else {
+        return;
+    };
+    let [r, g, b] = hatch.color;
+    if hatch.pattern == HatchPattern::Solid {
+        let fill = Color32::from_rgba_unmultiplied(r, g, b, 90);
+        for tri in triangulate_polygon(&poly) {
+            painter.add(EguiShape::convex_polygon(
+                tri.into_iter().map(|pt| view.to_screen(pt)).collect(),
+                fill,
+                Stroke::NONE,
+            ));
+        }
+        return;
+    }
+    let stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(r, g, b, 190));
+    for (a, b) in hatch_segments_in_polygon(&poly, &hatch) {
+        painter.line_segment([view.to_screen(a), view.to_screen(b)], stroke);
+    }
+}
 
 /// Paints `shape` as a solid or styled line on screen.
 pub fn paint_shape(painter: &Painter, view: ViewTransform, shape: &Shape, stroke: Stroke) {
@@ -22,6 +48,30 @@ pub fn paint_shape_styled(
     stroke: Stroke,
     line_type: LineType,
 ) {
+    match shape {
+        Shape::PointMarker { position } => {
+            let p = view.to_screen(*position);
+            painter.circle_stroke(p, 4.5, stroke);
+            painter.line_segment([p + vec2(-7.0, 0.0), p + vec2(7.0, 0.0)], stroke);
+            painter.line_segment([p + vec2(0.0, -7.0), p + vec2(0.0, 7.0)], stroke);
+            return;
+        }
+        Shape::ConstructionLine { origin, direction } => {
+            let dir = direction.normalized().unwrap_or(Point::new(1.0, 0.0));
+            let diag = view
+                .metres(view.rect.width().hypot(view.rect.height()))
+                .max(20.0);
+            let center_world = view.to_world(view.rect.center());
+            let proj = center_world.minus(*origin).dot(dir);
+            let anchor = origin.translated(dir.scaled(proj));
+            let a = view.to_screen(anchor.translated(dir.scaled(-diag)));
+            let b = view.to_screen(anchor.translated(dir.scaled(diag)));
+            let aux_stroke = Stroke::new(stroke.width.min(1.1), stroke.color.gamma_multiply(0.7));
+            painter.extend(EguiShape::dashed_line(&[a, b], aux_stroke, 10.0, 6.0));
+            return;
+        }
+        _ => {}
+    }
     let points: Vec<Pos2> = shape
         .outline()
         .into_iter()
@@ -43,6 +93,9 @@ pub fn paint_drawings(painter: &Painter, view: ViewTransform, project: &Project,
     for drawing in &project.drawings {
         if !project.is_drawing_visible(drawing) {
             continue;
+        }
+        if let Some(hatch) = drawing.hatch {
+            paint_drawing_hatch(painter, view, &drawing.shape, hatch);
         }
         let layer = project.effective_drawing_layer(drawing);
         let line_type = layer.map(|l| l.line_type).unwrap_or(LineType::Solid);

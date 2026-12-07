@@ -15,8 +15,27 @@ impl Project {
             id,
             shape,
             layer_id: self.active_layer_id,
+            hatch: None,
         });
         Ok(id)
+    }
+
+    /// Sets or removes a hatch / solid fill on a closed 2D drawing entity.
+    pub fn set_drawing_hatch(
+        &mut self,
+        id: u64,
+        hatch: Option<crate::domain::hatch::HatchStyle>,
+    ) -> Result<(), String> {
+        let drawing = self
+            .drawings
+            .iter_mut()
+            .find(|drawing| drawing.id == id)
+            .ok_or("Desenho não encontrado.")?;
+        if hatch.is_some() && !drawing.shape.is_closed() {
+            return Err("Apenas desenhos fechados aceitam hachura ou preenchimento.".to_owned());
+        }
+        drawing.hatch = hatch.filter(|h| h.pattern != crate::domain::hatch::HatchPattern::None);
+        Ok(())
     }
 
     pub fn drawing(&self, id: u64) -> Option<&Drawing> {

@@ -399,6 +399,7 @@ impl Project {
                 id,
                 shape: drawing.shape.clone(),
                 layer_id: drawing.layer_id,
+                hatch: drawing.hatch,
             });
             created.push(Element::Drawing(id));
             copies.insert(Element::Drawing(drawing.id), Element::Drawing(id));
