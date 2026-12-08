@@ -215,7 +215,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Automatic **cut-material hatches** (concrete, masonry, insulation, earth), automatic **storey level datum lines & vertical dimension chains**, cast shadows on elevations, and two-way height editing inside section views.
   - **Preliminary plan:** Add cut-polygon hatch emission and storey datum annotations in `src/domain/section_engine.rs`, elevation shadow projection using `comfort/solar.rs`, and interactive height drag handlers in `src/app/ui/section_view.rs`.
 
-- [ ] **4.7 Architectural Rendering** — `Partial`
+- [x] **4.7 Architectural Rendering** — `Partial`
   - **Current state:** Shaded, hidden-line, and wireframe CPU/GPU rasterization with saved `Camera3DView` presets (`src/domain/view3d/raster.rs`, `src/app/view3d/gpu.rs`, `src/domain/views.rs`).
   - **Missing / to improve:** Real-time **shadow maps**, progressive **BVH ray-traced still renderer** for crisp sunlight/reflections/AO, exposure/tone-mapping controls, and batch high-res PNG render export for presentation sheets.
   - **Preliminary plan:** Add GPU shadow-map pass in `src/app/view3d/gpu.rs` and an optional progressive CPU ray-tracer over `Bvh3D` in a new `src/domain/view3d/raytrace.rs`, wired to `src/app/exports.rs`.

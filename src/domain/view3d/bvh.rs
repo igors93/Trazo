@@ -6,6 +6,17 @@ use std::collections::HashMap;
 use super::{Aabb3, FragmentKey, InstanceMeta3D, Ray3, SceneFragment, SectionBox3D, Vec3};
 use crate::domain::element::Element;
 
+/// Detailed surface intersection returned by [`Bvh3D::trace_surface`] for ray tracing (4.7).
+#[derive(Clone, Copy, Debug)]
+pub struct RaySurfaceHit {
+    pub point: Vec3,
+    pub normal: Vec3,
+    pub uv: [f32; 2],
+    pub color: [f32; 4],
+    pub material_id: u32,
+    pub translucent: bool,
+}
+
 /// Result of a 3D ray pick against the scene BVH.
 #[derive(Clone, Copy, Debug)]
 pub struct PickHit3D {
@@ -245,6 +256,226 @@ impl Bvh3D {
             }
         }
         best
+    }
+
+    /// Traces a ray against opaque + translucent fragments and instanced boxes,
+    /// returning full surface shading data for the progressive ray-tracer (4.7).
+    #[allow(clippy::too_many_arguments)]
+    pub fn trace_surface(
+        &self,
+        ray: Ray3,
+        fragments: &HashMap<FragmentKey, SceneFragment>,
+        instances: &[InstanceMeta3D],
+        instance_data: &[super::Instance3D],
+        section_box: Option<SectionBox3D>,
+        max_t: f32,
+        include_translucent: bool,
+    ) -> Option<RaySurfaceHit> {
+        if self.nodes.is_empty() {
+            return None;
+        }
+        let mut best: Option<RaySurfaceHit> = None;
+        let mut best_t = max_t;
+        let mut stack = Vec::with_capacity(64);
+        stack.push(0usize);
+
+        while let Some(node_idx) = stack.pop() {
+            let node = &self.nodes[node_idx];
+            if ray_aabb_hit(ray, node.bounds, best_t).is_none() {
+                continue;
+            }
+            if node.item_count > 0 {
+                let end = node.first_item + node.item_count;
+                for &item in &self.items[node.first_item..end] {
+                    match item {
+                        BvhItem::Fragment(key) => {
+                            let Some(frag) = fragments.get(&key) else {
+                                continue;
+                            };
+                            if ray_aabb_hit(ray, frag.bounds, best_t).is_none() {
+                                continue;
+                            }
+                            let passes: [(&[super::Vertex3D], &[u32], bool); 2] = [
+                                (&frag.opaque_verts, &frag.opaque_indices, false),
+                                (&frag.translucent_verts, &frag.translucent_indices, true),
+                            ];
+                            for (verts, indices, is_trans) in passes {
+                                if is_trans && !include_translucent {
+                                    continue;
+                                }
+                                for tri in indices.as_chunks::<3>().0 {
+                                    let (i0, i1, i2) =
+                                        (tri[0] as usize, tri[1] as usize, tri[2] as usize);
+                                    if i0 >= verts.len() || i1 >= verts.len() || i2 >= verts.len() {
+                                        continue;
+                                    }
+                                    let v0 = Vec3::new(
+                                        verts[i0].pos[0],
+                                        verts[i0].pos[1],
+                                        verts[i0].pos[2],
+                                    );
+                                    let v1 = Vec3::new(
+                                        verts[i1].pos[0],
+                                        verts[i1].pos[1],
+                                        verts[i1].pos[2],
+                                    );
+                                    let v2 = Vec3::new(
+                                        verts[i2].pos[0],
+                                        verts[i2].pos[1],
+                                        verts[i2].pos[2],
+                                    );
+                                    if let Some(t) = ray_triangle_hit(ray, v0, v1, v2, best_t) {
+                                        let hit_pt = ray.origin.add(ray.dir.scale(t));
+                                        if section_box.is_some_and(|sb| !sb.contains_point(hit_pt))
+                                        {
+                                            continue;
+                                        }
+                                        let mut n = Vec3::new(
+                                            verts[i0].normal[0],
+                                            verts[i0].normal[1],
+                                            verts[i0].normal[2],
+                                        )
+                                        .normalized();
+                                        if n.dot(ray.dir) > 0.0 {
+                                            n = n.scale(-1.0);
+                                        }
+                                        best_t = t;
+                                        best = Some(RaySurfaceHit {
+                                            point: hit_pt,
+                                            normal: n,
+                                            uv: [
+                                                (verts[i0].uv[0]
+                                                    + verts[i1].uv[0]
+                                                    + verts[i2].uv[0])
+                                                    / 3.0,
+                                                (verts[i0].uv[1]
+                                                    + verts[i1].uv[1]
+                                                    + verts[i2].uv[1])
+                                                    / 3.0,
+                                            ],
+                                            color: verts[i0].color,
+                                            material_id: verts[i0].material_id,
+                                            translucent: is_trans,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                        BvhItem::Instance(idx) => {
+                            let (Some(meta), Some(inst)) =
+                                (instances.get(idx), instance_data.get(idx))
+                            else {
+                                continue;
+                            };
+                            let is_trans = inst.color[3] < 0.95;
+                            if is_trans && !include_translucent {
+                                continue;
+                            }
+                            if let Some((t, normal)) =
+                                ray_instance_aabb_hit(ray, meta.bounds, best_t)
+                            {
+                                let hit_pt = ray.origin.add(ray.dir.scale(t));
+                                if section_box.is_some_and(|sb| !sb.contains_point(hit_pt)) {
+                                    continue;
+                                }
+                                best_t = t;
+                                best = Some(RaySurfaceHit {
+                                    point: hit_pt,
+                                    normal,
+                                    uv: [hit_pt.x, hit_pt.y],
+                                    color: inst.color,
+                                    material_id: inst.material_id,
+                                    translucent: is_trans,
+                                });
+                            }
+                        }
+                    }
+                }
+            } else {
+                stack.push(node.left);
+                stack.push(node.right);
+            }
+        }
+        best
+    }
+
+    /// Fast early-exit any-hit occlusion query for shadow and ambient-occlusion rays (4.7).
+    /// Translucent glass surfaces do not block sunlight.
+    pub fn is_occluded(
+        &self,
+        ray: Ray3,
+        fragments: &HashMap<FragmentKey, SceneFragment>,
+        instances: &[InstanceMeta3D],
+        instance_data: &[super::Instance3D],
+        section_box: Option<SectionBox3D>,
+        max_t: f32,
+    ) -> bool {
+        if self.nodes.is_empty() {
+            return false;
+        }
+        let mut stack = Vec::with_capacity(48);
+        stack.push(0usize);
+        while let Some(node_idx) = stack.pop() {
+            let node = &self.nodes[node_idx];
+            if ray_aabb_hit(ray, node.bounds, max_t).is_none() {
+                continue;
+            }
+            if node.item_count > 0 {
+                let end = node.first_item + node.item_count;
+                for &item in &self.items[node.first_item..end] {
+                    match item {
+                        BvhItem::Fragment(key) => {
+                            let Some(frag) = fragments.get(&key) else {
+                                continue;
+                            };
+                            if ray_aabb_hit(ray, frag.bounds, max_t).is_none() {
+                                continue;
+                            }
+                            let verts = &frag.opaque_verts;
+                            for tri in frag.opaque_indices.as_chunks::<3>().0 {
+                                let (i0, i1, i2) =
+                                    (tri[0] as usize, tri[1] as usize, tri[2] as usize);
+                                if i0 >= verts.len() || i1 >= verts.len() || i2 >= verts.len() {
+                                    continue;
+                                }
+                                let v0 =
+                                    Vec3::new(verts[i0].pos[0], verts[i0].pos[1], verts[i0].pos[2]);
+                                let v1 =
+                                    Vec3::new(verts[i1].pos[0], verts[i1].pos[1], verts[i1].pos[2]);
+                                let v2 =
+                                    Vec3::new(verts[i2].pos[0], verts[i2].pos[1], verts[i2].pos[2]);
+                                if let Some(t) = ray_triangle_hit(ray, v0, v1, v2, max_t) {
+                                    let hit_pt = ray.origin.add(ray.dir.scale(t));
+                                    if section_box.is_none_or(|sb| sb.contains_point(hit_pt)) {
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                        BvhItem::Instance(idx) => {
+                            let (Some(meta), Some(inst)) =
+                                (instances.get(idx), instance_data.get(idx))
+                            else {
+                                continue;
+                            };
+                            if inst.color[3] < 0.95 {
+                                continue;
+                            }
+                            if let Some((t, _)) = ray_instance_aabb_hit(ray, meta.bounds, max_t) {
+                                let hit_pt = ray.origin.add(ray.dir.scale(t));
+                                if section_box.is_none_or(|sb| sb.contains_point(hit_pt)) {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                stack.push(node.left);
+                stack.push(node.right);
+            }
+        }
+        false
     }
 }
 

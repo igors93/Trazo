@@ -7,21 +7,24 @@
 
 struct SceneUniforms {
     view_proj: mat4x4<f32>,
-    camera_eye: vec4<f32>,   // .xyz = camera eye, .w = exposure
-    sun_dir: vec4<f32>,      // .xyz = unit sun dir, .w = sun intensity
-    sun_color: vec4<f32>,    // .xyz = physical sun RGB, .w = active point light count
-    sky_zenith: vec4<f32>,   // .xyz = sky zenith RGB
-    sky_horizon: vec4<f32>,  // .xyz = sky horizon RGB
-    ground_color: vec4<f32>, // .xyz = warm ground bounce RGB
-    clip_min: vec4<f32>,     // .w > 0.5 enables Section Box clipping
+    light_view_proj: mat4x4<f32>, // Directional sun orthographic shadow matrix (4.7)
+    camera_eye: vec4<f32>,        // .xyz = camera eye, .w = exposure
+    sun_dir: vec4<f32>,           // .xyz = unit sun dir, .w = sun intensity
+    sun_color: vec4<f32>,         // .xyz = physical sun RGB, .w = active point light count
+    sky_zenith: vec4<f32>,        // .xyz = sky zenith RGB
+    sky_horizon: vec4<f32>,       // .xyz = sky horizon RGB
+    ground_color: vec4<f32>,      // .xyz = warm ground bounce RGB
+    clip_min: vec4<f32>,          // .w > 0.5 enables Section Box clipping
     clip_max: vec4<f32>,
-    flags: vec4<u32>,        // x=style, y=silhouettes, z=ao, w=linear_target
-    inv_size: vec4<f32>,     // x=1/w, y=1/h
+    flags: vec4<u32>,             // x=style, y=silhouettes, z=ao, w=linear_target
+    inv_size: vec4<f32>,          // x=1/w, y=1/h, z=shadows_enabled, w=tone_map_mode
     point_pos: array<vec4<f32>, 8>, // .xyz = world pos, .w = range_m
     point_col: array<vec4<f32>, 8>, // .xyz = RGB tint, .w = intensity
 };
 
 @group(0) @binding(0) var<uniform> u_scene: SceneUniforms;
+@group(1) @binding(3) var t_shadow: texture_depth_2d;
+@group(1) @binding(4) var s_shadow: sampler_comparison;
 
 struct OpaqueIn {
     @location(0) pos: vec3<f32>,
@@ -107,6 +110,27 @@ fn eval_pbr_light(
     return (diff + spec) * light_col * strength * ndotl;
 }
 
+fn sample_sun_shadow(world_pos: vec3<f32>, n: vec3<f32>) -> f32 {
+    if u_scene.inv_size.z < 0.5 {
+        return 1.0;
+    }
+    let biased = world_pos + n * 0.04;
+    let light_clip = u_scene.light_view_proj * vec4<f32>(biased, 1.0);
+    let ndc = light_clip.xyz / max(light_clip.w, 1e-5);
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    let in_bounds = uv.x >= 0.002 && uv.x <= 0.998 && uv.y >= 0.002 && uv.y <= 0.998 && ndc.z >= 0.0 && ndc.z <= 1.0;
+    let texel = 1.0 / 1024.0;
+    let ref_depth = clamp(ndc.z - 0.0025, 0.0, 1.0);
+    var sum = 0.0;
+    for (var ox = -1; ox <= 1; ox = ox + 1) {
+        for (var oy = -1; oy <= 1; oy = oy + 1) {
+            let off = vec2<f32>(f32(ox), f32(oy)) * texel;
+            sum = sum + textureSampleCompare(t_shadow, s_shadow, clamp(uv + off, vec2<f32>(0.0), vec2<f32>(1.0)), ref_depth);
+        }
+    }
+    return select(1.0, sum / 9.0, in_bounds);
+}
+
 fn shade_surface(in: SurfOut) -> vec4<f32> {
     var base = in.color.rgb;
     var bump = 0.0;
@@ -162,8 +186,9 @@ fn shade_surface(in: SurfOut) -> vec4<f32> {
     let sky_amb = mix(u_scene.ground_color.rgb, u_scene.sky_horizon.rgb, hemi);
     var rgb = base * (1.0 - 0.65 * metal) * sky_amb * 0.52;
 
-    // Physical directional sunlight from `comfort/solar.rs`.
+    // Physical directional sunlight modulated by 3×3 PCF GPU shadow map (4.7).
     let sun = normalize(u_scene.sun_dir.xyz);
+    let sun_vis = sample_sun_shadow(in.world_pos, n);
     rgb = rgb + eval_pbr_light(
         n,
         v,
@@ -173,7 +198,7 @@ fn shade_surface(in: SurfOut) -> vec4<f32> {
         rough,
         metal,
         u_scene.sun_color.rgb,
-        u_scene.sun_dir.w * 2.2,
+        u_scene.sun_dir.w * 2.2 * sun_vis,
     );
 
     // Interior artificial point lights from `electrical/lighting.rs` & fixtures.
@@ -209,11 +234,32 @@ fn shade_surface(in: SurfOut) -> vec4<f32> {
         rgb = mix(rgb, u_scene.sky_zenith.rgb * 1.1, fres_glass * 0.55);
     }
 
-    // Exposure + ACES filmic tone mapping.
+    // Exposure + selectable tone mapping (0=ACES Filmic, 1=Reinhard, 2=Linear) (4.7).
     let exp = clamp(u_scene.camera_eye.w, 0.3, 3.0);
     let x = max(rgb * exp, vec3<f32>(0.0));
-    let mapped = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+    let tm = u_scene.inv_size.w;
+    var mapped: vec3<f32>;
+    if tm > 1.5 {
+        mapped = clamp(x, vec3<f32>(0.0), vec3<f32>(1.0));
+    } else if tm > 0.5 {
+        mapped = clamp(x / (vec3<f32>(1.0) + x), vec3<f32>(0.0), vec3<f32>(1.0));
+    } else {
+        mapped = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
     return vec4<f32>(mapped, alpha);
+}
+
+// Pass 0: Directional shadow-map depth-only vertex shaders (4.7).
+@vertex
+fn vs_shadow_opaque(v: OpaqueIn) -> @builtin(position) vec4<f32> {
+    return u_scene.light_view_proj * vec4<f32>(v.pos, 1.0);
+}
+
+@vertex
+fn vs_shadow_instanced(v: OpaqueIn, inst: InstanceIn) -> @builtin(position) vec4<f32> {
+    let model = mat4x4<f32>(inst.col0, inst.col1, inst.col2, inst.col3);
+    let wp = (model * vec4<f32>(v.pos, 1.0)).xyz;
+    return u_scene.light_view_proj * vec4<f32>(wp, 1.0);
 }
 
 fn check_section_box(world_pos: vec3<f32>) -> bool {

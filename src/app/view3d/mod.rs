@@ -52,6 +52,10 @@ pub(crate) struct View3DState {
     pub style: VisualStyle3D,
     pub silhouettes: bool,
     pub ambient_shadows: bool,
+    /// Real-time GPU directional sun shadow map (1024×1024 PCF) (4.7).
+    pub real_time_shadows: bool,
+    /// Tone-mapping operator (ACES Filmic / Reinhard / Linear) (4.7).
+    pub tone_map: crate::domain::view3d::raytrace::ToneMapMode,
     pub section_box: SectionBox3D,
     pub work_plane: WorkPlane3D,
     pub force_cpu: bool,
@@ -94,6 +98,8 @@ impl Default for View3DState {
             style: VisualStyle3D::Shaded,
             silhouettes: true,
             ambient_shadows: true,
+            real_time_shadows: true,
+            tone_map: crate::domain::view3d::raytrace::ToneMapMode::AcesFilmic,
             section_box: SectionBox3D::default(),
             work_plane: WorkPlane3D::default(),
             force_cpu: false,
@@ -313,6 +319,16 @@ impl FloorPlanApp {
 
             ui.checkbox(&mut self.view3d.silhouettes, "Silhuetas");
             ui.checkbox(&mut self.view3d.ambient_shadows, "SSAO");
+            ui.checkbox(&mut self.view3d.real_time_shadows, "Sombras")
+                .on_hover_text("Mapa de sombras solar em tempo real na GPU (PCF 3×3)");
+            egui::ComboBox::from_id_salt("view3d_tonemap")
+                .selected_text(self.view3d.tone_map.label())
+                .width(92.0)
+                .show_ui(ui, |ui| {
+                    for tm in crate::domain::view3d::raytrace::ToneMapMode::ALL {
+                        ui.selectable_value(&mut self.view3d.tone_map, tm, tm.label());
+                    }
+                });
             ui.checkbox(
                 &mut self.view3d.scene.lighting.interior_lights_on,
                 "Luzes internas",
@@ -405,6 +421,72 @@ impl FloorPlanApp {
                         Ok(()) => self.message = format!("Vista 3D salva em {}.", path.display()),
                         Err(e) => self.message = format!("Erro ao salvar PNG 3D: {e}"),
                     }
+                }
+            }
+            if ui
+                .small_button("Ray-Trace PNG")
+                .on_hover_text(
+                    "Renderizar imagem arquitetônica com BVH Ray-Tracing (sombras suaves, AO e reflexos)",
+                )
+                .clicked()
+            {
+                let buf = crate::domain::view3d::raytrace::raytrace_still(
+                    &self.view3d.scene,
+                    &self.view3d.camera,
+                    crate::domain::view3d::raytrace::RaytraceOptions {
+                        width: 960,
+                        height: 600,
+                        samples_per_pixel: 2,
+                        ao_rays: 6,
+                        max_bounces: 2,
+                        section_box: self.view3d.section_box,
+                        tone_map: self.view3d.tone_map,
+                        exposure: self.view3d.scene.lighting.exposure,
+                        ..Default::default()
+                    },
+                );
+                if let Ok(png) = buf.to_png_bytes()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("PNG", &["png"])
+                        .set_file_name("render-raytrace.png")
+                        .save_file()
+                {
+                    match std::fs::write(&path, png) {
+                        Ok(()) => {
+                            self.message = format!(
+                                "Render Ray-Trace salvo em {} ({} spp · {:.0} ms · {} raios).",
+                                path.display(),
+                                buf.samples_done,
+                                buf.render_ms,
+                                buf.rays_cast
+                            );
+                        }
+                        Err(e) => self.message = format!("Erro ao salvar Ray-Trace PNG: {e}"),
+                    }
+                }
+            }
+            if ui
+                .small_button("Lote Câmeras")
+                .on_hover_text("Renderizar em lote todas as câmeras 3D salvas em PNG de alta resolução")
+                .clicked()
+                && let Some(dir) = rfd::FileDialog::new().pick_folder()
+            {
+                match crate::domain::view3d::raytrace::batch_render_cameras(
+                    &self.project,
+                    self.view3d.filter,
+                    &dir,
+                    1280,
+                    800,
+                    true,
+                ) {
+                    Ok(files) => {
+                        self.message = format!(
+                            "{} render(s) exportado(s) em {}.",
+                            files.len(),
+                            dir.display()
+                        );
+                    }
+                    Err(e) => self.message = e,
                 }
             }
 
@@ -770,6 +852,8 @@ impl FloorPlanApp {
                 self.view3d.style,
                 self.view3d.silhouettes,
                 self.view3d.ambient_shadows,
+                self.view3d.real_time_shadows,
+                self.view3d.tone_map,
                 self.view3d.section_box,
                 &self.view3d.scene,
                 self.view3d.work_plane,

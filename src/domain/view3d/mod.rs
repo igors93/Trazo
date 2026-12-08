@@ -10,6 +10,7 @@ pub mod bvh;
 pub mod caps;
 pub mod lighting;
 pub mod raster;
+pub mod raytrace;
 pub mod textures;
 
 use std::collections::HashMap;
