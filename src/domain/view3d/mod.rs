@@ -8,6 +8,7 @@
 pub mod build;
 pub mod bvh;
 pub mod caps;
+pub mod lighting;
 pub mod raster;
 pub mod textures;
 
@@ -824,6 +825,8 @@ pub struct Scene3D {
     pub bounds: Aabb3,
     pub bvh: Bvh3D,
     pub stats: SceneStats3D,
+    /// Physical sun/sky + interior luminaire environment synced from `comfort/solar` & `electrical/lighting` (4.5).
+    pub lighting: lighting::LightingEnv3D,
     pub revision: u64,
     /// Per-fragment monotonic revision bumped only when that specific fragment
     /// is re-tessellated (4.2 incremental dirty-element sync).
@@ -907,6 +910,13 @@ impl Scene3D {
             self.recompute_bounds_and_bvh();
             self.revision = self.revision.wrapping_add(1);
         }
+        // Sync physical sun/sky + interior luminaires while preserving user exposure & toggle.
+        let prev_lights_on = self.lighting.interior_lights_on;
+        let prev_exposure = self.lighting.exposure;
+        let mut next_lighting = lighting::LightingEnv3D::from_project(project);
+        next_lighting.interior_lights_on = prev_lights_on;
+        next_lighting.exposure = prev_exposure;
+        self.lighting = next_lighting;
         self.stats.fragments = self.fragments.len();
         self.stats.reused_fragments = reused;
         self.stats.rebuilt_fragments = rebuilt;
@@ -1143,6 +1153,7 @@ mod face_paint_tests {
             base_rgba: [0.1, 0.2, 0.9, 1.0],
             tile_size_m: 1.0,
             image_base64: None,
+            pbr: textures::PbrProperties::default(),
         };
         let red = textures::MaterialPaintSpec {
             name: "Vermelho".to_owned(),
@@ -1150,6 +1161,7 @@ mod face_paint_tests {
             base_rgba: [0.9, 0.1, 0.1, 1.0],
             tile_size_m: 1.0,
             image_base64: None,
+            pbr: textures::PbrProperties::default(),
         };
         project.views.face_paints.push(textures::FacePaint {
             key: textures::FacePaintKey {

@@ -20,11 +20,18 @@ const MAX_SCENE_VRAM_BYTES: u64 = 128 * 1024 * 1024;
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct SceneUniforms {
     view_proj: [[f32; 4]; 4],
+    camera_eye: [f32; 4],
     sun_dir: [f32; 4],
+    sun_color: [f32; 4],
+    sky_zenith: [f32; 4],
+    sky_horizon: [f32; 4],
+    ground_color: [f32; 4],
     clip_min: [f32; 4],
     clip_max: [f32; 4],
     flags: [u32; 4],
     inv_size: [f32; 4],
+    point_pos: [[f32; 4]; 8],
+    point_col: [[f32; 4]; 8],
 }
 
 struct OffscreenTargets {
@@ -695,6 +702,7 @@ pub(crate) struct Gpu3DCallback {
     pub cap_indices: Vec<u32>,
     pub level_lines: Vec<LineVertex3D>,
     pub work_plane_lines: Vec<LineVertex3D>,
+    pub lighting: crate::domain::view3d::lighting::LightingEnv3D,
 }
 
 impl egui_wgpu::CallbackTrait for Gpu3DCallback {
@@ -718,9 +726,61 @@ impl egui_wgpu::CallbackTrait for Gpu3DCallback {
             VisualStyle3D::Wireframe => 2,
             VisualStyle3D::ConsistentColors => 3,
         };
+        let mut point_pos = [[0.0f32; 4]; 8];
+        let mut point_col = [[0.0f32; 4]; 8];
+        let active_lights = if self.lighting.interior_lights_on {
+            self.lighting.point_lights.len().min(8)
+        } else {
+            0
+        };
+        for (i, pl) in self
+            .lighting
+            .point_lights
+            .iter()
+            .take(active_lights)
+            .enumerate()
+        {
+            point_pos[i] = [pl.position.x, pl.position.y, pl.position.z, pl.range_m];
+            point_col[i] = [pl.color[0], pl.color[1], pl.color[2], pl.intensity];
+        }
         let uniforms = SceneUniforms {
             view_proj: vp.cols,
-            sun_dir: [0.45, -0.55, 0.70, 0.0],
+            camera_eye: [
+                self.camera.eye.x,
+                self.camera.eye.y,
+                self.camera.eye.z,
+                self.lighting.exposure,
+            ],
+            sun_dir: [
+                self.lighting.sun_dir.x,
+                self.lighting.sun_dir.y,
+                self.lighting.sun_dir.z,
+                self.lighting.sun_intensity,
+            ],
+            sun_color: [
+                self.lighting.sun_color[0],
+                self.lighting.sun_color[1],
+                self.lighting.sun_color[2],
+                active_lights as f32,
+            ],
+            sky_zenith: [
+                self.lighting.sky_zenith[0],
+                self.lighting.sky_zenith[1],
+                self.lighting.sky_zenith[2],
+                0.0,
+            ],
+            sky_horizon: [
+                self.lighting.sky_horizon[0],
+                self.lighting.sky_horizon[1],
+                self.lighting.sky_horizon[2],
+                0.0,
+            ],
+            ground_color: [
+                self.lighting.ground_color[0],
+                self.lighting.ground_color[1],
+                self.lighting.ground_color[2],
+                0.0,
+            ],
             clip_min: [
                 self.section_box.min.x,
                 self.section_box.min.y,
@@ -740,6 +800,8 @@ impl egui_wgpu::CallbackTrait for Gpu3DCallback {
                 u32::from(self.pipeline.target_linear),
             ],
             inv_size: [1.0 / w as f32, 1.0 / h as f32, 0.0, 0.0],
+            point_pos,
+            point_col,
         };
         queue.write_buffer(&self.pipeline.uniform_buf, 0, bytemuck::bytes_of(&uniforms));
 
@@ -968,6 +1030,7 @@ pub(crate) fn paint_callback(
             cap_indices: caps.cap_indices,
             level_lines,
             work_plane_lines: scene.work_plane_lines(work_plane),
+            lighting: scene.lighting.clone(),
         },
     )
 }

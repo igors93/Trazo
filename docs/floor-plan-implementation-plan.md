@@ -205,7 +205,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Interactive contour-line and elevation-point editing, building pad **cut & fill earthwork volume calculation**, retaining walls, and CSV/DXF topographic survey import.
   - **Preliminary plan:** Add pad grading and cut/fill volume computation in `src/domain/toposolid.rs`, contour import in `src/io/dxf/import_entities.rs`, and interactive elevation-point grips in `src/app/terrain.rs`.
 
-- [ ] **4.5 Materials, PBR Surfaces & Lighting** — `Partial`
+- [x] **4.5 Materials, PBR Surfaces & Lighting** — `Partial`
   - **Current state:** Basic procedural textures, face paint, and SSAO ambient shading exist (`src/domain/view3d/textures.rs`, `src/app/view3d/gpu.wgsl`, `src/domain/finishes.rs`).
   - **Missing / to improve:** Physically based **PBR material library** (albedo, roughness, metallic, normal, glass refraction/opacity), physical **sun/sky lighting** driven by `comfort/solar.rs` latitude/date/time, and **artificial interior lighting** linked to `electrical/lighting.rs`.
   - **Preliminary plan:** Extend material descriptors in `src/domain/view3d/textures.rs`, upgrade WGSL shaders in `src/app/view3d/gpu.wgsl` and `src/app/view3d/gpu.rs` with directional sun + point lights, and sync sun vectors from `src/domain/comfort/solar.rs`.

@@ -158,6 +158,16 @@ pub(super) fn hash_project_3d(project: &Project, filter: DisciplineFilter3D) -> 
     (filter as u8).hash(&mut h);
     project.wall_height.to_bits().hash(&mut h);
     project.floors.active_floor_id.hash(&mut h);
+    project.comfort.solar.month.hash(&mut h);
+    project.comfort.solar.day.hash(&mut h);
+    project.comfort.solar.hour.to_bits().hash(&mut h);
+    project.comfort.solar.use_solar_time.hash(&mut h);
+    project
+        .comfort
+        .solar
+        .north_override_deg
+        .map(f64::to_bits)
+        .hash(&mut h);
     super::hash_face_paints(&project.views.face_paints).hash(&mut h);
     let storeys = collect_storeys(project);
     storeys.len().hash(&mut h);

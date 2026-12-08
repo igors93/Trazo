@@ -122,13 +122,17 @@ pub fn rasterize(scene: &Scene3D, camera: &Camera3D, opts: RasterOptions) -> Ras
     let vp = camera.view_proj(wf / hf);
     let frustum = camera.frustum(wf / hf);
 
-    // Subtle sky-to-paper vertical gradient background.
+    // Physical sky-to-horizon vertical gradient synced from solar altitude (4.5).
+    let env = &scene.lighting;
     let mut rgba = vec![0u8; w * h * 4];
     for y in 0..h {
         let t = y as f32 / hf;
-        let r = (232.0 + 20.0 * t) as u8;
-        let g = (240.0 + 13.0 * t) as u8;
-        let b = (249.0 + 6.0 * t) as u8;
+        let r = ((env.sky_zenith[0] * (1.0 - t) + env.sky_horizon[0] * t).clamp(0.0, 1.0) * 255.0)
+            as u8;
+        let g = ((env.sky_zenith[1] * (1.0 - t) + env.sky_horizon[1] * t).clamp(0.0, 1.0) * 255.0)
+            as u8;
+        let b = ((env.sky_zenith[2] * (1.0 - t) + env.sky_horizon[2] * t).clamp(0.0, 1.0) * 255.0)
+            as u8;
         for x in 0..w {
             let idx = (y * w + x) * 4;
             rgba[idx] = r;
@@ -144,7 +148,7 @@ pub fn rasterize(scene: &Scene3D, camera: &Camera3D, opts: RasterOptions) -> Ras
     let mut standins_drawn = 0usize;
     let mut frustum_culled = 0usize;
 
-    let sun = Vec3::new(0.45, -0.55, 0.70).normalized();
+    let sun = env.sun_dir;
     let wireframe_only = opts.style == VisualStyle3D::Wireframe;
 
     // Pass 1: Opaque fragments + GPU-equivalent instanced boxes.
@@ -221,7 +225,16 @@ pub fn rasterize(scene: &Scene3D, camera: &Camera3D, opts: RasterOptions) -> Ras
                 };
                 super::textures::sample_procedural_texture(tex_kind, u_mid, v_mid, v0.color, 0.50)
             };
-            let lit = shade_color(base, n, sun, opts.style);
+            let tri_center = p0.add(p1).add(p2).scale(1.0 / 3.0);
+            let lit = shade_color_pbr(
+                base,
+                tri_center,
+                n,
+                camera.eye,
+                v0.material_id,
+                env,
+                opts.style,
+            );
             for k in 1..(poly_len - 1) {
                 raster_triangle(
                     poly[0],
@@ -414,6 +427,36 @@ pub fn rasterize(scene: &Scene3D, camera: &Camera3D, opts: RasterOptions) -> Ras
         standins_drawn,
         frustum_culled,
         render_ms: t0.elapsed().as_secs_f64() * 1000.0,
+    }
+}
+
+fn shade_color_pbr(
+    base: [f32; 4],
+    world_pos: Vec3,
+    normal: Vec3,
+    eye: Vec3,
+    material_id: u32,
+    env: &super::lighting::LightingEnv3D,
+    style: VisualStyle3D,
+) -> [f32; 4] {
+    match style {
+        VisualStyle3D::HiddenLine => [0.97, 0.98, 0.99, base[3]],
+        VisualStyle3D::ConsistentColors => base,
+        VisualStyle3D::Wireframe | VisualStyle3D::Shaded => {
+            let pbr = super::textures::PbrProperties::for_material_id(material_id);
+            let view_dir = eye.sub(world_pos).normalized();
+            let rgb = super::lighting::shade_pbr_cpu(
+                world_pos,
+                normal,
+                view_dir,
+                [base[0], base[1], base[2]],
+                pbr,
+                env,
+                1.0,
+                1.0,
+            );
+            [rgb[0], rgb[1], rgb[2], base[3]]
+        }
     }
 }
 

@@ -313,6 +313,32 @@ impl FloorPlanApp {
 
             ui.checkbox(&mut self.view3d.silhouettes, "Silhuetas");
             ui.checkbox(&mut self.view3d.ambient_shadows, "SSAO");
+            ui.checkbox(
+                &mut self.view3d.scene.lighting.interior_lights_on,
+                "Luzes internas",
+            )
+            .on_hover_text("Iluminação artificial interna vinculada às luminárias elétricas");
+            ui.label(RichText::new("Sol:").size(11.0).color(TEXT_2));
+            if ui
+                .add(
+                    egui::DragValue::new(&mut self.project.comfort.solar.hour)
+                        .range(5.0..=22.0)
+                        .speed(0.15)
+                        .max_decimals(1)
+                        .suffix("h"),
+                )
+                .on_hover_text("Hora solar física (azimute/altitude sincronizados com o Estudo Solar)")
+                .changed()
+            {
+                self.view3d.invalidate_scene();
+            }
+            ui.label(RichText::new("Exp.:").size(11.0).color(TEXT_2));
+            ui.add(
+                egui::DragValue::new(&mut self.view3d.scene.lighting.exposure)
+                    .range(0.4..=2.2)
+                    .speed(0.03)
+                    .max_decimals(2),
+            );
             if ui
                 .selectable_label(self.view3d.section_box.enabled, "Section Box (BX)")
                 .clicked()
@@ -987,6 +1013,38 @@ impl FloorPlanApp {
         (self.view3d.work_plane.axis as u8).hash(&mut hasher);
         self.view3d.work_plane.offset_m.to_bits().hash(&mut hasher);
         self.view3d.work_plane.spacing_m.to_bits().hash(&mut hasher);
+        self.view3d
+            .scene
+            .lighting
+            .sun_dir
+            .x
+            .to_bits()
+            .hash(&mut hasher);
+        self.view3d
+            .scene
+            .lighting
+            .sun_dir
+            .y
+            .to_bits()
+            .hash(&mut hasher);
+        self.view3d
+            .scene
+            .lighting
+            .sun_dir
+            .z
+            .to_bits()
+            .hash(&mut hasher);
+        self.view3d
+            .scene
+            .lighting
+            .interior_lights_on
+            .hash(&mut hasher);
+        self.view3d
+            .scene
+            .lighting
+            .exposure
+            .to_bits()
+            .hash(&mut hasher);
         self.selection.hash(&mut hasher);
         hasher.finish()
     }

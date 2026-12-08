@@ -7,11 +7,18 @@
 
 struct SceneUniforms {
     view_proj: mat4x4<f32>,
-    sun_dir: vec4<f32>,
-    clip_min: vec4<f32>, // .w > 0.5 enables Section Box clipping
+    camera_eye: vec4<f32>,   // .xyz = camera eye, .w = exposure
+    sun_dir: vec4<f32>,      // .xyz = unit sun dir, .w = sun intensity
+    sun_color: vec4<f32>,    // .xyz = physical sun RGB, .w = active point light count
+    sky_zenith: vec4<f32>,   // .xyz = sky zenith RGB
+    sky_horizon: vec4<f32>,  // .xyz = sky horizon RGB
+    ground_color: vec4<f32>, // .xyz = warm ground bounce RGB
+    clip_min: vec4<f32>,     // .w > 0.5 enables Section Box clipping
     clip_max: vec4<f32>,
-    flags: vec4<u32>,    // x=style, y=silhouettes, z=ao, w=linear_target
-    inv_size: vec4<f32>, // x=1/w, y=1/h
+    flags: vec4<u32>,        // x=style, y=silhouettes, z=ao, w=linear_target
+    inv_size: vec4<f32>,     // x=1/w, y=1/h
+    point_pos: array<vec4<f32>, 8>, // .xyz = world pos, .w = range_m
+    point_col: array<vec4<f32>, 8>, // .xyz = RGB tint, .w = intensity
 };
 
 @group(0) @binding(0) var<uniform> u_scene: SceneUniforms;
@@ -50,29 +57,87 @@ struct GBufferOut {
     @location(1) gbuf: vec4<f32>, // r=plane_id, g=depth, b=nx, a=nz
 };
 
+fn pbr_params(material_id: u32) -> vec3<f32> {
+    // Returns (roughness, metallic, ior)
+    if material_id == 1u {
+        return vec3<f32>(0.86, 0.0, 1.50); // brick / masonry / plaster
+    } else if material_id == 2u {
+        return vec3<f32>(0.56, 0.0, 1.48); // satin wood
+    } else if material_id == 3u {
+        return vec3<f32>(0.28, 0.0, 1.54); // porcelain / polished tile
+    } else if material_id == 4u {
+        return vec3<f32>(0.68, 0.0, 1.52); // ceramic roof tile
+    } else if material_id == 5u {
+        return vec3<f32>(0.82, 0.0, 1.50); // architectural concrete
+    } else if material_id == 6u {
+        return vec3<f32>(0.32, 0.88, 1.50); // brushed steel / aluminum
+    }
+    return vec3<f32>(0.42, 0.0, 1.52); // smooth paint / glazing
+}
+
+fn eval_pbr_light(
+    n: vec3<f32>,
+    v: vec3<f32>,
+    l: vec3<f32>,
+    albedo: vec3<f32>,
+    f0: vec3<f32>,
+    rough: f32,
+    metal: f32,
+    light_col: vec3<f32>,
+    strength: f32,
+) -> vec3<f32> {
+    let ndotl = max(dot(n, l), 0.0);
+    if ndotl <= 0.0 || strength <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let ndotv = max(abs(dot(n, v)), 0.001);
+    let h = normalize(l + v);
+    let ndoth = max(dot(n, h), 0.0);
+    let hdotv = max(dot(h, v), 0.0);
+    let a = rough * rough;
+    let a2 = a * a;
+    let denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
+    let d = a2 / max(3.14159265 * denom * denom, 1e-5);
+    let k = (rough + 1.0) * (rough + 1.0) * 0.125;
+    let g = (ndotv / (ndotv * (1.0 - k) + k)) * (ndotl / (ndotl * (1.0 - k) + k));
+    let fres = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - hdotv, 5.0);
+    let spec = min((d * g * fres) / max(4.0 * ndotv * ndotl, 0.004), vec3<f32>(2.5));
+    let kd = (vec3<f32>(1.0) - fres) * (1.0 - metal);
+    let diff = kd * albedo / 3.14159265;
+    return (diff + spec) * light_col * strength * ndotl;
+}
+
 fn shade_surface(in: SurfOut) -> vec4<f32> {
     var base = in.color.rgb;
-    // Subtle metric procedural surface pattern by material_id (brick/wood/tile/roof/concrete).
+    var bump = 0.0;
+    // Metric procedural surface pattern & subtle normal micro-bump by material_id.
     if in.material_id == 1u {
         let row = floor(in.uv.y * 5.0);
         let brick = fract(in.uv.x * 2.5 + 0.5 * (row - 2.0 * floor(row * 0.5)));
         let mortar = step(0.94, brick) + step(0.90, fract(in.uv.y * 5.0));
-        base = mix(base, base * 0.90, clamp(mortar, 0.0, 1.0) * 0.35);
+        let m = clamp(mortar, 0.0, 1.0);
+        base = mix(base, base * 0.90, m * 0.35);
+        bump = -m * 0.14;
     } else if in.material_id == 2u {
         let grain = sin(in.uv.x * 28.0 + sin(in.uv.y * 6.0) * 1.8) * 0.5 + 0.5;
         base = base * (0.92 + 0.12 * grain);
+        bump = (grain - 0.5) * 0.08;
     } else if in.material_id == 3u {
         let gx = step(0.95, fract(in.uv.x * 1.66));
         let gy = step(0.95, fract(in.uv.y * 1.66));
-        base = mix(base, base * 0.85, clamp(gx + gy, 0.0, 1.0) * 0.45);
+        let g = clamp(gx + gy, 0.0, 1.0);
+        base = mix(base, base * 0.85, g * 0.45);
+        bump = -g * 0.10;
     } else if in.material_id == 4u {
         let wave = sin(in.uv.x * 24.0) * 0.5 + 0.5;
         base = base * (0.88 + 0.18 * wave);
+        bump = (wave - 0.5) * 0.18;
     } else if in.material_id == 5u {
         let seam_x = step(0.97, fract(in.uv.x * 0.83));
         let seam_y = step(0.97, fract(in.uv.y * 0.83));
         let grain = sin(in.uv.x * 17.0 + in.uv.y * 13.0) * 0.03;
         base = mix(base * (1.0 + grain), base * 0.86, clamp(seam_x + seam_y, 0.0, 1.0) * 0.35);
+        bump = grain * 1.2;
     }
 
     let style = u_scene.flags.x;
@@ -82,12 +147,73 @@ fn shade_surface(in: SurfOut) -> vec4<f32> {
     if style == 3u {
         return vec4<f32>(base, in.color.a);
     }
-    let n = normalize(in.normal);
+
+    let pbr = pbr_params(in.material_id);
+    let rough = pbr.x;
+    let metal = pbr.y;
+    let ior = pbr.z;
+    let n = normalize(in.normal + vec3<f32>(bump * 0.25, -bump * 0.20, bump * 0.15));
+    let v = normalize(u_scene.camera_eye.xyz - in.world_pos);
+    let f0_d = pow((ior - 1.0) / (ior + 1.0), 2.0);
+    let f0 = mix(vec3<f32>(f0_d), base, metal);
+
+    // Physical hemisphere ambient sky-to-ground illumination.
+    let hemi = clamp(0.5 + 0.5 * n.z, 0.0, 1.0);
+    let sky_amb = mix(u_scene.ground_color.rgb, u_scene.sky_horizon.rgb, hemi);
+    var rgb = base * (1.0 - 0.65 * metal) * sky_amb * 0.52;
+
+    // Physical directional sunlight from `comfort/solar.rs`.
     let sun = normalize(u_scene.sun_dir.xyz);
-    let ndotl = abs(dot(n, sun));
-    let hemi = 0.5 + 0.5 * n.z;
-    let k = clamp(0.46 + 0.40 * ndotl + 0.14 * hemi, 0.30, 1.05);
-    return vec4<f32>(min(base * k, vec3<f32>(1.0)), in.color.a);
+    rgb = rgb + eval_pbr_light(
+        n,
+        v,
+        sun,
+        base,
+        f0,
+        rough,
+        metal,
+        u_scene.sun_color.rgb,
+        u_scene.sun_dir.w * 2.2,
+    );
+
+    // Interior artificial point lights from `electrical/lighting.rs` & fixtures.
+    let light_count = min(u32(max(u_scene.sun_color.w, 0.0)), 8u);
+    for (var i = 0u; i < light_count; i = i + 1u) {
+        let pl_pos = u_scene.point_pos[i];
+        let pl_col = u_scene.point_col[i];
+        let to_l = pl_pos.xyz - in.world_pos;
+        let dist = length(to_l);
+        if dist > 0.02 && dist < pl_pos.w {
+            let ratio = dist / pl_pos.w;
+            let win = max(1.0 - ratio * ratio, 0.0);
+            let atten = (win * win) / (0.65 + dist * dist * 0.35);
+            rgb = rgb + eval_pbr_light(
+                n,
+                v,
+                to_l / dist,
+                base,
+                f0,
+                rough,
+                metal,
+                pl_col.rgb,
+                pl_col.w * 3.0 * atten,
+            );
+        }
+    }
+
+    // View-dependent Fresnel opacity boost on architectural glazing.
+    var alpha = in.color.a;
+    if alpha < 0.95 {
+        let fres_glass = f0_d + (1.0 - f0_d) * pow(1.0 - abs(dot(n, v)), 4.0);
+        alpha = clamp(alpha + fres_glass * 0.45, alpha, 0.92);
+        rgb = mix(rgb, u_scene.sky_zenith.rgb * 1.1, fres_glass * 0.55);
+    }
+
+    // Exposure + ACES filmic tone mapping.
+    let exp = clamp(u_scene.camera_eye.w, 0.3, 3.0);
+    let x = max(rgb * exp, vec3<f32>(0.0));
+    let mapped = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec4<f32>(mapped, alpha);
 }
 
 fn check_section_box(world_pos: vec3<f32>) -> bool {
@@ -214,7 +340,7 @@ fn fs_composite_post(in: PostOut) -> @location(0) vec4<f32> {
     // Translucent glass or line overlays drawn onto transparent black already
     // store premultiplied `src.rgb * src.a`, so composite them over the sky.
     if g0.r < 0.5 {
-        let sky = mix(vec3<f32>(0.91, 0.94, 0.98), vec3<f32>(0.99, 0.995, 1.0), uv.y);
+        let sky = mix(u_scene.sky_zenith.rgb, u_scene.sky_horizon.rgb, uv.y);
         let comp = select(
             clamp(col.rgb + sky * (1.0 - col.a), vec3<f32>(0.0), vec3<f32>(1.0)),
             sky,
