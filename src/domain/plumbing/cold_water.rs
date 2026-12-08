@@ -91,9 +91,21 @@ impl ColdWater {
 
 /// Bedrooms, by their names.
 pub fn bedroom_count(project: &Project) -> u32 {
+    // Every storey's bedrooms: the floor being edited holds only its own
+    // rooms, and a house with its bedrooms upstairs would otherwise size the
+    // water tank and the septic tank for two people while the ground floor
+    // is open.
+    let active = project.floors.active_floor_id;
+    let other_floors = project
+        .floors
+        .levels
+        .iter()
+        .filter(|level| Some(level.id) != active)
+        .flat_map(|level| level.data.rooms.iter());
     project
         .rooms
         .iter()
+        .chain(other_floors)
         .filter(|room| {
             let name = room.display_name().to_lowercase();
             ["quarto", "suíte", "suite", "dormit"]

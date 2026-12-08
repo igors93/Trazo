@@ -224,3 +224,21 @@ fn t39_colebrook_hot_water_skeleton_roof_storm_2_3_full_hydrant_it22_and_topolog
         "active fire hydrants add the 6th IT-22 sheet"
     );
 }
+
+#[test]
+fn bedrooms_on_another_floor_count_for_the_residents() {
+    let mut project = house();
+    project.ensure_default_floor();
+    project.add_floor("Superior", true, false);
+    for (x, name) in [(1.0, "Quarto 1"), (5.5, "Suíte")] {
+        project
+            .add_room(Point::new(x, 6.0), Point::new(x + 3.0, 9.0), name)
+            .unwrap();
+    }
+    assert_eq!(cold_water::bedroom_count(&project), 2);
+    // Back on the ground floor, with the kitchen and the bathroom, the
+    // bedrooms upstairs still size the tanks.
+    let ground = project.floors.levels[0].id;
+    project.switch_floor(ground).unwrap();
+    assert_eq!(cold_water::bedroom_count(&project), 2);
+}
