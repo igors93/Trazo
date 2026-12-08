@@ -452,7 +452,7 @@ impl FloorPlanApp {
     /// `restringir`: a constraint between walls or drawn lines.
     pub(super) fn tool_constrain(&mut self, args: &Value) -> Result<ToolOutput, String> {
         let kind_name = text(args, "tipo").ok_or(
-            "Informe 'tipo': paralelas, perpendiculares, coincidentes, distancia, afastamento ou comprimento.",
+            "Informe 'tipo': paralelas, perpendiculares, horizontal, vertical, igual, tangente, concentrico, coincidentes, distancia, afastamento ou comprimento.",
         )?;
         let a_id = element_id(args, "a")?;
         let a = entity_of(self.find_element(a_id)?, a_id)?;
@@ -476,6 +476,13 @@ impl FloorPlanApp {
         let kind = match kind_name.as_str() {
             "paralelas" => ConstraintKind::Parallel { a, b: other()? },
             "perpendiculares" => ConstraintKind::Perpendicular { a, b: other()? },
+            "horizontal" => ConstraintKind::Horizontal { entity: a },
+            "vertical" => ConstraintKind::Vertical { entity: a },
+            "igual" | "iguais" | "equal" => ConstraintKind::Equal { a, b: other()? },
+            "tangente" | "tangent" => ConstraintKind::Tangent { a, b: other()? },
+            "concentrico" | "concentricas" | "concentric" => {
+                ConstraintKind::Concentric { a, b: other()? }
+            }
             "coincidentes" => ConstraintKind::Coincident {
                 a: vertex(a, "ponto_a")?,
                 b: vertex(other()?, "ponto_b")?,

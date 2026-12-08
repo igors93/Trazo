@@ -809,9 +809,42 @@ impl FloorPlanApp {
                 );
             }
         }
-        // The constraints of the selection, or all of them with the tool.
-        for (at, text, concerned) in self.constraint_marks() {
-            overlay::paint_constraint_badge(&painter, view.to_screen(at), &text, concerned);
+        // The constraints of the selection, conflicted ones, or all of them with the tool.
+        let mut clicked_constraint: Option<(u64, bool)> = None;
+        let primary_clicked = response.clicked_by(PointerButton::Primary);
+        let shift_down = ui.input(|i| i.modifiers.shift);
+        for (cid, at, text, concerned, conflicted) in self.constraint_marks() {
+            let badge_rect = overlay::paint_constraint_badge(
+                &painter,
+                view.to_screen(at),
+                &text,
+                concerned,
+                conflicted,
+            );
+            if primary_clicked
+                && let Some(pos) = response.interact_pointer_pos()
+                && badge_rect.contains(pos)
+            {
+                clicked_constraint = Some((cid, shift_down));
+            }
+        }
+        if let Some((cid, remove_it)) = clicked_constraint {
+            if remove_it {
+                self.remove_constraint(cid);
+            } else if let Some(c) = self
+                .project
+                .constraints
+                .iter()
+                .find(|c| c.id == cid)
+                .copied()
+            {
+                let [a, _] = c.kind.entities();
+                self.set_selection(Some(a.element()));
+                self.message = format!(
+                    "Restrição selecionada: {} (Shift+clique no ícone para remover).",
+                    c.kind.label()
+                );
+            }
         }
         if let Tool::Constrain(kind) = self.tool
             && matches!(

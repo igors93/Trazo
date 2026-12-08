@@ -62,6 +62,29 @@ pub enum ConstraintKind {
         b: Entity,
         distance: f64,
     },
+    /// Keeps a wall or 2D line strictly horizontal (`dy == 0`).
+    Horizontal {
+        entity: Entity,
+    },
+    /// Keeps a wall or 2D line strictly vertical (`dx == 0`).
+    Vertical {
+        entity: Entity,
+    },
+    /// Keeps two lines/walls equal in length OR two circles/arcs equal in radius.
+    Equal {
+        a: Entity,
+        b: Entity,
+    },
+    /// Keeps a line tangent to a circle/arc, or two circles/arcs tangent to each other.
+    Tangent {
+        a: Entity,
+        b: Entity,
+    },
+    /// Keeps two circles/arcs concentric (identical center point).
+    Concentric {
+        a: Entity,
+        b: Entity,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -95,9 +118,15 @@ impl ConstraintKind {
         match *self {
             ConstraintKind::Parallel { a, b }
             | ConstraintKind::Perpendicular { a, b }
-            | ConstraintKind::LineDistance { a, b, .. } => [a, b],
+            | ConstraintKind::LineDistance { a, b, .. }
+            | ConstraintKind::Equal { a, b }
+            | ConstraintKind::Tangent { a, b }
+            | ConstraintKind::Concentric { a, b } => [a, b],
             ConstraintKind::Coincident { a, b } | ConstraintKind::PointDistance { a, b, .. } => {
                 [a.entity, b.entity]
+            }
+            ConstraintKind::Horizontal { entity } | ConstraintKind::Vertical { entity } => {
+                [entity, entity]
             }
         }
     }
@@ -116,10 +145,15 @@ impl ConstraintKind {
             ConstraintKind::LineDistance { distance, .. } => {
                 format!("Afastamento fixo {}", format_meters(distance))
             }
+            ConstraintKind::Horizontal { .. } => "Horizontal".to_owned(),
+            ConstraintKind::Vertical { .. } => "Vertical".to_owned(),
+            ConstraintKind::Equal { .. } => "Igual (comprimento/raio)".to_owned(),
+            ConstraintKind::Tangent { .. } => "Tangente".to_owned(),
+            ConstraintKind::Concentric { .. } => "Concêntricos".to_owned(),
         }
     }
 
-    /// A short mark for the plan: ∥, ⊥, ●, or the distance.
+    /// A short mark for the plan: ∥, ⊥, ●, H, V, =, T, ◎, or the distance.
     pub fn symbol(&self) -> String {
         match *self {
             ConstraintKind::Parallel { .. } => "∥".to_owned(),
@@ -129,6 +163,11 @@ impl ConstraintKind {
             | ConstraintKind::LineDistance { distance, .. } => {
                 format!("↔ {}", format_meters(distance))
             }
+            ConstraintKind::Horizontal { .. } => "H".to_owned(),
+            ConstraintKind::Vertical { .. } => "V".to_owned(),
+            ConstraintKind::Equal { .. } => "=".to_owned(),
+            ConstraintKind::Tangent { .. } => "T".to_owned(),
+            ConstraintKind::Concentric { .. } => "◎".to_owned(),
         }
     }
 
@@ -196,6 +235,52 @@ impl Project {
             .collect()
     }
 
+    /// The circle or arc of an entity: `(center, radius)`.
+    pub fn entity_circle(&self, entity: Entity) -> Option<(Point, f64)> {
+        let Entity::Drawing(id) = entity else {
+            return None;
+        };
+        match self.drawing(id)?.shape {
+            Shape::Circle { center, radius } => Some((center, radius)),
+            Shape::Arc { center, radius, .. } => Some((center, radius)),
+            _ => None,
+        }
+    }
+
+    /// Updates a circle or arc entity's center and radius.
+    fn set_entity_circle(
+        &mut self,
+        entity: Entity,
+        center: Point,
+        radius: f64,
+    ) -> Result<(), String> {
+        let Entity::Drawing(id) = entity else {
+            return Err("Entidade não é círculo nem arco.".to_owned());
+        };
+        if !radius.is_finite() || radius < 1e-3 {
+            return Err("Raio inválido para círculo ou arco.".to_owned());
+        }
+        let shape = self
+            .drawing(id)
+            .ok_or("Desenho não encontrado.")?
+            .shape
+            .clone();
+        let updated = match shape {
+            Shape::Circle { .. } => Shape::Circle {
+                center: center.rounded(),
+                radius,
+            },
+            Shape::Arc { start, sweep, .. } => Shape::Arc {
+                center: center.rounded(),
+                radius,
+                start,
+                sweep,
+            },
+            _ => return Err("Entidade não é círculo nem arco.".to_owned()),
+        };
+        self.update_drawing(id, updated)
+    }
+
     /// Whether everything the constraint names still exists in a form it
     /// applies to.
     fn constraint_valid(&self, kind: &ConstraintKind) -> bool {
@@ -207,6 +292,23 @@ impl Project {
             }
             ConstraintKind::Coincident { a, b } | ConstraintKind::PointDistance { a, b, .. } => {
                 a != b && self.vertex_point(a).is_some() && self.vertex_point(b).is_some()
+            }
+            ConstraintKind::Horizontal { entity } | ConstraintKind::Vertical { entity } => {
+                self.entity_line(entity).is_some()
+            }
+            ConstraintKind::Equal { a, b } => {
+                a != b
+                    && ((self.entity_line(a).is_some() && self.entity_line(b).is_some())
+                        || (self.entity_circle(a).is_some() && self.entity_circle(b).is_some()))
+            }
+            ConstraintKind::Tangent { a, b } => {
+                a != b
+                    && ((self.entity_line(a).is_some() && self.entity_circle(b).is_some())
+                        || (self.entity_circle(a).is_some() && self.entity_line(b).is_some())
+                        || (self.entity_circle(a).is_some() && self.entity_circle(b).is_some()))
+            }
+            ConstraintKind::Concentric { a, b } => {
+                a != b && self.entity_circle(a).is_some() && self.entity_circle(b).is_some()
             }
         }
     }
@@ -234,14 +336,65 @@ impl Project {
                 let normal = Point::new(-normal.y, normal.x);
                 (b0.midpoint(b1).minus(a0).dot(normal).abs() - distance).abs()
             }
+            ConstraintKind::Horizontal { entity } => {
+                let (s, e) = line(entity);
+                unit(s, e).y.abs()
+            }
+            ConstraintKind::Vertical { entity } => {
+                let (s, e) = line(entity);
+                unit(s, e).x.abs()
+            }
+            ConstraintKind::Equal { a, b } => {
+                if let (Some((a0, a1)), Some((b0, b1))) = (self.entity_line(a), self.entity_line(b))
+                {
+                    (a0.distance(a1) - b0.distance(b1)).abs()
+                } else if let (Some((_, ra)), Some((_, rb))) =
+                    (self.entity_circle(a), self.entity_circle(b))
+                {
+                    (ra - rb).abs()
+                } else {
+                    f64::INFINITY
+                }
+            }
+            ConstraintKind::Tangent { a, b } => {
+                if let (Some((l0, l1)), Some((c, r))) = (self.entity_line(a), self.entity_circle(b))
+                {
+                    let u = unit(l0, l1);
+                    let n = Point::new(-u.y, u.x);
+                    (c.minus(l0).dot(n).abs() - r).abs()
+                } else if let (Some((c, r)), Some((l0, l1))) =
+                    (self.entity_circle(a), self.entity_line(b))
+                {
+                    let u = unit(l0, l1);
+                    let n = Point::new(-u.y, u.x);
+                    (c.minus(l0).dot(n).abs() - r).abs()
+                } else if let (Some((ca, ra)), Some((cb, rb))) =
+                    (self.entity_circle(a), self.entity_circle(b))
+                {
+                    let d = ca.distance(cb);
+                    (d - (ra + rb)).abs().min((d - (ra - rb).abs()).abs())
+                } else {
+                    f64::INFINITY
+                }
+            }
+            ConstraintKind::Concentric { a, b } => {
+                if let (Some((ca, _)), Some((cb, _))) =
+                    (self.entity_circle(a), self.entity_circle(b))
+                {
+                    ca.distance(cb)
+                } else {
+                    f64::INFINITY
+                }
+            }
         }
     }
 
     fn constraint_holds(&self, kind: &ConstraintKind) -> bool {
         match *kind {
-            ConstraintKind::Parallel { .. } | ConstraintKind::Perpendicular { .. } => {
-                self.constraint_error(kind) <= ANGLE_TOLERANCE
-            }
+            ConstraintKind::Parallel { .. }
+            | ConstraintKind::Perpendicular { .. }
+            | ConstraintKind::Horizontal { .. }
+            | ConstraintKind::Vertical { .. } => self.constraint_error(kind) <= ANGLE_TOLERANCE,
             // Lines kept apart are kept parallel too.
             ConstraintKind::LineDistance { a, b, .. } => {
                 self.constraint_error(&ConstraintKind::Parallel { a, b }) <= ANGLE_TOLERANCE
@@ -433,6 +586,115 @@ impl Project {
                     self.move_vertex(b, pa.translated(unit(pa, pb).scaled(distance)))
                 }
             }
+            ConstraintKind::Horizontal { entity } => {
+                let (s, e) = self.entity_line(entity).ok_or("Linha não encontrada.")?;
+                let len = s.distance(e);
+                let dir = if e.x >= s.x {
+                    Point::new(1.0, 0.0)
+                } else {
+                    Point::new(-1.0, 0.0)
+                };
+                let mid = s.midpoint(e);
+                self.set_entity_line(
+                    entity,
+                    mid.translated(dir.scaled(-len * 0.5)),
+                    mid.translated(dir.scaled(len * 0.5)),
+                )
+            }
+            ConstraintKind::Vertical { entity } => {
+                let (s, e) = self.entity_line(entity).ok_or("Linha não encontrada.")?;
+                let len = s.distance(e);
+                let dir = if e.y >= s.y {
+                    Point::new(0.0, 1.0)
+                } else {
+                    Point::new(0.0, -1.0)
+                };
+                let mid = s.midpoint(e);
+                self.set_entity_line(
+                    entity,
+                    mid.translated(dir.scaled(-len * 0.5)),
+                    mid.translated(dir.scaled(len * 0.5)),
+                )
+            }
+            ConstraintKind::Equal { a, b } => {
+                let (fixed, moving) =
+                    if self.entity_moved(before, b) && !self.entity_moved(before, a) {
+                        (b, a)
+                    } else {
+                        (a, b)
+                    };
+                if let (Some((f0, f1)), Some((m0, m1))) =
+                    (self.entity_line(fixed), self.entity_line(moving))
+                {
+                    let target_len = f0.distance(f1);
+                    let dir = unit(m0, m1);
+                    let end = m0.translated(dir.scaled(target_len));
+                    self.set_entity_line(moving, m0, end)
+                } else if let (Some((_, rf)), Some((cm, _))) =
+                    (self.entity_circle(fixed), self.entity_circle(moving))
+                {
+                    self.set_entity_circle(moving, cm, rf)
+                } else {
+                    Err("Entidades incompatíveis para igualdade.".to_owned())
+                }
+            }
+            ConstraintKind::Tangent { a, b } => {
+                let (fixed, moving) =
+                    if self.entity_moved(before, b) && !self.entity_moved(before, a) {
+                        (b, a)
+                    } else {
+                        (a, b)
+                    };
+                if let (Some((l0, l1)), Some((c, r))) =
+                    (self.entity_line(fixed), self.entity_circle(moving))
+                {
+                    let u = unit(l0, l1);
+                    let n = Point::new(-u.y, u.x);
+                    let signed = c.minus(l0).dot(n);
+                    let sign = if signed < 0.0 { -1.0 } else { 1.0 };
+                    let shift = n.scaled(sign * r - signed);
+                    self.set_entity_circle(moving, c.translated(shift), r)
+                } else if let (Some((c, r)), Some((l0, l1))) =
+                    (self.entity_circle(fixed), self.entity_line(moving))
+                {
+                    let u = unit(l0, l1);
+                    let n = Point::new(-u.y, u.x);
+                    let signed = c.minus(l0).dot(n);
+                    let sign = if signed < 0.0 { -1.0 } else { 1.0 };
+                    let shift = n.scaled(signed - sign * r);
+                    self.set_entity_line(moving, l0.translated(shift), l1.translated(shift))
+                } else if let (Some((cf, rf)), Some((cm, rm))) =
+                    (self.entity_circle(fixed), self.entity_circle(moving))
+                {
+                    let dir = unit(cf, cm);
+                    let d = cf.distance(cm);
+                    let ext = (d - (rf + rm)).abs();
+                    let int_d = (rf - rm).abs();
+                    let target = if int_d > 1e-4 && (d - int_d).abs() < ext {
+                        int_d
+                    } else {
+                        rf + rm
+                    };
+                    self.set_entity_circle(moving, cf.translated(dir.scaled(target)), rm)
+                } else {
+                    Err("Tangência exige linha+círculo ou dois círculos/arcos.".to_owned())
+                }
+            }
+            ConstraintKind::Concentric { a, b } => {
+                let (fixed, moving) =
+                    if self.entity_moved(before, b) && !self.entity_moved(before, a) {
+                        (b, a)
+                    } else {
+                        (a, b)
+                    };
+                let (cf, _) = self
+                    .entity_circle(fixed)
+                    .ok_or("Círculo ou arco de referência não encontrado.")?;
+                let (_, rm) = self
+                    .entity_circle(moving)
+                    .ok_or("Círculo ou arco não encontrado.")?;
+                self.set_entity_circle(moving, cf, rm)
+            }
         }
     }
 
@@ -606,6 +868,50 @@ impl Project {
             .filter(|constraint| constraint.kind.entities().contains(&entity))
             .copied()
             .collect()
+    }
+
+    /// Returns the ids of any constraints that currently do not hold or directly
+    /// over-constrain each other (e.g. both Horizontal and Vertical on one entity,
+    /// or Parallel and Perpendicular on the same pair).
+    pub fn conflicting_constraints(&self) -> Vec<u64> {
+        let mut ids = Vec::new();
+        for c in &self.constraints {
+            if !self.constraint_valid(&c.kind) || !self.constraint_holds(&c.kind) {
+                ids.push(c.id);
+            }
+        }
+        for (i, a) in self.constraints.iter().enumerate() {
+            for b in &self.constraints[i + 1..] {
+                let pair_conflict = matches!(
+                    (a.kind, b.kind),
+                    (
+                        ConstraintKind::Horizontal { entity: e1 },
+                        ConstraintKind::Vertical { entity: e2 }
+                    ) | (
+                        ConstraintKind::Vertical { entity: e1 },
+                        ConstraintKind::Horizontal { entity: e2 }
+                    ) if e1 == e2
+                ) || matches!(
+                    (a.kind, b.kind),
+                    (
+                        ConstraintKind::Parallel { a: a1, b: b1 },
+                        ConstraintKind::Perpendicular { a: a2, b: b2 }
+                    ) | (
+                        ConstraintKind::Perpendicular { a: a1, b: b1 },
+                        ConstraintKind::Parallel { a: a2, b: b2 }
+                    ) if (a1 == a2 && b1 == b2) || (a1 == b2 && b1 == a2)
+                );
+                if pair_conflict {
+                    if !ids.contains(&a.id) {
+                        ids.push(a.id);
+                    }
+                    if !ids.contains(&b.id) {
+                        ids.push(b.id);
+                    }
+                }
+            }
+        }
+        ids
     }
 }
 
@@ -896,5 +1202,82 @@ mod tests {
                 .iter()
                 .all(|constraint| contradictory.constraint_holds(&constraint.kind))
         );
+    }
+
+    #[test]
+    fn horizontal_vertical_equal_tangent_concentric_and_conflicts_solve() {
+        let mut project = Project::default();
+        let l1 = line(&mut project, (0.0, 0.0), (4.0, 0.3));
+        let l2 = line(&mut project, (1.0, 0.0), (1.4, 3.0));
+        project
+            .add_constraint(ConstraintKind::Horizontal { entity: l1 })
+            .unwrap();
+        let (s1, e1) = project.entity_line(l1).unwrap();
+        assert!((s1.y - e1.y).abs() < 1e-4);
+
+        project
+            .add_constraint(ConstraintKind::Vertical { entity: l2 })
+            .unwrap();
+        let (s2, e2) = project.entity_line(l2).unwrap();
+        assert!((s2.x - e2.x).abs() < 1e-4);
+
+        // Over-constrained Horizontal + Vertical on the same entity is rejected
+        assert!(
+            project
+                .add_constraint(ConstraintKind::Vertical { entity: l1 })
+                .is_err()
+        );
+
+        // Equal length between l1 and l2 adjusts l2 to match l1's length
+        project
+            .add_constraint(ConstraintKind::Equal { a: l1, b: l2 })
+            .unwrap();
+        let (s1, e1) = project.entity_line(l1).unwrap();
+        let (s2, e2) = project.entity_line(l2).unwrap();
+        assert!((s1.distance(e1) - s2.distance(e2)).abs() < 1e-3);
+
+        // Concentric + Equal radius on circles
+        let c1 = Entity::Drawing(
+            project
+                .add_drawing(Shape::Circle {
+                    center: Point::new(8.0, 2.0),
+                    radius: 1.5,
+                })
+                .unwrap(),
+        );
+        let c2 = Entity::Drawing(
+            project
+                .add_drawing(Shape::Circle {
+                    center: Point::new(10.0, 4.0),
+                    radius: 0.8,
+                })
+                .unwrap(),
+        );
+        project
+            .add_constraint(ConstraintKind::Concentric { a: c1, b: c2 })
+            .unwrap();
+        project
+            .add_constraint(ConstraintKind::Equal { a: c1, b: c2 })
+            .unwrap();
+        let (center2, r2) = project.entity_circle(c2).unwrap();
+        assert!(center2.near(Point::new(8.0, 2.0), 1e-3));
+        assert!((r2 - 1.5).abs() < 1e-3);
+
+        // Tangent line to circle
+        let c3 = Entity::Drawing(
+            project
+                .add_drawing(Shape::Circle {
+                    center: Point::new(2.0, 3.0),
+                    radius: 1.0,
+                })
+                .unwrap(),
+        );
+        project
+            .add_constraint(ConstraintKind::Tangent { a: l1, b: c3 })
+            .unwrap();
+        let (center3, r3) = project.entity_circle(c3).unwrap();
+        let (s1, _) = project.entity_line(l1).unwrap();
+        assert!(((center3.y - s1.y).abs() - r3).abs() < 1e-3);
+        assert!(project.conflicting_constraints().is_empty());
     }
 }

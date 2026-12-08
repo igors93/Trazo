@@ -243,16 +243,34 @@ impl FloorPlanApp {
     ) {
         use crate::app::tools::ConstraintTool;
         let step = match (kind, self.constraint_pick.is_some()) {
+            (ConstraintTool::Horizontal | ConstraintTool::Vertical, _) => {
+                "clique na parede ou linha"
+            }
             (ConstraintTool::Coincident, false) => "1. ponto de referência",
             (ConstraintTool::Coincident, true) => "2. ponto que vai até ele",
             (ConstraintTool::Distance, false) => "1. primeiro ponto ou linha",
             (ConstraintTool::Distance, true) => "2. segundo ponto ou linha",
+            (ConstraintTool::Concentric, false) => "1. círculo/arco de referência",
+            (ConstraintTool::Concentric, true) => "2. círculo/arco que se ajusta",
+            (ConstraintTool::Equal, false) => "1. linha ou círculo de referência",
+            (ConstraintTool::Equal, true) => "2. linha ou círculo que iguala",
+            (ConstraintTool::Tangent, false) => "1. linha ou círculo de referência",
+            (ConstraintTool::Tangent, true) => "2. círculo ou linha tangente",
             (_, false) => "1. linha de referência",
             (_, true) => "2. linha que se ajusta",
         };
         chip(ui, step);
         caption(ui, kind.hint());
         divider(ui);
+        let conflicts = self.project.conflicting_constraints().len();
+        if conflicts > 0 {
+            ui.label(
+                egui::RichText::new(format!("{conflicts} conflito(s)"))
+                    .size(12.0)
+                    .color(DANGER),
+            );
+            divider(ui);
+        }
         caption(
             ui,
             &format!(

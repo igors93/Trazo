@@ -13,8 +13,13 @@ use crate::domain::model::{ConstraintKind, Entity, Vertex};
 pub(in crate::app) enum ConstraintTool {
     Parallel,
     Perpendicular,
+    Horizontal,
+    Vertical,
     Coincident,
     Distance,
+    Equal,
+    Tangent,
+    Concentric,
 }
 
 /// What the first click of a constraint tool picked.
@@ -25,19 +30,29 @@ pub(in crate::app) enum ConstraintPick {
 }
 
 impl ConstraintTool {
-    pub(in crate::app) const ALL: [ConstraintTool; 4] = [
+    pub(in crate::app) const ALL: [ConstraintTool; 9] = [
         ConstraintTool::Parallel,
         ConstraintTool::Perpendicular,
+        ConstraintTool::Horizontal,
+        ConstraintTool::Vertical,
         ConstraintTool::Coincident,
         ConstraintTool::Distance,
+        ConstraintTool::Equal,
+        ConstraintTool::Tangent,
+        ConstraintTool::Concentric,
     ];
 
     pub(in crate::app) fn label(self) -> &'static str {
         match self {
             ConstraintTool::Parallel => "Paralelas",
             ConstraintTool::Perpendicular => "Perpendiculares",
+            ConstraintTool::Horizontal => "Horizontal",
+            ConstraintTool::Vertical => "Vertical",
             ConstraintTool::Coincident => "Coincidentes",
             ConstraintTool::Distance => "Distância fixa",
+            ConstraintTool::Equal => "Igual",
+            ConstraintTool::Tangent => "Tangente",
+            ConstraintTool::Concentric => "Concêntricos",
         }
     }
 
@@ -45,8 +60,13 @@ impl ConstraintTool {
         match self {
             ConstraintTool::Parallel => Glyph::Parallel,
             ConstraintTool::Perpendicular => Glyph::Perpendicular,
+            ConstraintTool::Horizontal => Glyph::Parallel,
+            ConstraintTool::Vertical => Glyph::Perpendicular,
             ConstraintTool::Coincident => Glyph::Coincident,
             ConstraintTool::Distance => Glyph::FixedDistance,
+            ConstraintTool::Equal => Glyph::FixedDistance,
+            ConstraintTool::Tangent => Glyph::Coincident,
+            ConstraintTool::Concentric => Glyph::Coincident,
         }
     }
 
@@ -58,11 +78,26 @@ impl ConstraintTool {
             ConstraintTool::Perpendicular => {
                 "Clique na linha de referência e depois na que deve ficar perpendicular a ela."
             }
+            ConstraintTool::Horizontal => {
+                "Clique em uma parede ou linha 2D para travá-la estritamente na horizontal."
+            }
+            ConstraintTool::Vertical => {
+                "Clique em uma parede ou linha 2D para travá-la estritamente na vertical."
+            }
             ConstraintTool::Coincident => {
                 "Clique em dois pontos (pontas de paredes ou de desenhos): o segundo vai até o primeiro e passa a segui-lo."
             }
             ConstraintTool::Distance => {
                 "Clique em dois pontos, em duas linhas paralelas, ou duas vezes na mesma linha para fixar o comprimento."
+            }
+            ConstraintTool::Equal => {
+                "Clique em duas paredes/linhas (mesmo comprimento) ou dois círculos/arcos (mesmo raio)."
+            }
+            ConstraintTool::Tangent => {
+                "Clique em uma linha e um círculo/arco (ou dois círculos/arcos) para mantê-los tangentes."
+            }
+            ConstraintTool::Concentric => {
+                "Clique em dois círculos ou arcos para manter seus centros coincidentes."
             }
         }
     }
@@ -116,12 +151,35 @@ impl FloorPlanApp {
             .min_by(|a, b| a.1.distance(point).total_cmp(&b.1.distance(point)))
     }
 
+    /// The circle or arc under `point`.
+    pub(in crate::app) fn pick_circle(&self, point: Point) -> Option<Entity> {
+        if !self.discipline.allows_architecture_edit() {
+            return None;
+        }
+        self.project
+            .drawing_at(point, self.screen_metres(8.0))
+            .filter(|id| {
+                !self.selection_is_locked(crate::app::Selection::Drawing(*id))
+                    && matches!(
+                        self.project.drawing(*id).map(|d| &d.shape),
+                        Some(Shape::Circle { .. } | Shape::Arc { .. })
+                    )
+            })
+            .map(Entity::Drawing)
+    }
+
     /// What a click of `tool` at `point` picks.
     fn constraint_pick_at(&self, tool: ConstraintTool, point: Point) -> Option<ConstraintPick> {
         match tool {
-            ConstraintTool::Parallel | ConstraintTool::Perpendicular => {
-                self.pick_line(point).map(ConstraintPick::Line)
-            }
+            ConstraintTool::Parallel
+            | ConstraintTool::Perpendicular
+            | ConstraintTool::Horizontal
+            | ConstraintTool::Vertical => self.pick_line(point).map(ConstraintPick::Line),
+            ConstraintTool::Concentric => self.pick_circle(point).map(ConstraintPick::Line),
+            ConstraintTool::Equal | ConstraintTool::Tangent => self
+                .pick_line(point)
+                .or_else(|| self.pick_circle(point))
+                .map(ConstraintPick::Line),
             ConstraintTool::Coincident => self
                 .pick_vertex(point)
                 .map(|(vertex, _)| ConstraintPick::Point(vertex)),
@@ -152,6 +210,11 @@ impl FloorPlanApp {
             (ConstraintTool::Parallel, Line(a), Line(b)) => Ok(ConstraintKind::Parallel { a, b }),
             (ConstraintTool::Perpendicular, Line(a), Line(b)) => {
                 Ok(ConstraintKind::Perpendicular { a, b })
+            }
+            (ConstraintTool::Equal, Line(a), Line(b)) => Ok(ConstraintKind::Equal { a, b }),
+            (ConstraintTool::Tangent, Line(a), Line(b)) => Ok(ConstraintKind::Tangent { a, b }),
+            (ConstraintTool::Concentric, Line(a), Line(b)) => {
+                Ok(ConstraintKind::Concentric { a, b })
             }
             (ConstraintTool::Coincident, At(a), At(b)) => Ok(ConstraintKind::Coincident { a, b }),
             (ConstraintTool::Distance, At(a), At(b)) => {
@@ -202,8 +265,8 @@ impl FloorPlanApp {
         }
     }
 
-    /// A click with a constraint tool: the first picks the reference, the
-    /// second makes the constraint.
+    /// A click with a constraint tool: single click for Horizontal/Vertical,
+    /// two clicks for binary constraints.
     pub(in crate::app) fn constrain_click(&mut self, tool: ConstraintTool, point: Point) {
         if !self.discipline.allows_architecture_edit() {
             self.message = self.architecture_edit_blocked_message();
@@ -213,11 +276,27 @@ impl FloorPlanApp {
             self.message = match tool {
                 ConstraintTool::Coincident => "Clique perto da ponta de uma parede ou desenho.",
                 ConstraintTool::Distance => "Clique num ponto (ponta) ou numa linha.",
+                ConstraintTool::Concentric => "Clique em um círculo ou arco 2D.",
+                ConstraintTool::Equal | ConstraintTool::Tangent => {
+                    "Clique em uma parede, linha 2D, círculo ou arco."
+                }
                 _ => "Clique numa parede ou numa linha desenhada.",
             }
             .to_owned();
             return;
         };
+        if matches!(tool, ConstraintTool::Horizontal | ConstraintTool::Vertical)
+            && let ConstraintPick::Line(entity) = pick
+        {
+            let kind = if tool == ConstraintTool::Horizontal {
+                ConstraintKind::Horizontal { entity }
+            } else {
+                ConstraintKind::Vertical { entity }
+            };
+            self.constraint_pick = None;
+            self.create_constraint(kind);
+            return;
+        }
         let Some(first) = self.constraint_pick else {
             self.constraint_pick = Some(pick);
             self.message = match tool {
@@ -225,6 +304,9 @@ impl FloorPlanApp {
                 ConstraintTool::Distance => {
                     "Agora o segundo ponto, ou a segunda linha (a mesma linha fixa o comprimento)."
                 }
+                ConstraintTool::Concentric => "Agora clique no círculo ou arco concêntrico.",
+                ConstraintTool::Equal => "Agora clique na segunda linha ou círculo para igualar.",
+                ConstraintTool::Tangent => "Agora clique no elemento tangente.",
                 _ => "Agora clique na linha que vai se ajustar a ela.",
             }
             .to_owned();
@@ -359,20 +441,22 @@ impl FloorPlanApp {
         }
     }
 
-    /// Where each constraint's mark goes on the plan, its text, and
-    /// whether it concerns the selection.
-    pub(in crate::app) fn constraint_marks(&self) -> Vec<(Point, String, bool)> {
+    /// Where each constraint's mark goes on the plan, its id, symbol,
+    /// whether it concerns the selection, and whether it is conflicted.
+    pub(in crate::app) fn constraint_marks(&self) -> Vec<(u64, Point, String, bool, bool)> {
         let tool_on = matches!(self.tool, Tool::Constrain(_));
+        let conflicts = self.project.conflicting_constraints();
         self.project
             .constraints
             .iter()
             .filter_map(|constraint| {
                 let kind = constraint.kind;
+                let conflicted = conflicts.contains(&constraint.id);
                 let concerned = kind
                     .entities()
                     .iter()
                     .any(|entity| self.is_selected(entity.element()));
-                if !tool_on && !concerned {
+                if !tool_on && !concerned && !conflicted {
                     return None;
                 }
                 let at = match kind {
@@ -382,13 +466,27 @@ impl FloorPlanApp {
                         let (start, end) = self.project.entity_line(b)?;
                         start.midpoint(end)
                     }
+                    ConstraintKind::Horizontal { entity } | ConstraintKind::Vertical { entity } => {
+                        let (start, end) = self.project.entity_line(entity)?;
+                        start.midpoint(end)
+                    }
+                    ConstraintKind::Equal { b, .. } | ConstraintKind::Tangent { b, .. } => {
+                        if let Some((start, end)) = self.project.entity_line(b) {
+                            start.midpoint(end)
+                        } else if let Some((c, _)) = self.project.entity_circle(b) {
+                            c
+                        } else {
+                            return None;
+                        }
+                    }
+                    ConstraintKind::Concentric { b, .. } => self.project.entity_circle(b)?.0,
                     ConstraintKind::Coincident { a, .. } => self.project.vertex_point(a)?,
                     ConstraintKind::PointDistance { a, b, .. } => self
                         .project
                         .vertex_point(a)?
                         .midpoint(self.project.vertex_point(b)?),
                 };
-                Some((at, kind.symbol(), concerned))
+                Some((constraint.id, at, kind.symbol(), concerned, conflicted))
             })
             .collect()
     }
@@ -461,7 +559,7 @@ mod tests {
         assert!(
             !app.constraint_marks()
                 .iter()
-                .any(|(_, _, concerned)| *concerned)
+                .any(|(_, _, _, concerned, _)| *concerned)
         );
     }
 }

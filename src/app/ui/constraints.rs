@@ -15,10 +15,12 @@ impl FloorPlanApp {
         if constraints.is_empty() {
             return;
         }
+        let conflicts = self.project.conflicting_constraints();
         let mut remove = None;
         let mut apply = None;
         section(ui, "selection_constraints", "Restrições", |ui| {
             for constraint in &constraints {
+                let is_conflict = conflicts.contains(&constraint.id);
                 let [a, b] = constraint.kind.entities();
                 let other = if a == entity { b } else { a };
                 let with = if other == entity {
@@ -29,9 +31,12 @@ impl FloorPlanApp {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new(format!("{}{with}", constraint.kind.label()))
-                            .color(TEXT_2)
+                            .color(if is_conflict { DANGER } else { TEXT_2 })
                             .size(12.5),
                     );
+                    if is_conflict {
+                        ui.label(RichText::new("⚠ Conflito").font(strong(11.0)).color(DANGER));
+                    }
                 });
                 ui.horizontal(|ui| {
                     if constraint.kind.distance().is_some()

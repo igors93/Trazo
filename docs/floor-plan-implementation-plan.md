@@ -146,7 +146,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** **Fillet** (connect two lines/walls with arc radius `R`, or sharp corner at `R = 0`), **Chamfer** (bevel corner by two distances or distance + angle), and **Stretch** (crossing-window vertex move keeping connected edges/walls attached).
   - **Preliminary plan:** Implement `fillet_entities`, `chamfer_entities`, and `stretch_window` in `src/domain/model/modify.rs` (reusing `src/domain/curves.rs`); add `ModifyKind::{Fillet, Chamfer, Stretch}` in `src/app/tools/modify.rs`, `src/app/ui/options_bar/modify.rs`, `src/app/ui/toolbar/edit.rs`, and `src/app/mcp_tools/editing.rs`.
 
-- [ ] **3.2 Geometric Constraints Solver** — `Partial`
+- [x] **3.2 Geometric Constraints Solver** — `Partial`
   - **Current state:** Iterative solver supports `Parallel`, `Perpendicular`, `Coincident`, `PointDistance`, and `LineDistance` (`src/domain/model/constraints.rs`), plus dimension `Lock` and `EQ` (`src/domain/dimensions/listening.rs`).
   - **Missing / to improve:** Explicit **Horizontal**, **Vertical**, **Equal Length / Equal Radius**, **Tangent**, and **Concentric** constraints, clickable on-canvas constraint glyphs, and clear over-constrained conflict highlighting.
   - **Preliminary plan:** Add new `ConstraintKind` variants and solver passes in `src/domain/model/constraints.rs`, render interactive glyphs in `src/app/canvas/overlay.rs`, and extend `src/app/tools/constrain.rs` and `src/app/ui/constraints.rs`.

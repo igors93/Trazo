@@ -423,13 +423,24 @@ impl Project {
             let mapped = match &mut kind {
                 ConstraintKind::Parallel { a, b }
                 | ConstraintKind::Perpendicular { a, b }
-                | ConstraintKind::LineDistance { a, b, .. } => match (copy_of(*a), copy_of(*b)) {
+                | ConstraintKind::LineDistance { a, b, .. }
+                | ConstraintKind::Equal { a, b }
+                | ConstraintKind::Tangent { a, b }
+                | ConstraintKind::Concentric { a, b } => match (copy_of(*a), copy_of(*b)) {
                     (Some(new_a), Some(new_b)) => {
                         (*a, *b) = (new_a, new_b);
                         true
                     }
                     _ => false,
                 },
+                ConstraintKind::Horizontal { entity } | ConstraintKind::Vertical { entity } => {
+                    if let Some(new_e) = copy_of(*entity) {
+                        *entity = new_e;
+                        true
+                    } else {
+                        false
+                    }
+                }
                 ConstraintKind::Coincident { a, b }
                 | ConstraintKind::PointDistance { a, b, .. } => {
                     match (copy_of(a.entity), copy_of(b.entity)) {

@@ -718,9 +718,9 @@ fn catalogue() -> Vec<Tool> {
         Tool {
             name: "restringir",
             title: "Criar restrição",
-            description: "Cria uma restrição que o Trazo mantém em todas as edições seguintes (suas e do usuário): paralelas ou perpendiculares (a e b: paredes ou linhas), coincidentes (ponto_a de a vai até ponto_b de b), distancia entre dois pontos, afastamento entre duas linhas paralelas, ou comprimento fixo de a. O segundo elemento se ajusta ao primeiro. Pontos: 0 = início, 1 = fim.",
+            description: "Cria uma restrição que o Trazo mantém em todas as edições seguintes (suas e do usuário): paralelas ou perpendiculares (a e b: paredes ou linhas), horizontal ou vertical (apenas a), igual (comprimento igual entre linhas/paredes ou raio igual entre círculos/arcos), tangente (linha+círculo ou dois círculos/arcos), concentrico (dois círculos/arcos), coincidentes (ponto_a de a vai até ponto_b de b), distancia entre dois pontos, afastamento entre duas linhas paralelas, ou comprimento fixo de a. O segundo elemento se ajusta ao primeiro. Pontos: 0 = início, 1 = fim.",
             properties: json!({
-                "tipo": string("paralelas, perpendiculares, coincidentes, distancia, afastamento ou comprimento."),
+                "tipo": string("paralelas, perpendiculares, horizontal, vertical, igual, tangente, concentrico, coincidentes, distancia, afastamento ou comprimento."),
                 "a": id_of("da parede ou linha de referência"),
                 "b": id_of("da parede ou linha que se ajusta"),
                 "ponto_a": integer("Ponto de a: 0 início, 1 fim."),

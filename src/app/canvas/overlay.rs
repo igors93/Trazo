@@ -695,32 +695,52 @@ pub fn paint_vertex_grip(painter: &Painter, position: Pos2, active: bool) {
     painter.rect_stroke(rect, 1.5, stroke, StrokeKind::Middle);
 }
 
-/// The mark of a constraint (∥, ⊥, ●, ↔ 1,20 m) at `position`; stronger
-/// when it concerns the selection.
-pub fn paint_constraint_badge(painter: &Painter, position: Pos2, text: &str, strong: bool) {
-    let color = if strong {
+/// The mark of a constraint (∥, ⊥, H, V, =, T, ◎, ●, ↔ 1,20 m) at `position`;
+/// stronger when it concerns the selection, and highlighted in red when conflicted.
+/// Returns the painted badge rectangle so canvas interaction can hit-test clicks.
+pub fn paint_constraint_badge(
+    painter: &Painter,
+    position: Pos2,
+    text: &str,
+    strong: bool,
+    conflicted: bool,
+) -> Rect {
+    let color = if conflicted {
+        theme::DANGER
+    } else if strong {
         theme::ACCENT_TEXT
     } else {
         theme::MUTED
     };
-    let galley = painter.layout_no_wrap(text.to_owned(), theme::strong(11.0), color);
+    let fill = if conflicted {
+        Color32::from_rgb(254, 242, 242)
+    } else {
+        Color32::WHITE
+    };
+    let border = if conflicted {
+        theme::DANGER
+    } else if strong {
+        theme::ACCENT_RING
+    } else {
+        theme::BORDER_STRONG
+    };
+    let label = if conflicted {
+        format!("! {text}")
+    } else {
+        text.to_owned()
+    };
+    let galley = painter.layout_no_wrap(label, theme::strong(11.0), color);
     let badge =
         Rect::from_center_size(position + vec2(0.0, -12.0), galley.size() + vec2(10.0, 4.0));
     painter.rect(
         badge,
         8.0,
-        Color32::WHITE,
-        Stroke::new(
-            1.0,
-            if strong {
-                theme::ACCENT_RING
-            } else {
-                theme::BORDER_STRONG
-            },
-        ),
+        fill,
+        Stroke::new(1.2, border),
         StrokeKind::Inside,
     );
     painter.galley(badge.min + vec2(5.0, 2.0), galley, color);
+    badge
 }
 
 /// A dashed frame around a selected group, with its name on the top edge.
