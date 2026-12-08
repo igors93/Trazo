@@ -297,6 +297,30 @@ pub fn utc_offset_for_longitude(lon_deg: f64) -> f64 {
     }
 }
 
+/// States on Brasília time (UTC-3).
+const UF_BRASILIA_TIME: [&str; 21] = [
+    "AL", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "PA", "PB", "PE", "PI", "PR", "RJ",
+    "RN", "RS", "SC", "SE", "SP", "TO",
+];
+
+/// Legal UTC offset (hours) of a site in Brazil from its state, which is how
+/// the time zones are drawn; longitude alone puts western Paraná, Santa
+/// Catarina, Rio Grande do Sul and Pará an hour behind. Falls back to
+/// [`utc_offset_for_longitude`] without a known state.
+pub fn utc_offset_for_site(state_uf: Option<&str>, lon_deg: f64) -> f64 {
+    let uf = state_uf.map(|uf| uf.trim().to_ascii_uppercase());
+    match uf.as_deref() {
+        Some("AC") => -5.0,
+        // The far south-west of Amazonas keeps Acre's time.
+        Some("AM") if lon_deg < -67.5 => -5.0,
+        Some("AM" | "MT" | "MS" | "RO" | "RR") => -4.0,
+        // The ocean islands (Fernando de Noronha, Trindade) are on UTC-2.
+        Some(uf) if UF_BRASILIA_TIME.contains(&uf) && lon_deg > -34.0 => -2.0,
+        Some(uf) if UF_BRASILIA_TIME.contains(&uf) => -3.0,
+        _ => utc_offset_for_longitude(lon_deg),
+    }
+}
+
 /// Human-readable Portuguese cardinal direction for a true azimuth (`0° = N`).
 pub fn cardinal_direction(azimuth_deg: f64) -> &'static str {
     let a = azimuth_deg.rem_euclid(360.0);
@@ -1076,7 +1100,9 @@ pub fn solar_study_at(project: &Project, settings: SolarSettings) -> SolarStudyR
     let settings = settings.sanitized();
     let (latitude_deg, longitude_deg, location_label, location_source) =
         resolve_site_location(project);
-    let utc_offset_h = longitude_deg.map_or(-3.0, utc_offset_for_longitude);
+    let utc_offset_h = longitude_deg.map_or(-3.0, |lon| {
+        utc_offset_for_site(project.codes.site.state_uf.as_deref(), lon)
+    });
     let (north_plan_bearing_deg, north_source) = resolve_north_plan_bearing(project);
 
     let position = solar_position(
@@ -1248,6 +1274,22 @@ mod tests {
         georef::{Crs, GeoSite, to_grid},
         roof::RoofSide,
     };
+
+    #[test]
+    fn legal_time_follows_the_state_not_only_the_longitude() {
+        // Western Paraná and Rio Grande do Sul are on Brasília time, Mato
+        // Grosso do Sul at the same longitude is not.
+        assert_eq!(utc_offset_for_site(Some("PR"), -54.59), -3.0); // Foz do Iguaçu
+        assert_eq!(utc_offset_for_site(Some("rs"), -57.09), -3.0); // Uruguaiana
+        assert_eq!(utc_offset_for_site(Some("PA"), -54.71), -3.0); // Santarém
+        assert_eq!(utc_offset_for_site(Some("MS"), -54.62), -4.0); // Campo Grande
+        assert_eq!(utc_offset_for_site(Some("AM"), -60.02), -4.0); // Manaus
+        assert_eq!(utc_offset_for_site(Some("AM"), -69.94), -5.0); // Tabatinga
+        assert_eq!(utc_offset_for_site(Some("AC"), -67.81), -5.0); // Rio Branco
+        assert_eq!(utc_offset_for_site(Some("PE"), -34.88), -3.0); // Recife
+        assert_eq!(utc_offset_for_site(Some("PE"), -32.42), -2.0); // Noronha
+        assert_eq!(utc_offset_for_site(None, -54.59), utc_offset_for_longitude(-54.59));
+    }
 
     #[test]
     fn solar_position_hits_known_equinox_and_solstice_altitudes() {
