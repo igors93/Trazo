@@ -1375,8 +1375,77 @@ impl FloorPlanApp {
                 ))
                 .with_structured(json!({"id": id_val, "svg": svg})))
             }
+            "gerar_eixos" => {
+                let margin = number(args, "margem_m")?.unwrap_or(1.20);
+                self.apply_change(None, |project| {
+                    let count = project.generate_structural_axes(margin);
+                    if count == 0 {
+                        return Err(
+                            "Desenhe paredes ou insira pilares antes de gerar eixos estruturais."
+                                .to_owned(),
+                        );
+                    }
+                    let dims = project.generate_axis_dimensions(0.35);
+                    let list: Vec<Value> = project
+                        .structural_axes
+                        .iter()
+                        .map(|a| {
+                            json!({
+                                "id": a.id,
+                                "rotulo": a.label,
+                                "inicio": xy(a.start),
+                                "fim": xy(a.end),
+                            })
+                        })
+                        .collect();
+                    Ok(Change::new(format!(
+                        "{count} eixo(s) estrutural(is) gerado(s) com {dims} cota(s) entre eixos."
+                    ))
+                    .data(json!({ "eixos": list, "cotas": dims })))
+                })
+            }
+            "adicionar_eixo" => {
+                let label = text(args, "rotulo").ok_or("Informe 'rotulo' do eixo (ex.: 1, A).")?;
+                let start = to_model(required_number(args, "x1")?, required_number(args, "y1")?);
+                let end = to_model(required_number(args, "x2")?, required_number(args, "y2")?);
+                self.apply_change(None, |project| {
+                    let id = project.add_structural_axis(&label, start, end)?;
+                    Ok(Change::new(format!("Eixo \"{label}\" criado (id {id})."))
+                        .data(json!({ "id": id, "rotulo": label })))
+                })
+            }
+            "mover_eixo" => {
+                let id = element_id(args, "id")?;
+                let dx = number(args, "dx")?.unwrap_or(0.0);
+                let dy = number(args, "dy")?.unwrap_or(0.0);
+                let delta = crate::domain::geometry::Point::new(dx, -dy);
+                self.apply_change(None, |project| {
+                    let moved_cols = project.move_structural_axis(id, delta)?;
+                    Ok(Change::new(format!(
+                        "Eixo {id} movido ({moved_cols} pilar(es) travado(s) acompanhado(s))."
+                    ))
+                    .data(json!({ "id": id, "pilares_movidos": moved_cols })))
+                })
+            }
+            "remover_eixo" => {
+                let id = element_id(args, "id")?;
+                self.apply_change(None, |project| {
+                    if !project.delete_structural_axis(id) {
+                        return Err("Eixo estrutural não encontrado.".to_owned());
+                    }
+                    Ok(Change::new(format!("Eixo {id} removido.")))
+                })
+            }
+            "cotar_eixos" => {
+                let offset = number(args, "deslocamento")?.unwrap_or(0.35);
+                self.apply_change(Some("Todos os eixos já estão cotados."), |project| {
+                    let added = project.generate_axis_dimensions(offset);
+                    Ok(Change::new(format!("{added} cota(s) entre eixos gerada(s)."))
+                        .data(json!({ "cotas": added })))
+                })
+            }
             _ => Err(
-                "Informe 'acao': gerar_estrutura, inserir_pilar, inserir_sapata, inserir_bloco_broca, editar_bloco_broca, inserir_carga, editar_carga, remover_carga, ligar_pilares, apoiar_em_viga, editar_viga, remover_viga, definir_laje, remover_laje, configurar, configurar_sobreposicao, simular_whatif, definir_balanco, remover_balanco, listar_perfis_aco, definir_perfil_aco, definir_framing, plano_corte_framing, armaduras_3d, plano_corte_aco, quantitativo_estrutural, detalhe_armadura, ajustar_sapatas, gerar_vigas_alavanca, ligar_viga_alavanca, remover_viga_alavanca, gerar_fundacao_paredes, definir_fundacao_parede, remover_fundacao_paredes, definir_sondagem, remover_sondagem, definir_solo_provavel, remover_solo_provavel, configurar_piscina, simular_fundacoes, definir_telhado, remover_telhado, inserir_mourao, configurar_vento, ajustar_paredes_telhado ou vista.".to_owned(),
+                "Informe 'acao': gerar_estrutura, inserir_pilar, inserir_sapata, inserir_bloco_broca, editar_bloco_broca, inserir_carga, editar_carga, remover_carga, ligar_pilares, apoiar_em_viga, editar_viga, remover_viga, definir_laje, remover_laje, configurar, configurar_sobreposicao, simular_whatif, definir_balanco, remover_balanco, listar_perfis_aco, definir_perfil_aco, definir_framing, plano_corte_framing, armaduras_3d, plano_corte_aco, quantitativo_estrutural, detalhe_armadura, ajustar_sapatas, gerar_vigas_alavanca, ligar_viga_alavanca, remover_viga_alavanca, gerar_fundacao_paredes, definir_fundacao_parede, remover_fundacao_paredes, definir_sondagem, remover_sondagem, definir_solo_provavel, remover_solo_provavel, configurar_piscina, simular_fundacoes, definir_telhado, remover_telhado, inserir_mourao, configurar_vento, ajustar_paredes_telhado, gerar_eixos, adicionar_eixo, mover_eixo, remover_eixo, cotar_eixos ou vista.".to_owned(),
             ),
         }
     }

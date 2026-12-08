@@ -363,6 +363,10 @@ pub struct Project {
     )]
     pub room_tag_template: super::areas::RoomTagTemplate,
 
+    /// Persistent structural axes / grid lines (`1, 2, 3…` / `A, B, C…`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub structural_axes: Vec<super::structural_grid::StructuralAxis>,
+
     next_id: u64,
 }
 
@@ -484,6 +488,7 @@ impl Default for Project {
             units: super::geometry::UnitSettings::default(),
             guide_lines: Vec::new(),
             room_tag_template: super::areas::RoomTagTemplate::default(),
+            structural_axes: Vec::new(),
             next_id: 1,
         }
     }
@@ -574,6 +579,7 @@ impl Project {
             units: self.units,
             guide_lines: self.guide_lines.clone(),
             room_tag_template: self.room_tag_template,
+            structural_axes: self.structural_axes.clone(),
             next_id: self.next_id,
         }
     }
@@ -653,6 +659,7 @@ impl Project {
             units,
             guide_lines,
             room_tag_template,
+            structural_axes,
             next_id,
         } = self;
         *version == other.version
@@ -717,6 +724,7 @@ impl Project {
             && *units == other.units
             && *guide_lines == other.guide_lines
             && *room_tag_template == other.room_tag_template
+            && *structural_axes == other.structural_axes
             && *next_id == other.next_id
     }
 }

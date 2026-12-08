@@ -85,6 +85,7 @@ pub mod spatial;
 pub mod stairs_advanced;
 pub mod steel_profiles;
 pub mod storage;
+pub mod structural_grid;
 pub mod structure;
 pub mod telecom;
 pub mod templates;

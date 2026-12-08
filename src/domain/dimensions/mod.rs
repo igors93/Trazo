@@ -105,7 +105,11 @@ impl DimensionAnchor {
                 .iter()
                 .find(|d| d.id == drawing_id)
                 .and_then(|d| d.shape.key_points().get(index).copied()),
-            DimensionAnchor::StructuralAxis { .. } => None,
+            DimensionAnchor::StructuralAxis { axis_id, at_end } => project
+                .structural_axes
+                .iter()
+                .find(|a| a.id == axis_id)
+                .map(|a| if at_end { a.end } else { a.start }),
         }
     }
 }

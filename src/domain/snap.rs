@@ -293,6 +293,9 @@ pub fn find_snap(
         collect_intersections(&segments, &circles, |pt| {
             consider(pt, SnapKind::Intersection, None);
         });
+        for (pt, _, _) in project.structural_axis_intersections() {
+            consider(pt, SnapKind::Intersection, None);
+        }
     }
 
     if settings.perpendicular

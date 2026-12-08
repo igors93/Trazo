@@ -183,3 +183,50 @@ pub fn paint_ergonomics_overlay(
         );
     }
 }
+
+/// Paints persistent structural grid axes (`1, 2, 3…` / `A, B, C…`) with
+/// dash-dot reference lines and circular numbered/lettered head bubbles.
+pub(super) fn paint_structural_axes(painter: &Painter, view: ViewTransform, project: &Project) {
+    if project.structural_axes.is_empty()
+        || !project.category_visible(crate::domain::layers::LayerCategory::Structure)
+    {
+        return;
+    }
+    let axis_color = Color32::from_rgb(0, 105, 92);
+    let line_stroke = Stroke::new(1.0, axis_color.gamma_multiply(0.75));
+    let bubble_stroke = Stroke::new(1.3, axis_color);
+    let bubble_r = 11.0_f32;
+    for axis in &project.structural_axes {
+        let a = view.to_screen(axis.start);
+        let b = view.to_screen(axis.end);
+        let along = b - a;
+        let len = along.length();
+        if len < 4.0 {
+            continue;
+        }
+        let dir = along / len;
+        super::notes::dash_dot(painter, &[a, b], line_stroke);
+        if axis.bubble_start {
+            let center = a - dir * bubble_r;
+            painter.circle(center, bubble_r, Color32::WHITE, bubble_stroke);
+            painter.text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                &axis.label,
+                theme::strong(10.5),
+                axis_color,
+            );
+        }
+        if axis.bubble_end {
+            let center = b + dir * bubble_r;
+            painter.circle(center, bubble_r, Color32::WHITE, bubble_stroke);
+            painter.text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                &axis.label,
+                theme::strong(10.5),
+                axis_color,
+            );
+        }
+    }
+}

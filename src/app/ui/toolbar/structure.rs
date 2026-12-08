@@ -22,6 +22,66 @@ impl FloorPlanApp {
             self.fixture_button(ui, FixtureKind::PileCap, "Bloco/broca");
         });
         vertical_divider(ui, RIBBON_PANEL_HEIGHT);
+        ribbon_panel(ui, "Eixos", |ui| {
+            if tip(
+                ribbon_button(
+                    ui,
+                    Icon::Grid,
+                    "Gerar eixos",
+                    !self.project.structural_axes.is_empty(),
+                    false,
+                ),
+                "Gera automaticamente os eixos estruturais (1, 2, 3… / A, B, C…) a partir dos pilares ou paredes",
+            )
+            .clicked()
+            {
+                let prev = self.project.clone();
+                let count = self.project.generate_structural_axes(1.20);
+                if count > 0 {
+                    let dims = self.project.generate_axis_dimensions(0.35);
+                    self.record_change(prev);
+                    self.message = format!(
+                        "{count} eixo(s) estrutural(is) gerado(s) ({dims} cota(s) entre eixos)."
+                    );
+                } else {
+                    self.message =
+                        "Desenhe paredes ou insira pilares antes de gerar os eixos estruturais."
+                            .to_owned();
+                }
+            }
+            ribbon_stack(ui, |ui| {
+                if tip(
+                    ribbon_small(ui, Icon::Ruler, "Cotar eixos", false),
+                    "Gera cotas associativas entre os eixos estruturais consecutivos",
+                )
+                .clicked()
+                {
+                    let prev = self.project.clone();
+                    let added = self.project.generate_axis_dimensions(0.35);
+                    if added > 0 {
+                        self.record_change(prev);
+                        self.message = format!("{added} cota(s) entre eixos criada(s).");
+                    } else {
+                        self.message =
+                            "Todos os eixos já possuem cotas (ou gere os eixos primeiro)."
+                                .to_owned();
+                    }
+                }
+                if !self.project.structural_axes.is_empty()
+                    && tip(
+                        ribbon_small(ui, Icon::Delete, "Limpar eixos", false),
+                        "Remove todos os eixos estruturais da planta",
+                    )
+                    .clicked()
+                {
+                    let prev = self.project.clone();
+                    self.project.structural_axes.clear();
+                    self.record_change(prev);
+                    self.message = "Eixos estruturais removidos.".to_owned();
+                }
+            });
+        });
+        vertical_divider(ui, RIBBON_PANEL_HEIGHT);
         ribbon_panel(ui, "Cargas", |ui| {
             self.fixture_button(ui, FixtureKind::WaterTank, "Caixa-d'água");
             self.fixture_button(ui, FixtureKind::HeavyEquipment, "Equipamento");

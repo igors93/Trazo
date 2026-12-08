@@ -728,6 +728,7 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
         paint_wall_labels(painter, view, project, selection, &mut occupied);
     }
     if project.category_visible(crate::domain::layers::LayerCategory::Annotations) {
+        discipline::paint_structural_axes(painter, view, project);
         paint_notes(painter, view, project);
         paint_views(painter, view, project);
     }
@@ -1092,6 +1093,7 @@ pub fn paint_dynamic_overlays(
         paint_wall_labels(painter, view, project, options.selection, &mut occupied);
     }
     if project.category_visible(crate::domain::layers::LayerCategory::Annotations) {
+        discipline::paint_structural_axes(painter, view, project);
         paint_notes(painter, view, project);
         paint_views(painter, view, project);
     }

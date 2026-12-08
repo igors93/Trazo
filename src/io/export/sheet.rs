@@ -1949,6 +1949,41 @@ fn scaled_sheet_svg_with_overlay(
         }
     }
 
+    // Structural grid axes (1, 2, 3… / A, B, C…) with head bubbles.
+    if !project.structural_axes.is_empty() && project.category_visible(LayerCategory::Structure) {
+        let _ = writeln!(svg, "<g data-layer=\"structural_axes\">");
+        let bubble_r = 2.6_f64;
+        for axis in &project.structural_axes {
+            let (x1, y1) = pt(axis.start);
+            let (x2, y2) = pt(axis.end);
+            let dx = x2 - x1;
+            let dy = y2 - y1;
+            let len = dx.hypot(dy);
+            if len < 0.5 {
+                continue;
+            }
+            let (ux, uy) = (dx / len, dy / len);
+            let _ = writeln!(
+                svg,
+                "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"#00695c\" stroke-width=\"0.14\" stroke-dasharray=\"3.5 1.2 0.7 1.2\"/>"
+            );
+            for (enabled, cx, cy) in [
+                (axis.bubble_start, x1 - ux * bubble_r, y1 - uy * bubble_r),
+                (axis.bubble_end, x2 + ux * bubble_r, y2 + uy * bubble_r),
+            ] {
+                if enabled {
+                    let _ = writeln!(
+                        svg,
+                        "<circle cx=\"{cx:.2}\" cy=\"{cy:.2}\" r=\"{bubble_r:.2}\" fill=\"#ffffff\" stroke=\"#00695c\" stroke-width=\"0.20\"/><text x=\"{cx:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.2\" font-weight=\"700\" fill=\"#00695c\" text-anchor=\"middle\">{}</text>",
+                        cy + 0.75,
+                        escaped(&axis.label)
+                    );
+                }
+            }
+        }
+        let _ = writeln!(svg, "</g>");
+    }
+
     // Notes & symbols.
     if project.category_visible(LayerCategory::Annotations) {
         let note_style = text::Style {
