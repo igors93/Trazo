@@ -2618,6 +2618,14 @@ impl Project {
             &self.structure.balance_beams,
             &self.structure.wall_foundations,
             &self.structure.roofs,
+            // These take their ids from the same counter: a separator's id
+            // sits in its rooms' `wall_ids`, so a new wall reusing it would
+            // join those rooms.
+            &self.room_separators,
+            &self.shafts,
+            &self.skeleton_roofs,
+            &self.slab_falls,
+            &self.shape_edits,
         );
         for cantilever in &self.structure.cantilevers {
             max_id = max_id.max(cantilever.id());
@@ -2644,6 +2652,7 @@ impl Project {
                 &floor.data.balance_beams,
                 &floor.data.wall_foundations,
                 &floor.data.roofs,
+                &floor.data.room_separators,
             );
         }
         if self.next_id <= max_id {
@@ -3590,6 +3599,26 @@ mod tests {
         project.next_id = 1;
         project.validate_and_repair().unwrap();
         assert!(project.id() > 900);
+
+        // Room separators share the counter and sit in their rooms' wall
+        // lists, here and on the floors not being edited.
+        let separator = super::super::room_separators::RoomSeparator {
+            id: 1500,
+            start: Point::new(0.0, 0.0),
+            end: Point::new(0.0, 2.0),
+        };
+        project.room_separators.push(separator);
+        project.next_id = 1;
+        project.validate_and_repair().unwrap();
+        assert!(project.id() > 1500);
+        project.room_separators.clear();
+        project.floors.levels[0]
+            .data
+            .room_separators
+            .push(super::super::room_separators::RoomSeparator { id: 1600, ..separator });
+        project.next_id = 1;
+        project.validate_and_repair().unwrap();
+        assert!(project.id() > 1600);
     }
 
     #[test]
