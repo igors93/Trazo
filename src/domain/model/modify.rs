@@ -1787,6 +1787,88 @@ mod tests {
     }
 
     #[test]
+    fn fillet_and_stretch_keep_doors_in_place_and_rooms_closed() {
+        let mut project = Project::default();
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Sala")
+            .unwrap();
+        let wall_on = |project: &Project, f: fn(&Wall) -> bool| {
+            project.walls.iter().find(|w| f(w)).unwrap().id
+        };
+        let bottom = wall_on(&project, |w| w.start.y == 0.0 && w.end.y == 0.0);
+        let right = wall_on(&project, |w| w.start.x == 4.0 && w.end.x == 4.0);
+        let center = |project: &Project, id: u64| {
+            let opening = project.openings.iter().find(|o| o.id == id).unwrap();
+            let wall = project
+                .walls
+                .iter()
+                .find(|w| w.id == opening.wall_id)
+                .unwrap();
+            wall.start.lerp(wall.end, opening.t)
+        };
+        let wall = project.walls.iter().find(|w| w.id == bottom).unwrap();
+        let t = wall.start.distance(Point::new(1.0, 0.0)) / wall.length();
+        let door = project.add_opening(bottom, OpeningKind::Door, t).unwrap();
+        let before = center(&project, door);
+
+        let created = project
+            .fillet_entities(
+                Element::Wall(bottom),
+                Element::Wall(right),
+                0.8,
+                Some(Point::new(1.0, 0.0)),
+                Some(Point::new(4.0, 2.0)),
+            )
+            .unwrap();
+        // The door stays where it was built, not at the same share of a
+        // shorter wall.
+        assert!(center(&project, door).distance(before) < 1e-6);
+        // The corner wall closes the room, which keeps its area.
+        let Some(Element::Wall(corner)) = created else {
+            panic!("expected a corner wall");
+        };
+        let room = &project.rooms[0];
+        assert!(room.wall_ids.contains(&corner));
+        let area = project.room_area(room).unwrap();
+        assert!((area - (12.0 - 0.32)).abs() < 1e-6, "area {area}");
+
+        // A door in the piece a chamfer would cut is refused, untouched.
+        let mut project = Project::default();
+        let a = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+            .unwrap();
+        let b = project
+            .add_wall(Point::new(4.0, 0.0), Point::new(4.0, 4.0))
+            .unwrap();
+        project.add_opening(a, OpeningKind::Door, 0.85).unwrap();
+        let untouched = project.clone();
+        assert!(
+            project
+                .chamfer_entities(Element::Wall(a), Element::Wall(b), 1.5, 1.5, None, None)
+                .is_err()
+        );
+        assert_eq!(project.walls, untouched.walls);
+
+        // Stretching a wall too short for its two doors is refused.
+        let mut project = Project::default();
+        let wall = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+            .unwrap();
+        project.add_opening(wall, OpeningKind::Door, 0.3).unwrap();
+        project.add_opening(wall, OpeningKind::Door, 0.7).unwrap();
+        assert!(
+            project
+                .stretch_window(
+                    Point::new(3.5, -0.5),
+                    Point::new(4.5, 0.5),
+                    Point::new(-2.2, 0.0),
+                )
+                .is_err()
+        );
+        assert_eq!(project.walls[0].end, Point::new(4.0, 0.0));
+    }
+
+    #[test]
     fn chamfer_supports_two_distances_and_distance_angle() {
         let mut project = Project::default();
         let l1 = project
