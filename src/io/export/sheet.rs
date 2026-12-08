@@ -1725,6 +1725,24 @@ fn scaled_sheet_svg_with_overlay(
                 doc_style.dimension_pen_mm
             );
         }
+        for (a, b) in &geom.dashed_lines {
+            let (x1, y1) = pt(*a);
+            let (x2, y2) = pt(*b);
+            let _ = writeln!(
+                svg,
+                "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"{dim_color}\" stroke-width=\"{:.2}\" stroke-dasharray=\"1.2,0.9\"/>",
+                doc_style.dimension_pen_mm * 0.9
+            );
+        }
+        if let Some((a, b)) = geom.cut_line {
+            let (x1, y1) = pt(a);
+            let (x2, y2) = pt(b);
+            let _ = writeln!(
+                svg,
+                "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\"/>",
+                doc_style.wall_pen_mm
+            );
+        }
         for (a, b) in &geom.railing_lines {
             let (x1, y1) = pt(*a);
             let (x2, y2) = pt(*b);
@@ -1734,12 +1752,37 @@ fn scaled_sheet_svg_with_overlay(
                 doc_style.wall_pen_mm
             );
         }
+        if let Some((a, b)) = geom.arrow {
+            let (x1, y1) = pt(a);
+            let (x2, y2) = pt(b);
+            let _ = writeln!(
+                svg,
+                "<line x1=\"{x1:.2}\" y1=\"{y1:.2}\" x2=\"{x2:.2}\" y2=\"{y2:.2}\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\"/>",
+                doc_style.opening_pen_mm
+            );
+        }
+        for (pt_num, num) in &geom.step_numbers {
+            let (nx, ny) = pt(*pt_num);
+            let _ = writeln!(
+                svg,
+                "<text x=\"{nx:.2}\" y=\"{ny:.2}\" font-family=\"{font_family}\" font-size=\"1.4\" fill=\"{dim_color}\" text-anchor=\"middle\" dominant-baseline=\"central\">{}</text>",
+                escaped(num)
+            );
+        }
         if !geom.label.is_empty() {
             let (lx, ly) = pt(geom.label_pos);
             let _ = writeln!(
                 svg,
                 "<text x=\"{lx:.2}\" y=\"{ly:.2}\" font-family=\"{font_family}\" font-size=\"2.1\" font-weight=\"700\" fill=\"{wall_color}\" text-anchor=\"middle\">{}</text>",
                 escaped(&geom.label)
+            );
+        }
+        if let Some((pos, formula)) = &geom.formula_label {
+            let (fx, fy) = pt(*pos);
+            let _ = writeln!(
+                svg,
+                "<text x=\"{fx:.2}\" y=\"{fy:.2}\" font-family=\"{font_family}\" font-size=\"1.7\" fill=\"{dim_color}\" text-anchor=\"middle\">{}</text>",
+                escaped(formula)
             );
         }
     }

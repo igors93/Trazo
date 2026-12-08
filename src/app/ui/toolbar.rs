@@ -337,19 +337,70 @@ impl FloorPlanApp {
                 "Criar ou dimensionar o terreno: arraste ou clique em dois cantos (T)",
             );
             ribbon_stack(ui, |ui| {
-                if tip(
+                let circ_btn = tip(
                     ribbon_small(
                         ui,
                         Icon::Stairs,
-                        "Escadas",
+                        "Escadas ▾",
                         self.active_doc_dialog == super::super::DocDialog::Circulation,
                     ),
-                    "Escadas, rampas NBR 9050, patamares, guarda-corpos e desníveis",
-                )
-                .clicked()
-                {
-                    self.active_doc_dialog = super::super::DocDialog::Circulation;
-                }
+                    "Inserção rápida de escadas (reta, L, U) e rampas NBR 9050, ou abrir configurador completo",
+                );
+                egui::Popup::menu(&circ_btn).show(|ui| {
+                    ui.set_min_width(220.0);
+                    let anchor = self
+                        .project
+                        .content_bounds()
+                        .map(|(a, b)| a.midpoint(b))
+                        .unwrap_or(crate::domain::geometry::Point::new(1.0, 1.0));
+                    let rise = self.project.wall_height.max(2.6);
+                    let mut picked_stair: Option<crate::domain::circulation::StairShape> = None;
+                    for shape in crate::domain::circulation::StairShape::ALL {
+                        if ui
+                            .selectable_label(false, format!("+ Escada: {}", shape.label()))
+                            .clicked()
+                        {
+                            picked_stair = Some(shape);
+                        }
+                    }
+                    if let Some(shape) = picked_stair {
+                        let prev = self.project.clone();
+                        match self.project.add_stair(anchor, shape, 1.20, rise, 0.28) {
+                            Ok(id) => {
+                                if self.record_change(prev) {
+                                    self.message =
+                                        format!("Escada #{id} ({}) inserida.", shape.label());
+                                }
+                            }
+                            Err(err) => self.message = err,
+                        }
+                        ui.close();
+                    }
+                    if ui
+                        .selectable_label(false, "+ Rampa NBR 9050 (8,33%)")
+                        .clicked()
+                    {
+                        let prev = self.project.clone();
+                        match self.project.add_ramp(anchor, 1.20, 6.00, 0.50) {
+                            Ok(id) => {
+                                if self.record_change(prev) {
+                                    self.message =
+                                        format!("Rampa acessível #{id} (8,33%) inserida.");
+                                }
+                            }
+                            Err(err) => self.message = err,
+                        }
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui
+                        .selectable_label(false, "Configurar escadas e rampas…")
+                        .clicked()
+                    {
+                        self.active_doc_dialog = super::super::DocDialog::Circulation;
+                        ui.close();
+                    }
+                });
                 if tip(
                     ribbon_small(
                         ui,

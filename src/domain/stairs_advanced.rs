@@ -710,12 +710,28 @@ impl CirculationElement {
             return Some(geom);
         }
         let plan = self.advanced_stair(rules)?.ok()?;
-        for tread in plan.treads.iter().filter(|t| t.storey == 0) {
-            geom.polygons.push(world(&tread.polygon));
+        let base_treads: Vec<_> = plan.treads.iter().filter(|t| t.storey == 0).collect();
+        for (idx, tread) in base_treads.iter().enumerate() {
+            let poly = world(&tread.polygon);
+            if !poly.is_empty() {
+                let cx = poly.iter().map(|p| p.x).sum::<f64>() / poly.len() as f64;
+                let cy = poly.iter().map(|p| p.y).sum::<f64>() / poly.len() as f64;
+                geom.step_numbers
+                    .push((Point::new(cx, cy), format!("{:02}", idx + 1)));
+            }
+            geom.polygons.push(poly);
         }
-        for (a, b) in &plan.risers {
-            geom.lines
-                .push((self.local_to_world(*a), self.local_to_world(*b)));
+        for (idx, (a, b)) in plan.risers.iter().enumerate() {
+            let seg = (self.local_to_world(*a), self.local_to_world(*b));
+            let above_cut = base_treads.get(idx).is_some_and(|t| t.z_top > 1.50);
+            if above_cut {
+                if geom.cut_line.is_none() {
+                    geom.cut_line = Some(seg);
+                }
+                geom.dashed_lines.push(seg);
+            } else {
+                geom.lines.push(seg);
+            }
         }
         rails(&mut geom, &world(&plan.inner), &world(&plan.outer));
         let walk_point = |i: usize| {

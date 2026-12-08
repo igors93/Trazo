@@ -1167,6 +1167,22 @@ fn document_with_options(
                     "<line x1=\"{x1:.1}\" y1=\"{y1:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" stroke=\"#3b4e63\" stroke-width=\"1.0\"/>"
                 );
             }
+            for (a, b) in &geom.dashed_lines {
+                let (x1, y1) = point(*a);
+                let (x2, y2) = point(*b);
+                let _ = writeln!(
+                    svg,
+                    "<line x1=\"{x1:.1}\" y1=\"{y1:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" stroke=\"#64748b\" stroke-width=\"0.9\" stroke-dasharray=\"4,3\"/>"
+                );
+            }
+            if let Some((a, b)) = geom.cut_line {
+                let (x1, y1) = point(a);
+                let (x2, y2) = point(b);
+                let _ = writeln!(
+                    svg,
+                    "<line x1=\"{x1:.1}\" y1=\"{y1:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" stroke=\"#1d2836\" stroke-width=\"1.8\"/>"
+                );
+            }
             for (a, b) in &geom.railing_lines {
                 let (x1, y1) = point(*a);
                 let (x2, y2) = point(*b);
@@ -1183,12 +1199,28 @@ fn document_with_options(
                     "<line x1=\"{x1:.1}\" y1=\"{y1:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" stroke=\"#2878d2\" stroke-width=\"1.5\"/>"
                 );
             }
+            for (pt_num, num) in &geom.step_numbers {
+                let (nx, ny) = point(*pt_num);
+                let _ = writeln!(
+                    svg,
+                    "<text x=\"{nx:.1}\" y=\"{ny:.1}\" font-family=\"Arial, sans-serif\" font-size=\"7.5\" fill=\"#475569\" text-anchor=\"middle\" dominant-baseline=\"central\">{}</text>",
+                    escaped(num)
+                );
+            }
             if !geom.label.is_empty() {
                 let (lx, ly) = point(geom.label_pos);
                 let _ = writeln!(
                     svg,
                     "<text x=\"{lx:.1}\" y=\"{ly:.1}\" font-family=\"Arial, sans-serif\" font-size=\"10\" font-weight=\"700\" fill=\"#1d2836\" text-anchor=\"middle\">{}</text>",
                     escaped(&geom.label)
+                );
+            }
+            if let Some((pos, formula)) = &geom.formula_label {
+                let (fx, fy) = point(*pos);
+                let _ = writeln!(
+                    svg,
+                    "<text x=\"{fx:.1}\" y=\"{fy:.1}\" font-family=\"Arial, sans-serif\" font-size=\"8.5\" fill=\"#475569\" text-anchor=\"middle\">{}</text>",
+                    escaped(formula)
                 );
             }
         }

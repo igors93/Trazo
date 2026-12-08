@@ -191,11 +191,20 @@ pub struct CirculationElement {
 #[derive(Clone, Debug, Default)]
 pub struct CirculationGeometry {
     pub polygons: Vec<Vec<Point>>,
+    /// Solid tread/riser lines below the architectural cut plane (~1.50 m).
     pub lines: Vec<(Point, Point)>,
+    /// Dashed tread/riser lines above the architectural cut plane (2.10).
+    pub dashed_lines: Vec<(Point, Point)>,
+    /// Diagonal architectural cut/break line separating solid lower treads from dashed upper treads.
+    pub cut_line: Option<(Point, Point)>,
+    /// Architectural step numbering anchors (`"01"`, `"02"`, …) along the walkline.
+    pub step_numbers: Vec<(Point, String)>,
     pub railing_lines: Vec<(Point, Point)>,
     pub arrow: Option<(Point, Point)>,
     pub label_pos: Point,
     pub label: String,
+    /// Secondary technical callout (riser/tread formula for stairs or NBR 9050 compliance for ramps).
+    pub formula_label: Option<(Point, String)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -547,6 +556,8 @@ impl CirculationElement {
                 let p = tread_m.max(0.22);
                 let ld = landing_depth_m.max(w);
 
+                let cut_step = ((1.50 / m.riser_height_m).round() as usize).clamp(3, treads);
+
                 let add_flight = |geom: &mut CirculationGeometry,
                                   x0: f64,
                                   y0: f64,
@@ -555,6 +566,7 @@ impl CirculationElement {
                                   nx: f64,
                                   ny: f64,
                                   steps: usize,
+                                  start_step_num: usize,
                                   railing: RailingSide| {
                     let len = steps as f64 * p;
                     let a = self.to_world(Point::new(x0, y0));
@@ -568,7 +580,40 @@ impl CirculationElement {
                         let p0 = self.to_world(Point::new(x0 + dx * s, y0 + dy * s));
                         let p1 =
                             self.to_world(Point::new(x0 + dx * s + nx * w, y0 + dy * s + ny * w));
-                        geom.lines.push((p0, p1));
+                        let global_riser = start_step_num + i - 1;
+                        if treads >= 5 && global_riser > cut_step {
+                            geom.dashed_lines.push((p0, p1));
+                        } else {
+                            geom.lines.push((p0, p1));
+                        }
+                    }
+                    // Step numbers centered on each tread along the walkline.
+                    for i in 0..steps {
+                        let s_mid = (i as f64 + 0.5) * p;
+                        let num_pt = self.to_world(Point::new(
+                            x0 + dx * s_mid + nx * (w * 0.5),
+                            y0 + dy * s_mid + ny * (w * 0.5),
+                        ));
+                        geom.step_numbers
+                            .push((num_pt, format!("{:02}", start_step_num + i)));
+                    }
+                    // Diagonal architectural cut/break line where the flight crosses ~1.50 m.
+                    if treads >= 5
+                        && geom.cut_line.is_none()
+                        && cut_step >= start_step_num
+                        && cut_step < start_step_num + steps
+                    {
+                        let local_s = (cut_step - start_step_num) as f64 * p + p * 0.5;
+                        let skew = (p * 0.65).min(0.25);
+                        let c0 = self.to_world(Point::new(
+                            x0 + dx * (local_s - skew) - nx * 0.06,
+                            y0 + dy * (local_s - skew) - ny * 0.06,
+                        ));
+                        let c1 = self.to_world(Point::new(
+                            x0 + dx * (local_s + skew) + nx * (w + 0.06),
+                            y0 + dy * (local_s + skew) + ny * (w + 0.06),
+                        ));
+                        geom.cut_line = Some((c0, c1));
                     }
                     if matches!(railing, RailingSide::Left | RailingSide::Both) {
                         geom.railing_lines.push((a, b));
@@ -590,6 +635,7 @@ impl CirculationElement {
                             0.0,
                             1.0,
                             treads,
+                            1,
                             self.railing,
                         );
                         geom.arrow = Some((
@@ -597,13 +643,35 @@ impl CirculationElement {
                             self.to_world(Point::new((len - 0.25).max(0.4), w * 0.5)),
                         ));
                         geom.label_pos = self.to_world(Point::new(len * 0.5, -0.25));
+                        geom.formula_label = Some((
+                            self.to_world(Point::new(len * 0.5, w + 0.22)),
+                            format!(
+                                "{}×(e={:.1} / p={:.0} cm) · 2e+p={:.0}",
+                                m.risers,
+                                m.riser_height_m * 100.0,
+                                m.tread_m * 100.0,
+                                m.blondel_m * 100.0
+                            )
+                            .replace('.', ","),
+                        ));
                     }
                     StairShape::LShaped => {
                         let flight_treads = treads.saturating_sub(1);
                         let first = flight_treads / 2;
                         let second = flight_treads - first;
                         let l1 = first as f64 * p;
-                        add_flight(&mut geom, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, first, self.railing);
+                        add_flight(
+                            &mut geom,
+                            0.0,
+                            0.0,
+                            1.0,
+                            0.0,
+                            0.0,
+                            1.0,
+                            first,
+                            1,
+                            self.railing,
+                        );
                         // Corner landing
                         geom.polygons.push(vec![
                             self.to_world(Point::new(l1, 0.0)),
@@ -611,12 +679,37 @@ impl CirculationElement {
                             self.to_world(Point::new(l1 + ld, w)),
                             self.to_world(Point::new(l1, w)),
                         ]);
-                        add_flight(&mut geom, l1, w, 0.0, 1.0, 1.0, 0.0, second, self.railing);
+                        geom.step_numbers.push((
+                            self.to_world(Point::new(l1 + ld * 0.5, w * 0.5)),
+                            format!("{:02}", first + 1),
+                        ));
+                        add_flight(
+                            &mut geom,
+                            l1,
+                            w,
+                            0.0,
+                            1.0,
+                            1.0,
+                            0.0,
+                            second,
+                            first + 2,
+                            self.railing,
+                        );
                         geom.arrow = Some((
                             self.to_world(Point::new(0.25, w * 0.5)),
                             self.to_world(Point::new(l1 + ld * 0.5, w * 0.5)),
                         ));
                         geom.label_pos = self.to_world(Point::new(l1 * 0.5, -0.25));
+                        geom.formula_label = Some((
+                            self.to_world(Point::new(l1 * 0.5, -0.48)),
+                            format!(
+                                "{}×(e={:.1} / p={:.0} cm)",
+                                m.risers,
+                                m.riser_height_m * 100.0,
+                                m.tread_m * 100.0
+                            )
+                            .replace('.', ","),
+                        ));
                     }
                     StairShape::UShaped => {
                         let flight_treads = treads.saturating_sub(1);
@@ -624,7 +717,18 @@ impl CirculationElement {
                         let second = flight_treads - first;
                         let l1 = first as f64 * p;
                         let gap = 0.15;
-                        add_flight(&mut geom, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, first, self.railing);
+                        add_flight(
+                            &mut geom,
+                            0.0,
+                            0.0,
+                            1.0,
+                            0.0,
+                            0.0,
+                            1.0,
+                            first,
+                            1,
+                            self.railing,
+                        );
                         // Return landing spanning both flights + gap
                         geom.polygons.push(vec![
                             self.to_world(Point::new(l1, 0.0)),
@@ -632,6 +736,10 @@ impl CirculationElement {
                             self.to_world(Point::new(l1 + ld, w * 2.0 + gap)),
                             self.to_world(Point::new(l1, w * 2.0 + gap)),
                         ]);
+                        geom.step_numbers.push((
+                            self.to_world(Point::new(l1 + ld * 0.5, w + gap * 0.5)),
+                            format!("{:02}", first + 1),
+                        ));
                         add_flight(
                             &mut geom,
                             l1,
@@ -641,6 +749,7 @@ impl CirculationElement {
                             0.0,
                             1.0,
                             second,
+                            first + 2,
                             self.railing,
                         );
                         geom.arrow = Some((
@@ -648,6 +757,16 @@ impl CirculationElement {
                             self.to_world(Point::new((l1 - 0.2).max(0.4), w * 0.5)),
                         ));
                         geom.label_pos = self.to_world(Point::new(l1 * 0.5, -0.25));
+                        geom.formula_label = Some((
+                            self.to_world(Point::new(l1 * 0.5, -0.48)),
+                            format!(
+                                "{}×(e={:.1} / p={:.0} cm)",
+                                m.risers,
+                                m.riser_height_m * 100.0,
+                                m.tread_m * 100.0
+                            )
+                            .replace('.', ","),
+                        ));
                     }
                 }
                 geom.label = format!("SOBE ({} deg.)", m.risers);
@@ -686,7 +805,14 @@ impl CirculationElement {
                 ));
                 geom.label_pos = self.to_world(Point::new(l * 0.5, -0.25));
                 if let Some(m) = self.ramp_metrics() {
-                    geom.label = format!("RAMPA i={:.1}%", m.slope_percent).replace('.', ",");
+                    geom.label =
+                        format!("RAMPA SOBE · i = {:.1}%", m.slope_percent).replace('.', ",");
+                    let note = if m.nbr_9050_ok {
+                        "NBR 9050 OK (≤ 8,33%)".to_owned()
+                    } else {
+                        "ACIMA DE 8,33% (NBR 9050)".to_owned()
+                    };
+                    geom.formula_label = Some((self.to_world(Point::new(l * 0.5, w + 0.22)), note));
                 }
             }
             CirculationKind::Landing {
@@ -920,7 +1046,13 @@ mod tests {
         assert!(m.blondel_ok);
         let geom = stair.plan_geometry();
         assert_eq!(geom.polygons.len(), 1);
-        assert_eq!(geom.lines.len(), 14); // 15 treads -> 14 internal riser lines
+        assert_eq!(geom.lines.len() + geom.dashed_lines.len(), 14); // 15 treads -> 14 internal riser lines
+        assert!(!geom.dashed_lines.is_empty());
+        assert!(geom.cut_line.is_some());
+        assert_eq!(geom.step_numbers.len(), 15);
+        assert_eq!(geom.step_numbers[0].1, "01");
+        assert_eq!(geom.step_numbers[14].1, "15");
+        assert!(geom.formula_label.is_some());
         assert_eq!(geom.railing_lines.len(), 2);
         assert!(geom.arrow.is_some());
 
