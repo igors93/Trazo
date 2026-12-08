@@ -43,6 +43,8 @@ impl FloorPlanApp {
                                 ("caimento", json!({ "percentual": round2(percent) }))
                             }
                             NoteKind::Symbol(TechnicalSymbol::EntryArrow) => ("acesso", json!({})),
+                            NoteKind::Table => ("tabela", json!({ "linhas": n.table_rows })),
+                            NoteKind::Legend => ("legenda", json!({})),
                         };
                         json!({
                             "id": n.id,
@@ -92,9 +94,11 @@ impl FloorPlanApp {
                         NoteKind::Symbol(TechnicalSymbol::SlopeArrow { percent })
                     }
                     "acesso" | "entry" => NoteKind::Symbol(TechnicalSymbol::EntryArrow),
+                    "tabela" | "table" => NoteKind::Table,
+                    "legenda" | "legend" => NoteKind::Legend,
                     _ => {
                         return Err(
-                            "'tipo' deve ser texto, nota, chamada, norte, cota_nivel, caimento ou acesso."
+                            "'tipo' deve ser texto, nota, chamada, norte, cota_nivel, caimento, acesso, tabela ou legenda."
                                 .to_owned(),
                         );
                     }
@@ -102,7 +106,33 @@ impl FloorPlanApp {
                 let font_size = number(args, "tamanho_fonte")?;
                 let rotation_deg = number(args, "rotacao_graus")?;
                 self.apply_change(None, |project| {
-                    let id = project.add_note(pos, &content, kind)?;
+                    let id = if kind == NoteKind::Table {
+                        let rows: Vec<Vec<String>> = args
+                            .get("linhas")
+                            .and_then(Value::as_array)
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(Value::as_array)
+                                    .map(|r| {
+                                        r.iter()
+                                            .map(|c| {
+                                                c.as_str()
+                                                    .map(str::to_owned)
+                                                    .unwrap_or_else(|| c.to_string())
+                                            })
+                                            .collect()
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_else(|| {
+                                vec![vec!["Item".to_owned(), "Descrição".to_owned()]]
+                            });
+                        project.add_table_note(pos, &content, rows)?
+                    } else if kind == NoteKind::Legend {
+                        project.add_legend_note(pos, &content)?
+                    } else {
+                        project.add_note(pos, &content, kind)?
+                    };
                     if let Some(note) = project.notes.iter_mut().find(|n| n.id == id) {
                         if let Some(fs) = font_size {
                             note.font_size = fs.clamp(6.0, 72.0);
@@ -172,7 +202,16 @@ impl FloorPlanApp {
                     Ok(Change::new(format!("Anotação {id} removida.")))
                 })
             }
-            _ => Err("Informe 'acao': listar, adicionar, editar ou remover.".to_owned()),
+            "anotar_divisas" => self.apply_change(None, |project| {
+                let ids = project.annotate_lot_edges()?;
+                Ok(
+                    Change::new(format!("{} divisa(s) do lote anotada(s).", ids.len()))
+                        .data(json!({ "ids": ids })),
+                )
+            }),
+            _ => Err(
+                "Informe 'acao': listar, adicionar, editar, remover ou anotar_divisas.".to_owned(),
+            ),
         }
     }
 }

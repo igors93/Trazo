@@ -1966,10 +1966,74 @@ fn scaled_sheet_svg_with_overlay(
             if crop.is_some() && !sheet_labels.contains(anchor) {
                 continue;
             }
-            let txt = project.note_text(note);
+            let txt = project.effective_note_text(note);
             match note.kind {
                 NoteKind::Text | NoteKind::Note => {
                     sheet_labels.write(&mut svg, anchor, None, &txt, note_style)
+                }
+                NoteKind::Table => {
+                    let (x, y) = anchor;
+                    let cols = note
+                        .table_rows
+                        .iter()
+                        .map(Vec::len)
+                        .max()
+                        .unwrap_or(1)
+                        .max(1);
+                    let col_w = 18.0;
+                    let row_h = 4.2;
+                    let tw = col_w * cols as f64;
+                    let th = row_h * (note.table_rows.len() as f64 + 1.0);
+                    let _ = writeln!(
+                        svg,
+                        "<rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{tw:.2}\" height=\"{th:.2}\" fill=\"#ffffff\" stroke=\"#1d2836\" stroke-width=\"0.22\"/><text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.2\" font-weight=\"700\" fill=\"#1d2836\" text-anchor=\"middle\">{}</text>",
+                        x + tw * 0.5,
+                        y + 3.0,
+                        escaped(&txt)
+                    );
+                    for (r_idx, row) in note.table_rows.iter().enumerate() {
+                        let ry = y + row_h * (r_idx as f64 + 1.0);
+                        let _ = writeln!(
+                            svg,
+                            "<line x1=\"{x:.2}\" y1=\"{ry:.2}\" x2=\"{:.2}\" y2=\"{ry:.2}\" stroke=\"#64748b\" stroke-width=\"0.14\"/>",
+                            x + tw
+                        );
+                        for (c_idx, cell) in row.iter().enumerate() {
+                            let _ = writeln!(
+                                svg,
+                                "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.9\" fill=\"#1d2836\">{}</text>",
+                                x + col_w * c_idx as f64 + 1.0,
+                                ry + 3.0,
+                                escaped(cell)
+                            );
+                        }
+                    }
+                }
+                NoteKind::Legend => {
+                    let (x, y) = anchor;
+                    let entries = project.legend_entries();
+                    let row_h = 3.8;
+                    let tw = 42.0;
+                    let th = row_h * (entries.len() as f64 + 1.2);
+                    let _ = writeln!(
+                        svg,
+                        "<rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{tw:.2}\" height=\"{th:.2}\" fill=\"#ffffff\" stroke=\"#1d2836\" stroke-width=\"0.22\"/><text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.1\" font-weight=\"700\" fill=\"#1d2836\" text-anchor=\"middle\">{}</text>",
+                        x + tw * 0.5,
+                        y + 2.8,
+                        escaped(&txt)
+                    );
+                    for (idx, (label, [r, g, b])) in entries.iter().enumerate() {
+                        let ry = y + row_h * (idx as f64 + 1.15);
+                        let _ = writeln!(
+                            svg,
+                            "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"3.2\" height=\"2.2\" fill=\"#{r:02x}{g:02x}{b:02x}\" stroke=\"#1d2836\" stroke-width=\"0.14\"/><text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"1.8\" fill=\"#1d2836\">{}</text>",
+                            x + 1.4,
+                            ry + 0.6,
+                            x + 5.8,
+                            ry + 2.5,
+                            escaped(label)
+                        );
+                    }
                 }
                 NoteKind::Callout { target } => {
                     sheet_labels.write(&mut svg, anchor, Some(pt(target)), &txt, note_style);

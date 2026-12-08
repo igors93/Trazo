@@ -122,7 +122,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Active-layer quick switcher in the toolbar/status bar, click-element-to-isolate/hide-layer shortcuts, and layer group filtering.
   - **Preliminary plan:** Add active-layer dropdown in `src/app/ui/toolbar.rs`, quick layer-isolate commands in `src/app/edit_commands.rs`, and group filters in `src/app/ui/layers.rs`.
 
-- [ ] **2.8 Texts, Symbols, Tables & Lot Annotations** — `Partial`
+- [x] **2.8 Texts, Symbols, Tables & Lot Annotations** — `Partial`
   - **Current state:** `AnnotationNote` supports `Text`, `Note`, `Callout` (leader), and `TechnicalSymbol` (`NorthArrow`, `LevelMark`, `SlopeArrow`, `EntryArrow`) (`src/domain/notes.rs`); section/elevation/detail callouts live in `src/domain/views.rs`; setbacks/lot limits in `src/domain/setbacks.rs`.
   - **Missing / to improve:** Multi-line technical text styling (alignment, boxed/bordered notes), **placeable on-plan Tables**, **associative Level Marks** auto-synced to floor/room elevation, direct canvas placement/dragging of section & elevation markers, **lot edge bearing/length annotations**, and auto-generated **Technical Symbology & Hatch Legends**.
   - **Preliminary plan:** Add `floor_id`/auto-elevation link to `TechnicalSymbol::LevelMark` and multi-line style fields in `src/domain/notes.rs`; add interactive placement for section/elevation markers in `src/app/interaction.rs`; render lot-edge dimensions and automatic legend blocks in `src/app/canvas/notes.rs` and `src/io/export/sheet/tables.rs`.

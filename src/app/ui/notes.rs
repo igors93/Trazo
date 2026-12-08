@@ -94,6 +94,66 @@ impl FloorPlanApp {
                         }
                     }
                 });
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    if secondary_button(ui, "Nível do pavimento (associativo)")
+                        .on_hover_text("Cria cota de nível vinculada automaticamente à elevação do pavimento atual")
+                        .clicked()
+                    {
+                        let prev = self.project.clone();
+                        if self.project.add_level_mark_for_floor(anchor, None).is_ok() {
+                            self.record_change(prev);
+                            self.message = "Cota de nível associativa adicionada.".to_owned();
+                        }
+                    }
+                    if secondary_button(ui, "Tabela na planta")
+                        .on_hover_text("Insere uma tabela técnica editável diretamente sobre a planta")
+                        .clicked()
+                    {
+                        let prev = self.project.clone();
+                        let rows = vec![
+                            vec!["Item".to_owned(), "Descrição".to_owned(), "Unid.".to_owned()],
+                            vec!["01".to_owned(), "Piso principal".to_owned(), "m²".to_owned()],
+                        ];
+                        if self
+                            .project
+                            .add_table_note(anchor, "TABELA TÉCNICA", rows)
+                            .is_ok()
+                        {
+                            self.record_change(prev);
+                            self.message = "Tabela inserida na planta.".to_owned();
+                        }
+                    }
+                    if secondary_button(ui, "Legenda automática")
+                        .on_hover_text("Insere bloco de legenda atualizado com paredes, esquadrias e hachuras do projeto")
+                        .clicked()
+                    {
+                        let prev = self.project.clone();
+                        if self
+                            .project
+                            .add_legend_note(anchor, "LEGENDA TÉCNICA")
+                            .is_ok()
+                        {
+                            self.record_change(prev);
+                            self.message = "Legenda técnica automática inserida.".to_owned();
+                        }
+                    }
+                    if secondary_button(ui, "Anotar divisas do lote")
+                        .on_hover_text("Gera anotações de comprimento e rumo (azimute) em cada divisa do terreno")
+                        .clicked()
+                    {
+                        let prev = self.project.clone();
+                        match self.project.annotate_lot_edges() {
+                            Ok(ids) => {
+                                if !ids.is_empty() {
+                                    self.record_change(prev);
+                                }
+                                self.message = format!("{} divisa(s) do terreno anotada(s).", ids.len());
+                            }
+                            Err(err) => self.message = err,
+                        }
+                    }
+                });
 
                 ui.add_space(10.0);
                 if self.project.notes.is_empty() {

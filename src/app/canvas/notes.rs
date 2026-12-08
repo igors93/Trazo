@@ -71,17 +71,45 @@ pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Proj
                 );
             }
             NoteKind::Text => {
-                painter.text(
-                    pos,
-                    egui::Align2::LEFT_CENTER,
-                    project.note_text(note).as_ref(),
-                    font,
-                    theme::TEXT,
-                );
+                let content = project.effective_note_text(note);
+                let align = match note.align {
+                    crate::domain::notes::TextAlignment::Left => egui::Align2::LEFT_CENTER,
+                    crate::domain::notes::TextAlignment::Center => egui::Align2::CENTER_CENTER,
+                    crate::domain::notes::TextAlignment::Right => egui::Align2::RIGHT_CENTER,
+                };
+                if note.bordered || content.contains('\n') {
+                    let galley = painter.layout(content, font, theme::TEXT, f32::INFINITY);
+                    let size = galley.size();
+                    let min_x = match note.align {
+                        crate::domain::notes::TextAlignment::Left => pos.x,
+                        crate::domain::notes::TextAlignment::Center => pos.x - size.x * 0.5,
+                        crate::domain::notes::TextAlignment::Right => pos.x - size.x,
+                    };
+                    let rect = Rect::from_min_size(
+                        Pos2::new(min_x, pos.y - size.y * 0.5),
+                        size + egui::vec2(10.0, 6.0),
+                    );
+                    if note.bordered {
+                        painter.rect(
+                            rect,
+                            2.5,
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 236),
+                            Stroke::new(1.0, theme::BORDER_STRONG),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    painter.galley(rect.min + egui::vec2(5.0, 3.0), galley, theme::TEXT);
+                } else {
+                    painter.text(pos, align, &content, font, theme::TEXT);
+                }
             }
             NoteKind::Note => {
-                let galley =
-                    painter.layout_no_wrap(project.note_text(note).into_owned(), font, theme::TEXT);
+                let galley = painter.layout(
+                    project.effective_note_text(note),
+                    font,
+                    theme::TEXT,
+                    f32::INFINITY,
+                );
                 let box_rect = Rect::from_min_size(pos, galley.size() + egui::vec2(10.0, 6.0));
                 painter.rect(
                     box_rect,
@@ -91,6 +119,110 @@ pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Proj
                     egui::StrokeKind::Inside,
                 );
                 painter.galley(box_rect.min + egui::vec2(5.0, 3.0), galley, theme::TEXT);
+            }
+            NoteKind::Table => {
+                let title = project.effective_note_text(note);
+                let col_count = note
+                    .table_rows
+                    .iter()
+                    .map(Vec::len)
+                    .max()
+                    .unwrap_or(1)
+                    .max(1);
+                let col_w = 88.0_f32;
+                let row_h = 18.0_f32;
+                let total_w = col_w * col_count as f32;
+                let total_h = row_h * (note.table_rows.len() as f32 + 1.0);
+                let rect = Rect::from_min_size(pos, egui::vec2(total_w, total_h));
+                painter.rect(
+                    rect,
+                    2.0,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 245),
+                    Stroke::new(1.1, theme::WALL),
+                    egui::StrokeKind::Inside,
+                );
+                // Title header band.
+                let title_rect = Rect::from_min_size(pos, egui::vec2(total_w, row_h));
+                painter.rect_filled(title_rect, 0.0, theme::PANEL_ALT);
+                painter.text(
+                    title_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    title,
+                    theme::strong(10.5),
+                    theme::TEXT,
+                );
+                for (r_idx, row) in note.table_rows.iter().enumerate() {
+                    let y = pos.y + row_h * (r_idx as f32 + 1.0);
+                    painter.line_segment(
+                        [Pos2::new(pos.x, y), Pos2::new(pos.x + total_w, y)],
+                        Stroke::new(0.8, theme::BORDER_STRONG),
+                    );
+                    for (c_idx, cell) in row.iter().enumerate() {
+                        let x = pos.x + col_w * c_idx as f32;
+                        if c_idx > 0 {
+                            painter.line_segment(
+                                [Pos2::new(x, y), Pos2::new(x, y + row_h)],
+                                Stroke::new(0.8, theme::BORDER_STRONG),
+                            );
+                        }
+                        let cell_font = if r_idx == 0 {
+                            theme::strong(9.5)
+                        } else {
+                            theme::regular(9.5)
+                        };
+                        painter.text(
+                            Pos2::new(x + 4.0, y + row_h * 0.5),
+                            egui::Align2::LEFT_CENTER,
+                            cell,
+                            cell_font,
+                            theme::TEXT,
+                        );
+                    }
+                }
+            }
+            NoteKind::Legend => {
+                let entries = project.legend_entries();
+                let row_h = 17.0_f32;
+                let total_w = 195.0_f32;
+                let total_h = row_h * (entries.len() as f32 + 1.2);
+                let rect = Rect::from_min_size(pos, egui::vec2(total_w, total_h));
+                painter.rect(
+                    rect,
+                    2.5,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 245),
+                    Stroke::new(1.1, theme::WALL),
+                    egui::StrokeKind::Inside,
+                );
+                let header = Rect::from_min_size(pos, egui::vec2(total_w, row_h));
+                painter.rect_filled(header, 0.0, theme::PANEL_ALT);
+                painter.text(
+                    header.center(),
+                    egui::Align2::CENTER_CENTER,
+                    project.effective_note_text(note),
+                    theme::strong(10.5),
+                    theme::TEXT,
+                );
+                for (idx, (label, [r, g, b])) in entries.iter().enumerate() {
+                    let y = pos.y + row_h * (idx as f32 + 1.15);
+                    let swatch = Rect::from_min_size(
+                        Pos2::new(pos.x + 6.0, y + 3.0),
+                        egui::vec2(14.0, 10.0),
+                    );
+                    painter.rect(
+                        swatch,
+                        1.5,
+                        Color32::from_rgb(*r, *g, *b),
+                        Stroke::new(0.7, theme::WALL),
+                        egui::StrokeKind::Inside,
+                    );
+                    painter.text(
+                        Pos2::new(pos.x + 26.0, y + 8.0),
+                        egui::Align2::LEFT_CENTER,
+                        label,
+                        theme::regular(9.5),
+                        theme::TEXT,
+                    );
+                }
             }
             NoteKind::Callout { target } => {
                 let galley =
@@ -115,7 +247,7 @@ pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Proj
                 painter.text(
                     pos + egui::vec2(12.0, -2.0),
                     egui::Align2::LEFT_CENTER,
-                    project.note_text(note).as_ref(),
+                    project.effective_note_text(note),
                     theme::strong(11.0),
                     theme::TEXT,
                 );

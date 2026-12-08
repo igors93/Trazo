@@ -1353,6 +1353,66 @@ fn document_with_options(
                         y
                     );
                 }
+                NoteKind::Table => {
+                    let cols = note
+                        .table_rows
+                        .iter()
+                        .map(Vec::len)
+                        .max()
+                        .unwrap_or(1)
+                        .max(1);
+                    let col_w = 88.0;
+                    let row_h = 18.0;
+                    let total_w = col_w * cols as f64;
+                    let total_h = row_h * (note.table_rows.len() as f64 + 1.0);
+                    let _ = writeln!(
+                        svg,
+                        "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{total_w:.1}\" height=\"{total_h:.1}\" fill=\"#ffffff\" stroke=\"#1c2b3c\" stroke-width=\"1.2\"/><rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{total_w:.1}\" height=\"{row_h:.1}\" fill=\"#eef2f6\"/><text x=\"{:.1}\" y=\"{:.1}\" font-family=\"Arial, sans-serif\" font-size=\"11\" font-weight=\"700\" fill=\"#1c2b3c\" text-anchor=\"middle\">{text}</text>",
+                        x + total_w * 0.5,
+                        y + 13.0
+                    );
+                    for (r_idx, row) in note.table_rows.iter().enumerate() {
+                        let ry = y + row_h * (r_idx as f64 + 1.0);
+                        let _ = writeln!(
+                            svg,
+                            "<line x1=\"{x:.1}\" y1=\"{ry:.1}\" x2=\"{:.1}\" y2=\"{ry:.1}\" stroke=\"#90a4b8\" stroke-width=\"0.8\"/>",
+                            x + total_w
+                        );
+                        for (c_idx, cell) in row.iter().enumerate() {
+                            let cx = x + col_w * c_idx as f64 + 4.0;
+                            let _ = writeln!(
+                                svg,
+                                "<text x=\"{cx:.1}\" y=\"{:.1}\" font-family=\"Arial, sans-serif\" font-size=\"10\" fill=\"#1c2b3c\">{}</text>",
+                                ry + 13.0,
+                                escaped(cell)
+                            );
+                        }
+                    }
+                }
+                NoteKind::Legend => {
+                    let entries = project.legend_entries();
+                    let row_h = 17.0;
+                    let total_w = 195.0;
+                    let total_h = row_h * (entries.len() as f64 + 1.2);
+                    let _ = writeln!(
+                        svg,
+                        "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{total_w:.1}\" height=\"{total_h:.1}\" fill=\"#ffffff\" stroke=\"#1c2b3c\" stroke-width=\"1.2\"/><text x=\"{:.1}\" y=\"{:.1}\" font-family=\"Arial, sans-serif\" font-size=\"11\" font-weight=\"700\" fill=\"#1c2b3c\" text-anchor=\"middle\">{text}</text>",
+                        x + total_w * 0.5,
+                        y + 13.0
+                    );
+                    for (idx, (label, [r, g, b])) in entries.iter().enumerate() {
+                        let ry = y + row_h * (idx as f64 + 1.15);
+                        let _ = writeln!(
+                            svg,
+                            "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"14\" height=\"10\" fill=\"#{r:02x}{g:02x}{b:02x}\" stroke=\"#1c2b3c\" stroke-width=\"0.7\"/><text x=\"{:.1}\" y=\"{:.1}\" font-family=\"Arial, sans-serif\" font-size=\"10\" fill=\"#1c2b3c\">{}</text>",
+                            x + 6.0,
+                            ry + 3.0,
+                            x + 26.0,
+                            ry + 11.5,
+                            escaped(label)
+                        );
+                    }
+                }
                 NoteKind::Callout { target } => {
                     // An open circle on the place and a leader to a shoulder
                     // beside the text, which is centred on its insertion point.
