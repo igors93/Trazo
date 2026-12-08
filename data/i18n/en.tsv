@@ -557,7 +557,7 @@ Frontal	Front
 Fundação das paredes: {} viga(s) baldrame e {} sapata(s) corrida(s). Use Ajustar sapatas para incluir o peso das paredes.	Wall foundations: {} ground beam(s) and {} strip footing(s). Use Resize footings to include the weight of the walls.
 Fundação de todas as paredes do térreo: viga baldrame sobre as sapatas onde a parede vai de pilar a pilar, sapata corrida nas demais (como as paredes internas dos banheiros)	Foundations for every ground-floor wall: a ground beam on the footings where the wall runs from column to column, a strip footing under the rest (such as the bathrooms' inner walls)
 Fundações	Foundations
-Fundo	Back
+Fundo	Underlay
 Fundos	Rear
 GE: selecione um membro do grupo.	GE: select a member of the group.
 Garagem e lazer	Garage and leisure
@@ -1461,3 +1461,21 @@ Exportar IFC4 (BIM padrão)	Export IFC4 (standard BIM)
 Exportar IFC4.3 (ADD2)	Export IFC4.3 (ADD2)
 Exportar IFC2x3 (compatibilidade legada)	Export IFC2x3 (legacy compatibility)
 Importar IFC (IFC2x3 / IFC4 / IFC4.3)	Import IFC (IFC2x3 / IFC4 / IFC4.3)
+
+# Adaptive ribbon: collapsed groups and regrouped commands
+Mostrar os comandos do grupo {}	Show the commands of the {} group
+Anotação	Annotation
+Gráficos e dados	Graphics and data
+Preferências	Preferences
+Camada onde os novos elementos são criados	Layer where new elements are created
+Isolar	Isolate
+Ocultar	Hide
+Mostrar todas	Show all
+Cor das próximas marcações	Color of the next markups
+Vermelho	Red
+Laranja	Orange
+Verde	Green
+Azul	Blue
+Roxo	Purple
+Mostra ou oculta as marcações na planta	Shows or hides the markups on the plan
+Mostra também as marcações já resolvidas	Also shows the markups already resolved

@@ -443,3 +443,75 @@ fn start_page_hides_editor_ribbon_and_scales_across_resolutions() {
         assert!(harness.query_by_label("Arquitetura").is_none());
     }
 }
+
+const RIBBON_TABS: [RibbonTab; 10] = [
+    RibbonTab::Architecture,
+    RibbonTab::Edit,
+    RibbonTab::Interiors,
+    RibbonTab::Electrical,
+    RibbonTab::Plumbing,
+    RibbonTab::Structure,
+    RibbonTab::Drafting,
+    RibbonTab::Markups,
+    RibbonTab::View,
+    RibbonTab::Output,
+];
+
+/// The ribbon never scrolls sideways at the window sizes Trazo supports:
+/// its groups turn compact or fold into a drop-down instead, so every one of
+/// its buttons is inside the window.
+#[test]
+fn every_ribbon_tab_fits_the_window_without_scrolling() {
+    use egui_kittest::kittest::{NodeT, by};
+    for width in [1000.0, 1280.0, 1920.0] {
+        for tab in RIBBON_TABS {
+            let harness = harness_with_size([width, 760.0], |app| {
+                app.project = seeded_project();
+                app.show_start_page = false;
+                app.ribbon_tab = tab;
+                app.ribbon_collapsed = false;
+            });
+            let mut buttons = 0;
+            for node in harness.query_all(by().role(egui::accesskit::Role::Button)) {
+                let rect = node.rect();
+                // The ribbon body: below the app bar and the tab strip, above
+                // the options bar.
+                if !(60.0..160.0).contains(&rect.center().y) {
+                    continue;
+                }
+                buttons += 1;
+                assert!(
+                    rect.left() >= 0.0 && rect.right() <= width,
+                    "{tab:?} at {width}: {:?} at {rect:?} is outside the window",
+                    node.accesskit_node().label()
+                );
+            }
+            assert!(buttons > 0, "{tab:?} at {width}: no ribbon button found");
+        }
+    }
+}
+
+/// A group folded for lack of room opens, large, in a drop-down panel whose
+/// commands work like the ribbon's own.
+#[test]
+fn a_collapsed_ribbon_group_opens_its_commands_in_a_panel() {
+    use crate::app::tools::ConstraintTool;
+    let mut harness = harness_with_size([1000.0, 760.0], |app| {
+        app.project = seeded_project();
+        app.show_start_page = false;
+        app.ribbon_tab = RibbonTab::Edit;
+        app.ribbon_collapsed = false;
+    });
+    let tool = ConstraintTool::ALL[0];
+    assert!(
+        harness.query_by_label(tool.label()).is_none(),
+        "the constraints group should be folded at 1000 px"
+    );
+    harness.get_by_label("Restrições").click();
+    harness.step();
+    harness.step();
+    harness.get_by_label(tool.label()).click();
+    harness.step();
+    harness.step();
+    assert_eq!(harness.state().tool, Tool::Constrain(tool));
+}
