@@ -1887,6 +1887,23 @@ fn scaled_sheet_svg_with_overlay(
                     );
                     sheet_labels.write_centered(&mut svg, (mx, my), label, dim_text);
                 }
+                ResolvedDimension::Radial {
+                    center,
+                    rim,
+                    opposite,
+                    label,
+                    ..
+                } => {
+                    let (cx, cy) = pt(*center);
+                    let (rx, ry) = pt(*rim);
+                    let (sx, sy) = opposite.map(&pt).unwrap_or((cx, cy));
+                    let _ = writeln!(
+                        svg,
+                        "<line x1=\"{sx:.2}\" y1=\"{sy:.2}\" x2=\"{rx:.2}\" y2=\"{ry:.2}\" stroke=\"#3b4e63\" stroke-width=\"0.15\"/>"
+                    );
+                    let mid = ((cx + rx) * 0.5, (cy + ry) * 0.5 - 0.8);
+                    sheet_labels.write_centered(&mut svg, mid, label, dim_text);
+                }
             }
         }
     }

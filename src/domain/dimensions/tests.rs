@@ -266,3 +266,90 @@ fn opening_chain_works_on_angled_wall_and_generate_site_dimensions_is_idempotent
         .collect();
     assert_eq!(angled_labels, vec!["200", "100", "200"]);
 }
+
+#[test]
+fn radial_diameter_baseline_continuous_and_full_plan_dimensions() {
+    let mut project = Project::default();
+    project
+        .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Sala")
+        .unwrap();
+    let circle_id = project
+        .add_drawing(crate::domain::drawing::Shape::Circle {
+            center: Point::new(8.0, 2.0),
+            radius: 1.25,
+        })
+        .unwrap();
+    let r_id = project
+        .add_drawing_radial_dimension(circle_id, false)
+        .unwrap();
+    let d_id = project
+        .add_drawing_radial_dimension(circle_id, true)
+        .unwrap();
+    let r_dim = project.dimensions.iter().find(|d| d.id == r_id).unwrap();
+    let d_dim = project.dimensions.iter().find(|d| d.id == d_id).unwrap();
+    assert!(
+        project
+            .resolve_dimension(r_dim)
+            .unwrap()
+            .label()
+            .starts_with("R ")
+    );
+    assert!(
+        project
+            .resolve_dimension(d_dim)
+            .unwrap()
+            .label()
+            .starts_with("Ø ")
+    );
+
+    // Continuous chain & baseline chain.
+    let anchors = [
+        DimensionAnchor::from_point(Point::new(0.0, 0.0)),
+        DimensionAnchor::from_point(Point::new(2.0, 0.0)),
+        DimensionAnchor::from_point(Point::new(5.0, 0.0)),
+    ];
+    let chain = project.add_continuous_chain(&anchors, -0.40).unwrap();
+    assert_eq!(chain.len(), 2);
+    let baseline = project
+        .add_baseline_chain(anchors[0], &anchors[1..], true, -0.80, -0.35)
+        .unwrap();
+    assert_eq!(baseline.len(), 2);
+
+    // Column anchor & one-click Automatic Plan Dimensioning.
+    let c1 = project
+        .add_fixture(
+            crate::domain::fixtures::FixtureKind::Column,
+            Point::new(0.0, 6.0),
+            0.30,
+            0.30,
+            0,
+        )
+        .unwrap();
+    let c2 = project
+        .add_fixture(
+            crate::domain::fixtures::FixtureKind::Column,
+            Point::new(4.0, 6.0),
+            0.30,
+            0.30,
+            0,
+        )
+        .unwrap();
+    assert_eq!(
+        DimensionAnchor::FixtureCenter { fixture_id: c1 }.resolve(&project),
+        Some(Point::new(0.0, 6.0))
+    );
+    assert_eq!(
+        DimensionAnchor::FixtureCenter { fixture_id: c2 }.resolve(&project),
+        Some(Point::new(4.0, 6.0))
+    );
+
+    let full = project.generate_full_plan_dimensions(0.45);
+    assert!(full.site.internal_added >= 2);
+    assert!(full.overall_added >= 2);
+    assert!(full.column_added >= 1);
+
+    // JSON round-trip preserves new DimensionKind and DimensionAnchor variants.
+    let json = serde_json::to_string(&project).unwrap();
+    let loaded: Project = serde_json::from_str(&json).unwrap();
+    assert_eq!(loaded.dimensions.len(), project.dimensions.len());
+}

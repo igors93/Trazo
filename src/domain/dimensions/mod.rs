@@ -26,15 +26,40 @@ fn default_true() -> bool {
     true
 }
 
-/// An endpoint that can follow a wall or opening as the plan changes.
+/// An endpoint that can follow a wall, opening, column/fixture, CAD vertex, or structural axis.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "anchor", rename_all = "snake_case")]
 pub enum DimensionAnchor {
-    Point { x: f64, y: f64 },
-    WallStart { wall_id: u64 },
-    WallEnd { wall_id: u64 },
-    OpeningLeft { opening_id: u64 },
-    OpeningRight { opening_id: u64 },
+    Point {
+        x: f64,
+        y: f64,
+    },
+    WallStart {
+        wall_id: u64,
+    },
+    WallEnd {
+        wall_id: u64,
+    },
+    OpeningLeft {
+        opening_id: u64,
+    },
+    OpeningRight {
+        opening_id: u64,
+    },
+    /// Associative anchor pinned to a column or fixture centre.
+    FixtureCenter {
+        fixture_id: u64,
+    },
+    /// Associative anchor pinned to a 2D CAD drawing handle/vertex.
+    DrawingVertex {
+        drawing_id: u64,
+        index: usize,
+    },
+    /// Associative anchor pinned to a structural axis start or end (2.9).
+    StructuralAxis {
+        axis_id: u64,
+        at_end: bool,
+    },
 }
 
 impl DimensionAnchor {
@@ -70,6 +95,17 @@ impl DimensionAnchor {
                 };
                 Some(center.translated(dir.scaled(sign * half)))
             }
+            DimensionAnchor::FixtureCenter { fixture_id } => project
+                .fixtures
+                .iter()
+                .find(|f| f.id == fixture_id)
+                .map(|f| f.center),
+            DimensionAnchor::DrawingVertex { drawing_id, index } => project
+                .drawings
+                .iter()
+                .find(|d| d.id == drawing_id)
+                .and_then(|d| d.shape.key_points().get(index).copied()),
+            DimensionAnchor::StructuralAxis { .. } => None,
         }
     }
 }
@@ -102,6 +138,23 @@ pub enum DimensionKind {
         ray_b: DimensionAnchor,
         radius: f64,
     },
+    /// Radial dimension (`R`) from an arc/circle center to its rim.
+    Radial {
+        center: DimensionAnchor,
+        radius_point: DimensionAnchor,
+    },
+    /// Diameter dimension (`Ø`) spanning both sides of a circle/arc through `center`.
+    Diameter {
+        center: DimensionAnchor,
+        radius_point: DimensionAnchor,
+    },
+    /// Baseline / ordinate reference dimension measuring from `datum` to `target` along X or Y.
+    Baseline {
+        datum: DimensionAnchor,
+        target: DimensionAnchor,
+        horizontal: bool,
+        offset: f64,
+    },
 }
 
 impl DimensionKind {
@@ -111,6 +164,9 @@ impl DimensionKind {
             DimensionKind::External { .. } => "Externa",
             DimensionKind::Aligned { .. } => "Alinhada",
             DimensionKind::Angular { .. } => "Angular",
+            DimensionKind::Radial { .. } => "Raio (R)",
+            DimensionKind::Diameter { .. } => "Diâmetro (Ø)",
+            DimensionKind::Baseline { .. } => "Referência",
         }
     }
 }
@@ -151,14 +207,22 @@ pub enum ResolvedDimension {
         angle_deg: f64,
         label: String,
     },
+    Radial {
+        center: Point,
+        rim: Point,
+        opposite: Option<Point>,
+        radius_m: f64,
+        is_diameter: bool,
+        label: String,
+    },
 }
 
 impl ResolvedDimension {
     pub fn label(&self) -> &str {
         match self {
-            ResolvedDimension::Linear { label, .. } | ResolvedDimension::Angular { label, .. } => {
-                label
-            }
+            ResolvedDimension::Linear { label, .. }
+            | ResolvedDimension::Angular { label, .. }
+            | ResolvedDimension::Radial { label, .. } => label,
         }
     }
 
@@ -258,10 +322,114 @@ impl Project {
         match &mut dim.kind {
             DimensionKind::Internal { offset: slot, .. }
             | DimensionKind::External { offset: slot, .. }
-            | DimensionKind::Aligned { offset: slot, .. } => *slot = offset,
+            | DimensionKind::Aligned { offset: slot, .. }
+            | DimensionKind::Baseline { offset: slot, .. } => *slot = offset,
             DimensionKind::Angular { radius, .. } => *radius = offset.abs().max(0.25),
+            DimensionKind::Radial { .. } | DimensionKind::Diameter { .. } => {}
         }
         Ok(())
+    }
+
+    /// Adds a radial (`R`) or diameter (`Ø`) dimension to a circle/arc drawing or curved wall.
+    pub fn add_drawing_radial_dimension(
+        &mut self,
+        drawing_id: u64,
+        is_diameter: bool,
+    ) -> Result<u64, String> {
+        let drawing = self
+            .drawings
+            .iter()
+            .find(|d| d.id == drawing_id)
+            .ok_or("Desenho não encontrado.")?;
+        let (center_pt, rim_pt) = match &drawing.shape {
+            super::drawing::Shape::Circle { center, radius } => (
+                DimensionAnchor::DrawingVertex {
+                    drawing_id,
+                    index: 0,
+                },
+                DimensionAnchor::from_point(Point::new(center.x + radius, center.y)),
+            ),
+            super::drawing::Shape::Arc {
+                center,
+                radius,
+                start,
+                sweep,
+            } => (
+                DimensionAnchor::DrawingVertex {
+                    drawing_id,
+                    index: 0,
+                },
+                DimensionAnchor::from_point(point_at_angle(*center, *radius, start + sweep * 0.5)),
+            ),
+            _ => return Err("Selecione um círculo ou arco para cotar raio/diâmetro.".to_owned()),
+        };
+        let kind = if is_diameter {
+            DimensionKind::Diameter {
+                center: center_pt,
+                radius_point: rim_pt,
+            }
+        } else {
+            DimensionKind::Radial {
+                center: center_pt,
+                radius_point: rim_pt,
+            }
+        };
+        self.add_dimension(kind)
+    }
+
+    /// Adds a continuous chained sequence of aligned dimensions connecting consecutive `anchors`.
+    pub fn add_continuous_chain(
+        &mut self,
+        anchors: &[DimensionAnchor],
+        offset: f64,
+    ) -> Result<Vec<u64>, String> {
+        if anchors.len() < 2 {
+            return Err("Informe ao menos 2 pontos para criar uma cadeia contínua.".to_owned());
+        }
+        let mut ids = Vec::new();
+        for pair in anchors.windows(2) {
+            if let Ok(id) = self.add_dimension(DimensionKind::Aligned {
+                a: pair[0],
+                b: pair[1],
+                offset,
+            }) {
+                ids.push(id);
+            }
+        }
+        if ids.is_empty() {
+            return Err("Nenhum segmento válido para a cadeia contínua.".to_owned());
+        }
+        Ok(ids)
+    }
+
+    /// Adds stacked baseline/ordinate reference dimensions from a common `datum` to each target.
+    pub fn add_baseline_chain(
+        &mut self,
+        datum: DimensionAnchor,
+        targets: &[DimensionAnchor],
+        horizontal: bool,
+        base_offset: f64,
+        step_offset: f64,
+    ) -> Result<Vec<u64>, String> {
+        if targets.is_empty() {
+            return Err("Informe ao menos um ponto alvo para a cota de referência.".to_owned());
+        }
+        let mut ids = Vec::new();
+        for (idx, &target) in targets.iter().enumerate() {
+            let off = base_offset + step_offset * idx as f64;
+            if let Ok(id) = self.add_dimension(DimensionKind::Baseline {
+                datum,
+                target,
+                horizontal,
+                offset: off,
+            }) {
+                ids.push(id);
+            }
+        }
+        if ids.is_empty() {
+            return Err("Nenhuma cota de referência válida foi criada.".to_owned());
+        }
+        Ok(ids)
     }
 
     pub fn delete_dimension(&mut self, id: u64) -> bool {
@@ -401,6 +569,101 @@ impl Project {
                     sweep,
                     radius,
                     angle_deg,
+                    label,
+                })
+            }
+            DimensionKind::Radial {
+                center,
+                radius_point,
+            } => {
+                let c = center.resolve(self)?;
+                let rim = radius_point.resolve(self)?;
+                let radius_m = c.distance(rim);
+                if radius_m <= EPSILON {
+                    return None;
+                }
+                let label = dim
+                    .override_text
+                    .clone()
+                    .unwrap_or_else(|| format!("R {}", self.units.format_length(radius_m)));
+                Some(ResolvedDimension::Radial {
+                    center: c,
+                    rim,
+                    opposite: None,
+                    radius_m,
+                    is_diameter: false,
+                    label,
+                })
+            }
+            DimensionKind::Diameter {
+                center,
+                radius_point,
+            } => {
+                let c = center.resolve(self)?;
+                let rim = radius_point.resolve(self)?;
+                let radius_m = c.distance(rim);
+                if radius_m <= EPSILON {
+                    return None;
+                }
+                let opp = Point::new(2.0 * c.x - rim.x, 2.0 * c.y - rim.y);
+                let label = dim
+                    .override_text
+                    .clone()
+                    .unwrap_or_else(|| format!("Ø {}", self.units.format_length(radius_m * 2.0)));
+                Some(ResolvedDimension::Radial {
+                    center: c,
+                    rim,
+                    opposite: Some(opp),
+                    radius_m,
+                    is_diameter: true,
+                    label,
+                })
+            }
+            DimensionKind::Baseline {
+                datum,
+                target,
+                horizontal,
+                offset,
+            } => {
+                let p_datum = datum.resolve(self)?;
+                let p_target = target.resolve(self)?;
+                let (p1, p2, dim_p1, dim_p2, value_m) = if horizontal {
+                    let dx = (p_target.x - p_datum.x).abs();
+                    if dx <= EPSILON {
+                        return None;
+                    }
+                    let y_line = p_datum.y + offset;
+                    (
+                        p_datum,
+                        p_target,
+                        Point::new(p_datum.x, y_line),
+                        Point::new(p_target.x, y_line),
+                        dx,
+                    )
+                } else {
+                    let dy = (p_target.y - p_datum.y).abs();
+                    if dy <= EPSILON {
+                        return None;
+                    }
+                    let x_line = p_datum.x + offset;
+                    (
+                        p_datum,
+                        p_target,
+                        Point::new(x_line, p_datum.y),
+                        Point::new(x_line, p_target.y),
+                        dy,
+                    )
+                };
+                let label = dim
+                    .override_text
+                    .clone()
+                    .unwrap_or_else(|| centimetres(value_m));
+                Some(ResolvedDimension::Linear {
+                    p1,
+                    p2,
+                    dim_p1,
+                    dim_p2,
+                    value_m,
                     label,
                 })
             }

@@ -42,12 +42,14 @@ pub enum DimensionEnd {
 /// The element a dimension side follows, if any.
 pub fn anchor_element(anchor: DimensionAnchor) -> Option<Element> {
     match anchor {
-        DimensionAnchor::Point { .. } => None,
+        DimensionAnchor::Point { .. } | DimensionAnchor::StructuralAxis { .. } => None,
         DimensionAnchor::WallStart { wall_id } | DimensionAnchor::WallEnd { wall_id } => {
             Some(Element::Wall(wall_id))
         }
         DimensionAnchor::OpeningLeft { opening_id }
         | DimensionAnchor::OpeningRight { opening_id } => Some(Element::Opening(opening_id)),
+        DimensionAnchor::FixtureCenter { fixture_id } => Some(Element::Fixture(fixture_id)),
+        DimensionAnchor::DrawingVertex { drawing_id, .. } => Some(Element::Drawing(drawing_id)),
     }
 }
 
@@ -103,6 +105,15 @@ impl Project {
                     ray_b,
                     ..
                 } => touches(vertex) || touches(ray_a) || touches(ray_b),
+                DimensionKind::Radial {
+                    center,
+                    radius_point,
+                }
+                | DimensionKind::Diameter {
+                    center,
+                    radius_point,
+                } => touches(center) || touches(radius_point),
+                DimensionKind::Baseline { datum, target, .. } => touches(datum) || touches(target),
             })
             .map(|dim| dim.id)
             .collect()
@@ -113,7 +124,7 @@ impl Project {
         let dim = self.dimensions.iter().find(|dim| dim.id == id)?;
         match self.resolve_dimension(dim)? {
             ResolvedDimension::Linear { value_m, .. } => Some(value_m),
-            ResolvedDimension::Angular { .. } => None,
+            ResolvedDimension::Angular { .. } | ResolvedDimension::Radial { .. } => None,
         }
     }
 
@@ -121,7 +132,7 @@ impl Project {
         let dim = self.dimensions.iter().find(|dim| dim.id == id)?;
         match self.resolve_dimension(dim)? {
             ResolvedDimension::Linear { p1, p2, .. } => Some((p1, p2)),
-            ResolvedDimension::Angular { .. } => None,
+            ResolvedDimension::Angular { .. } | ResolvedDimension::Radial { .. } => None,
         }
     }
 
@@ -135,9 +146,11 @@ impl Project {
             return Ok(());
         }
         match anchor {
-            DimensionAnchor::Point { .. } => Err(
-                "Esse lado da cota é um ponto solto; não há parede nem abertura para mover."
-                    .to_owned(),
+            DimensionAnchor::Point { .. }
+            | DimensionAnchor::FixtureCenter { .. }
+            | DimensionAnchor::DrawingVertex { .. }
+            | DimensionAnchor::StructuralAxis { .. } => Err(
+                "Esse lado da cota não está vinculado a uma parede ou abertura móvel.".to_owned(),
             ),
             DimensionAnchor::WallStart { wall_id } | DimensionAnchor::WallEnd { wall_id } => {
                 let wall = self
@@ -292,7 +305,10 @@ impl Project {
                     tx.move_dimension_side(a, dir.scaled(-change))?;
                 }
             }
-            DimensionKind::Angular { .. } => {}
+            DimensionKind::Angular { .. }
+            | DimensionKind::Radial { .. }
+            | DimensionKind::Diameter { .. }
+            | DimensionKind::Baseline { .. } => {}
         }
         let reached = tx.dimension_value(id).unwrap_or(current);
         if (reached - value_m).abs() > VALUE_TOLERANCE * 3.0 {

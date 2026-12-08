@@ -166,6 +166,15 @@ impl Markup {
                         ray_b,
                         ..
                     } => vec![ray_a, vertex, ray_b],
+                    ResolvedDimension::Radial {
+                        center,
+                        rim,
+                        opposite,
+                        ..
+                    } => match opposite {
+                        Some(opp) => vec![opp, center, rim],
+                        None => vec![center, rim],
+                    },
                 };
                 if region.intersects(&path) {
                     result.push(MarkupResource {

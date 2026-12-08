@@ -1286,6 +1286,28 @@ fn document_with_options(
                         escaped(label)
                     );
                 }
+                crate::domain::dimensions::ResolvedDimension::Radial {
+                    center,
+                    rim,
+                    opposite,
+                    label,
+                    ..
+                } => {
+                    let (cx, cy) = point(*center);
+                    let (rx, ry) = point(*rim);
+                    let (sx, sy) = opposite.map(point).unwrap_or((cx, cy));
+                    let _ = writeln!(
+                        svg,
+                        "<line x1=\"{sx:.1}\" y1=\"{sy:.1}\" x2=\"{rx:.1}\" y2=\"{ry:.1}\" stroke=\"#3b4e63\" stroke-width=\"1.1\"/><circle cx=\"{rx:.1}\" cy=\"{ry:.1}\" r=\"2.2\" fill=\"#3b4e63\"/>"
+                    );
+                    let mx = (cx + rx) * 0.5;
+                    let my = (cy + ry) * 0.5 - 5.0;
+                    let _ = writeln!(
+                        svg,
+                        "<text x=\"{mx:.1}\" y=\"{my:.1}\" font-family=\"Arial, sans-serif\" font-size=\"11\" fill=\"#1c2b3c\" text-anchor=\"middle\">{}</text>",
+                        escaped(label)
+                    );
+                }
             }
         }
     }

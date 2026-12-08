@@ -80,7 +80,7 @@ pub(super) struct DimensionEdit {
 pub(super) fn dimension_label_anchor(resolved: &ResolvedDimension) -> Option<Point> {
     match resolved {
         ResolvedDimension::Linear { dim_p1, dim_p2, .. } => Some(dim_p1.midpoint(*dim_p2)),
-        ResolvedDimension::Angular { .. } => None,
+        ResolvedDimension::Angular { .. } | ResolvedDimension::Radial { .. } => None,
     }
 }
 

@@ -212,6 +212,18 @@ pub(super) fn sheet_bounds(project: &Project, overlay: Option<&Project>) -> (Poi
                         include(point);
                     }
                 }
+                Some(ResolvedDimension::Radial {
+                    center,
+                    rim,
+                    opposite,
+                    ..
+                }) => {
+                    include(center);
+                    include(rim);
+                    if let Some(opp) = opposite {
+                        include(opp);
+                    }
+                }
                 None => {}
             }
         }

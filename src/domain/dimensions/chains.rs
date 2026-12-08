@@ -256,4 +256,143 @@ impl Project {
             opening_chains,
         }
     }
+
+    /// One-click Automatic Plan Dimensioning (2.6): generates internal room
+    /// dimensions, wall opening chains, outer overall building dimensions,
+    /// curved-wall radial dimensions, and column-to-column chains.
+    pub fn generate_full_plan_dimensions(&mut self, offset_m: f64) -> FullPlanDimensionSummary {
+        let site = self.generate_site_dimensions(offset_m);
+        let mut overall_added = 0usize;
+        let mut radial_added = 0usize;
+        let mut column_added = 0usize;
+
+        // 1. Overall exterior building width & depth dimensions.
+        if !self.walls.is_empty() {
+            let (mut min_x, mut min_y) = (f64::INFINITY, f64::INFINITY);
+            let (mut max_x, mut max_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+            for w in &self.walls {
+                for p in [w.start, w.end] {
+                    min_x = min_x.min(p.x);
+                    min_y = min_y.min(p.y);
+                    max_x = max_x.max(p.x);
+                    max_y = max_y.max(p.y);
+                }
+            }
+            let overall_off = offset_m.abs().max(0.45) + 0.55;
+            if max_x - min_x > 0.25 {
+                let a = DimensionAnchor::from_point(Point::new(min_x, min_y));
+                let b = DimensionAnchor::from_point(Point::new(max_x, min_y));
+                if !has_linear_dimension_between(self, a, b)
+                    && self
+                        .add_dimension(DimensionKind::External {
+                            a,
+                            b,
+                            offset: -overall_off,
+                        })
+                        .is_ok()
+                {
+                    overall_added += 1;
+                }
+            }
+            if max_y - min_y > 0.25 {
+                let a = DimensionAnchor::from_point(Point::new(min_x, min_y));
+                let b = DimensionAnchor::from_point(Point::new(min_x, max_y));
+                if !has_linear_dimension_between(self, a, b)
+                    && self
+                        .add_dimension(DimensionKind::External {
+                            a,
+                            b,
+                            offset: overall_off,
+                        })
+                        .is_ok()
+                {
+                    overall_added += 1;
+                }
+            }
+        }
+
+        // 2. Radial dimensions for curved arc walls.
+        let arc_walls: Vec<(Point, Point)> = self
+            .walls
+            .iter()
+            .filter_map(|w| w.arc().map(|arc| (arc.center, w.point_at(0.5))))
+            .collect();
+        for (center, rim) in arc_walls {
+            let c_anchor = DimensionAnchor::from_point(center);
+            let r_anchor = DimensionAnchor::from_point(rim);
+            let exists = self.dimensions.iter().any(|d| {
+                matches!(
+                    d.kind,
+                    DimensionKind::Radial { center: dc, radius_point: dr }
+                    if dc == c_anchor && dr == r_anchor
+                )
+            });
+            if !exists
+                && self
+                    .add_dimension(DimensionKind::Radial {
+                        center: c_anchor,
+                        radius_point: r_anchor,
+                    })
+                    .is_ok()
+            {
+                radial_added += 1;
+            }
+        }
+
+        // 3. Column-to-column associative chains along X for columns sharing a row.
+        let mut cols: Vec<(u64, Point)> = self
+            .fixtures
+            .iter()
+            .filter(|f| f.kind == crate::domain::fixtures::FixtureKind::Column)
+            .map(|f| (f.id, f.center))
+            .collect();
+        cols.sort_by(|a, b| {
+            a.1.y
+                .total_cmp(&b.1.y)
+                .then_with(|| a.1.x.total_cmp(&b.1.x))
+        });
+        for pair in cols.windows(2) {
+            if (pair[0].1.y - pair[1].1.y).abs() <= 0.10 && (pair[1].1.x - pair[0].1.x) >= 0.30 {
+                let a = DimensionAnchor::FixtureCenter {
+                    fixture_id: pair[0].0,
+                };
+                let b = DimensionAnchor::FixtureCenter {
+                    fixture_id: pair[1].0,
+                };
+                if !has_linear_dimension_between(self, a, b)
+                    && self
+                        .add_dimension(DimensionKind::Aligned {
+                            a,
+                            b,
+                            offset: -0.35,
+                        })
+                        .is_ok()
+                {
+                    column_added += 1;
+                }
+            }
+        }
+
+        FullPlanDimensionSummary {
+            site,
+            overall_added,
+            radial_added,
+            column_added,
+        }
+    }
+}
+
+/// Summary returned after one-click Automatic Plan Dimensioning.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FullPlanDimensionSummary {
+    pub site: SiteDimensionSummary,
+    pub overall_added: usize,
+    pub radial_added: usize,
+    pub column_added: usize,
+}
+
+impl FullPlanDimensionSummary {
+    pub fn total_added(self) -> usize {
+        self.site.total_added() + self.overall_added + self.radial_added + self.column_added
+    }
 }

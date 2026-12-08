@@ -386,6 +386,28 @@ pub fn to_dxf_string(project: &Project) -> String {
                 );
                 bounds.include(text_pos);
             }
+            ResolvedDimension::Radial {
+                center,
+                rim,
+                opposite,
+                label,
+                ..
+            } => {
+                let start = opposite.unwrap_or(center);
+                write_line(&mut entities_buf, &dims_layer, start, rim, None);
+                let text_pos = center.midpoint(rim);
+                write_text(
+                    &mut entities_buf,
+                    &dims_layer,
+                    text_pos,
+                    0.14,
+                    0.0,
+                    &label,
+                    None,
+                );
+                bounds.include(start);
+                bounds.include(rim);
+            }
         }
     }
 

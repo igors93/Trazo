@@ -54,6 +54,19 @@ impl FloorPlanApp {
                             Some(ResolvedDimension::Angular { angle_deg, label, .. }) => {
                                 (Some(round2(angle_deg)), Some(label))
                             }
+                            Some(ResolvedDimension::Radial {
+                                radius_m,
+                                is_diameter,
+                                label,
+                                ..
+                            }) => (
+                                Some(round(if is_diameter {
+                                    radius_m * 2.0
+                                } else {
+                                    radius_m
+                                })),
+                                Some(label),
+                            ),
                             None => (None, None),
                         };
                         json!({
@@ -123,6 +136,77 @@ impl FloorPlanApp {
                         })))
                     },
                 )
+            }
+            "cotagem_automatica" => {
+                let offset = number(args, "deslocamento")?.unwrap_or(0.45);
+                self.apply_change(
+                    Some("A planta já possui a cotagem automática completa."),
+                    |project| {
+                        let summary = project.generate_full_plan_dimensions(offset);
+                        Ok(Change::new(format!(
+                            "{} cota(s) automática(s) gerada(s) ({} interna(s), {} abertura(s), {} geral(is), {} raio(s), {} pilar(es)).",
+                            summary.total_added(),
+                            summary.site.internal_added,
+                            summary.site.opening_chains.dimensions_added,
+                            summary.overall_added,
+                            summary.radial_added,
+                            summary.column_added,
+                        ))
+                        .data(json!({
+                            "adicionadas": summary.total_added(),
+                            "internas": summary.site.internal_added,
+                            "aberturas": summary.site.opening_chains.dimensions_added,
+                            "gerais": summary.overall_added,
+                            "raios": summary.radial_added,
+                            "pilares": summary.column_added,
+                        })))
+                    },
+                )
+            }
+            "adicionar_radial" | "adicionar_diametro" => {
+                let is_diameter = action == "adicionar_diametro";
+                let drawing_id = optional_count(args, "desenho_id")?;
+                self.apply_change(None, |project| {
+                    let id = if let Some(did) = drawing_id {
+                        project.add_drawing_radial_dimension(did, is_diameter)?
+                    } else {
+                        let cx = required_number(args, "x1")?;
+                        let cy = required_number(args, "y1")?;
+                        let rx = required_number(args, "x2")?;
+                        let ry = required_number(args, "y2")?;
+                        let center = DimensionAnchor::from_point(to_model(cx, cy));
+                        let radius_point = DimensionAnchor::from_point(to_model(rx, ry));
+                        let kind = if is_diameter {
+                            DimensionKind::Diameter {
+                                center,
+                                radius_point,
+                            }
+                        } else {
+                            DimensionKind::Radial {
+                                center,
+                                radius_point,
+                            }
+                        };
+                        project.add_dimension(kind)?
+                    };
+                    Ok(Change::new(format!("Cota {id} adicionada.")).data(json!({ "id": id })))
+                })
+            }
+            "adicionar_referencia" => {
+                let p1 = to_model(required_number(args, "x1")?, required_number(args, "y1")?);
+                let p2 = to_model(required_number(args, "x2")?, required_number(args, "y2")?);
+                let horizontal = !flag(args, "vertical");
+                let offset = number(args, "deslocamento")?.unwrap_or(0.45);
+                self.apply_change(None, |project| {
+                    let id = project.add_dimension(DimensionKind::Baseline {
+                        datum: DimensionAnchor::from_point(p1),
+                        target: DimensionAnchor::from_point(p2),
+                        horizontal,
+                        offset,
+                    })?;
+                    Ok(Change::new(format!("Cota de referência {id} adicionada."))
+                        .data(json!({ "id": id })))
+                })
             }
             "adicionar_parede" => {
                 let wall_id = element_id(args, "parede_id")?;

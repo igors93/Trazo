@@ -112,7 +112,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Configurable room tag templates (showing name + area + clear `W × L` + perimeter + floor finish + level), conditioned vs. unconditioned area totals, and unit-aware area formatting (`m²` / `ft²`).
   - **Preliminary plan:** Extend `Room` label formatting options in `src/domain/areas.rs`, `src/app/canvas/labels.rs`, and `src/io/export/labels.rs` to consume `UnitSettings` and per-view tag fields.
 
-- [ ] **2.6 Associative & Technical Dimensioning** — `Partial`
+- [x] **2.6 Associative & Technical Dimensioning** — `Partial`
   - **Current state:** Persistent associative `Internal`, `External`, `Aligned`, and `Angular` dimensions, automatic wall-opening chains, and listening dimensions with `Lock` and `EQ` (`src/domain/dimensions/mod.rs`, `src/domain/dimensions/chains.rs`, `src/domain/dimensions/listening.rs`, `src/app/canvas/dimensions.rs`).
   - **Missing / to improve:** **Radial** (`R`) and **Diameter** (`Ø`) dimensions for arcs/circles, interactive **Continuous** chain drafting tool, **Baseline / Reference (ordinate)** dimensions from a datum origin, one-click **Automatic Plan Dimensioning** (outer perimeter + overall + axes + openings + rooms), and associative `DimensionAnchor`s for columns, structural axes, and CAD vertices.
   - **Preliminary plan:** Add `Radial`, `Diameter`, and `Baseline` variants to `DimensionKind` and new anchor types to `DimensionAnchor` in `src/domain/dimensions/mod.rs`; add one-click auto-dimensioning in `src/domain/dimensions/chains.rs`, interactive placement tools in `src/app/ui/dimensions.rs`, and export support in `src/io/export/sheet.rs` and `src/io/dxf/export.rs`.

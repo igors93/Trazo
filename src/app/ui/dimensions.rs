@@ -86,6 +86,52 @@ impl FloorPlanApp {
                                     .to_owned();
                         }
                     }
+                    if primary_button(ui, "Cotagem automática da planta")
+                        .on_hover_text(
+                            "Gera em um clique cotas internas, cadeias de aberturas, dimensões gerais externas, raios de paredes curvas e cadeias entre pilares.",
+                        )
+                        .clicked()
+                    {
+                        let prev = self.project.clone();
+                        let summary = self.project.generate_full_plan_dimensions(0.45);
+                        if summary.total_added() > 0 {
+                            self.record_change(prev);
+                            self.message = format!(
+                                "{} cota(s) gerada(s) ({} interna(s), {} de abertura, {} geral(is), {} raio(s), {} pilar(es)).",
+                                summary.total_added(),
+                                summary.site.internal_added,
+                                summary.site.opening_chains.dimensions_added,
+                                summary.overall_added,
+                                summary.radial_added,
+                                summary.column_added,
+                            );
+                        } else {
+                            self.message =
+                                "A planta já possui a cotagem automática completa.".to_owned();
+                        }
+                    }
+                    if let Some(Selection::Drawing(drawing_id)) = self.selection {
+                        if secondary_button(ui, "Cota Raio (R)").clicked() {
+                            let prev = self.project.clone();
+                            match self.project.add_drawing_radial_dimension(drawing_id, false) {
+                                Ok(_) => {
+                                    self.record_change(prev);
+                                    self.message = "Cota radial adicionada.".to_owned();
+                                }
+                                Err(err) => self.message = err,
+                            }
+                        }
+                        if secondary_button(ui, "Cota Diâmetro (Ø)").clicked() {
+                            let prev = self.project.clone();
+                            match self.project.add_drawing_radial_dimension(drawing_id, true) {
+                                Ok(_) => {
+                                    self.record_change(prev);
+                                    self.message = "Cota de diâmetro adicionada.".to_owned();
+                                }
+                                Err(err) => self.message = err,
+                            }
+                        }
+                    }
                     if let Some(Selection::Wall(wall_id)) = self.selection {
                         if secondary_button(ui, "Cota da parede selecionada").clicked() {
                             let prev = self.project.clone();
@@ -249,8 +295,11 @@ impl FloorPlanApp {
                                                 let next = match dim.kind {
                                                     crate::domain::dimensions::DimensionKind::Internal { offset, .. }
                                                     | crate::domain::dimensions::DimensionKind::External { offset, .. }
-                                                    | crate::domain::dimensions::DimensionKind::Aligned { offset, .. } => offset + 0.20,
+                                                    | crate::domain::dimensions::DimensionKind::Aligned { offset, .. }
+                                                    | crate::domain::dimensions::DimensionKind::Baseline { offset, .. } => offset + 0.20,
                                                     crate::domain::dimensions::DimensionKind::Angular { radius, .. } => radius + 0.20,
+                                                    crate::domain::dimensions::DimensionKind::Radial { .. }
+                                                    | crate::domain::dimensions::DimensionKind::Diameter { .. } => 0.0,
                                                 };
                                                 let prev = self.project.clone();
                                                 if self.project.update_dimension_offset(id, next).is_ok() {

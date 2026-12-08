@@ -351,6 +351,45 @@ pub(super) fn paint_associative_dimensions(
                     theme::TEXT,
                 );
             }
+            ResolvedDimension::Radial {
+                center,
+                rim,
+                opposite,
+                label,
+                ..
+            } => {
+                let sc = view.to_screen(*center);
+                let sr = view.to_screen(*rim);
+                // Small center crosshair.
+                painter.line_segment(
+                    [sc + egui::vec2(-3.5, 0.0), sc + egui::vec2(3.5, 0.0)],
+                    line_stroke,
+                );
+                painter.line_segment(
+                    [sc + egui::vec2(0.0, -3.5), sc + egui::vec2(0.0, 3.5)],
+                    line_stroke,
+                );
+                let line_start = opposite.map(|opp| view.to_screen(opp)).unwrap_or(sc);
+                painter.line_segment([line_start, sr], line_stroke);
+                painter.circle_filled(sr, 2.5, tick_stroke.color);
+                if let Some(opp) = opposite {
+                    painter.circle_filled(view.to_screen(*opp), 2.5, tick_stroke.color);
+                }
+                let mid = sc.lerp(sr, 0.55);
+                let text_color = if lit { theme::ACCENT_TEXT } else { theme::TEXT };
+                let galley =
+                    painter.layout_no_wrap(label.clone(), theme::regular(11.0), text_color);
+                let pill = Rect::from_center_size(
+                    mid + egui::vec2(0.0, -9.0),
+                    galley.size() + egui::vec2(6.0, 2.0),
+                );
+                painter.rect_filled(
+                    pill,
+                    3.0,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 225),
+                );
+                painter.galley(pill.min + egui::vec2(3.0, 1.0), galley, text_color);
+            }
         }
     }
 }
