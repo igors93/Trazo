@@ -848,7 +848,7 @@ fn document_with_options(
                             );
                         }
                         DoorType::OverheadGarage => {
-                            let depth = (leaf * 0.55).min(128.0).max(20.0);
+                            let depth = (leaf * 0.55).clamp(20.0, 128.0);
                             let y_d = side * depth;
                             let _ = writeln!(
                                 svg,

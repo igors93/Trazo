@@ -2024,6 +2024,20 @@ impl FloorPlanApp {
         let mut tpl = self.project.room_tag_template;
         let mut tpl_changed = false;
         section(ui, "room_tag_template", "Etiquetas de cômodos", |ui| {
+            ui.horizontal(|ui| {
+                if ui.small_button("Compacto").clicked() {
+                    tpl = crate::domain::areas::RoomTagTemplate::compact();
+                    tpl_changed = true;
+                }
+                if ui.small_button("Padrão").clicked() {
+                    tpl = crate::domain::areas::RoomTagTemplate::default();
+                    tpl_changed = true;
+                }
+                if ui.small_button("Completo").clicked() {
+                    tpl = crate::domain::areas::RoomTagTemplate::complete();
+                    tpl_changed = true;
+                }
+            });
             tpl_changed |= ui
                 .checkbox(&mut tpl.show_dimensions, "Dimensões livres (L × C)")
                 .changed();

@@ -382,6 +382,7 @@ impl Project {
     }
 
     /// Adds a continuous chained sequence of aligned dimensions connecting consecutive `anchors`.
+    #[allow(dead_code)]
     pub fn add_continuous_chain(
         &mut self,
         anchors: &[DimensionAnchor],
@@ -407,6 +408,7 @@ impl Project {
     }
 
     /// Adds stacked baseline/ordinate reference dimensions from a common `datum` to each target.
+    #[allow(dead_code)]
     pub fn add_baseline_chain(
         &mut self,
         datum: DimensionAnchor,

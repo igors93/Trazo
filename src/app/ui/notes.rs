@@ -193,12 +193,57 @@ impl FloorPlanApp {
                                             if ui
                                                 .add(
                                                     egui::TextEdit::singleline(&mut text)
-                                                        .desired_width(250.0),
+                                                        .desired_width(200.0),
                                                 )
                                                 .changed()
                                             {
                                                 let _ = self.project.update_note_text(id, &text);
                                                 self.mark_edited_outside_history();
+                                            }
+                                            if secondary_button(ui, note.align.label())
+                                                .on_hover_text("Alternar alinhamento do texto")
+                                                .clicked()
+                                            {
+                                                let idx = crate::domain::notes::TextAlignment::ALL
+                                                    .iter()
+                                                    .position(|a| *a == note.align)
+                                                    .unwrap_or(0);
+                                                let next = crate::domain::notes::TextAlignment::ALL
+                                                    [(idx + 1) % crate::domain::notes::TextAlignment::ALL.len()];
+                                                let prev = self.project.clone();
+                                                if self
+                                                    .project
+                                                    .update_note_style(
+                                                        id,
+                                                        next,
+                                                        note.bordered,
+                                                        None,
+                                                    )
+                                                    .is_ok()
+                                                {
+                                                    self.record_change(prev);
+                                                }
+                                            }
+                                            if secondary_button(
+                                                ui,
+                                                if note.bordered { "Borda ✓" } else { "Borda" },
+                                            )
+                                            .on_hover_text("Alternar moldura / caixa ao redor da nota")
+                                            .clicked()
+                                            {
+                                                let prev = self.project.clone();
+                                                if self
+                                                    .project
+                                                    .update_note_style(
+                                                        id,
+                                                        note.align,
+                                                        !note.bordered,
+                                                        None,
+                                                    )
+                                                    .is_ok()
+                                                {
+                                                    self.record_change(prev);
+                                                }
                                             }
                                             if secondary_button(ui, "→").on_hover_text("Deslocar +0,50 m em X").clicked() {
                                                 let prev = self.project.clone();

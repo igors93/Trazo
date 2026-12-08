@@ -100,11 +100,11 @@ impl Project {
         if label.is_empty() {
             return Err("Informe o identificador do eixo (ex.: 1, A).".to_owned());
         }
-        if !start.is_finite() || !end.is_finite() || start.distance(end) < 0.50 {
+        if !start.is_finite() || !end.is_finite() {
             return Err("O eixo estrutural precisa ter pelo menos 0,50 m.".to_owned());
         }
         let id = self.structural_axes.iter().map(|a| a.id).max().unwrap_or(0) + 1;
-        self.structural_axes.push(StructuralAxis {
+        let axis = StructuralAxis {
             id,
             label,
             start: start.rounded(),
@@ -112,7 +112,11 @@ impl Project {
             bubble_start: true,
             bubble_end: true,
             lock_columns: true,
-        });
+        };
+        if axis.length() < 0.50 {
+            return Err("O eixo estrutural precisa ter pelo menos 0,50 m.".to_owned());
+        }
+        self.structural_axes.push(axis);
         Ok(id)
     }
 

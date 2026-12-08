@@ -30,6 +30,7 @@ impl WallRole {
         *self == Self::Interior
     }
 
+    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             Self::Exterior => "Externa",
@@ -68,6 +69,7 @@ impl WallRole {
     }
 
     /// True when the wall belongs to the building thermal/weather envelope.
+    #[allow(dead_code)]
     pub fn is_envelope(self) -> bool {
         matches!(self, Self::Exterior | Self::Retaining)
     }
