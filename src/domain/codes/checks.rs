@@ -225,7 +225,8 @@ pub fn ramp_findings(project: &Project, element: &CirculationElement) -> Vec<Cod
                 message: format!(
                     "Inclinação {:.2}% excede o limite de {:.2}% para desnível até {:.0} mm.",
                     slope_pct, max_slope, tier_rise
-                ),
+                )
+                .decimal_commas(),
                 suggestion: format!(
                     "Aumente o comprimento da rampa para pelo menos {:.2} m ou divida em segmentos com patamar.",
                     req_len
@@ -250,7 +251,8 @@ pub fn ramp_findings(project: &Project, element: &CirculationElement) -> Vec<Cod
             message: format!(
                 "Inclinação {:.2}% excede o máximo permitido de {:.2}%.",
                 slope_pct, rules.slope_max
-            ),
+            )
+            .decimal_commas(),
             suggestion: format!("Aumente o comprimento para pelo menos {:.2} m.", req_len)
                 .decimal_commas(),
         });
