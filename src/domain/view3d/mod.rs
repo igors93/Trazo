@@ -725,6 +725,7 @@ pub enum FragmentKey {
     Wall(usize, u64),
     Opening(usize, u64),
     RoomSlab(usize, u64),
+    Ceiling(usize, u64),
     Roof(usize, u64),
     SkeletonRoof(u64),
     Beam(usize, u64),
@@ -1349,5 +1350,91 @@ mod face_paint_tests {
 
         let wb = scene.element_bounds(Element::Wall(wall_ids[0])).unwrap();
         assert!((wb.max.z - 3.8).abs() < 0.05);
+    }
+
+    #[test]
+    fn roof_overhangs_dormers_ceiling_plenums_and_stair_stringers_railings_build_in_3d() {
+        use crate::domain::circulation::{
+            CirculationElement, CirculationKind, RailingSide, StairShape,
+        };
+        use crate::domain::finishes::RoomFinishPreset;
+        use crate::domain::roof::{Roof, RoofDormer, RoofSide, RoofStyle};
+
+        let mut p = Project::default();
+        // Room with suspended drywall ceiling finish (`ceiling_drop_m = 0.20`).
+        let room_id = p
+            .add_room(Point::new(0.0, 0.0), Point::new(5.0, 4.0), "Sala")
+            .unwrap();
+        let (fin, _) = RoomFinishPreset::SocialPorcelanato.build();
+        p.set_room_finishes(room_id, Some(fin)).unwrap();
+
+        // Gable roof with 0.60 m eave overhang and 1 dormer.
+        let mut roof = Roof::new(
+            Point::new(0.0, 0.0),
+            Point::new(5.0, 4.0),
+            RoofSide::North,
+            4.2,
+            2.8,
+        );
+        roof.id = 77;
+        roof.style = RoofStyle::Gable;
+        roof.overhang_m = 0.60;
+        let scene_no_dormer = {
+            let mut p2 = p.clone();
+            p2.structure.roofs.push(roof.clone());
+            Scene3D::build(&p2, DisciplineFilter3D::Architecture)
+        };
+        let rf_base = &scene_no_dormer.fragments[&FragmentKey::Roof(0, 77)];
+        assert!(
+            rf_base.bounds.min.x < -0.5 && rf_base.bounds.max.x > 5.5,
+            "roof overhang should extend 3D bounds past walls"
+        );
+        assert!(
+            scene_no_dormer
+                .fragments
+                .contains_key(&FragmentKey::Ceiling(0, room_id)),
+            "room with ceiling finish should emit 3D ceiling soffit & plenum fragment"
+        );
+
+        roof.dormers
+            .push(RoofDormer::default_on(1, RoofSide::South));
+        p.structure.roofs.push(roof);
+
+        // U-shaped stair with guardrails on both sides.
+        let mut stair = CirculationElement {
+            id: 88,
+            name: "Escada".to_owned(),
+            origin: Point::new(1.0, 1.0),
+            rotation_deg: 0.0,
+            railing: RailingSide::Both,
+            kind: CirculationKind::Stair {
+                shape: StairShape::UShaped,
+                width_m: 1.0,
+                total_rise_m: 2.8,
+                tread_m: 0.28,
+                landing_depth_m: 1.0,
+            },
+            stair_details: Default::default(),
+            extras: Default::default(),
+        };
+        p.circulations.push(stair.clone());
+        let scene_full = Scene3D::build(&p, DisciplineFilter3D::Architecture);
+        let rf_dormer = &scene_full.fragments[&FragmentKey::Roof(0, 77)];
+        assert!(
+            rf_dormer.translucent_indices.len() > rf_base.translucent_indices.len(),
+            "dormer should add front window glazing to roof fragment"
+        );
+        let st_railed = &scene_full.fragments[&FragmentKey::Stair(0, 88)];
+        assert!(
+            st_railed.bounds.max.z > 3.5,
+            "stair with handrail should reach top_rise + guard_height (~3.72 m)"
+        );
+
+        // Comparing against RailingSide::None confirms balusters + handrails were generated.
+        stair.railing = RailingSide::None;
+        p.circulations[0] = stair;
+        let scene_unrailed = Scene3D::build(&p, DisciplineFilter3D::Architecture);
+        let st_unrailed = &scene_unrailed.fragments[&FragmentKey::Stair(0, 88)];
+        assert!(st_railed.opaque_indices.len() > st_unrailed.opaque_indices.len());
     }
 }

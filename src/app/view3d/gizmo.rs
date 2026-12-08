@@ -23,6 +23,7 @@ pub(crate) enum GizmoHandleKind {
     OpeningHeader { opening_id: u64 },
     OpeningSill { opening_id: u64 },
     RoofRidge { roof_id: u64 },
+    RoofEave { roof_id: u64, outward: Point },
     FixtureMoveX { fixture_id: u64 },
     FixtureMoveY { fixture_id: u64 },
     FixtureMoveXY { fixture_id: u64 },
@@ -298,6 +299,51 @@ fn collect_handles(
                 orig_value: GizmoOriginValue::Scalar(roof.high_m),
             });
         }
+        // Low-side eave overhang handle (4.3).
+        let low_side = roof.high_side.opposite();
+        let mid_x = (roof.min.x + roof.max.x) * 0.5;
+        let mid_y = (roof.min.y + roof.max.y) * 0.5;
+        let (eave_pt, outward) = match low_side {
+            RoofSide::North => (
+                Point::new(mid_x, roof.min.y - roof.overhang_m),
+                Point::new(0.0, -1.0),
+            ),
+            RoofSide::South => (
+                Point::new(mid_x, roof.max.y + roof.overhang_m),
+                Point::new(0.0, 1.0),
+            ),
+            RoofSide::West => (
+                Point::new(roof.min.x - roof.overhang_m, mid_y),
+                Point::new(-1.0, 0.0),
+            ),
+            RoofSide::East => (
+                Point::new(roof.max.x + roof.overhang_m, mid_y),
+                Point::new(1.0, 0.0),
+            ),
+        };
+        let eave_base = Vec3::from_plan(eave_pt, base_z + roof.low_m);
+        let eave_tip = Vec3::from_plan(
+            eave_pt.translated(outward.scaled(0.55)),
+            base_z + roof.low_m,
+        );
+        if let (Some(bs), Some(ts)) = (
+            world_to_screen(camera, rect, eave_base),
+            world_to_screen(camera, rect, eave_tip),
+        ) {
+            handles.push(ProjectedHandle {
+                kind: GizmoHandleKind::RoofEave {
+                    roof_id: roof.id,
+                    outward,
+                },
+                base_world: eave_base,
+                tip_world: eave_tip,
+                base_screen: bs,
+                tip_screen: ts,
+                color: Color32::from_rgb(218, 134, 42),
+                short_tag: "Beir.",
+                orig_value: GizmoOriginValue::Scalar(roof.overhang_m),
+            });
+        }
     }
 
     handles
@@ -391,6 +437,21 @@ pub(crate) fn apply_gizmo_drag(
                 .replace('.', ","),
             )
         }
+        (
+            GizmoHandleKind::RoofEave { roof_id, outward },
+            GizmoOriginValue::Scalar(orig_overhang),
+        ) => {
+            let roof = project
+                .structure
+                .roofs
+                .iter_mut()
+                .find(|r| r.id == roof_id)?;
+            // Project 3D horizontal drag delta onto plan outward direction (`3D +Y == plan -Y`).
+            let proj = f64::from(delta.x) * outward.x - f64::from(delta.y) * outward.y;
+            let next = snap_05((orig_overhang + proj).clamp(0.0, 1.5));
+            roof.overhang_m = next;
+            Some(format!("Beiral do telhado: {:.2} m", next).replace('.', ","))
+        }
         (GizmoHandleKind::FixtureMoveX { fixture_id }, GizmoOriginValue::Point2(orig)) => {
             let fix = project.fixtures.iter_mut().find(|f| f.id == fixture_id)?;
             let nx = snap_05(orig.x + f64::from(delta.x));
@@ -480,7 +541,8 @@ pub(crate) fn paint_and_handle_gizmos(
         let (plane_origin, plane_normal) = match h.kind {
             GizmoHandleKind::FixtureMoveX { .. }
             | GizmoHandleKind::FixtureMoveY { .. }
-            | GizmoHandleKind::FixtureMoveXY { .. } => (h.base_world, Vec3::Z),
+            | GizmoHandleKind::FixtureMoveXY { .. }
+            | GizmoHandleKind::RoofEave { .. } => (h.base_world, Vec3::Z),
             _ => (h.tip_world, vertical_drag_plane(camera, h.tip_world)),
         };
         let ray = screen_to_ray(camera, rect, pos);

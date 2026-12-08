@@ -195,7 +195,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** **Split-screen docked viewport** (simultaneous 2D plan + 3D view) and incremental dirty-element 3D mesh rebuilds so editing one wall does not retessellate the entire building.
   - **Preliminary plan:** Add split-pane layout support in `src/app/tabs/workspace.rs` and `src/app/mod.rs`, and key `Scene3D` mesh chunks by element revision (`src/domain/storage.rs`) in `src/domain/view3d/build.rs`.
 
-- [ ] **4.3 Advanced Roofs, Ceilings & Stairs in 3D** — `Exists — enhance`
+- [x] **4.3 Advanced Roofs, Ceilings & Stairs in 3D** — `Exists — enhance`
   - **Current state:** Straight-skeleton free-form roofs, trusses, drainage falls, reflected ceiling plans, and winder/spiral/multi-storey stairs (`src/domain/roof/`, `src/domain/falls.rs`, `src/domain/stairs_advanced.rs`, `src/domain/graphics/ceiling.rs`).
   - **Missing / to improve:** Interactive canvas editing for roof ridges/eaves/dormers, 3D ceiling soffits/plenums, and detailed 3D stair stringers, balustrades, and handrails.
   - **Preliminary plan:** Add roof vertex/ridge drag tools in `src/app/ui/roof.rs` and `src/app/interaction.rs`, and expand 3D ceiling and stair-railing meshes in `src/domain/view3d/build.rs`.

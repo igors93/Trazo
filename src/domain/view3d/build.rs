@@ -179,6 +179,10 @@ pub(super) fn hash_project_3d(project: &Project, filter: DisciplineFilter3D) -> 
         for r in st.rooms {
             r.id.hash(&mut h);
             r.wall_ids.hash(&mut h);
+            if let Some(fin) = &r.finishes {
+                fin.ceiling.hash(&mut h);
+                fin.ceiling_drop_m.to_bits().hash(&mut h);
+            }
         }
         st.fixtures.len().hash(&mut h);
         for f in st.fixtures {
@@ -562,6 +566,43 @@ pub(super) fn sync_scene(
                     );
                     scene.fragments.insert(key, frag);
                     rebuilt += 1;
+                }
+
+                // 3D Ceiling soffit & plenum drop per room when ceiling finish or drop is specified (4.3).
+                if show_arch
+                    && let Some(fin) = &room.finishes
+                    && (!fin.ceiling.trim().is_empty() || fin.ceiling_drop_m > 0.01)
+                {
+                    let drop_m = fin.ceiling_drop_m.clamp(0.0, (st.ceiling_h - 1.8).max(0.0));
+                    let ckey = FragmentKey::Ceiling(st.index, room.id);
+                    seen_keys.insert(ckey);
+                    let cfp = hash_room_slab(
+                        room.id ^ 0xCE11,
+                        &poly,
+                        base_z + st.ceiling_h - drop_m,
+                        drop_m.max(0.04),
+                        [0.95, 0.95, 0.93, 1.0],
+                        &project.shafts,
+                    );
+                    if scene
+                        .fragments
+                        .get(&ckey)
+                        .is_some_and(|f| f.fingerprint == cfp)
+                    {
+                        reused += 1;
+                    } else {
+                        let frag = build_ceiling_fragment(
+                            ckey,
+                            cfp,
+                            room.id,
+                            &poly,
+                            base_z + st.ceiling_h,
+                            drop_m,
+                            &project.shafts,
+                        );
+                        scene.fragments.insert(ckey, frag);
+                        rebuilt += 1;
+                    }
                 }
             }
         }
@@ -2810,6 +2851,76 @@ fn build_room_slab_fragment(
     )
 }
 
+/// Builds a 3D room ceiling soffit and suspended plenum apron (`drop_m` below
+/// `soffit_top_z`), excluding vertical shaft cutouts (4.3).
+fn build_ceiling_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    room_id: u64,
+    poly: &[Point],
+    soffit_top_z: f64,
+    drop_m: f64,
+    shafts: &[Shaft],
+) -> SceneFragment {
+    let mut b = MeshBuilder::new(230_000 + (room_id as u32) * 16);
+    let z_face = soffit_top_z - drop_m;
+    let z_back = (z_face + 0.03).min(soffit_top_z);
+    let soffit_col = [0.95, 0.95, 0.93, 1.0];
+    let plenum_col = [0.88, 0.88, 0.86, 1.0];
+    for tri in triangulate_polygon(poly) {
+        let centroid = Point::new(
+            (tri[0].x + tri[1].x + tri[2].x) / 3.0,
+            (tri[0].y + tri[1].y + tri[2].y) / 3.0,
+        );
+        if shafts
+            .iter()
+            .any(|s| polygon_contains_point(&s.outline, centroid))
+        {
+            continue;
+        }
+        // Downward-facing visible ceiling soffit.
+        b.tri(
+            Vec3::from_plan(tri[0], z_face),
+            Vec3::from_plan(tri[1], z_face),
+            Vec3::from_plan(tri[2], z_face),
+            soffit_col,
+            1,
+            false,
+        );
+        // Upper ceiling panel backing facing into the plenum.
+        b.tri(
+            Vec3::from_plan(tri[0], z_back),
+            Vec3::from_plan(tri[2], z_back),
+            Vec3::from_plan(tri[1], z_back),
+            plenum_col,
+            1,
+            false,
+        );
+    }
+    // Perimeter vertical plenum apron when dropped below the structural slab soffit.
+    if drop_m > 0.03 && poly.len() >= 3 {
+        for i in 0..poly.len() {
+            let p0 = poly[i];
+            let p1 = poly[(i + 1) % poly.len()];
+            b.quad(
+                Vec3::from_plan(p0, z_face),
+                Vec3::from_plan(p1, z_face),
+                Vec3::from_plan(p1, soffit_top_z),
+                Vec3::from_plan(p0, soffit_top_z),
+                plenum_col,
+                1,
+                false,
+            );
+        }
+    }
+    b.finish(
+        key,
+        fingerprint,
+        Some(Element::Room(room_id)),
+        DisciplineFilter3D::Architecture,
+    )
+}
+
 fn build_roof_fragment(
     key: FragmentKey,
     fingerprint: u64,
@@ -2821,11 +2932,57 @@ fn build_roof_fragment(
     let mut b = MeshBuilder::new(350_000 + (roof.id as u32) * 32);
     let tile_col = [0.76, 0.42, 0.28, 1.0];
     let gable_col = [0.89, 0.87, 0.84, 1.0];
-    let p00 = roof.min;
-    let p10 = Point::new(roof.max.x, roof.min.y);
-    let p11 = roof.max;
-    let p01 = Point::new(roof.min.x, roof.max.y);
-    let z = |p: Point| eave_z + (roof.height_at(p) - roof.low_m).max(0.0);
+    let fascia_col = [0.46, 0.34, 0.24, 1.0];
+    let glass_col = [0.46, 0.74, 0.92, 0.45];
+
+    // Expand perimeter outward by `roof.overhang_m` (true eaves) while preserving
+    // roof pitch downward over the overhang (4.3).
+    let ov = roof.overhang_m.clamp(0.0, 1.5);
+    let min_x = roof.min.x - ov;
+    let max_x = roof.max.x + ov;
+    let min_y = roof.min.y - ov;
+    let max_y = roof.max.y + ov;
+    let p00 = Point::new(min_x, min_y);
+    let p10 = Point::new(max_x, min_y);
+    let p11 = Point::new(max_x, max_y);
+    let p01 = Point::new(min_x, max_y);
+
+    // Roof height extended linearly past the wall perimeter for overhangs.
+    let span_x = (roof.max.x - roof.min.x).max(0.2);
+    let span_y = (roof.max.y - roof.min.y).max(0.2);
+    let rise = (roof.high_m - roof.low_m).max(0.0);
+    let z = |p: Point| -> f64 {
+        let h_rel = match roof.style {
+            RoofStyle::MonoPitch => {
+                let frac = match roof.high_side {
+                    RoofSide::West => 1.0 - (p.x - roof.min.x) / span_x,
+                    RoofSide::East => (p.x - roof.min.x) / span_x,
+                    RoofSide::North => 1.0 - (p.y - roof.min.y) / span_y,
+                    RoofSide::South => (p.y - roof.min.y) / span_y,
+                };
+                rise * frac
+            }
+            RoofStyle::Gable => {
+                let along_x = matches!(roof.high_side, RoofSide::North | RoofSide::South);
+                if along_x {
+                    let half = (span_y * 0.5).max(0.1);
+                    let dist = (p.y - (roof.min.y + roof.max.y) * 0.5).abs();
+                    rise * (1.0 - dist / half)
+                } else {
+                    let half = (span_x * 0.5).max(0.1);
+                    let dist = (p.x - (roof.min.x + roof.max.x) * 0.5).abs();
+                    rise * (1.0 - dist / half)
+                }
+            }
+            RoofStyle::Hip => {
+                let dx_edge = (p.x - roof.min.x).min(roof.max.x - p.x);
+                let dy_edge = (p.y - roof.min.y).min(roof.max.y - p.y);
+                let half = (span_x.min(span_y) * 0.5).max(0.1);
+                rise * (dx_edge.min(dy_edge) / half).min(1.0)
+            }
+        };
+        eave_z + h_rel
+    };
     let v00 = Vec3::from_plan(p00, z(p00));
     let v10 = Vec3::from_plan(p10, z(p10));
     let v11 = Vec3::from_plan(p11, z(p11));
@@ -2838,50 +2995,51 @@ fn build_roof_fragment(
             b.quad(v01, v11, v10, v00, tile_col, 4, false);
         }
         RoofStyle::Gable => {
-            let mid = p00.midpoint(p11);
+            let mid = Point::new(
+                (roof.min.x + roof.max.x) * 0.5,
+                (roof.min.y + roof.max.y) * 0.5,
+            );
             let along_x = matches!(roof.high_side, RoofSide::North | RoofSide::South);
             if along_x {
-                let r0 = Point::new(roof.min.x, mid.y);
-                let r1 = Point::new(roof.max.x, mid.y);
-                let vr0 = Vec3::from_plan(r0, z(r0));
-                let vr1 = Vec3::from_plan(r1, z(r1));
+                let r0 = Point::new(min_x, mid.y);
+                let r1 = Point::new(max_x, mid.y);
+                let vr0 = Vec3::from_plan(r0, eave_z + rise);
+                let vr1 = Vec3::from_plan(r1, eave_z + rise);
                 b.quad(v01, v11, vr1, vr0, tile_col, 4, false);
                 b.quad(vr0, vr1, v10, v00, tile_col, 4, false);
-                // Vertical gable end triangles (outward normals -X and +X).
                 b.tri(v00, v01, vr0, gable_col, 1, false);
                 b.tri(v11, v10, vr1, gable_col, 1, false);
             } else {
-                let r0 = Point::new(mid.x, roof.min.y);
-                let r1 = Point::new(mid.x, roof.max.y);
-                let vr0 = Vec3::from_plan(r0, z(r0));
-                let vr1 = Vec3::from_plan(r1, z(r1));
+                let r0 = Point::new(mid.x, min_y);
+                let r1 = Point::new(mid.x, max_y);
+                let vr0 = Vec3::from_plan(r0, eave_z + rise);
+                let vr1 = Vec3::from_plan(r1, eave_z + rise);
                 b.quad(v01, vr1, vr0, v00, tile_col, 4, false);
                 b.quad(vr1, v11, v10, vr0, tile_col, 4, false);
-                // Vertical gable end triangles (outward normals +Y and -Y in 3D).
                 b.tri(v10, v00, vr0, gable_col, 1, false);
                 b.tri(v01, v11, vr1, gable_col, 1, false);
             }
         }
         RoofStyle::Hip => {
-            let dx = (roof.max.x - roof.min.x).max(0.0);
-            let dy = (roof.max.y - roof.min.y).max(0.0);
-            let mid = p00.midpoint(p11);
+            let dx = (max_x - min_x).max(0.0);
+            let dy = (max_y - min_y).max(0.0);
+            let mid = Point::new((min_x + max_x) * 0.5, (min_y + max_y) * 0.5);
             if dx >= dy {
                 let inset = dy * 0.5;
-                let r0 = Point::new((roof.min.x + inset).min(mid.x), mid.y);
-                let r1 = Point::new((roof.max.x - inset).max(mid.x), mid.y);
-                let vr0 = Vec3::from_plan(r0, z(r0));
-                let vr1 = Vec3::from_plan(r1, z(r1));
+                let r0 = Point::new((min_x + inset).min(mid.x), mid.y);
+                let r1 = Point::new((max_x - inset).max(mid.x), mid.y);
+                let vr0 = Vec3::from_plan(r0, eave_z + rise);
+                let vr1 = Vec3::from_plan(r1, eave_z + rise);
                 b.quad(v01, v11, vr1, vr0, tile_col, 4, false);
                 b.quad(vr0, vr1, v10, v00, tile_col, 4, false);
                 b.tri(v00, v01, vr0, tile_col, 4, false);
                 b.tri(v11, v10, vr1, tile_col, 4, false);
             } else {
                 let inset = dx * 0.5;
-                let r0 = Point::new(mid.x, (roof.min.y + inset).min(mid.y));
-                let r1 = Point::new(mid.x, (roof.max.y - inset).max(mid.y));
-                let vr0 = Vec3::from_plan(r0, z(r0));
-                let vr1 = Vec3::from_plan(r1, z(r1));
+                let r0 = Point::new(mid.x, (min_y + inset).min(mid.y));
+                let r1 = Point::new(mid.x, (max_y - inset).max(mid.y));
+                let vr0 = Vec3::from_plan(r0, eave_z + rise);
+                let vr1 = Vec3::from_plan(r1, eave_z + rise);
                 b.quad(v01, vr1, vr0, v00, tile_col, 4, false);
                 b.quad(vr1, v11, v10, vr0, tile_col, 4, false);
                 b.tri(v10, v00, vr0, tile_col, 4, false);
@@ -2889,6 +3047,82 @@ fn build_roof_fragment(
             }
         }
     }
+
+    // Perimeter eave fascia board (`0.14 m` deep) around the roof edges.
+    let fascia_h = 0.14_f32;
+    for (a, c) in [(v00, v10), (v10, v11), (v11, v01), (v01, v00)] {
+        let ab = Vec3::new(a.x, a.y, a.z - fascia_h);
+        let cb = Vec3::new(c.x, c.y, c.z - fascia_h);
+        b.quad(a, ab, cb, c, fascia_col, 2, false);
+    }
+
+    // Architectural dormers (*águas-furtadas*) on roof slopes (4.3).
+    for dormer in &roof.dormers {
+        let t = dormer.position_t.clamp(0.15, 0.85);
+        let dw = dormer.width_m.clamp(0.6, 4.0);
+        let dh = dormer.height_m.clamp(0.6, 2.4);
+        let dd = dormer.depth_m.clamp(0.8, 3.5);
+        let (front_c, along, inward) = match dormer.side {
+            RoofSide::North => (
+                Point::new(roof.min.x + span_x * t, roof.min.y + 0.35),
+                Point::new(1.0, 0.0),
+                Point::new(0.0, 1.0),
+            ),
+            RoofSide::South => (
+                Point::new(roof.min.x + span_x * t, roof.max.y - 0.35),
+                Point::new(-1.0, 0.0),
+                Point::new(0.0, -1.0),
+            ),
+            RoofSide::West => (
+                Point::new(roof.min.x + 0.35, roof.min.y + span_y * t),
+                Point::new(0.0, -1.0),
+                Point::new(1.0, 0.0),
+            ),
+            RoofSide::East => (
+                Point::new(roof.max.x - 0.35, roof.min.y + span_y * t),
+                Point::new(0.0, 1.0),
+                Point::new(-1.0, 0.0),
+            ),
+        };
+        let fl = front_c.translated(along.scaled(-dw * 0.5));
+        let fr = front_c.translated(along.scaled(dw * 0.5));
+        let bl = fl.translated(inward.scaled(dd));
+        let br = fr.translated(inward.scaled(dd));
+        let z_front_base = z(front_c);
+        let z_front_top = z_front_base + dh;
+        let z_back_top = if dormer.shed {
+            z_front_top + dd * 0.14
+        } else {
+            z_front_top
+        };
+
+        // Left & right dormer cheek walls + front face.
+        let v_fl_b = Vec3::from_plan(fl, z_front_base);
+        let v_fr_b = Vec3::from_plan(fr, z_front_base);
+        let v_bl_b = Vec3::from_plan(bl, z(bl));
+        let v_br_b = Vec3::from_plan(br, z(br));
+        let v_fl_t = Vec3::from_plan(fl, z_front_top);
+        let v_fr_t = Vec3::from_plan(fr, z_front_top);
+        let v_bl_t = Vec3::from_plan(bl, z_back_top);
+        let v_br_t = Vec3::from_plan(br, z_back_top);
+
+        b.quad(v_fl_b, v_bl_b, v_bl_t, v_fl_t, gable_col, 1, false);
+        b.quad(v_br_b, v_fr_b, v_fr_t, v_br_t, gable_col, 1, false);
+        // Front dormer glazed window + surround frame.
+        b.quad(v_fl_b, v_fr_b, v_fr_t, v_fl_t, glass_col, 0, true);
+        if dormer.shed {
+            b.quad(v_fl_t, v_fr_t, v_br_t, v_bl_t, tile_col, 4, false);
+        } else {
+            let ridge_h = (dw * 0.28).clamp(0.25, 0.85);
+            let f_ridge = Vec3::from_plan(front_c, z_front_top + ridge_h);
+            let b_ridge =
+                Vec3::from_plan(front_c.translated(inward.scaled(dd)), z_front_top + ridge_h);
+            b.quad(v_fl_t, f_ridge, b_ridge, v_bl_t, tile_col, 4, false);
+            b.quad(f_ridge, v_fr_t, v_br_t, b_ridge, tile_col, 4, false);
+            b.tri(v_fl_t, v_fr_t, f_ridge, gable_col, 1, false);
+        }
+    }
+
     b.finish(key, fingerprint, None, DisciplineFilter3D::Architecture)
 }
 
@@ -3385,6 +3619,8 @@ fn build_circulation_fragment(
     circ: &CirculationElement,
     base_z: f64,
 ) -> SceneFragment {
+    use crate::domain::circulation::{RailingSide, StairShape};
+
     let mut mb = MeshBuilder::new(460_000 + (circ.id as u32) * 64);
     let (s, c) = circ.rotation_deg.to_radians().sin_cos();
     let local = |lx: f64, ly: f64| -> Point {
@@ -3394,37 +3630,288 @@ fn build_circulation_fragment(
         )
     };
     let col = [0.78, 0.76, 0.72, 1.0];
+    let stringer_col = [0.46, 0.42, 0.38, 1.0];
+    let rail_col = [0.30, 0.34, 0.39, 1.0];
+    let guard_h = circ
+        .stair_details
+        .guard_height_m
+        .unwrap_or(0.92)
+        .clamp(0.75, 1.25);
+
+    // Helper: emit a sloped handrail + mid-rail + vertical balusters along a line `(p0, z0) -> (p1, z1)`.
+    let emit_balustrade = |mb: &mut MeshBuilder, p0: Point, z0: f64, p1: Point, z1: f64| {
+        let Some(dir) = p1.minus(p0).normalized() else {
+            return;
+        };
+        let len = p0.distance(p1);
+        if len < 0.05 {
+            return;
+        }
+        let n = Point::new(-dir.y, dir.x);
+        // Top continuous sloped handrail (4×4 cm profile).
+        let hr = n.scaled(0.022);
+        mb.box_segment(
+            Vec3::from_plan(p0.translated(hr), 0.0),
+            Vec3::from_plan(p1.translated(hr), 0.0),
+            Vec3::from_plan(p1.minus(hr), 0.0),
+            Vec3::from_plan(p0.minus(hr), 0.0),
+            (z0 + guard_h - 0.04) as f32,
+            (z0 + guard_h) as f32,
+            (z1 + guard_h - 0.04) as f32,
+            (z1 + guard_h) as f32,
+            rail_col,
+            2,
+            false,
+        );
+        // Mid guard rail at 52% guard height.
+        let mr = n.scaled(0.014);
+        mb.box_segment(
+            Vec3::from_plan(p0.translated(mr), 0.0),
+            Vec3::from_plan(p1.translated(mr), 0.0),
+            Vec3::from_plan(p1.minus(mr), 0.0),
+            Vec3::from_plan(p0.minus(mr), 0.0),
+            (z0 + guard_h * 0.50) as f32,
+            (z0 + guard_h * 0.53) as f32,
+            (z1 + guard_h * 0.50) as f32,
+            (z1 + guard_h * 0.53) as f32,
+            rail_col,
+            2,
+            false,
+        );
+        // Vertical newel posts at ends + intermediate balusters every ~0.24 m.
+        let bays = ((len / 0.24).round() as usize).clamp(2, 48);
+        for i in 0..=bays {
+            let f = i as f64 / bays as f64;
+            let pc = p0.translated(dir.scaled(len * f));
+            let zb = z0 + (z1 - z0) * f;
+            let half = if i == 0 || i == bays { 0.022 } else { 0.011 };
+            let dn = n.scaled(half);
+            let dt = dir.scaled(half);
+            mb.box_segment(
+                Vec3::from_plan(pc.minus(dt).translated(dn), 0.0),
+                Vec3::from_plan(pc.translated(dt).translated(dn), 0.0),
+                Vec3::from_plan(pc.translated(dt).minus(dn), 0.0),
+                Vec3::from_plan(pc.minus(dt).minus(dn), 0.0),
+                zb as f32,
+                (zb + guard_h) as f32,
+                zb as f32,
+                (zb + guard_h) as f32,
+                rail_col,
+                2,
+                false,
+            );
+        }
+    };
+
+    // Helper: emit a single straight stair flight (treads + inclined side stringers + balustrades).
+    let emit_flight = |mb: &mut MeshBuilder,
+                       origin: Point,
+                       dir: Point,
+                       side: Point,
+                       w: f64,
+                       steps: usize,
+                       tread: f64,
+                       riser: f64,
+                       z_start: f64,
+                       railing: RailingSide| {
+        if steps == 0 {
+            return;
+        }
+        let run = steps as f64 * tread;
+        let rise = steps as f64 * riser;
+        for i in 0..steps {
+            let d0 = i as f64 * tread;
+            let d1 = d0 + tread;
+            let z0 = (z_start + i as f64 * riser) as f32;
+            let z1 = (z_start + (i + 1) as f64 * riser) as f32;
+            let p00 = origin.translated(dir.scaled(d0)).translated(side.scaled(w));
+            let p10 = origin.translated(dir.scaled(d1)).translated(side.scaled(w));
+            let p11 = origin.translated(dir.scaled(d1));
+            let p01 = origin.translated(dir.scaled(d0));
+            mb.box_segment(
+                Vec3::from_plan(p00, 0.0),
+                Vec3::from_plan(p10, 0.0),
+                Vec3::from_plan(p11, 0.0),
+                Vec3::from_plan(p01, 0.0),
+                z0,
+                z1,
+                z0,
+                z1,
+                col,
+                5,
+                false,
+            );
+        }
+        // Solid inclined side stringers (*banzos laterais*) on both flight edges (4.3).
+        let sw = 0.06;
+        for edge_off in [0.0, w - sw] {
+            let a0 = origin.translated(side.scaled(edge_off + sw));
+            let b0 = a0.translated(dir.scaled(run));
+            let b1 = origin
+                .translated(side.scaled(edge_off))
+                .translated(dir.scaled(run));
+            let a1 = origin.translated(side.scaled(edge_off));
+            mb.box_segment(
+                Vec3::from_plan(a0, 0.0),
+                Vec3::from_plan(b0, 0.0),
+                Vec3::from_plan(b1, 0.0),
+                Vec3::from_plan(a1, 0.0),
+                (z_start - 0.16) as f32,
+                (z_start + 0.06) as f32,
+                (z_start + rise - 0.16) as f32,
+                (z_start + rise + 0.06) as f32,
+                stringer_col,
+                2,
+                false,
+            );
+        }
+        let left_rail = matches!(railing, RailingSide::Left | RailingSide::Both);
+        let right_rail = matches!(railing, RailingSide::Right | RailingSide::Both);
+        if left_rail {
+            let r0 = origin.translated(side.scaled(0.03));
+            let r1 = r0.translated(dir.scaled(run));
+            emit_balustrade(mb, r0, z_start + riser * 0.5, r1, z_start + rise);
+        }
+        if right_rail {
+            let r0 = origin.translated(side.scaled(w - 0.03));
+            let r1 = r0.translated(dir.scaled(run));
+            emit_balustrade(mb, r0, z_start + riser * 0.5, r1, z_start + rise);
+        }
+    };
+
     match circ.kind {
         CirculationKind::Stair {
+            shape,
             width_m,
             total_rise_m,
             tread_m,
-            ..
+            landing_depth_m,
         } => {
-            let steps = ((total_rise_m / 0.175).round() as usize).clamp(3, 30);
+            let steps = circ
+                .stair_details
+                .risers
+                .map(|r| r as usize)
+                .unwrap_or_else(|| ((total_rise_m / 0.175).round() as usize).clamp(3, 30))
+                .clamp(3, 36);
             let riser = total_rise_m / steps as f64;
             let tread = tread_m.clamp(0.22, 0.40);
             let w = width_m.clamp(0.7, 3.0);
-            for i in 0..steps {
-                let x0 = i as f64 * tread;
-                let x1 = x0 + tread;
-                let z0 = (base_z + i as f64 * riser) as f32;
-                let z1 = (base_z + (i + 1) as f64 * riser) as f32;
-                // Swap (0, w) to (w, 0) because `Vec3::from_plan` flips Y; this keeps
-                // outward top normals `(0, 0, +1)` on every tread.
-                mb.box_segment(
-                    Vec3::from_plan(local(x0, w), 0.0),
-                    Vec3::from_plan(local(x1, w), 0.0),
-                    Vec3::from_plan(local(x1, 0.0), 0.0),
-                    Vec3::from_plan(local(x0, 0.0), 0.0),
-                    z0,
-                    z1,
-                    z0,
-                    z1,
-                    col,
-                    5,
-                    false,
-                );
+            let land = landing_depth_m.max(w);
+            let fwd = Point::new(c, s);
+            let side = Point::new(-s, c);
+            match shape {
+                StairShape::Straight => {
+                    emit_flight(
+                        &mut mb,
+                        circ.origin,
+                        fwd,
+                        side,
+                        w,
+                        steps,
+                        tread,
+                        riser,
+                        base_z,
+                        circ.railing,
+                    );
+                }
+                StairShape::LShaped => {
+                    let s1 = (steps / 2).max(2);
+                    let s2 = steps.saturating_sub(s1).max(1);
+                    let run1 = s1 as f64 * tread;
+                    let z_mid = base_z + s1 as f64 * riser;
+                    emit_flight(
+                        &mut mb,
+                        circ.origin,
+                        fwd,
+                        side,
+                        w,
+                        s1,
+                        tread,
+                        riser,
+                        base_z,
+                        circ.railing,
+                    );
+                    // Corner landing slab.
+                    mb.box_segment(
+                        Vec3::from_plan(local(run1, w), 0.0),
+                        Vec3::from_plan(local(run1 + land, w), 0.0),
+                        Vec3::from_plan(local(run1 + land, 0.0), 0.0),
+                        Vec3::from_plan(local(run1, 0.0), 0.0),
+                        (z_mid - 0.16) as f32,
+                        z_mid as f32,
+                        (z_mid - 0.16) as f32,
+                        z_mid as f32,
+                        col,
+                        5,
+                        false,
+                    );
+                    // Second flight turning 90° along `+side`.
+                    let f2_origin = local(run1 + land, w);
+                    let f2_dir = side;
+                    let f2_side = Point::new(-fwd.x, -fwd.y);
+                    emit_flight(
+                        &mut mb,
+                        f2_origin,
+                        f2_dir,
+                        f2_side,
+                        w,
+                        s2,
+                        tread,
+                        riser,
+                        z_mid,
+                        circ.railing,
+                    );
+                }
+                StairShape::UShaped => {
+                    let s1 = (steps / 2).max(2);
+                    let s2 = steps.saturating_sub(s1).max(1);
+                    let run1 = s1 as f64 * tread;
+                    let z_mid = base_z + s1 as f64 * riser;
+                    let gap = 0.12;
+                    emit_flight(
+                        &mut mb,
+                        circ.origin,
+                        fwd,
+                        side,
+                        w,
+                        s1,
+                        tread,
+                        riser,
+                        base_z,
+                        circ.railing,
+                    );
+                    // Half-turn landing spanning both flights.
+                    let full_w = 2.0 * w + gap;
+                    mb.box_segment(
+                        Vec3::from_plan(local(run1, full_w), 0.0),
+                        Vec3::from_plan(local(run1 + land, full_w), 0.0),
+                        Vec3::from_plan(local(run1 + land, 0.0), 0.0),
+                        Vec3::from_plan(local(run1, 0.0), 0.0),
+                        (z_mid - 0.16) as f32,
+                        z_mid as f32,
+                        (z_mid - 0.16) as f32,
+                        z_mid as f32,
+                        col,
+                        5,
+                        false,
+                    );
+                    // Return flight going back along `-fwd`.
+                    let f2_origin = local(run1, full_w);
+                    let f2_dir = Point::new(-fwd.x, -fwd.y);
+                    let f2_side = Point::new(-side.x, -side.y);
+                    emit_flight(
+                        &mut mb,
+                        f2_origin,
+                        f2_dir,
+                        f2_side,
+                        w,
+                        s2,
+                        tread,
+                        riser,
+                        z_mid,
+                        circ.railing,
+                    );
+                }
             }
         }
         CirculationKind::Ramp {
@@ -3448,6 +3935,25 @@ fn build_circulation_fragment(
                 5,
                 false,
             );
+            // Continuous NBR 9050 balustrades and handrails along guarded ramp sides (4.3).
+            if matches!(circ.railing, RailingSide::Left | RailingSide::Both) {
+                emit_balustrade(
+                    &mut mb,
+                    local(0.0, 0.03),
+                    base_z + 0.14,
+                    local(l, 0.03),
+                    base_z + total_rise_m,
+                );
+            }
+            if matches!(circ.railing, RailingSide::Right | RailingSide::Both) {
+                emit_balustrade(
+                    &mut mb,
+                    local(0.0, w - 0.03),
+                    base_z + 0.14,
+                    local(l, w - 0.03),
+                    base_z + total_rise_m,
+                );
+            }
         }
         CirculationKind::Landing {
             width_m,
@@ -3695,6 +4201,17 @@ fn hash_roof(roof: &Roof, eave_z: f64) -> u64 {
     roof.max.y.to_bits().hash(&mut h);
     roof.high_m.to_bits().hash(&mut h);
     roof.low_m.to_bits().hash(&mut h);
+    roof.overhang_m.to_bits().hash(&mut h);
+    roof.dormers.len().hash(&mut h);
+    for d in &roof.dormers {
+        d.id.hash(&mut h);
+        std::mem::discriminant(&d.side).hash(&mut h);
+        d.position_t.to_bits().hash(&mut h);
+        d.width_m.to_bits().hash(&mut h);
+        d.height_m.to_bits().hash(&mut h);
+        d.depth_m.to_bits().hash(&mut h);
+        d.shed.hash(&mut h);
+    }
     eave_z.to_bits().hash(&mut h);
     h.finish()
 }
