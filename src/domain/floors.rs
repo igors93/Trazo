@@ -399,6 +399,337 @@ impl Project {
         }
         total
     }
+
+    /// Checks vertical alignment across consecutive storeys for structural columns,
+    /// plumbing risers / wet fixtures, vertical shafts, and stairs.
+    pub fn vertical_continuity_diagnostics(&self) -> Vec<ContinuityIssue> {
+        if self.floors.levels.len() < 2 {
+            return Vec::new();
+        }
+        let mut levels: Vec<&FloorLevel> = self.floors.levels.iter().collect();
+        levels.sort_by(|a, b| {
+            a.elevation_m
+                .total_cmp(&b.elevation_m)
+                .then(a.id.cmp(&b.id))
+        });
+
+        fn floor_views<'a>(
+            project: &'a Project,
+            level: &'a FloorLevel,
+        ) -> (
+            &'a [Fixture],
+            &'a [CirculationElement],
+            &'a [Room],
+            &'a [Wall],
+        ) {
+            if Some(level.id) == project.floors.active_floor_id {
+                (
+                    project.fixtures.as_slice(),
+                    project.circulations.as_slice(),
+                    project.rooms.as_slice(),
+                    project.walls.as_slice(),
+                )
+            } else {
+                (
+                    level.data.fixtures.as_slice(),
+                    level.data.circulations.as_slice(),
+                    level.data.rooms.as_slice(),
+                    level.data.walls.as_slice(),
+                )
+            }
+        }
+
+        let is_wet_fixture = |kind: super::fixtures::FixtureKind| {
+            matches!(
+                kind,
+                super::fixtures::FixtureKind::Toilet
+                    | super::fixtures::FixtureKind::AccessibleToilet
+                    | super::fixtures::FixtureKind::Shower
+                    | super::fixtures::FixtureKind::Washbasin
+                    | super::fixtures::FixtureKind::KitchenSink
+                    | super::fixtures::FixtureKind::Washer
+                    | super::fixtures::FixtureKind::Bathtub
+            )
+        };
+
+        let is_shaft_name = |name: &str| {
+            let low = name.to_lowercase();
+            low.contains("shaft")
+                || low.contains("prumada")
+                || low.contains("poço")
+                || low.contains("poco")
+                || low.contains("elevador")
+        };
+
+        let room_center = |room: &Room, walls: &[Wall]| -> Option<super::geometry::Point> {
+            let pts = if let Some(frozen) = &room.frozen_outline {
+                frozen.clone()
+            } else {
+                let mut acc = Vec::new();
+                for wid in &room.wall_ids {
+                    if let Some(w) = walls.iter().find(|w| w.id == *wid) {
+                        acc.push(w.start);
+                        acc.push(w.end);
+                    }
+                }
+                acc
+            };
+            if pts.is_empty() {
+                return None;
+            }
+            let n = pts.len() as f64;
+            let sx: f64 = pts.iter().map(|p| p.x).sum();
+            let sy: f64 = pts.iter().map(|p| p.y).sum();
+            Some(super::geometry::Point::new(sx / n, sy / n).rounded())
+        };
+
+        let mut issues = Vec::new();
+        for pair in levels.windows(2) {
+            let lower = pair[0];
+            let upper = pair[1];
+            let (low_fix, low_circ, low_rooms, low_walls) = floor_views(self, lower);
+            let (up_fix, up_circ, up_rooms, up_walls) = floor_views(self, upper);
+
+            // 1) Structural column vertical continuity (tolerance 15 cm).
+            let low_cols: Vec<super::geometry::Point> = low_fix
+                .iter()
+                .filter(|f| f.kind == super::fixtures::FixtureKind::Column)
+                .map(|f| f.center)
+                .collect();
+            for col in up_fix
+                .iter()
+                .filter(|f| f.kind == super::fixtures::FixtureKind::Column)
+            {
+                let nearest = low_cols
+                    .iter()
+                    .map(|p| p.distance(col.center))
+                    .fold(f64::INFINITY, f64::min);
+                if nearest > 0.15 {
+                    let msg = if nearest.is_finite() {
+                        format!(
+                            "Pilar em {} desalinhado {:.0} cm em relação ao pavimento {}.",
+                            upper.name,
+                            nearest * 100.0,
+                            lower.name
+                        )
+                    } else {
+                        format!(
+                            "Pilar em {} sem continuidade de pilar em {} (pilar nascendo em laje/viga de transição).",
+                            upper.name, lower.name
+                        )
+                    };
+                    issues.push(ContinuityIssue {
+                        kind: ContinuityKind::Column,
+                        upper_floor: upper.name.clone(),
+                        lower_floor: lower.name.clone(),
+                        position: col.center,
+                        offset_m: if nearest.is_finite() { nearest } else { 0.0 },
+                        severity_error: true,
+                        message: msg,
+                    });
+                }
+            }
+
+            // 2) Plumbing risers / wet areas alignment (tolerance 1.20 m).
+            let low_wet: Vec<super::geometry::Point> = low_fix
+                .iter()
+                .filter(|f| is_wet_fixture(f.kind))
+                .map(|f| f.center)
+                .collect();
+            if !low_wet.is_empty() {
+                for wet in up_fix.iter().filter(|f| {
+                    matches!(
+                        f.kind,
+                        super::fixtures::FixtureKind::Toilet
+                            | super::fixtures::FixtureKind::AccessibleToilet
+                            | super::fixtures::FixtureKind::KitchenSink
+                    )
+                }) {
+                    let nearest = low_wet
+                        .iter()
+                        .map(|p| p.distance(wet.center))
+                        .fold(f64::INFINITY, f64::min);
+                    if nearest > 1.20 {
+                        issues.push(ContinuityIssue {
+                            kind: ContinuityKind::PlumbingRiser,
+                            upper_floor: upper.name.clone(),
+                            lower_floor: lower.name.clone(),
+                            position: wet.center,
+                            offset_m: nearest,
+                            severity_error: false,
+                            message: format!(
+                                "Prumada hidráulica ({}) em {} a {:.2} m da área molhada mais próxima em {}.",
+                                wet.kind.label(),
+                                upper.name,
+                                nearest,
+                                lower.name
+                            ),
+                        });
+                    }
+                }
+            }
+
+            // 3) Vertical shafts alignment (tolerance 25 cm).
+            let low_shafts: Vec<super::geometry::Point> = low_rooms
+                .iter()
+                .filter(|r| is_shaft_name(r.display_name()))
+                .filter_map(|r| room_center(r, low_walls))
+                .collect();
+            for room in up_rooms.iter().filter(|r| is_shaft_name(r.display_name())) {
+                let Some(center) = room_center(room, up_walls) else {
+                    continue;
+                };
+                let nearest = low_shafts
+                    .iter()
+                    .map(|p| p.distance(center))
+                    .fold(f64::INFINITY, f64::min);
+                if nearest > 0.25 {
+                    issues.push(ContinuityIssue {
+                        kind: ContinuityKind::Shaft,
+                        upper_floor: upper.name.clone(),
+                        lower_floor: lower.name.clone(),
+                        position: center,
+                        offset_m: if nearest.is_finite() { nearest } else { 0.0 },
+                        severity_error: true,
+                        message: if nearest.is_finite() {
+                            format!(
+                                "Shaft \"{}\" em {} deslocado {:.0} cm em relação a {}.",
+                                room.display_name(),
+                                upper.name,
+                                nearest * 100.0,
+                                lower.name
+                            )
+                        } else {
+                            format!(
+                                "Shaft \"{}\" em {} sem correspondente alinhado em {}.",
+                                room.display_name(),
+                                upper.name,
+                                lower.name
+                            )
+                        },
+                    });
+                }
+            }
+
+            // 4) Stair vertical stack alignment when both storeys carry stairs (tolerance 35 cm).
+            let low_stairs: Vec<super::geometry::Point> = low_circ
+                .iter()
+                .filter(|c| matches!(c.kind, super::circulation::CirculationKind::Stair { .. }))
+                .map(|c| c.origin)
+                .collect();
+            for stair in up_circ
+                .iter()
+                .filter(|c| matches!(c.kind, super::circulation::CirculationKind::Stair { .. }))
+            {
+                if low_stairs.is_empty() {
+                    continue;
+                }
+                let nearest = low_stairs
+                    .iter()
+                    .map(|p| p.distance(stair.origin))
+                    .fold(f64::INFINITY, f64::min);
+                if nearest > 0.35 && nearest < 3.0 {
+                    issues.push(ContinuityIssue {
+                        kind: ContinuityKind::Stair,
+                        upper_floor: upper.name.clone(),
+                        lower_floor: lower.name.clone(),
+                        position: stair.origin,
+                        offset_m: nearest,
+                        severity_error: false,
+                        message: format!(
+                            "Caixa de escada \"{}\" em {} deslocada {:.0} cm da escada em {}.",
+                            stair.name,
+                            upper.name,
+                            nearest * 100.0,
+                            lower.name
+                        ),
+                    });
+                }
+            }
+        }
+        issues
+    }
+
+    /// Replicates structural columns from the active storey to every other storey
+    /// that does not yet have a column within 15 cm of each position.
+    pub fn sync_columns_to_floors(&mut self) -> usize {
+        if self.floors.levels.len() < 2 {
+            return 0;
+        }
+        let active_id = self.floors.active_floor_id;
+        let source_cols: Vec<Fixture> = self
+            .fixtures
+            .iter()
+            .filter(|f| f.kind == super::fixtures::FixtureKind::Column)
+            .cloned()
+            .collect();
+        if source_cols.is_empty() {
+            return 0;
+        }
+        let mut added = 0usize;
+        let level_ids: Vec<u64> = self
+            .floors
+            .levels
+            .iter()
+            .map(|l| l.id)
+            .filter(|id| Some(*id) != active_id)
+            .collect();
+        for lid in level_ids {
+            let mut to_add = Vec::new();
+            if let Some(level) = self.floors.levels.iter().find(|l| l.id == lid) {
+                for src in &source_cols {
+                    let exists = level.data.fixtures.iter().any(|f| {
+                        f.kind == super::fixtures::FixtureKind::Column
+                            && f.center.distance(src.center) <= 0.15
+                    });
+                    if !exists {
+                        to_add.push(src.clone());
+                    }
+                }
+            }
+            for mut col in to_add {
+                col.id = self.id();
+                if let Some(level) = self.floors.levels.iter_mut().find(|l| l.id == lid) {
+                    level.data.fixtures.push(col);
+                    added += 1;
+                }
+            }
+        }
+        added
+    }
+}
+
+/// Category of cross-storey vertical continuity diagnostic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContinuityKind {
+    Column,
+    PlumbingRiser,
+    Stair,
+    Shaft,
+}
+
+impl ContinuityKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Column => "Pilar",
+            Self::PlumbingRiser => "Prumada",
+            Self::Stair => "Escada",
+            Self::Shaft => "Shaft",
+        }
+    }
+}
+
+/// Vertical alignment finding between two adjacent storeys.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ContinuityIssue {
+    pub kind: ContinuityKind,
+    pub upper_floor: String,
+    pub lower_floor: String,
+    pub position: super::geometry::Point,
+    pub offset_m: f64,
+    pub severity_error: bool,
+    pub message: String,
 }
 
 #[cfg(test)]
@@ -485,5 +816,87 @@ mod tests {
 
         assert!(project.remove_floor(sub_id).is_ok());
         assert_eq!(project.floors.levels.len(), 2);
+    }
+
+    #[test]
+    fn vertical_continuity_diagnostics_check_columns_risers_shafts_and_shared_grids() {
+        let mut project = Project::default();
+        project
+            .add_structural_axis("A", Point::new(0.0, 0.0), Point::new(0.0, 6.0))
+            .unwrap();
+        let ground = project.ensure_default_floor();
+        project
+            .add_fixture(
+                super::super::fixtures::FixtureKind::Column,
+                Point::new(0.0, 0.0),
+                0.25,
+                0.25,
+                0,
+            )
+            .unwrap();
+        project
+            .add_fixture(
+                super::super::fixtures::FixtureKind::Toilet,
+                Point::new(2.0, 2.0),
+                0.40,
+                0.65,
+                0,
+            )
+            .unwrap();
+
+        let upper = project.add_floor("1º Pavimento", true, false);
+        // Shared structural axis remains visible on upper floor!
+        assert_eq!(project.structural_axes.len(), 1);
+        assert_eq!(project.floors.active_floor_id, Some(upper));
+
+        // Add misaligned column (0.50 m off) and distant toilet (3.0 m off) on upper floor
+        project
+            .add_fixture(
+                super::super::fixtures::FixtureKind::Column,
+                Point::new(0.5, 0.0),
+                0.25,
+                0.25,
+                0,
+            )
+            .unwrap();
+        project
+            .add_fixture(
+                super::super::fixtures::FixtureKind::Toilet,
+                Point::new(5.0, 2.0),
+                0.40,
+                0.65,
+                0,
+            )
+            .unwrap();
+        // Add an unmatched shaft on upper floor
+        project
+            .add_space_zone(
+                &[
+                    Point::new(3.0, 0.0),
+                    Point::new(4.0, 0.0),
+                    Point::new(4.0, 1.0),
+                    Point::new(3.0, 1.0),
+                ],
+                "Shaft Hidráulico",
+            )
+            .unwrap();
+
+        let issues = project.vertical_continuity_diagnostics();
+        assert!(issues.iter().any(|i| i.kind == ContinuityKind::Column));
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.kind == ContinuityKind::PlumbingRiser)
+        );
+        assert!(issues.iter().any(|i| i.kind == ContinuityKind::Shaft));
+
+        // Syncing columns from upper floor copies the missing column onto ground floor
+        let added = project.sync_columns_to_floors();
+        assert_eq!(added, 1);
+        let after = project.vertical_continuity_diagnostics();
+        assert!(!after.iter().any(|i| i.kind == ContinuityKind::Column));
+        // Switching back to ground still keeps the shared structural axis
+        project.switch_floor(ground).unwrap();
+        assert_eq!(project.structural_axes.len(), 1);
     }
 }

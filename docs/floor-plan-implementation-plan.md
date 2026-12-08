@@ -151,7 +151,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Explicit **Horizontal**, **Vertical**, **Equal Length / Equal Radius**, **Tangent**, and **Concentric** constraints, clickable on-canvas constraint glyphs, and clear over-constrained conflict highlighting.
   - **Preliminary plan:** Add new `ConstraintKind` variants and solver passes in `src/domain/model/constraints.rs`, render interactive glyphs in `src/app/canvas/overlay.rs`, and extend `src/app/tools/constrain.rs` and `src/app/ui/constraints.rs`.
 
-- [ ] **3.3 Multi-Storey Coordination** — `Exists — enhance`
+- [x] **3.3 Multi-Storey Coordination** — `Exists — enhance`
   - **Current state:** Multiple floor levels with elevations, floor-to-floor heights, translucent underlay reference, and paste-to-floors (`src/domain/floors.rs`, `src/app/ui/floors.rs`, `src/app/canvas/background.rs`).
   - **Missing / to improve:** Vertical continuity diagnostics across storeys (columns, shafts, plumbing risers, stairs), shared structural grids visible across every floor, and quick multi-floor view synchronization.
   - **Preliminary plan:** Add cross-storey alignment checks in `src/domain/floors.rs` and `src/domain/verdict/structure.rs`, and keep `StructuralAxis` shared project-wide across floors.

@@ -47,6 +47,44 @@ impl FloorPlanApp {
                         self.clear_selection();
                         self.record_change(prev);
                     }
+                    if secondary_button(ui, "Sincronizar vistas")
+                        .on_hover_text("Alinha zoom e deslocamento (pan) em todas as abas abertas deste projeto")
+                        .clicked()
+                    {
+                        let pid = self.active_project_id;
+                        let pan = self.pan;
+                        let scale = self.scale;
+                        let mut synced = 0usize;
+                        for tab in self.tabs.iter_mut().flatten() {
+                            if tab.project_id == pid {
+                                tab.pan = pan;
+                                tab.scale = scale;
+                                tab.fit_pending = false;
+                                synced += 1;
+                            }
+                        }
+                        self.message = format!(
+                            "Vista sincronizada com {synced} outra(s) aba(s) do projeto."
+                        );
+                    }
+                    if self.project.floors.levels.len() >= 2
+                        && secondary_button(ui, "Replicar pilares")
+                            .on_hover_text("Copia pilares do pavimento ativo para os demais pavimentos onde ainda faltam")
+                            .clicked()
+                    {
+                        let prev = self.project.clone();
+                        let added = self.project.sync_columns_to_floors();
+                        if added > 0 {
+                            self.record_change(prev);
+                            self.message = format!(
+                                "{added} pilar(es) replicado(s) para continuidade vertical."
+                            );
+                        } else {
+                            self.message =
+                                "Todos os pilares já estão replicados nos demais pavimentos."
+                                    .to_owned();
+                        }
+                    }
                 });
 
                 ui.add_space(6.0);
@@ -64,13 +102,48 @@ impl FloorPlanApp {
                 ui.label(
                     RichText::new(
                         format!(
-                            "Área construída total (todos os pavimentos): {total_area:.2} m²"
+                            "Área construída total (todos os pavimentos): {total_area:.2} m² · {} eixo(s) estrutural(is) compartilhado(s)",
+                            self.project.structural_axes.len()
                         )
                         .replace('.', ","),
                     )
                     .size(12.0)
                     .color(ACCENT_TEXT),
                 );
+                if self.project.floors.levels.len() >= 2 {
+                    let issues = self.project.vertical_continuity_diagnostics();
+                    if issues.is_empty() {
+                        ui.label(
+                            RichText::new("✓ Continuidade vertical entre pavimentos: OK (pilares, prumadas, shafts e escadas alinhados)")
+                                .size(11.5)
+                                .color(egui::Color32::from_rgb(22, 163, 74)),
+                        );
+                    } else {
+                        ui.label(
+                            RichText::new(format!(
+                                "⚠ {} alerta(s) de continuidade vertical entre pavimentos:",
+                                issues.len()
+                            ))
+                            .font(strong(11.5))
+                            .color(DANGER),
+                        );
+                        for issue in issues.iter().take(6) {
+                            ui.label(
+                                RichText::new(format!(
+                                    "  • [{}] {}",
+                                    issue.kind.label(),
+                                    issue.message
+                                ))
+                                .size(11.0)
+                                .color(if issue.severity_error {
+                                    DANGER
+                                } else {
+                                    egui::Color32::from_rgb(180, 83, 9)
+                                }),
+                            );
+                        }
+                    }
+                }
                 ui.add_space(6.0);
                 ui.separator();
 

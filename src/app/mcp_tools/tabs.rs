@@ -300,9 +300,28 @@ impl FloorPlanApp {
                 self.edit_floor(args)?;
                 Some("Configuração dos pavimentos atualizada.".to_owned())
             }
+            "diagnostico" => {
+                let issues = self.project.vertical_continuity_diagnostics();
+                Some(if issues.is_empty() {
+                    "Continuidade vertical verificada: sem desalinhamentos.".to_owned()
+                } else {
+                    format!(
+                        "{} alerta(s) de continuidade vertical encontrado(s).",
+                        issues.len()
+                    )
+                })
+            }
+            "sincronizar_pilares" => {
+                let previous = self.project.clone();
+                let added = self.project.sync_columns_to_floors();
+                if added > 0 {
+                    self.record_change(previous);
+                }
+                Some(format!("{added} pilar(es) replicado(s) entre pavimentos."))
+            }
             _ => {
                 return Err(
-                    "Informe 'acao': listar, adicionar, trocar, editar, remover ou configurar."
+                    "Informe 'acao': listar, adicionar, trocar, editar, remover, configurar, diagnostico ou sincronizar_pilares."
                         .to_owned(),
                 );
             }
@@ -350,11 +369,30 @@ impl FloorPlanApp {
             Some(done) => format!("{done} {summary}"),
             None => summary,
         };
+        let continuity: Vec<Value> = self
+            .project
+            .vertical_continuity_diagnostics()
+            .into_iter()
+            .map(|i| {
+                json!({
+                    "tipo": i.kind.label(),
+                    "pavimento_superior": i.upper_floor,
+                    "pavimento_inferior": i.lower_floor,
+                    "x_m": i.position.x,
+                    "y_m": -i.position.y,
+                    "desvio_m": i.offset_m,
+                    "critico": i.severity_error,
+                    "mensagem": i.message,
+                })
+            })
+            .collect();
         Ok(ToolOutput::ok(message).with_structured(json!({
             "projeto_id": self.active_project_id(),
             "aba_ativa": self.active_tab() + 1,
             "pavimento_ativo_id": active_id.unwrap_or(1),
             "pavimentos": floors,
+            "eixos_compartilhados": self.project.structural_axes.len(),
+            "diagnostico_vertical": continuity,
         })))
     }
 

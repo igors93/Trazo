@@ -61,6 +61,31 @@ pub fn structure_verdicts(project: &Project, report: &StructureReport) -> Vec<Ve
     super::stages::stages(project, &mut verdicts);
     // A result that rests on a hypothesis Trazo contests is never green (#169).
     super::hypotheses::contest(project, &mut verdicts);
+    // Multi-storey structural column vertical continuity check (Phase 3.3).
+    let column_issues: Vec<_> = project
+        .vertical_continuity_diagnostics()
+        .into_iter()
+        .filter(|issue| issue.kind == crate::domain::floors::ContinuityKind::Column)
+        .collect();
+    if !column_issues.is_empty() {
+        verdicts.push(Verdict {
+            discipline: Discipline::Structure,
+            element: "Continuidade vertical".to_owned(),
+            checks: column_issues
+                .into_iter()
+                .map(|issue| {
+                    Check::fail(
+                        "Alinhamento de pilares",
+                        issue.message.clone(),
+                        format!(
+                            "Pavimentos {} → {} em ({:.2} m, {:.2} m): alinhe pilares sobre os do pavimento inferior ou preveja viga de transição dimensionada.",
+                            issue.upper_floor, issue.lower_floor, issue.position.x, issue.position.y
+                        ),
+                    )
+                })
+                .collect(),
+        });
+    }
     verdicts
 }
 
