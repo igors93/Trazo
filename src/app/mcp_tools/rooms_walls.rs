@@ -13,13 +13,91 @@ use crate::{
 impl FloorPlanApp {
     pub(super) fn tool_create_room(&mut self, args: &Value) -> Result<ToolOutput, String> {
         let name = text(args, "nome").ok_or("Informe 'nome' do cômodo.")?;
+        let wallless = flag(args, "sem_paredes");
         if let Some(corners) = args.get("pontos").filter(|value| !value.is_null()) {
+            if wallless {
+                let Some(items) = corners.as_array() else {
+                    return Err("'pontos' precisa ser uma lista de pontos [x, y].".to_owned());
+                };
+                let mut pts = Vec::with_capacity(items.len());
+                for item in items {
+                    let pair = item
+                        .as_array()
+                        .filter(|p| p.len() == 2)
+                        .ok_or("Cada ponto deve ser [x, y].")?;
+                    let px = pair[0].as_f64().ok_or("Coordenada x inválida.")?;
+                    let py = pair[1].as_f64().ok_or("Coordenada y inválida.")?;
+                    pts.push(to_model(px, py));
+                }
+                return self.apply_change(None, |project| {
+                    let id = project.add_space_zone(&pts, &name)?;
+                    Ok(Change::new(format!("Espaço \"{name}\" criado (id {id})."))
+                        .select(Selection::Room(id))
+                        .data(json!({ "id": id, "sem_paredes": true })))
+                });
+            }
             return self.create_polygon_room(&name, corners);
         }
         let x = required_number(args, "x")?;
         let y = required_number(args, "y")?;
         let width = required_number(args, "largura")?;
         let length = required_number(args, "comprimento")?;
+        let formato = text(args, "formato");
+        if let Some(ref fmt) = formato {
+            use crate::domain::model::RoomStencil;
+            let stencil = match (fmt.trim().to_lowercase().as_str(), wallless) {
+                ("retangular" | "rect", false) => RoomStencil::RectRoom,
+                ("l" | "em_l", false) => RoomStencil::LRoom,
+                ("t" | "em_t", false) => RoomStencil::TRoom,
+                ("retangular" | "rect", true) => RoomStencil::RectSpace,
+                ("l" | "em_l", true) => RoomStencil::LSpace,
+                ("t" | "em_t", true) => RoomStencil::TSpace,
+                _ => return Err("'formato' deve ser retangular, l ou t.".to_owned()),
+            };
+            let origin = to_model(x, y + length);
+            return self.apply_change(None, |project| {
+                let id = project.add_room_stencil(stencil, origin, width, length, &name)?;
+                let walls = project
+                    .rooms
+                    .iter()
+                    .find(|room| room.id == id)
+                    .map(|room| room.wall_ids.clone())
+                    .unwrap_or_default();
+                Ok(Change::new(format!(
+                    "{} \"{name}\" criado (id {id}), {} × {}.",
+                    stencil.label(),
+                    format_meters(width),
+                    format_meters(length)
+                ))
+                .select(Selection::Room(id))
+                .data(json!({ "id": id, "paredes": walls, "sem_paredes": wallless })))
+            });
+        }
+        if wallless {
+            if width < 0.5 || length < 0.5 {
+                return Err(
+                    "O espaço precisa ter pelo menos 0,50 m de largura e de comprimento."
+                        .to_owned(),
+                );
+            }
+            let origin = to_model(x, y + length);
+            return self.apply_change(None, |project| {
+                let id = project.add_room_stencil(
+                    crate::domain::model::RoomStencil::RectSpace,
+                    origin,
+                    width,
+                    length,
+                    &name,
+                )?;
+                Ok(Change::new(format!(
+                    "Espaço \"{name}\" criado (id {id}), {} × {}.",
+                    format_meters(width),
+                    format_meters(length)
+                ))
+                .select(Selection::Room(id))
+                .data(json!({ "id": id, "paredes": [], "sem_paredes": true })))
+            });
+        }
         if width < 0.5 || length < 0.5 {
             return Err(
                 "O cômodo precisa ter pelo menos 0,50 m de largura e de comprimento.".to_owned(),

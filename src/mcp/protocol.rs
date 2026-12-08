@@ -308,8 +308,10 @@ fn catalogue() -> Vec<Tool> {
                 "nome": string("Nome do cômodo, por exemplo Sala, Cozinha, Suíte."),
                 "x": number("Retângulo: X do canto inferior esquerdo, em metros."),
                 "y": number("Retângulo: Y do canto inferior esquerdo, em metros."),
-                "largura": number("Retângulo: largura em metros (eixo X), mínimo 0,5."),
-                "comprimento": number("Retângulo: comprimento em metros (eixo Y), mínimo 0,5."),
+                "largura": number("Retângulo/modelo: largura em metros (eixo X), mínimo 0,5."),
+                "comprimento": number("Retângulo/modelo: comprimento em metros (eixo Y), mínimo 0,5."),
+                "formato": { "type": "string", "enum": ["retangular", "l", "t"], "description": "Opcional: modelo rápido (retangular, l ou t)." },
+                "sem_paredes": boolean("Opcional: quando true, cria uma zona/espaço sem paredes."),
                 "pontos": {
                     "type": "array",
                     "description": "Forma livre: os cantos em ordem, como [{\"x\": 0, \"y\": 0}, {\"x\": 4, \"y\": 0}, ...]; pelo menos 3, sem lados cruzados. Substitui x, y, largura e comprimento.",

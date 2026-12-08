@@ -102,7 +102,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Expanded categories (HVAC / **air-conditioned space** & mechanical equipment, NBR 9050 accessibility clearance templates, landscaping, office/commercial layouts), searchable visual browser, and magnetic wall-face snapping on placement.
   - **Preliminary plan:** Add new symbol presets in `src/domain/fixtures.rs` and `src/domain/fixtures/symbols.rs`; add wall-face auto-orientation in `src/app/interaction.rs` and category search/thumbnails in `src/app/ui/library.rs`.
 
-- [ ] **2.4 Room Detection & Quick Room/Space Stencils** — `Exists — enhance`
+- [x] **2.4 Room Detection & Quick Room/Space Stencils** — `Exists — enhance`
   - **Current state:** Half-edge automatic room detection (`src/domain/model/auto_rooms.rs`), rectangular and free-polygon room tools (`src/app/tools/room_polygon.rs`), room separation lines (`src/domain/room_separators.rs`), and collision-free labels (`src/domain/label_layout.rs`).
   - **Missing / to improve:** One-click **L-Room**, **T-Room**, and wall-less **Space / L-Space / T-Space** zone stencils for fast programming, plus optional automatic room update whenever closed wall loops are drawn or split.
   - **Preliminary plan:** Add `LRoom`, `TRoom`, and zone/space generators in `src/domain/model/rooms.rs` and `src/app/tools/room_polygon.rs`, and hook auto-detection toggle into wall creation in `src/app/creation.rs`.

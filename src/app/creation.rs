@@ -194,10 +194,19 @@ impl FloorPlanApp {
                             self.wall_role,
                             self.wall_use_role_preset,
                         );
+                        let detected_count = if self.auto_detect_rooms {
+                            self.project.create_rooms_from_enclosed_walls()
+                        } else {
+                            0
+                        };
                         if !self.record_change(previous) {
                             return;
                         }
-                        self.message = if self.wall_reference
+                        self.message = if detected_count > 0 {
+                            format!(
+                                "Parede criada · {detected_count} cômodo(s) detectado(s) automaticamente."
+                            )
+                        } else if self.wall_reference
                             == crate::domain::wall_reference::WallReference::Center
                         {
                             if self.wall_chain {

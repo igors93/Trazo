@@ -289,6 +289,8 @@ pub struct FloorPlanApp {
     wall_curved_end: Option<Point>,
     /// Continuous wall chain mode: each new wall starts at the previous wall's end.
     wall_chain: bool,
+    /// Automatically detects and creates rooms whenever a wall closes or splits a loop.
+    auto_detect_rooms: bool,
     /// Origin vertex of the active wall chain, so closing a loop finishes cleanly.
     wall_chain_origin: Option<Point>,
     /// Pre-placement opening overrides (width, typology, live flip before clicking).

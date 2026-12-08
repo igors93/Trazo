@@ -24,6 +24,7 @@ pub use changes::ChangeSet;
 pub use constraints::{Constraint, ConstraintKind, Entity, Vertex};
 pub use fragment::Fragment;
 pub use groups::Group;
+pub use rooms::RoomStencil;
 
 /// Versão mais recente do formato `.trazo` gravado em disco.
 pub const CURRENT_PROJECT_VERSION: u32 = 2;

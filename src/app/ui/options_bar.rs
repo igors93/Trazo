@@ -236,6 +236,16 @@ impl FloorPlanApp {
                                         {
                                             self.wall_chain = !self.wall_chain;
                                         }
+                                        if toggle_pill(
+                                            ui,
+                                            "Auto-cômodos",
+                                            self.auto_detect_rooms,
+                                            "Detecta e cria cômodos automaticamente ao fechar ou dividir circuitos de paredes",
+                                        )
+                                        .clicked()
+                                        {
+                                            self.auto_detect_rooms = !self.auto_detect_rooms;
+                                        }
                                         divider(ui);
                                         self.masonry_options(ui);
                                     }

@@ -141,6 +141,7 @@ impl FloorPlanApp {
             wall_curved: false,
             wall_curved_end: None,
             wall_chain: true,
+            auto_detect_rooms: false,
             wall_chain_origin: None,
             opening_tool_width: None,
             opening_tool_door_type: crate::domain::openings::DoorType::Swing,

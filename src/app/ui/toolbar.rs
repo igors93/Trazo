@@ -285,6 +285,50 @@ impl FloorPlanApp {
                 "Cômodo livre",
                 "Cômodo em L, U ou de qualquer forma: clique em cada canto e feche no primeiro (L)",
             );
+            let stencils_btn = tip(
+                ribbon_button(ui, Icon::Room, "Modelos ▾", false, false),
+                "Modelos rápidos de 1 clique: Cômodo em L/T e Espaços/Zonas sem paredes",
+            );
+            egui::Popup::menu(&stencils_btn).show(|ui| {
+                ui.set_min_width(210.0);
+                let mut picked: Option<crate::domain::model::RoomStencil> = None;
+                for stencil in crate::domain::model::RoomStencil::ALL {
+                    if ui.selectable_label(false, stencil.label()).clicked() {
+                        picked = Some(stencil);
+                    }
+                }
+                if let Some(stencil) = picked {
+                    let (w, d) = stencil.default_size();
+                    let origin = if let Some(terrain) = &self.project.terrain {
+                        let cx = (terrain.min.x + terrain.max.x) * 0.5;
+                        let cy = (terrain.min.y + terrain.max.y) * 0.5;
+                        crate::domain::geometry::Point::new(
+                            (cx - w * 0.5).max(terrain.min.x + 0.25),
+                            (cy - d * 0.5).max(terrain.min.y + 0.25),
+                        )
+                    } else {
+                        crate::domain::geometry::Point::new(0.0, 0.0)
+                    };
+                    let name = format!(
+                        "{} {}",
+                        stencil.default_name(),
+                        self.project.rooms.len() + 1
+                    );
+                    let previous = self.project.clone();
+                    match self.project.add_room_stencil(stencil, origin, w, d, &name) {
+                        Ok(id) => {
+                            if self.record_change(previous) {
+                                self.set_selection(Some(Selection::Room(id)));
+                                self.message = format!("{} \"{name}\" inserido.", stencil.label());
+                            }
+                        }
+                        Err(err) => {
+                            self.message = err;
+                        }
+                    }
+                    ui.close();
+                }
+            });
             self.tool_button(
                 ui,
                 Tool::Terrain,
