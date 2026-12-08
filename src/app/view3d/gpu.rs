@@ -1215,10 +1215,12 @@ pub(crate) fn paint_callback(
     section_box: SectionBox3D,
     scene: &Scene3D,
     work_plane: WorkPlane3D,
+    extra_lines: Vec<LineVertex3D>,
 ) -> egui::PaintCallback {
     let caps = crate::domain::view3d::caps::build_section_box_caps(scene, section_box);
     let mut level_lines = scene.level_lines.clone();
     level_lines.extend(caps.hatch_and_box_lines);
+    level_lines.extend(extra_lines);
     egui_wgpu::Callback::new_paint_callback(
         rect,
         Gpu3DCallback {

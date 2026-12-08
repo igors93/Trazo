@@ -220,7 +220,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Real-time **shadow maps**, progressive **BVH ray-traced still renderer** for crisp sunlight/reflections/AO, exposure/tone-mapping controls, and batch high-res PNG render export for presentation sheets.
   - **Preliminary plan:** Add GPU shadow-map pass in `src/app/view3d/gpu.rs` and an optional progressive CPU ray-tracer over `Bvh3D` in a new `src/domain/view3d/raytrace.rs`, wired to `src/app/exports.rs`.
 
-- [ ] **4.8 3D Model Export & Point Clouds** — `Missing`
+- [x] **4.8 3D Model Export & Point Clouds** — `Missing`
   - **Current state:** Triangulated `Scene3D` exists internally (`src/domain/view3d/build.rs`) and IFC exports 3D BIM, but standard 3D mesh interchange formats and point clouds are missing (ROADMAP T-47, T-48).
   - **Missing / to improve:** Export to **glTF 2.0 / GLB** (with PBR materials and element hierarchy), **Wavefront OBJ + MTL**, and watertight **STL** (3D printing), plus read-only **point-cloud underlay import** (`PTS`, `XYZ`, `PLY`, `LAS`, `E57`).
   - **Preliminary plan:** Create `src/io/mesh_export.rs` consuming `Scene3D` for glTF/GLB/OBJ/STL, add `src/io/pointcloud.rs` with memory-budgeted streaming and octree decimation for 2D/3D display, and expose in `src/app/exports.rs` and `src/app/mcp_tools/exporting.rs`.

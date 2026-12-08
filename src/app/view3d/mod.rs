@@ -73,6 +73,8 @@ pub(crate) struct View3DState {
     /// Direct 3D transform gizmos (wall height, opening sill/header, roof pitch, fixture XY) (4.1).
     pub show_gizmos: bool,
     gizmo: gizmo::Gizmo3DState,
+    /// Read-only decimated point-cloud underlays (`PTS`, `XYZ`, `PLY`, `LAS`, `E57`) (4.8).
+    pub point_clouds: Vec<crate::io::pointcloud::PointCloudUnderlay>,
     /// Optional 3Dconnexion SpaceMouse HID controller (T-35).
     spacemouse: spacemouse::SpaceMouseHandle,
     /// Last rendered 2D plan canvas rect for Linked 3D plan-crop synchronization.
@@ -112,6 +114,7 @@ impl Default for View3DState {
             box_select: None,
             show_gizmos: true,
             gizmo: gizmo::Gizmo3DState::default(),
+            point_clouds: Vec::new(),
             spacemouse: spacemouse::SpaceMouseHandle::default(),
             last_plan_rect: None,
             gpu: None,
@@ -489,6 +492,124 @@ impl FloorPlanApp {
                     Err(e) => self.message = e,
                 }
             }
+            ui.menu_button("Exportar 3D ▾", |ui| {
+                if ui.button("glTF Binário (.glb — PBR)").clicked() {
+                    ui.close();
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("glTF Binary", &["glb"])
+                        .set_file_name("modelo-3d.glb")
+                        .save_file()
+                    {
+                        match crate::io::mesh_export::export_glb_scene(&self.view3d.scene, &path) {
+                            Ok(st) => {
+                                self.message = format!(
+                                    "GLB exportado em {} ({} nós, {} triângulos).",
+                                    path.display(),
+                                    st.nodes,
+                                    st.triangles
+                                );
+                            }
+                            Err(e) => self.message = e,
+                        }
+                    }
+                }
+                if ui.button("glTF JSON (.gltf)").clicked() {
+                    ui.close();
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("glTF JSON", &["gltf"])
+                        .set_file_name("modelo-3d.gltf")
+                        .save_file()
+                    {
+                        match crate::io::mesh_export::export_gltf_scene(&self.view3d.scene, &path) {
+                            Ok(st) => {
+                                self.message = format!(
+                                    "glTF exportado em {} ({} nós, {} triângulos).",
+                                    path.display(),
+                                    st.nodes,
+                                    st.triangles
+                                );
+                            }
+                            Err(e) => self.message = e,
+                        }
+                    }
+                }
+                if ui.button("Wavefront OBJ + MTL (.obj)").clicked() {
+                    ui.close();
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Wavefront OBJ", &["obj"])
+                        .set_file_name("modelo-3d.obj")
+                        .save_file()
+                    {
+                        match crate::io::mesh_export::export_obj_scene(&self.view3d.scene, &path) {
+                            Ok(st) => {
+                                self.message = format!(
+                                    "OBJ + MTL exportado em {} ({} triângulos).",
+                                    path.display(),
+                                    st.triangles
+                                );
+                            }
+                            Err(e) => self.message = e,
+                        }
+                    }
+                }
+                if ui.button("STL Binário (.stl — Impressão 3D)").clicked() {
+                    ui.close();
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Binary STL", &["stl"])
+                        .set_file_name("modelo-3d.stl")
+                        .save_file()
+                    {
+                        match crate::io::mesh_export::export_stl_scene(&self.view3d.scene, &path) {
+                            Ok(st) => {
+                                self.message = format!(
+                                    "STL exportado em {} ({} triângulos).",
+                                    path.display(),
+                                    st.triangles
+                                );
+                            }
+                            Err(e) => self.message = e,
+                        }
+                    }
+                }
+            });
+            if ui
+                .small_button("Nuvem de Pontos…")
+                .on_hover_text("Importar nuvem de pontos (PTS, XYZ, PLY, LAS, E57) com decimação octree")
+                .clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Nuvem de Pontos", &["pts", "xyz", "ply", "las", "e57"])
+                    .pick_file()
+            {
+                match crate::io::pointcloud::import_point_cloud(
+                    &path,
+                    crate::io::pointcloud::PointCloudBudget::default(),
+                ) {
+                    Ok(cloud) => {
+                        let note_suffix = cloud
+                            .notes
+                            .as_deref()
+                            .map(|n| format!(" [{n}]"))
+                            .unwrap_or_default();
+                        self.message = format!(
+                            "Nuvem {} ({}, {}) carregada: {} pontos decimados de {} (voxel {:.0} cm).{}",
+                            cloud.name,
+                            cloud.format.label(),
+                            cloud.source_path.display(),
+                            cloud.points.len(),
+                            cloud.original_count,
+                            cloud.voxel_size_m * 100.0,
+                            note_suffix,
+                        );
+                        self.view3d.point_clouds.push(cloud);
+                    }
+                    Err(e) => self.message = e,
+                }
+            }
+            if !self.view3d.point_clouds.is_empty()
+                && ui.small_button("Limpar nuvens").clicked()
+            {
+                self.view3d.point_clouds.clear();
+            }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let st = self.view3d.scene.stats;
@@ -840,6 +961,11 @@ impl FloorPlanApp {
         let px_w = (raw_w * downscale).round().clamp(64.0, 2048.0) as u32;
         let px_h = (raw_h * downscale).round().clamp(64.0, 2048.0) as u32;
 
+        let mut cloud_lines = Vec::new();
+        for cloud in &self.view3d.point_clouds {
+            cloud_lines.extend(cloud.to_3d_line_ticks(20_000, 0.03));
+        }
+
         let used_gpu = if !self.view3d.force_cpu
             && let Some(gpu_pipe) = self.view3d.gpu.as_ref().map(Arc::clone)
             && gpu_pipe.sync_scene(&self.view3d.scene)
@@ -857,6 +983,7 @@ impl FloorPlanApp {
                 self.view3d.section_box,
                 &self.view3d.scene,
                 self.view3d.work_plane,
+                cloud_lines,
             ));
             true
         } else {
