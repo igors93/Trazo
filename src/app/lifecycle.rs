@@ -212,6 +212,7 @@ impl FloorPlanApp {
             background: crate::domain::background::BackgroundAnalyzer::new(),
             background_wake_ready: false,
             new_layer_name: String::new(),
+            layer_group_filter: crate::domain::layers::LayerGroup::default(),
             new_note_text: String::new(),
             new_revision_text: String::new(),
             release_reviewer: String::new(),

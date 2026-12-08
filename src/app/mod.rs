@@ -379,6 +379,7 @@ pub struct FloorPlanApp {
     background: crate::domain::background::BackgroundAnalyzer,
     background_wake_ready: bool,
     new_layer_name: String,
+    layer_group_filter: crate::domain::layers::LayerGroup,
     new_note_text: String,
     new_revision_text: String,
     release_reviewer: String,

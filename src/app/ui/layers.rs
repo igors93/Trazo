@@ -37,14 +37,41 @@ impl FloorPlanApp {
                     "Configure cor, espessura (mm), tipo de linha, visibilidade e bloqueio.",
                 );
 
+                ui.horizontal_wrapped(|ui| {
+                    for group in crate::domain::layers::LayerGroup::ALL {
+                        if toggle_pill(
+                            ui,
+                            group.label(),
+                            self.layer_group_filter == group,
+                            "Filtrar camadas por grupo disciplinar",
+                        )
+                        .clicked()
+                        {
+                            self.layer_group_filter = group;
+                        }
+                    }
+                    ui.add_space(6.0);
+                    if secondary_button(ui, "Mostrar todas").clicked() {
+                        self.show_all_layers_command();
+                    }
+                });
+                ui.add_space(6.0);
+
                 egui::ScrollArea::vertical()
                     .max_height(320.0)
                     .show(ui, |ui| {
-                        let ids: Vec<u64> = self.project.layers.iter().map(|l| l.id).collect();
+                        let ids: Vec<u64> = self
+                            .project
+                            .layers
+                            .iter()
+                            .filter(|l| self.layer_group_filter.matches(l))
+                            .map(|l| l.id)
+                            .collect();
                         for id in ids {
                             let Some(layer) = self.project.layer(id).cloned() else {
                                 continue;
                             };
+                            let is_active = self.project.active_layer_id == Some(id);
                             egui::Frame::new()
                                 .fill(PANEL_ALT)
                                 .stroke(Stroke::new(1.0, BORDER))
@@ -96,6 +123,21 @@ impl FloorPlanApp {
                                             )
                                             .truncate(),
                                         );
+
+                                        if toggle_pill(
+                                            ui,
+                                            if is_active { "Ativa" } else { "Usar" },
+                                            is_active,
+                                            "Definir como camada ativa para novos elementos",
+                                        )
+                                        .clicked()
+                                        {
+                                            let prev = self.project.clone();
+                                            let next = if is_active { None } else { Some(id) };
+                                            if self.project.set_active_layer(next).is_ok() {
+                                                self.record_change(prev);
+                                            }
+                                        }
 
                                         if toggle_pill(
                                             ui,

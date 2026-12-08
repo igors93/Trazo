@@ -117,7 +117,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** **Radial** (`R`) and **Diameter** (`Ø`) dimensions for arcs/circles, interactive **Continuous** chain drafting tool, **Baseline / Reference (ordinate)** dimensions from a datum origin, one-click **Automatic Plan Dimensioning** (outer perimeter + overall + axes + openings + rooms), and associative `DimensionAnchor`s for columns, structural axes, and CAD vertices.
   - **Preliminary plan:** Add `Radial`, `Diameter`, and `Baseline` variants to `DimensionKind` and new anchor types to `DimensionAnchor` in `src/domain/dimensions/mod.rs`; add one-click auto-dimensioning in `src/domain/dimensions/chains.rs`, interactive placement tools in `src/app/ui/dimensions.rs`, and export support in `src/io/export/sheet.rs` and `src/io/dxf/export.rs`.
 
-- [ ] **2.7 Layers & Graphic Visibility** — `Exists — enhance`
+- [x] **2.7 Layers & Graphic Visibility** — `Exists — enhance`
   - **Current state:** Layers with colour, pen weight, line type, visibility, and lock (`src/domain/layers.rs`, `src/app/ui/layers.rs`), plus view-specific visibility overrides, filters, and view templates (`src/domain/graphics/`).
   - **Missing / to improve:** Active-layer quick switcher in the toolbar/status bar, click-element-to-isolate/hide-layer shortcuts, and layer group filtering.
   - **Preliminary plan:** Add active-layer dropdown in `src/app/ui/toolbar.rs`, quick layer-isolate commands in `src/app/edit_commands.rs`, and group filters in `src/app/ui/layers.rs`.

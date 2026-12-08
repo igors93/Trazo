@@ -873,6 +873,72 @@ impl FloorPlanApp {
             {
                 self.active_doc_dialog = super::super::DocDialog::Layers;
             }
+            ribbon_stack(ui, |ui| {
+                let active_label = self
+                    .project
+                    .active_layer_id
+                    .and_then(|id| self.project.layer(id))
+                    .map(|l| format!("Ativa: {}", l.name))
+                    .unwrap_or_else(|| "Camada: Padrão".to_owned());
+                let mut next_active: Option<Option<u64>> = None;
+                egui::ComboBox::from_id_salt("ribbon_active_layer_switcher")
+                    .width(124.0)
+                    .selected_text(egui::RichText::new(active_label).size(11.0))
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(
+                                self.project.active_layer_id.is_none(),
+                                "Padrão (automática)",
+                            )
+                            .clicked()
+                        {
+                            next_active = Some(None);
+                        }
+                        for layer in &self.project.layers {
+                            if ui
+                                .selectable_label(
+                                    self.project.active_layer_id == Some(layer.id),
+                                    &layer.name,
+                                )
+                                .clicked()
+                            {
+                                next_active = Some(Some(layer.id));
+                            }
+                        }
+                    });
+                if let Some(chosen) = next_active {
+                    let prev = self.project.clone();
+                    if self.project.set_active_layer(chosen).is_ok() {
+                        self.record_change(prev);
+                    }
+                }
+                ui.horizontal(|ui| {
+                    if tip(
+                        ribbon_small(ui, Icon::Layers, "Isolar", false),
+                        "Isolar a camada do elemento selecionado",
+                    )
+                    .clicked()
+                    {
+                        self.isolate_selected_layer();
+                    }
+                    if tip(
+                        ribbon_small(ui, Icon::Layers, "Ocultar", false),
+                        "Ocultar a camada do elemento selecionado",
+                    )
+                    .clicked()
+                    {
+                        self.hide_selected_layer();
+                    }
+                });
+                if tip(
+                    ribbon_small(ui, Icon::Layers, "Mostrar todas", false),
+                    "Exibir novamente todas as camadas ocultas",
+                )
+                .clicked()
+                {
+                    self.show_all_layers_command();
+                }
+            });
             if tip(
                 ribbon_button(
                     ui,

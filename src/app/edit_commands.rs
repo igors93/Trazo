@@ -239,4 +239,67 @@ impl FloorPlanApp {
             self.sync_inspector_fields();
         }
     }
+
+    /// Isolates the layer of the currently selected element (hides all other layers).
+    pub(super) fn isolate_selected_layer(&mut self) {
+        let Some(selection) = self.selection else {
+            self.message = "Selecione um elemento para isolar sua camada.".to_owned();
+            return;
+        };
+        let Some(layer_id) = self.project.layer_id_of_element(selection) else {
+            self.message = "Camada do elemento selecionado não encontrada.".to_owned();
+            return;
+        };
+        let name = self
+            .project
+            .layer(layer_id)
+            .map(|l| l.name.clone())
+            .unwrap_or_default();
+        let prev = self.project.clone();
+        match self.project.isolate_layer(layer_id) {
+            Ok(hidden) => {
+                if hidden > 0 {
+                    self.record_change(prev);
+                }
+                self.message =
+                    format!("Camada \"{name}\" isolada ({hidden} camada(s) ocultada(s)).");
+            }
+            Err(err) => self.message = err,
+        }
+    }
+
+    /// Hides the layer of the currently selected element.
+    pub(super) fn hide_selected_layer(&mut self) {
+        let Some(selection) = self.selection else {
+            self.message = "Selecione um elemento para ocultar sua camada.".to_owned();
+            return;
+        };
+        let Some(layer_id) = self.project.layer_id_of_element(selection) else {
+            self.message = "Camada do elemento selecionado não encontrada.".to_owned();
+            return;
+        };
+        let name = self
+            .project
+            .layer(layer_id)
+            .map(|l| l.name.clone())
+            .unwrap_or_default();
+        let prev = self.project.clone();
+        if self.project.hide_layer(layer_id).is_ok() {
+            self.record_change(prev);
+            self.clear_selection();
+            self.message = format!("Camada \"{name}\" ocultada.");
+        }
+    }
+
+    /// Restores visibility on all layers in the project.
+    pub(super) fn show_all_layers_command(&mut self) {
+        let prev = self.project.clone();
+        let restored = self.project.show_all_layers();
+        if restored > 0 {
+            self.record_change(prev);
+            self.message = format!("{restored} camada(s) exibida(s) novamente.");
+        } else {
+            self.message = "Todas as camadas já estão visíveis.".to_owned();
+        }
+    }
 }

@@ -148,7 +148,41 @@ impl FloorPlanApp {
                     Ok(Change::new("Camada atribuída ao elemento.".to_owned()))
                 })
             }
-            _ => Err("Informe 'acao': listar, criar, editar, excluir ou atribuir.".to_owned()),
+            "isolar" => {
+                let id = element_id(args, "id")?;
+                self.apply_change(Some("A camada já estava isolada."), |project| {
+                    let hidden = project.isolate_layer(id)?;
+                    Ok(Change::new(format!(
+                        "Camada {id} isolada ({hidden} camada(s) ocultada(s))."
+                    )))
+                })
+            }
+            "ocultar" => {
+                let id = element_id(args, "id")?;
+                self.apply_change(Some("A camada já estava oculta."), |project| {
+                    project.hide_layer(id)?;
+                    Ok(Change::new(format!("Camada {id} ocultada.")))
+                })
+            }
+            "mostrar_todas" => {
+                self.apply_change(Some("Todas as camadas já estavam visíveis."), |project| {
+                    let restored = project.show_all_layers();
+                    Ok(Change::new(format!(
+                        "{restored} camada(s) exibida(s) novamente."
+                    )))
+                })
+            }
+            "definir_ativa" => {
+                let layer_id = optional_count(args, "id")?;
+                self.apply_change(Some("A camada ativa não mudou."), |project| {
+                    project.set_active_layer(layer_id)?;
+                    Ok(Change::new("Camada ativa atualizada.".to_owned()))
+                })
+            }
+            _ => Err(
+                "Informe 'acao': listar, criar, editar, excluir, atribuir, isolar, ocultar, mostrar_todas ou definir_ativa."
+                    .to_owned(),
+            ),
         }
     }
 }

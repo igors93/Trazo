@@ -83,6 +83,68 @@ pub enum LayerCategory {
     Plumbing,
 }
 
+/// High-level filter groups for organizing CAD layers in the layer manager.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LayerGroup {
+    #[default]
+    All,
+    Architecture,
+    Documentation,
+    Engineering,
+    Custom,
+}
+
+impl LayerGroup {
+    pub const ALL: [LayerGroup; 5] = [
+        LayerGroup::All,
+        LayerGroup::Architecture,
+        LayerGroup::Documentation,
+        LayerGroup::Engineering,
+        LayerGroup::Custom,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "Todas",
+            Self::Architecture => "Arquitetura",
+            Self::Documentation => "Documentação",
+            Self::Engineering => "Engenharia",
+            Self::Custom => "Personalizadas",
+        }
+    }
+
+    pub fn matches(self, layer: &Layer) -> bool {
+        match self {
+            Self::All => true,
+            Self::Architecture => matches!(
+                layer.category,
+                Some(
+                    LayerCategory::Terrain
+                        | LayerCategory::Walls
+                        | LayerCategory::Openings
+                        | LayerCategory::Rooms
+                        | LayerCategory::Fixtures
+                )
+            ),
+            Self::Documentation => matches!(
+                layer.category,
+                Some(
+                    LayerCategory::Drawings
+                        | LayerCategory::Dimensions
+                        | LayerCategory::Annotations
+                )
+            ),
+            Self::Engineering => matches!(
+                layer.category,
+                Some(
+                    LayerCategory::Electrical | LayerCategory::Structure | LayerCategory::Plumbing
+                )
+            ),
+            Self::Custom => layer.category.is_none(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Layer {
     pub id: u64,
@@ -484,6 +546,118 @@ impl Project {
         drawing.layer_id = layer_id;
         Ok(())
     }
+
+    /// Resolves the effective layer ID of an architectural or CAD element.
+    pub fn layer_id_of_element(&self, element: super::element::Element) -> Option<u64> {
+        use super::element::Element;
+        let fallback_cat = match element {
+            Element::Wall(id) => {
+                if let Some(lid) = self
+                    .walls
+                    .iter()
+                    .find(|w| w.id == id)
+                    .and_then(|w| w.layer_id)
+                {
+                    return Some(lid);
+                }
+                LayerCategory::Walls
+            }
+            Element::Drawing(id) => {
+                if let Some(lid) = self
+                    .drawings
+                    .iter()
+                    .find(|d| d.id == id)
+                    .and_then(|d| d.layer_id)
+                {
+                    return Some(lid);
+                }
+                LayerCategory::Drawings
+            }
+            Element::Room(_) => LayerCategory::Rooms,
+            Element::Opening(_) => LayerCategory::Openings,
+            Element::Terrain(_) => LayerCategory::Terrain,
+            Element::Fixture(id) => {
+                if let Some(f) = self.fixtures.iter().find(|f| f.id == id) {
+                    if f.kind.is_electrical() {
+                        LayerCategory::Electrical
+                    } else if f.kind.is_structural() {
+                        LayerCategory::Structure
+                    } else {
+                        LayerCategory::Fixtures
+                    }
+                } else {
+                    LayerCategory::Fixtures
+                }
+            }
+            Element::Run(id) => {
+                if let Some(run) = self.runs.iter().find(|r| r.id == id) {
+                    use super::runs::RunKind;
+                    match run.kind {
+                        RunKind::Beam | RunKind::StripFooting => LayerCategory::Structure,
+                        RunKind::Pipe | RunKind::Duct => LayerCategory::Plumbing,
+                        _ => LayerCategory::Electrical,
+                    }
+                } else {
+                    LayerCategory::Plumbing
+                }
+            }
+        };
+        self.layers
+            .iter()
+            .find(|l| l.category == Some(fallback_cat))
+            .map(|l| l.id)
+    }
+
+    /// Isolates `layer_id` (shows it and hides every other layer); returns how many layers were hidden.
+    pub fn isolate_layer(&mut self, layer_id: u64) -> Result<usize, String> {
+        if self.layer(layer_id).is_none() {
+            return Err("Camada não encontrada.".to_owned());
+        }
+        let mut hidden = 0usize;
+        for layer in &mut self.layers {
+            if layer.id == layer_id {
+                layer.visible = true;
+            } else if layer.visible {
+                layer.visible = false;
+                hidden += 1;
+            }
+        }
+        Ok(hidden)
+    }
+
+    /// Hides `layer_id`.
+    pub fn hide_layer(&mut self, layer_id: u64) -> Result<(), String> {
+        let layer = self
+            .layers
+            .iter_mut()
+            .find(|l| l.id == layer_id)
+            .ok_or_else(|| "Camada não encontrada.".to_owned())?;
+        layer.visible = false;
+        Ok(())
+    }
+
+    /// Makes every layer in the project visible; returns how many were previously hidden.
+    pub fn show_all_layers(&mut self) -> usize {
+        let mut restored = 0usize;
+        for layer in &mut self.layers {
+            if !layer.visible {
+                layer.visible = true;
+                restored += 1;
+            }
+        }
+        restored
+    }
+
+    /// Sets the active layer assigned to newly created entities (`None` = semantic default).
+    pub fn set_active_layer(&mut self, layer_id: Option<u64>) -> Result<(), String> {
+        if let Some(lid) = layer_id
+            && self.layer(lid).is_none()
+        {
+            return Err("Camada não encontrada.".to_owned());
+        }
+        self.active_layer_id = layer_id;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -563,5 +737,43 @@ mod tests {
 
         assert_eq!(project.notes[0].layer_id, None);
         assert!(project.is_note_visible(&project.notes[0]));
+    }
+
+    #[test]
+    fn layer_isolate_hide_show_all_active_and_group_filters_work() {
+        use crate::domain::element::Element;
+        let mut project = Project::default();
+        let wall_id = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+            .unwrap();
+        let wall_layer = project.layer_id_of_element(Element::Wall(wall_id)).unwrap();
+
+        let hidden = project.isolate_layer(wall_layer).unwrap();
+        assert_eq!(hidden, project.layers.len() - 1);
+        assert!(project.layer(wall_layer).unwrap().visible);
+        assert!(!project.category_visible(LayerCategory::Dimensions));
+
+        let restored = project.show_all_layers();
+        assert_eq!(restored, hidden);
+        assert!(project.category_visible(LayerCategory::Dimensions));
+
+        project.hide_layer(wall_layer).unwrap();
+        assert!(!project.layer(wall_layer).unwrap().visible);
+        project.show_all_layers();
+
+        let custom = project
+            .add_layer(
+                "Mobiliário Sob Medida",
+                [120, 80, 40],
+                0.20,
+                LineType::Solid,
+            )
+            .unwrap();
+        project.set_active_layer(Some(custom)).unwrap();
+        assert_eq!(project.active_layer_id, Some(custom));
+        assert!(LayerGroup::Custom.matches(project.layer(custom).unwrap()));
+        assert!(!LayerGroup::Architecture.matches(project.layer(custom).unwrap()));
+        assert!(LayerGroup::Architecture.matches(project.layer(wall_layer).unwrap()));
+        assert!(project.set_active_layer(Some(99_999)).is_err());
     }
 }
