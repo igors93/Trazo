@@ -478,6 +478,8 @@ pub struct FloorPlanApp {
     split_parts: u32,
     /// The "Repetir" dialog, while open.
     repeat_form: Option<tools::RepeatForm>,
+    /// Active in-place Block Editor instance id (Phase 3.4).
+    editing_block_instance: Option<u64>,
     /// The name of the selected group, as typed in the properties panel.
     group_name_text: String,
     /// Why the last edit was refused, shown again at the end of the frame

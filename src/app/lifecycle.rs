@@ -285,6 +285,7 @@ impl FloorPlanApp {
             chamfer_dist2_text: "0,50".to_owned(),
             split_parts: 1,
             repeat_form: None,
+            editing_block_instance: None,
             group_name_text: String::new(),
             edit_notice: None,
             ai_activity: ai_activity::AiActivity::default(),

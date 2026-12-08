@@ -705,10 +705,57 @@ impl FloorPlanApp {
                             }
                         });
                 } else {
-                    // Tab 2: Placed block instances with editable per-instance attributes.
+                    // Tab 2: Placed block instances with dynamic params, in-place editor, and attributes.
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(edit_id) = self.editing_block_instance {
+                            ui.label(
+                                RichText::new(format!("Editando bloco #{edit_id} no local"))
+                                    .font(strong(11.5))
+                                    .color(ACCENT_TEXT),
+                            );
+                            if primary_button(ui, "Salvar e propagar").clicked() {
+                                let prev = self.project.clone();
+                                match self.project.capture_block_edit_from_instance(edit_id) {
+                                    Ok(updated) => {
+                                        self.record_change(prev);
+                                        self.editing_block_instance = None;
+                                        self.message = format!(
+                                            "Definição do bloco atualizada e propagada para {updated} instância(s)."
+                                        );
+                                    }
+                                    Err(err) => self.message = err,
+                                }
+                            }
+                            if secondary_button(ui, "Cancelar edição").clicked() {
+                                self.editing_block_instance = None;
+                            }
+                        }
+                        if !self.project.block_instances.is_empty()
+                            && secondary_button(ui, "Inserir quadro de blocos na planta")
+                                .on_hover_text("Extrai todos os atributos dos blocos inseridos para uma tabela na planta")
+                                .clicked()
+                        {
+                            let table = self.project.block_attribute_schedule();
+                            let mut rows = vec![table.headers];
+                            rows.extend(table.rows);
+                            let pos = self
+                                .project
+                                .content_bounds()
+                                .map(|(_, max)| Point::new(max.x + 1.5, 0.0))
+                                .unwrap_or(Point::new(2.0, 2.0));
+                            let prev = self.project.clone();
+                            if self.project.add_table_note(pos, &table.title, rows).is_ok() {
+                                self.record_change(prev);
+                                self.message = "Quadro de atributos de blocos inserido na planta.".to_owned();
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
+                    let mut dynamic_update: Option<(u64, f64, f64, f64, bool, bool, String)> = None;
+                    let mut enter_edit: Option<(u64, Vec<crate::domain::element::Element>)> = None;
                     egui::ScrollArea::vertical()
                         .id_salt("block_instances_scroll")
-                        .max_height(430.0)
+                        .max_height(390.0)
                         .show(ui, |ui| {
                             if self.project.block_instances.is_empty() {
                                 ui.label(
@@ -720,25 +767,87 @@ impl FloorPlanApp {
                                 );
                             }
                             let mut edited = false;
+                            let editing_id = self.editing_block_instance;
                             for instance in &mut self.project.block_instances {
+                                let is_editing = editing_id == Some(instance.id);
                                 egui::Frame::new()
-                                    .fill(PANEL_ALT)
-                                    .stroke(Stroke::new(1.0, BORDER))
+                                    .fill(if is_editing { ACCENT_SOFTER } else { PANEL_ALT })
+                                    .stroke(Stroke::new(
+                                        1.0,
+                                        if is_editing { ACCENT } else { BORDER },
+                                    ))
                                     .corner_radius(6)
                                     .inner_margin(Margin::same(8))
                                     .show(ui, |ui| {
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "#{} · {} ({:.2}, {:.2} m)",
-                                                instance.id,
-                                                instance.block_name,
-                                                instance.origin.x,
-                                                instance.origin.y
-                                            )
-                                            .replace('.', ","))
-                                            .font(strong(12.0))
-                                            .color(TEXT),
-                                        );
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "#{} · {} ({:.2}, {:.2} m)",
+                                                    instance.id,
+                                                    instance.block_name,
+                                                    instance.origin.x,
+                                                    instance.origin.y
+                                                )
+                                                .replace('.', ","))
+                                                .font(strong(12.0))
+                                                .color(TEXT),
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if ui
+                                                        .small_button("Editar no local")
+                                                        .on_hover_text("Seleciona os elementos desta instância para editar e depois propagar a definição a todas")
+                                                        .clicked()
+                                                    {
+                                                        enter_edit = Some((
+                                                            instance.id,
+                                                            instance.members.clone(),
+                                                        ));
+                                                    }
+                                                },
+                                            );
+                                        });
+                                        let mut sx = instance.scale_x;
+                                        let mut sy = instance.scale_y;
+                                        let mut rot = instance.rotation_deg;
+                                        let mut fx = instance.flip_x;
+                                        let mut fy = instance.flip_y;
+                                        let mut state = instance.visibility_state.clone();
+                                        let mut dyn_changed = false;
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.label(RichText::new("Esticar X:").size(11.0).color(TEXT_2));
+                                            dyn_changed |= ui
+                                                .add(egui::DragValue::new(&mut sx).range(0.25..=5.0).speed(0.05))
+                                                .changed();
+                                            ui.label(RichText::new("Y:").size(11.0).color(TEXT_2));
+                                            dyn_changed |= ui
+                                                .add(egui::DragValue::new(&mut sy).range(0.25..=5.0).speed(0.05))
+                                                .changed();
+                                            ui.label(RichText::new("Rot:").size(11.0).color(TEXT_2));
+                                            dyn_changed |= ui
+                                                .add(egui::DragValue::new(&mut rot).range(0.0..=360.0).speed(15.0).suffix("°"))
+                                                .changed();
+                                            if ui.small_button(if fx { "↔ ✓" } else { "↔" }).on_hover_text("Espelhar X").clicked() {
+                                                fx = !fx;
+                                                dyn_changed = true;
+                                            }
+                                            if ui.small_button(if fy { "↕ ✓" } else { "↕" }).on_hover_text("Espelhar Y").clicked() {
+                                                fy = !fy;
+                                                dyn_changed = true;
+                                            }
+                                            ui.label(RichText::new("Estado:").size(11.0).color(TEXT_2));
+                                            if ui
+                                                .add(egui::TextEdit::singleline(&mut state).desired_width(86.0))
+                                                .lost_focus()
+                                                && state != instance.visibility_state
+                                            {
+                                                dyn_changed = true;
+                                            }
+                                        });
+                                        if dyn_changed {
+                                            dynamic_update = Some((instance.id, sx, sy, rot, fx, fy, state));
+                                        }
                                         for (key, value) in &mut instance.attributes {
                                             ui.horizontal(|ui| {
                                                 ui.label(
@@ -764,6 +873,23 @@ impl FloorPlanApp {
                                 self.mark_edited_outside_history();
                             }
                         });
+                    if let Some((iid, members)) = enter_edit {
+                        self.editing_block_instance = Some(iid);
+                        self.set_selection_set(members);
+                        self.message = format!(
+                            "Modo Editor de Bloco (#{iid}): edite os elementos selecionados e clique em 'Salvar e propagar'."
+                        );
+                    }
+                    if let Some((iid, sx, sy, rot, fx, fy, state)) = dynamic_update {
+                        let prev = self.project.clone();
+                        if self
+                            .project
+                            .set_block_instance_dynamic(iid, sx, sy, rot, fx, fy, Some(&state))
+                            .is_ok()
+                        {
+                            self.record_change(prev);
+                        }
+                    }
                 }
 
                 ui.add_space(6.0);

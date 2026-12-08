@@ -475,7 +475,10 @@ impl Project {
         if let Some((_, cell)) = row.iter().find(|(heading, _)| fold(heading) == wanted) {
             return cell.clone();
         }
-        Cell::from_param(self.element_parameter(element, name))
+        Cell::from_param(
+            self.element_parameter(element, name)
+                .or_else(|| self.block_instance_parameter(element, name)),
+        )
     }
 
     /// Computes `schedule` on the project.
@@ -492,9 +495,10 @@ impl Project {
             let mut row: Vec<(String, Cell)> = Vec::new();
             for field in &schedule.fields {
                 let cell = match field {
-                    ScheduleField::Parameter { name, .. } => {
-                        Cell::from_param(self.element_parameter(element, name))
-                    }
+                    ScheduleField::Parameter { name, .. } => Cell::from_param(
+                        self.element_parameter(element, name)
+                            .or_else(|| self.block_instance_parameter(element, name)),
+                    ),
                     ScheduleField::Formula { expression, .. } => {
                         let resolve = |name: &str| -> Result<f64, String> {
                             self.schedule_cell(element, &row, name)

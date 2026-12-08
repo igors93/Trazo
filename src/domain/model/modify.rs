@@ -889,11 +889,37 @@ impl Project {
                 } else {
                     (tip, wall.end)
                 };
-                if ns.distance(ne) < MIN_WALL_LENGTH - POINT_TOLERANCE {
+                let new_len = ns.distance(ne);
+                if new_len < MIN_WALL_LENGTH - POINT_TOLERANCE {
                     return Err("A parede ficaria menor que 0,25 m após o recorte.".to_owned());
                 }
+                let old_len = wall.length();
                 wall.start = ns;
                 wall.end = ne;
+                // The tip stays on the wall's line, so doors and windows keep
+                // their place on the ground: the same distance from the end
+                // that does not move (their `t` is a share of the length).
+                for opening in self.openings.iter_mut().filter(|o| o.wall_id == id) {
+                    let from_kept = if keep_start {
+                        opening.t * old_len
+                    } else {
+                        (1.0 - opening.t) * old_len
+                    };
+                    let half = opening.width() / 2.0;
+                    if from_kept - half < -POINT_TOLERANCE
+                        || from_kept + half > new_len + POINT_TOLERANCE
+                    {
+                        return Err(
+                            "Há uma porta ou janela no trecho a aparar; mova-a ou exclua-a antes."
+                                .to_owned(),
+                        );
+                    }
+                    opening.t = if keep_start {
+                        from_kept / new_len
+                    } else {
+                        1.0 - from_kept / new_len
+                    };
+                }
                 Ok(())
             }
             Element::Drawing(id) => {
@@ -911,6 +937,45 @@ impl Project {
             }
             _ => Err("Elemento incompatível.".to_owned()),
         }
+    }
+
+    /// After a fillet or chamfer of `a` and `b`: a room bounded by both walls
+    /// takes the new corner wall `created`, or its outline would open at the
+    /// corner and the room would lose its area; then the openings and rooms
+    /// on every wall that changed are checked, as a trim does.
+    fn finish_corner(
+        &mut self,
+        a: Element,
+        b: Element,
+        created: Option<Element>,
+    ) -> Result<(), String> {
+        let mut walls: Vec<u64> = [a, b]
+            .into_iter()
+            .filter_map(|element| match element {
+                Element::Wall(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        if let Some(Element::Wall(new_id)) = created {
+            if let [wall_a, wall_b] = walls[..] {
+                for room in &mut self.rooms {
+                    if room.wall_ids.contains(&new_id) {
+                        continue;
+                    }
+                    if let Some(pos) = room.wall_ids.iter().position(|&id| id == wall_a)
+                        && room.wall_ids.contains(&wall_b)
+                    {
+                        room.wall_ids.insert(pos + 1, new_id);
+                    }
+                }
+            }
+            walls.push(new_id);
+        }
+        if walls.is_empty() {
+            return Ok(());
+        }
+        self.revalidate_openings_on_walls(&walls)?;
+        self.validate_affected_rooms(&walls)
     }
 
     /// Connects two non-parallel straight walls or 2D lines with a tangent fillet arc
@@ -941,6 +1006,7 @@ impl Project {
         if radius <= 1e-4 {
             tx.trim_linear_end(a, keep_a_start, corner)?;
             tx.trim_linear_end(b, keep_b_start, corner)?;
+            tx.finish_corner(a, b, None)?;
             if let Some(reason) = tx.pinned_violation(self) {
                 return Err(reason);
             }
@@ -1024,6 +1090,7 @@ impl Project {
             })?;
             Some(Element::Drawing(arc_id))
         };
+        tx.finish_corner(a, b, created)?;
 
         if let Some(reason) = tx.pinned_violation(self) {
             return Err(reason);
@@ -1067,6 +1134,7 @@ impl Project {
         if dist_a <= 1e-4 && dist_b <= 1e-4 {
             tx.trim_linear_end(a, keep_a_start, corner)?;
             tx.trim_linear_end(b, keep_b_start, corner)?;
+            tx.finish_corner(a, b, None)?;
             if let Some(reason) = tx.pinned_violation(self) {
                 return Err(reason);
             }
@@ -1116,6 +1184,7 @@ impl Project {
         } else {
             None
         };
+        tx.finish_corner(a, b, created)?;
 
         if let Some(reason) = tx.pinned_violation(self) {
             return Err(reason);
@@ -1177,6 +1246,7 @@ impl Project {
 
         let mut tx = self.clone();
         let mut modified = 0usize;
+        let mut stretched_walls = Vec::new();
 
         for wall in &mut tx.walls {
             let s_in = inside(wall.start);
@@ -1199,8 +1269,13 @@ impl Project {
             }
             wall.start = ns;
             wall.end = ne;
+            stretched_walls.push(wall.id);
             modified += 1;
         }
+        // Like dragging a corner: the doors and windows must still fit the
+        // walls whose length changed, and the rooms must stay closed.
+        tx.revalidate_openings_on_walls(&stretched_walls)?;
+        tx.validate_affected_rooms(&stretched_walls)?;
 
         for drawing in &mut tx.drawings {
             let mut touched = false;

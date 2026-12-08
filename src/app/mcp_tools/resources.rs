@@ -238,10 +238,59 @@ impl FloorPlanApp {
     pub(super) fn tool_blocks(&mut self, args: &Value) -> Result<ToolOutput, String> {
         let action = text(args, "acao").unwrap_or_else(|| "listar".into());
         if action == "listar" {
-            let definitions:Vec<_>=[("projeto",self.project.blocks.as_slice()),("pessoal",self.personal_library.blocks.as_slice())].into_iter().flat_map(|(o,items)|items.iter().map(move|b|json!({"id":b.id,"origem":o,"nome":b.name,"categoria":b.category,"descricao":b.description,"tamanho":b.size_m(),"elementos":b.element_count(),"atributos":b.attributes.iter().map(|a|json!({"chave":a.key,"rotulo":a.label,"padrao":a.default_value})).collect::<Vec<_>>()}))).collect();
-            let instances:Vec<_>=self.project.block_instances.iter().map(|i|json!({"id":i.id,"bloco_id":i.block_id,"nome":i.block_name,"origem":xy(i.origin),"ids":i.members.iter().map(|e|e.id()).collect::<Vec<_>>(),"atributos":i.attributes})).collect();
+            let definitions:Vec<_>=[("projeto",self.project.blocks.as_slice()),("pessoal",self.personal_library.blocks.as_slice())].into_iter().flat_map(|(o,items)|items.iter().map(move|b|json!({"id":b.id,"origem":o,"nome":b.name,"categoria":b.category,"descricao":b.description,"tamanho":b.size_m(),"elementos":b.element_count(),"estados":b.visibility_states,"atributos":b.attributes.iter().map(|a|json!({"chave":a.key,"rotulo":a.label,"padrao":a.default_value})).collect::<Vec<_>>()}))).collect();
+            let instances:Vec<_>=self.project.block_instances.iter().map(|i|json!({"id":i.id,"bloco_id":i.block_id,"nome":i.block_name,"origem":xy(i.origin),"ids":i.members.iter().map(|e|e.id()).collect::<Vec<_>>(),"escala_x":i.scale_x,"escala_y":i.scale_y,"rotacao":i.rotation_deg,"espelhar_x":i.flip_x,"espelhar_y":i.flip_y,"estado":i.visibility_state,"atributos":i.attributes})).collect();
             return Ok(ToolOutput::ok("Blocos e instâncias.")
                 .with_structured(json!({"blocos":definitions,"instancias":instances})));
+        }
+        if action == "dinamico" {
+            let iid = optional_count(args, "instancia_id")?.ok_or("Informe 'instancia_id'.")?;
+            let current = self
+                .project
+                .block_instances
+                .iter()
+                .find(|i| i.id == iid)
+                .cloned()
+                .ok_or("Instância de bloco não encontrada.")?;
+            let sx = number(args, "escala_x")?.unwrap_or(current.scale_x);
+            let sy = number(args, "escala_y")?.unwrap_or(current.scale_y);
+            let rot = number(args, "rotacao")?.unwrap_or(current.rotation_deg);
+            let fx = args
+                .get("espelhar_x")
+                .and_then(Value::as_bool)
+                .unwrap_or(current.flip_x);
+            let fy = args
+                .get("espelhar_y")
+                .and_then(Value::as_bool)
+                .unwrap_or(current.flip_y);
+            let state = text(args, "estado");
+            return self.apply_change(None, |p| {
+                p.set_block_instance_dynamic(iid, sx, sy, rot, fx, fy, state.as_deref())?;
+                Ok(Change::new("Parâmetros dinâmicos do bloco atualizados.")
+                    .data(json!({"instancia_id": iid, "escala_x": sx, "escala_y": sy, "rotacao": rot})))
+            });
+        }
+        if action == "propagar" {
+            let iid = optional_count(args, "instancia_id")?.ok_or("Informe 'instancia_id'.")?;
+            return self.apply_change(None, |p| {
+                let updated = p.capture_block_edit_from_instance(iid)?;
+                Ok(Change::new(format!(
+                    "Definição do bloco propagada para {updated} instância(s)."
+                ))
+                .data(json!({"instancias_atualizadas": updated})))
+            });
+        }
+        if action == "tabela" {
+            let table = self.project.block_attribute_schedule();
+            return Ok(ToolOutput::ok(format!(
+                "Quadro de blocos extraído ({} instância(s)).",
+                table.rows.len()
+            ))
+            .with_structured(json!({
+                "titulo": table.title,
+                "cabecalhos": table.headers,
+                "linhas": table.rows,
+            })));
         }
         if action == "criar" {
             let elements = self.elements_of(args)?;
