@@ -215,11 +215,8 @@ impl Project {
     /// (used for OSNAP Intersection snapping and column grid placement).
     pub fn structural_axis_intersections(&self) -> Vec<(Point, u64, u64)> {
         let mut out = Vec::new();
-        let n = self.structural_axes.len();
-        for i in 0..n {
-            let a = &self.structural_axes[i];
-            for j in (i + 1)..n {
-                let b = &self.structural_axes[j];
+        for (i, a) in self.structural_axes.iter().enumerate() {
+            for b in &self.structural_axes[i + 1..] {
                 if let Some((pt, t, u)) = line_intersection(a.start, a.end, b.start, b.end)
                     && (-1e-4..=1.0 + 1e-4).contains(&t)
                     && (-1e-4..=1.0 + 1e-4).contains(&u)
