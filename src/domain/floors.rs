@@ -681,7 +681,7 @@ impl Project {
             .fixtures
             .iter()
             .filter(|f| f.kind == super::fixtures::FixtureKind::Column)
-            .cloned()
+            .copied()
             .collect();
         if source_cols.is_empty() {
             return 0;
@@ -703,7 +703,7 @@ impl Project {
                             && f.center.distance(src.center) <= 0.15
                     });
                     if !exists {
-                        to_add.push(src.clone());
+                        to_add.push(*src);
                     }
                 }
             }
