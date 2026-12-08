@@ -200,7 +200,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Interactive canvas editing for roof ridges/eaves/dormers, 3D ceiling soffits/plenums, and detailed 3D stair stringers, balustrades, and handrails.
   - **Preliminary plan:** Add roof vertex/ridge drag tools in `src/app/ui/roof.rs` and `src/app/interaction.rs`, and expand 3D ceiling and stair-railing meshes in `src/domain/view3d/build.rs`.
 
-- [ ] **4.4 Terrain, Topography & Site Earthworks** — `Exists — enhance`
+- [x] **4.4 Terrain, Topography & Site Earthworks** — `Exists — enhance`
   - **Current state:** Surveyed 3D `Toposolid`, deed `PropertyLine`s, and conceptual masses (`src/domain/toposolid.rs`, `src/domain/massing.rs`, `src/app/terrain.rs`).
   - **Missing / to improve:** Interactive contour-line and elevation-point editing, building pad **cut & fill earthwork volume calculation**, retaining walls, and CSV/DXF topographic survey import.
   - **Preliminary plan:** Add pad grading and cut/fill volume computation in `src/domain/toposolid.rs`, contour import in `src/io/dxf/import_entities.rs`, and interactive elevation-point grips in `src/app/terrain.rs`.

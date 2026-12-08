@@ -10,7 +10,8 @@ use crate::{
     domain::{
         massing::Mass,
         toposolid::{
-            PropertyLine, SpotElevation, Toposolid, dms, parse_direction, read_csv, read_dxf,
+            BuildingPad, PropertyLine, SpotElevation, Toposolid, dms, parse_direction, read_csv,
+            read_dxf,
         },
     },
     mcp::ToolOutput,
@@ -197,6 +198,7 @@ impl FloorPlanApp {
                     interval_m: 0.5,
                     major_every: 5,
                     reference_m: 0.0,
+                    pads: Vec::new(),
                 });
                 if replace {
                     topo.points.clear();
@@ -263,6 +265,83 @@ impl FloorPlanApp {
                     "perfil": profile.iter().step_by(step).map(|(d, z)| json!({ "distancia_m": round(*d), "cota_relativa_m": round(*z) })).collect::<Vec<_>>(),
                 })))
             }
+            "plato" => {
+                let outline = points_of(
+                    args.get("pontos")
+                        .ok_or("Informe 'pontos': [[x, y], ...] do contorno do platô.")?,
+                )?;
+                let elev = number(args, "cota")?.ok_or("Informe 'cota' do platô (m).")?;
+                let name = text(args, "nome").unwrap_or_else(|| "Platô".to_owned());
+                let retaining = args
+                    .get("arrimo")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let thickness = number(args, "espessura_arrimo")?.unwrap_or(0.25);
+                self.apply_change(Some("Crie ou importe o terreno 3D antes de lançar um platô."), |project| {
+                    let topo = project
+                        .toposolid
+                        .as_mut()
+                        .ok_or("Ainda não há terreno 3D.")?;
+                    let id = topo.add_pad(BuildingPad {
+                        id: 0,
+                        name: name.clone(),
+                        outline,
+                        elevation_m: elev,
+                        retaining_wall: retaining,
+                        retaining_thickness_m: thickness,
+                    })?;
+                    let ew = topo.earthworks()?;
+                    let msg = format!(
+                        "Platô #{id} ('{name}', cota {elev:.2} m): corte {:.1} m³, aterro {:.1} m³, saldo {:+.1} m³.",
+                        ew.cut_m3, ew.fill_m3, ew.net_m3
+                    );
+                    Ok(Change::new(msg).data(json!({
+                        "id": id,
+                        "corte_m3": round(ew.cut_m3),
+                        "aterro_m3": round(ew.fill_m3),
+                        "saldo_m3": round(ew.net_m3),
+                        "area_plato_m2": round(ew.pad_area_m2),
+                        "arrimo_m": round(ew.retaining_wall_length_m),
+                        "arrimo_m2": round(ew.retaining_wall_area_m2),
+                    })))
+                })
+            }
+            "terraplenagem" => {
+                let topo = self.project.toposolid.as_ref().ok_or("Ainda não há terreno 3D.")?;
+                let ew = topo.earthworks()?;
+                let msg = format!(
+                    "Terraplenagem ({} platô(s), {:.1} m²): corte {:.1} m³, aterro {:.1} m³, saldo {:+.1} m³, arrimo {:.1} m ({:.1} m²).",
+                    topo.pads.len(),
+                    ew.pad_area_m2,
+                    ew.cut_m3,
+                    ew.fill_m3,
+                    ew.net_m3,
+                    ew.retaining_wall_length_m,
+                    ew.retaining_wall_area_m2
+                );
+                Ok(ToolOutput::ok(msg).with_structured(json!({
+                    "platos": topo.pads.len(),
+                    "corte_m3": round(ew.cut_m3),
+                    "aterro_m3": round(ew.fill_m3),
+                    "saldo_m3": round(ew.net_m3),
+                    "area_plato_m2": round(ew.pad_area_m2),
+                    "corte_max_m": round(ew.max_cut_m),
+                    "aterro_max_m": round(ew.max_fill_m),
+                    "arrimo_m": round(ew.retaining_wall_length_m),
+                    "arrimo_m2": round(ew.retaining_wall_area_m2),
+                })))
+            }
+            "editar_ponto" => {
+                let x = number(args, "x")?.ok_or("Informe x.")?;
+                let y = number(args, "y")?.ok_or("Informe y.")?;
+                let z = number(args, "z")?.ok_or("Informe z (cota).")?;
+                let p = to_model(x, y);
+                self.apply_change(Some("Ainda não há terreno 3D."), |project| {
+                    let topo = project.toposolid.as_mut().ok_or("Ainda não há terreno 3D.")?;
+                    let idx = topo.upsert_spot(p, z, 0.25);
+                    Ok(Change::new(format!("Ponto cotado #{idx} atualizado para z={z:.2} m.")))
+                })
+            }
             "info" => {
                 let topo = self.project.toposolid.as_ref().ok_or("Ainda não há terreno 3D.")?;
                 let (message, data) = summary(topo)?;
@@ -272,7 +351,7 @@ impl FloorPlanApp {
                 project.toposolid = None;
                 Ok(Change::new("Terreno 3D removido."))
             }),
-            _ => Err("Informe 'acao': pontos, importar_csv, importar_dxf, curvas, cota, perfil, info ou remover.".to_owned()),
+            _ => Err("Informe 'acao': pontos, importar_csv, importar_dxf, curvas, cota, perfil, plato, terraplenagem, editar_ponto, info ou remover.".to_owned()),
         }
     }
 

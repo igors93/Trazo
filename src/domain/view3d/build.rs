@@ -253,6 +253,14 @@ pub(super) fn hash_project_3d(project: &Project, filter: DisciplineFilter3D) -> 
         }
         topo.interval_m.to_bits().hash(&mut h);
         topo.reference_m.to_bits().hash(&mut h);
+        topo.pads.len().hash(&mut h);
+        for pad in &topo.pads {
+            pad.id.hash(&mut h);
+            pad.elevation_m.to_bits().hash(&mut h);
+            pad.retaining_wall.hash(&mut h);
+            pad.retaining_thickness_m.to_bits().hash(&mut h);
+            hash_points(&pad.outline).hash(&mut h);
+        }
     }
     h.finish()
 }
@@ -347,14 +355,20 @@ pub(super) fn sync_scene(
         DisciplineFilter3D::All | DisciplineFilter3D::Plumbing
     );
 
-    // 1. Terrain / Toposolid ground base.
+    // 1. Terrain / Toposolid ground base (with graded building pads & retaining walls, 4.4).
     if show_arch {
         if let Some(topo) = &project.toposolid
-            && let Ok(mesh) = topo.mesh()
+            && let Ok(mesh) = topo.graded_mesh()
         {
             let key = FragmentKey::Toposolid;
             seen_keys.insert(key);
-            let fp = hash_toposolid(&mesh.triangles);
+            let mut fp = hash_toposolid(&mesh.triangles) ^ topo.reference_m.to_bits();
+            for pad in &topo.pads {
+                fp ^= pad.id.wrapping_mul(0x9E37_79B9)
+                    ^ pad.elevation_m.to_bits()
+                    ^ u64::from(pad.retaining_wall)
+                    ^ hash_points(&pad.outline);
+            }
             if scene
                 .fragments
                 .get(&key)
@@ -363,18 +377,80 @@ pub(super) fn sync_scene(
                 reused += 1;
             } else {
                 let mut builder = MeshBuilder::new(900_000);
+                let ref_z = topo.reference_m;
                 for tri in &mesh.triangles {
                     let (pa, za) = tri[0];
                     let (pb, zb) = tri[1];
                     let (pc, zc) = tri[2];
                     builder.tri(
-                        Vec3::from_plan(pa, za),
-                        Vec3::from_plan(pb, zb),
-                        Vec3::from_plan(pc, zc),
+                        Vec3::from_plan(pa, za - ref_z),
+                        Vec3::from_plan(pb, zb - ref_z),
+                        Vec3::from_plan(pc, zc - ref_z),
                         [0.74, 0.80, 0.68, 1.0],
                         0,
                         false,
                     );
+                }
+                // Concrete building pad decks & perimeter retaining walls (*muros de arrimo*).
+                let natural = topo.mesh().ok();
+                let pad_col = [0.78, 0.77, 0.74, 1.0];
+                let retain_col = [0.58, 0.56, 0.52, 1.0];
+                for pad in &topo.pads {
+                    if pad.outline.len() < 3 {
+                        continue;
+                    }
+                    let pad_z = pad.elevation_m - ref_z;
+                    for tri in triangulate_polygon(&pad.outline) {
+                        builder.tri(
+                            Vec3::from_plan(tri[0], pad_z + 0.015),
+                            Vec3::from_plan(tri[2], pad_z + 0.015),
+                            Vec3::from_plan(tri[1], pad_z + 0.015),
+                            pad_col,
+                            3,
+                            false,
+                        );
+                    }
+                    if pad.retaining_wall
+                        && let Some(nat) = &natural
+                    {
+                        let half_t = (pad.retaining_thickness_m * 0.5).clamp(0.08, 0.60);
+                        for i in 0..pad.outline.len() {
+                            let a = pad.outline[i];
+                            let b = pad.outline[(i + 1) % pad.outline.len()];
+                            let Some(dir) = b.minus(a).normalized() else {
+                                continue;
+                            };
+                            let za = crate::domain::toposolid::Toposolid::height_at(nat, a)
+                                .unwrap_or(pad.elevation_m)
+                                - ref_z;
+                            let zb = crate::domain::toposolid::Toposolid::height_at(nat, b)
+                                .unwrap_or(pad.elevation_m)
+                                - ref_z;
+                            let diff_a = (za - pad_z).abs();
+                            let diff_b = (zb - pad_z).abs();
+                            if diff_a.max(diff_b) < 0.12 {
+                                continue;
+                            }
+                            let n = Point::new(-dir.y, dir.x).scaled(half_t);
+                            let z0_a = za.min(pad_z) - 0.15;
+                            let z1_a = za.max(pad_z) + 0.08;
+                            let z0_b = zb.min(pad_z) - 0.15;
+                            let z1_b = zb.max(pad_z) + 0.08;
+                            builder.box_segment(
+                                Vec3::from_plan(a.translated(n), 0.0),
+                                Vec3::from_plan(b.translated(n), 0.0),
+                                Vec3::from_plan(b.minus(n), 0.0),
+                                Vec3::from_plan(a.minus(n), 0.0),
+                                z0_a as f32,
+                                z1_a as f32,
+                                z0_b as f32,
+                                z1_b as f32,
+                                retain_col,
+                                3,
+                                false,
+                            );
+                        }
+                    }
                 }
                 scene.fragments.insert(
                     key,
