@@ -8,17 +8,20 @@ use image::ImageFormat;
 use resvg::{tiny_skia, usvg};
 
 /// Decoded underlay pixels ready for GPU texture upload and optional embedded
-/// PNG storage.
+/// PNG storage, plus extracted normalized vector segments (`[0..1, 0..1]`) for
+/// direct CAD OSNAP snapping on vector PDF / SVG underlays.
 pub struct DecodedUnderlay {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
     pub png_base64: String,
+    pub vector_segments: Vec<([f64; 2], [f64; 2])>,
 }
 
 const MAX_UNDERLAY_SIDE: u32 = 2400;
 const MAX_DECODE_SIDE: u32 = 16_384;
 const MAX_DECODE_BYTES: u64 = 256 << 20;
+const MAX_UNDERLAY_SEGMENTS: usize = 4096;
 
 fn decode_bounded_raster(bytes: &[u8]) -> Result<image::DynamicImage, String> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
@@ -57,8 +60,12 @@ pub fn load_underlay_file(path: &Path, pdf_page: u32) -> Result<DecodedUnderlay,
         .unwrap_or("")
         .to_ascii_lowercase();
     if ext == "pdf" {
+        let pdf_bytes = fs::read(path).unwrap_or_default();
+        let vector_segments = extract_pdf_vector_segments(&pdf_bytes);
         let png_bytes = rasterize_pdf_page(path, pdf_page.max(1))?;
-        return decode_raster_bytes(&png_bytes);
+        let mut decoded = decode_raster_bytes(&png_bytes)?;
+        decoded.vector_segments = vector_segments;
+        return Ok(decoded);
     }
     let bytes = fs::read(path)
         .map_err(|error| format!("Não foi possível ler o arquivo de fundo: {error}"))?;
@@ -102,6 +109,7 @@ pub fn decode_raster_bytes(bytes: &[u8]) -> Result<DecodedUnderlay, String> {
         height,
         rgba: rgba_img.into_raw(),
         png_base64,
+        vector_segments: Vec::new(),
     })
 }
 
@@ -167,10 +175,236 @@ fn decode_svg_bytes(bytes: &[u8]) -> Result<DecodedUnderlay, String> {
         ),
         &mut pixmap.as_mut(),
     );
+    let vector_segments = extract_svg_vector_segments(&tree);
     let png = pixmap
         .encode_png()
         .map_err(|error| format!("Falha ao codificar SVG de fundo: {error}"))?;
-    decode_raster_bytes(&png)
+    let mut decoded = decode_raster_bytes(&png)?;
+    decoded.vector_segments = vector_segments;
+    Ok(decoded)
+}
+
+/// Walks a parsed `usvg::Tree` and extracts normalized `[0..1, 0..1]` vector
+/// line segments so users can snap directly to SVG underlay geometry.
+fn extract_svg_vector_segments(tree: &usvg::Tree) -> Vec<([f64; 2], [f64; 2])> {
+    let size = tree.size();
+    let w = f64::from(size.width()).max(1.0);
+    let h = f64::from(size.height()).max(1.0);
+    let mut out = Vec::new();
+    fn visit(group: &usvg::Group, w: f64, h: f64, out: &mut Vec<([f64; 2], [f64; 2])>) {
+        for node in group.children() {
+            if out.len() >= MAX_UNDERLAY_SEGMENTS {
+                return;
+            }
+            match node {
+                usvg::Node::Group(sub) => visit(sub, w, h, out),
+                usvg::Node::Path(path) => {
+                    let t = path.abs_transform();
+                    let map = |x: f32, y: f32| -> [f64; 2] {
+                        let px = f64::from(t.sx * x + t.kx * y + t.tx);
+                        let py = f64::from(t.ky * x + t.sy * y + t.ty);
+                        [(px / w).clamp(0.0, 1.0), (py / h).clamp(0.0, 1.0)]
+                    };
+                    let mut start: Option<[f64; 2]> = None;
+                    let mut cur: Option<[f64; 2]> = None;
+                    for seg in path.data().segments() {
+                        if out.len() >= MAX_UNDERLAY_SEGMENTS {
+                            break;
+                        }
+                        match seg {
+                            tiny_skia::PathSegment::MoveTo(p) => {
+                                let uv = map(p.x, p.y);
+                                start = Some(uv);
+                                cur = Some(uv);
+                            }
+                            tiny_skia::PathSegment::LineTo(p) => {
+                                let uv = map(p.x, p.y);
+                                if let Some(prev) = cur
+                                    && (prev[0] - uv[0]).hypot(prev[1] - uv[1]) > 1e-5
+                                {
+                                    out.push((prev, uv));
+                                }
+                                cur = Some(uv);
+                            }
+                            tiny_skia::PathSegment::Close => {
+                                if let (Some(prev), Some(s)) = (cur, start)
+                                    && (prev[0] - s[0]).hypot(prev[1] - s[1]) > 1e-5
+                                {
+                                    out.push((prev, s));
+                                }
+                                cur = start;
+                            }
+                            tiny_skia::PathSegment::QuadTo(_, p)
+                            | tiny_skia::PathSegment::CubicTo(_, _, p) => {
+                                let uv = map(p.x, p.y);
+                                if let Some(prev) = cur
+                                    && (prev[0] - uv[0]).hypot(prev[1] - uv[1]) > 1e-5
+                                {
+                                    out.push((prev, uv));
+                                }
+                                cur = Some(uv);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    visit(tree.root(), w, h, &mut out);
+    out
+}
+
+/// Pure-Rust vector geometry extractor for PDF underlays: parses `/MediaBox`
+/// and uncompressed or `FlateDecode`-compressed PDF content streams to extract
+/// normalized `[0..1, 0..1]` line segments (`m`, `l`, `re`, `h`) for OSNAP.
+pub fn extract_pdf_vector_segments(pdf_bytes: &[u8]) -> Vec<([f64; 2], [f64; 2])> {
+    if !pdf_bytes.starts_with(b"%PDF-") {
+        return Vec::new();
+    }
+    // 1) Extract first /MediaBox [x0 y0 x1 y1] (in PDF points, Y-up).
+    let text_lossy = String::from_utf8_lossy(pdf_bytes);
+    let (mb_x0, mb_y0, mb_w, mb_h) =
+        parse_pdf_media_box(&text_lossy).unwrap_or((0.0, 0.0, 595.0, 842.0));
+
+    // 2) Scan every `stream ... endstream` block and decode FlateDecode when zlib-compressed.
+    let mut raw_segments: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    let mut pos = 0usize;
+    while pos < pdf_bytes.len() && raw_segments.len() < MAX_UNDERLAY_SEGMENTS {
+        let Some(rel_start) = find_bytes(&pdf_bytes[pos..], b"stream") else {
+            break;
+        };
+        let mut s_start = pos + rel_start + 6;
+        if s_start < pdf_bytes.len() && pdf_bytes[s_start] == b'\r' {
+            s_start += 1;
+        }
+        if s_start < pdf_bytes.len() && pdf_bytes[s_start] == b'\n' {
+            s_start += 1;
+        }
+        let Some(rel_end) = find_bytes(&pdf_bytes[s_start..], b"endstream") else {
+            break;
+        };
+        let s_end = s_start + rel_end;
+        let stream_slice = &pdf_bytes[s_start..s_end];
+        pos = s_end + 9;
+
+        // Try zlib inflate first (FlateDecode); if not zlib, treat as plain content stream.
+        let decoded_buf: Vec<u8>;
+        let content_bytes = {
+            use std::io::Read;
+            let mut decoder = flate2::read::ZlibDecoder::new(stream_slice);
+            let mut out = Vec::new();
+            if decoder.read_to_end(&mut out).is_ok() && !out.is_empty() {
+                decoded_buf = out;
+                decoded_buf.as_slice()
+            } else {
+                stream_slice
+            }
+        };
+        if let Ok(content) = std::str::from_utf8(content_bytes) {
+            parse_pdf_content_ops(content, mb_x0, mb_y0, mb_w, mb_h, &mut raw_segments);
+        }
+    }
+    raw_segments
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn parse_pdf_media_box(text: &str) -> Option<(f64, f64, f64, f64)> {
+    let idx = text.find("/MediaBox")?;
+    let rest = &text[idx + 9..];
+    let open = rest.find('[')?;
+    let close = rest[open..].find(']')?;
+    let nums: Vec<f64> = rest[open + 1..open + close]
+        .split_whitespace()
+        .filter_map(|t| t.parse::<f64>().ok())
+        .collect();
+    if nums.len() >= 4 {
+        let w = (nums[2] - nums[0]).abs().max(1.0);
+        let h = (nums[3] - nums[1]).abs().max(1.0);
+        Some((nums[0].min(nums[2]), nums[1].min(nums[3]), w, h))
+    } else {
+        None
+    }
+}
+
+fn parse_pdf_content_ops(
+    content: &str,
+    mb_x0: f64,
+    mb_y0: f64,
+    mb_w: f64,
+    mb_h: f64,
+    out: &mut Vec<([f64; 2], [f64; 2])>,
+) {
+    let mut stack: Vec<f64> = Vec::new();
+    let mut start_pt: Option<[f64; 2]> = None;
+    let mut cur_pt: Option<[f64; 2]> = None;
+    let to_uv = |x: f64, y: f64| -> [f64; 2] {
+        let u = ((x - mb_x0) / mb_w).clamp(0.0, 1.0);
+        // PDF is Y-up, Trazo underlay UV is Y-down from top-left.
+        let v = (1.0 - (y - mb_y0) / mb_h).clamp(0.0, 1.0);
+        [u, v]
+    };
+
+    for tok in content.split_whitespace() {
+        if out.len() >= MAX_UNDERLAY_SEGMENTS {
+            break;
+        }
+        if let Ok(num) = tok.parse::<f64>()
+            && num.is_finite()
+        {
+            stack.push(num);
+            continue;
+        }
+        match tok {
+            "m" if stack.len() >= 2 => {
+                let y = stack.pop().unwrap_or(0.0);
+                let x = stack.pop().unwrap_or(0.0);
+                let uv = to_uv(x, y);
+                start_pt = Some(uv);
+                cur_pt = Some(uv);
+            }
+            "l" if stack.len() >= 2 => {
+                let y = stack.pop().unwrap_or(0.0);
+                let x = stack.pop().unwrap_or(0.0);
+                let uv = to_uv(x, y);
+                if let Some(prev) = cur_pt
+                    && (prev[0] - uv[0]).hypot(prev[1] - uv[1]) > 1e-5
+                {
+                    out.push((prev, uv));
+                }
+                cur_pt = Some(uv);
+            }
+            "h" => {
+                if let (Some(prev), Some(s)) = (cur_pt, start_pt)
+                    && (prev[0] - s[0]).hypot(prev[1] - s[1]) > 1e-5
+                {
+                    out.push((prev, s));
+                }
+                cur_pt = start_pt;
+            }
+            "re" if stack.len() >= 4 => {
+                let rh = stack.pop().unwrap_or(0.0);
+                let rw = stack.pop().unwrap_or(0.0);
+                let ry = stack.pop().unwrap_or(0.0);
+                let rx = stack.pop().unwrap_or(0.0);
+                let p0 = to_uv(rx, ry);
+                let p1 = to_uv(rx + rw, ry);
+                let p2 = to_uv(rx + rw, ry + rh);
+                let p3 = to_uv(rx, ry + rh);
+                for (a, b) in [(p0, p1), (p1, p2), (p2, p3), (p3, p0)] {
+                    if (a[0] - b[0]).hypot(a[1] - b[1]) > 1e-5 && out.len() < MAX_UNDERLAY_SEGMENTS
+                    {
+                        out.push((a, b));
+                    }
+                }
+            }
+            _ => {}
+        }
+        stack.clear();
+    }
 }
 
 /// Rasterizes a single 1-based page of a PDF file into PNG bytes using
@@ -364,5 +598,19 @@ mod tests {
             decoded.rgba.len(),
             (decoded.width * decoded.height * 4) as usize
         );
+        // SVG vector segments are extracted for OSNAP snapping!
+        assert!(decoded.vector_segments.len() >= 4);
+    }
+
+    #[test]
+    fn extracts_vector_segments_from_pdf_streams() {
+        let pdf = b"%PDF-1.4\n1 0 obj << /Type /Page /MediaBox [0 0 200 100] >> endobj\n2 0 obj << /Length 42 >>\nstream\n20 20 m 180 20 l 180 80 l h S\nendstream\nendobj\n%%EOF";
+        let segs = extract_pdf_vector_segments(pdf);
+        assert_eq!(segs.len(), 3);
+        // (20, 20) in 200x100 Y-up => u=0.1, v=0.8 in Y-down UV
+        assert!((segs[0].0[0] - 0.1).abs() < 1e-6);
+        assert!((segs[0].0[1] - 0.8).abs() < 1e-6);
+        assert!((segs[0].1[0] - 0.9).abs() < 1e-6);
+        assert!((segs[0].1[1] - 0.8).abs() < 1e-6);
     }
 }

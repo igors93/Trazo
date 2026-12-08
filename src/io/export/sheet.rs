@@ -2542,14 +2542,11 @@ pub(crate) fn write_title_block(
     let x = frame_x + frame_w - w;
     let y = frame_y + frame_h - h;
 
+    let _ = writeln!(svg, "<g id=\"carimbo\">");
     let _ = writeln!(
         svg,
-        "<g id=\"carimbo\" data-template=\"{}\">",
+        "<rect data-template=\"{}\" x=\"{x:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{h:.2}\" fill=\"#ffffff\" stroke=\"#1d2836\" stroke-width=\"0.45\"/>",
         escaped(tb.template.label())
-    );
-    let _ = writeln!(
-        svg,
-        "<rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{h:.2}\" fill=\"#ffffff\" stroke=\"#1d2836\" stroke-width=\"0.45\"/>"
     );
     if !tb.logo_data_uri.trim().is_empty() {
         let logo_h = (h * 0.24).clamp(6.0, 11.0);
@@ -3176,6 +3173,43 @@ pub fn export_sheet_item_svg(
 ) -> Result<(), String> {
     item.layout.validate()?;
     fs::write(path, scaled_sheet_item_svg(project, item)).map_err(|error| error.to_string())
+}
+
+/// Exports the active sheet as a layered vector PDF with PDF 1.5 Optional
+/// Content Groups (`/OCG`) matching Trazo's active layer groups (Phase 3.8).
+#[allow(dead_code)]
+pub fn layered_sheet_pdf(project: &Project) -> Result<Vec<u8>, String> {
+    let mut owned_layers: Vec<(String, bool, String)> = Vec::new();
+    // Base sheet layer (frame, walls, title block).
+    owned_layers.push(("Arquitetura".to_owned(), true, scaled_sheet_svg(project)));
+    // Emit one isolated OCG layer for each distinct non-empty Trazo layer.
+    for layer in &project.layers {
+        let mut isolated = project.clone();
+        for l in &mut isolated.layers {
+            l.visible = l.id == layer.id;
+        }
+        isolated.sheet.title_block.show_title_block = false;
+        isolated.sheet.title_block.show_legend = false;
+        isolated.sheet.title_block.show_north = false;
+        isolated.sheet.title_block.show_scale_bar = false;
+        owned_layers.push((
+            layer.name.clone(),
+            layer.visible,
+            scaled_sheet_svg(&isolated),
+        ));
+    }
+    let specs: Vec<trazo_documentation::pdf::PdfLayerSpec<'_>> = owned_layers
+        .iter()
+        .map(
+            |(name, visible, svg)| trazo_documentation::pdf::PdfLayerSpec {
+                name: name.as_str(),
+                visible: *visible,
+                svg_markup: svg.as_str(),
+            },
+        )
+        .collect();
+    let options = super::svg2pdf_options();
+    trazo_documentation::pdf::layered_svg_to_pdf(&specs, &options)
 }
 
 pub fn export_sheet_item_pdf(

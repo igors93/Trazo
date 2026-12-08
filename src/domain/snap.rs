@@ -510,6 +510,19 @@ fn collect_geometry(
         }
     }
 
+    // Vector PDF / SVG underlay segments become direct OSNAP targets (Phase 3.8).
+    for underlay in &project.underlays {
+        if !underlay.visible || underlay.vector_segments.is_empty() {
+            continue;
+        }
+        for (a, b) in underlay.world_vector_segments() {
+            segments.push((a, b));
+            endpoints.push(a);
+            endpoints.push(b);
+            midpoints.push(a.midpoint(b));
+        }
+    }
+
     let push_room_center = |room: &super::model::Room, centers: &mut Vec<Point>| {
         if let Some(poly) = project.room_polygon(room)
             && !poly.is_empty()
@@ -1287,5 +1300,44 @@ mod tests {
         assert_eq!(align_hit.kind, SnapKind::Extension);
         assert!((align_hit.point.x - 4.0).abs() < 1e-6);
         assert!(align_hit.guide.is_some());
+    }
+
+    #[test]
+    fn osnap_snaps_directly_to_vector_underlay_segments() {
+        let mut project = Project::default();
+        let uid = project.add_underlay(
+            "PDF Vetorial".to_owned(),
+            "planta.pdf".to_owned(),
+            1,
+            200,
+            100,
+            Point::new(0.0, 0.0),
+            10.0, // world size: 10.0 m × 5.0 m
+            None,
+        );
+        // Segment from (0.1, 0.2) to (0.9, 0.2) => world (1.0, 1.0) to (9.0, 1.0), midpoint (5.0, 1.0)
+        project.set_underlay_vector_segments(uid, vec![([0.1, 0.2], [0.9, 0.2])]);
+
+        let end_hit = find_snap(
+            &project,
+            &[],
+            Point::new(1.04, 1.03),
+            None,
+            0.20,
+            OsnapSettings::default(),
+        );
+        assert_eq!(end_hit.kind, SnapKind::Endpoint);
+        assert!(end_hit.point.near(Point::new(1.0, 1.0), 1e-3));
+
+        let mid_hit = find_snap(
+            &project,
+            &[],
+            Point::new(5.02, 0.98),
+            None,
+            0.20,
+            OsnapSettings::default(),
+        );
+        assert_eq!(mid_hit.kind, SnapKind::Midpoint);
+        assert!(mid_hit.point.near(Point::new(5.0, 1.0), 1e-3));
     }
 }

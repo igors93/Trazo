@@ -2144,6 +2144,7 @@ mod tests {
             visible: true,
             locked: false,
             embedded_png_base64: Some("\"/><script>alert(1)</script><g x=\"".to_owned()),
+            vector_segments: Vec::new(),
         };
         project.underlays.push(underlay);
 

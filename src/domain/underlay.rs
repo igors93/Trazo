@@ -45,6 +45,10 @@ pub struct ImageUnderlay {
     /// underlay remains visible even when the original file moves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embedded_png_base64: Option<String>,
+    /// Normalized `[0..1, 0..1]` vector line segments extracted from vector PDF
+    /// or SVG underlays so CAD OSNAP can snap directly onto reference lines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vector_segments: Vec<([f64; 2], [f64; 2])>,
 }
 
 impl ImageUnderlay {
@@ -54,6 +58,38 @@ impl ImageUnderlay {
             return self.width_m;
         }
         self.width_m * (f64::from(self.pixel_height) / f64::from(self.pixel_width))
+    }
+
+    /// Maps normalized `[0..1, 0..1]` extracted vector segments into live world
+    /// coordinates (respecting `origin`, `width_m`, `height_m`, and `rotation_deg`).
+    pub fn world_vector_segments(&self) -> Vec<(Point, Point)> {
+        if self.vector_segments.is_empty() {
+            return Vec::new();
+        }
+        let h = self.height_m();
+        let center = Point::new(self.origin.x + self.width_m * 0.5, self.origin.y + h * 0.5);
+        let rot = self.rotation_deg.abs() > 1e-6;
+        let (sin, cos) = self.rotation_deg.to_radians().sin_cos();
+        let map = |uv: [f64; 2]| -> Point {
+            let p = Point::new(
+                self.origin.x + uv[0] * self.width_m,
+                self.origin.y + uv[1] * h,
+            );
+            if !rot {
+                return p.rounded();
+            }
+            let dx = p.x - center.x;
+            let dy = p.y - center.y;
+            Point::new(
+                center.x + dx * cos - dy * sin,
+                center.y + dx * sin + dy * cos,
+            )
+            .rounded()
+        };
+        self.vector_segments
+            .iter()
+            .map(|&(a, b)| (map(a), map(b)))
+            .collect()
     }
 
     /// Axis-aligned bounding box `(min, max)` in world metres.
@@ -157,8 +193,23 @@ impl Project {
             visible: true,
             locked: false,
             embedded_png_base64,
+            vector_segments: Vec::new(),
         });
         id
+    }
+
+    /// Attaches extracted normalized vector segments to an underlay for OSNAP snapping.
+    pub fn set_underlay_vector_segments(
+        &mut self,
+        id: u64,
+        segments: Vec<([f64; 2], [f64; 2])>,
+    ) -> bool {
+        if let Some(u) = self.underlays.iter_mut().find(|u| u.id == id) {
+            u.vector_segments = segments;
+            true
+        } else {
+            false
+        }
     }
 
     pub fn remove_underlay(&mut self, id: u64) -> Result<(), String> {

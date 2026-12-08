@@ -132,6 +132,10 @@ impl FloorPlanApp {
                     default_width_m,
                     Some(decoded.png_base64),
                 );
+                if !decoded.vector_segments.is_empty() {
+                    self.project
+                        .set_underlay_vector_segments(id, decoded.vector_segments);
+                }
                 let image = ColorImage::from_rgba_unmultiplied(
                     [decoded.width as usize, decoded.height as usize],
                     &decoded.rgba,

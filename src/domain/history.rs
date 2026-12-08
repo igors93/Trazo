@@ -620,6 +620,7 @@ mod tests {
             visible: true,
             locked: false,
             embedded_png_base64: Some(payload),
+            vector_segments: Vec::new(),
         });
         let mut history = History::new();
         history.max_bytes = 200_000;

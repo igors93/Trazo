@@ -176,7 +176,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Full DXF round-trip for `INSERT`/blocks, ellipses, hatches, leaders, structural axes, and paper-space layouts; **native isolated DWG read/write** (ROADMAP T-45) without external installs.
   - **Preliminary plan:** Expand entity handlers in `src/io/dxf/import_entities.rs`, `src/io/dxf/export.rs`, and `src/io/dxf/writer.rs`; build an isolated subprocess DWG adapter in `src/io/dwg.rs` with memory-budget guards (`src/io/memory.rs`).
 
-- [ ] **3.8 Vector PDF Export & Vector Underlays** — `Exists — enhance`
+- [x] **3.8 Vector PDF Export & Vector Underlays** — `Exists — enhance`
   - **Current state:** Vector PDF and PDF/A export via `svg2pdf` + `pdf-writer` (`crates/documentation/src/pdf.rs`, `src/io/pdfa.rs`) and raster PDF underlays (`src/io/underlay.rs`).
   - **Missing / to improve:** **Layered PDF (OCG / Optional Content Groups)** matching Trazo layers, embedded font subset verification, and **vector PDF underlay geometry extraction** so users can snap directly to imported PDF lines (ROADMAP T-48).
   - **Preliminary plan:** Emit PDF Optional Content Groups per layer in `crates/documentation/src/pdf.rs` and `src/io/export/sheet.rs`, and add vector path extraction + OSNAP hooks in `src/io/underlay.rs` and `src/domain/snap.rs`.

@@ -117,6 +117,9 @@ impl FloorPlanApp {
                     width,
                     Some(decoded.png_base64),
                 );
+                if !decoded.vector_segments.is_empty() {
+                    p.set_underlay_vector_segments(id, decoded.vector_segments);
+                }
                 Ok(
                     Change::new("Imagem de fundo adicionada.")
                         .data(json!({"id":id,"tipo":"fundo"})),
