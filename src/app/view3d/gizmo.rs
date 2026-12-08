@@ -581,14 +581,12 @@ pub(crate) fn paint_and_handle_gizmos(
                 active.live_label = label;
                 mutated = true;
             }
-        } else if response.drag_stopped_by(egui::PointerButton::Primary)
-            || !response.dragged_by(egui::PointerButton::Primary)
+        } else if (response.drag_stopped_by(egui::PointerButton::Primary)
+            || !response.dragged_by(egui::PointerButton::Primary))
+            && let Some(done) = state.active.take()
+            && done.changed
         {
-            if let Some(done) = state.active.take()
-                && done.changed
-            {
-                committed = Some((*done.before_project, done.live_label));
-            }
+            committed = Some((*done.before_project, done.live_label));
         }
     } else if hovered_idx.is_some() && response.clicked_by(egui::PointerButton::Primary) {
         consumed = true;

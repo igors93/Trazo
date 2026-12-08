@@ -3876,7 +3876,6 @@ fn build_circulation_fragment(
             let steps = circ
                 .stair_details
                 .risers
-                .map(|r| r as usize)
                 .unwrap_or_else(|| ((total_rise_m / 0.175).round() as usize).clamp(3, 30))
                 .clamp(3, 36);
             let riser = total_rise_m / steps as f64;

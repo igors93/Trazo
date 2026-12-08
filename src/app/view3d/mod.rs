@@ -590,14 +590,18 @@ impl FloorPlanApp {
                             .as_deref()
                             .map(|n| format!(" [{n}]"))
                             .unwrap_or_default();
+                        let dims = cloud.bounds.size();
                         self.message = format!(
-                            "Nuvem {} ({}, {}) carregada: {} pontos decimados de {} (voxel {:.0} cm).{}",
+                            "Nuvem {} ({}, {}) carregada: {} pontos decimados de {} (voxel {:.0} cm, {:.1}×{:.1}×{:.1} m).{}",
                             cloud.name,
                             cloud.format.label(),
                             cloud.source_path.display(),
                             cloud.points.len(),
                             cloud.original_count,
                             cloud.voxel_size_m * 100.0,
+                            dims.x,
+                            dims.y,
+                            dims.z,
                             note_suffix,
                         );
                         self.view3d.point_clouds.push(cloud);

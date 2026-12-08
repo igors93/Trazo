@@ -200,7 +200,7 @@ fn collect_chunks(scene: &Scene3D, y_up: bool) -> Vec<ExportChunk> {
             entry.uvs.push([vp[0] + 0.5, vp[1] + 0.5]);
         }
         for &idx in &UNIT_CUBE_INDICES {
-            entry.indices.push(base_v + u32::from(idx));
+            entry.indices.push(base_v + idx);
         }
     }
     chunks.extend(inst_groups.into_values());
@@ -244,10 +244,10 @@ fn build_gltf_payload(
             },
             "doubleSided": true
         });
-        if ch.translucent {
-            if let Some(obj) = mat.as_object_mut() {
-                obj.insert("alphaMode".to_owned(), json!("BLEND"));
-            }
+        if ch.translucent
+            && let Some(obj) = mat.as_object_mut()
+        {
+            obj.insert("alphaMode".to_owned(), json!("BLEND"));
         }
         materials_json.push(mat);
     }
@@ -308,8 +308,8 @@ fn build_gltf_payload(
         pad4(&mut bin);
         let nrm_offset = bin.len();
         for n in &ch.normals {
-            for k in 0..3 {
-                bin.extend_from_slice(&n[k].to_le_bytes());
+            for c in n {
+                bin.extend_from_slice(&c.to_le_bytes());
             }
         }
         let nrm_len = bin.len() - nrm_offset;

@@ -280,6 +280,7 @@ impl Toposolid {
     }
 
     /// Updates the elevation of spot index `idx`, returning `true` if found.
+    #[allow(dead_code)]
     pub fn edit_spot_elevation(&mut self, idx: usize, z: f64) -> bool {
         if !z.is_finite() {
             return false;
@@ -293,6 +294,7 @@ impl Toposolid {
     }
 
     /// Removes spot index `idx` (preserving at least 3 survey points).
+    #[allow(dead_code)]
     pub fn remove_spot(&mut self, idx: usize) -> bool {
         if self.points.len() <= 3 || idx >= self.points.len() {
             return false;
