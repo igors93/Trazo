@@ -20,7 +20,7 @@ impl FloorPlanApp {
     fn typing_angle_or_offset(&self) -> bool {
         match self.tool {
             Tool::Modify(ModifyKind::Rotate | ModifyKind::Scale) => self.modify_anchor.is_some(),
-            Tool::Modify(ModifyKind::Offset) => true,
+            Tool::Modify(ModifyKind::Offset | ModifyKind::Fillet | ModifyKind::Chamfer) => true,
             _ => false,
         }
     }
@@ -943,6 +943,21 @@ impl FloorPlanApp {
                     anchor,
                     cursor,
                     kind == ModifyKind::Mirror,
+                );
+            }
+            if kind == ModifyKind::Stretch
+                && let Some(c1) = self.modify_first_pick
+                && let Some(c2) = self.stretch_window_end.or(preview_cursor)
+            {
+                let p1 = view.to_screen(c1);
+                let p2 = view.to_screen(c2);
+                let rect = egui::Rect::from_two_pos(p1, p2);
+                painter.rect(
+                    rect,
+                    0.0,
+                    egui::Color32::from_rgba_unmultiplied(16, 185, 129, 32),
+                    egui::Stroke::new(1.5, egui::Color32::from_rgb(16, 185, 129)),
+                    egui::StrokeKind::Middle,
                 );
             }
         }

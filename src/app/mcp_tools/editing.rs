@@ -327,12 +327,25 @@ impl FloorPlanApp {
         })
     }
 
-    /// `editar_geometria`: trim, extend, offset or divide a wall or drawing.
+    /// `editar_geometria`: trim, extend, offset, divide, explode, fillet, chamfer, or stretch.
     pub(super) fn tool_geometry(&mut self, args: &Value) -> Result<ToolOutput, String> {
+        let operation = text(args, "operacao").ok_or(
+            "Informe 'operacao': aparar, estender, deslocar, dividir, explodir, concordar, chanfrar ou esticar.",
+        )?;
+        if matches!(operation.as_str(), "esticar" | "stretch") {
+            let c1 = to_model(required_number(args, "x1")?, required_number(args, "y1")?);
+            let c2 = to_model(required_number(args, "x2")?, required_number(args, "y2")?);
+            let dx = number(args, "dx")?.unwrap_or(0.0);
+            let dy = number(args, "dy")?.unwrap_or(0.0);
+            let delta = Point::new(dx, -dy);
+            return self.edit_elements("Nenhum vértice esticado.", |project| {
+                let count = project.stretch_window(c1, c2, delta)?;
+                Ok((format!("{count} elemento(s) esticado(s)."), Vec::new()))
+            });
+        }
+
         let id = element_id(args, "id")?;
         let target = self.find_element(id)?;
-        let operation = text(args, "operacao")
-            .ok_or("Informe 'operacao': aparar, estender, deslocar ou dividir.")?;
         let point = Self::point_arg(args, "")?;
         let need_point = || {
             point.ok_or(format!(
@@ -341,6 +354,22 @@ impl FloorPlanApp {
         };
         let parts = number(args, "partes")?;
         let distance = number(args, "distancia")?;
+        let distance2 = number(args, "distancia2")?;
+        let radius = number(args, "raio")?;
+        let angle = number(args, "angulo")?;
+        let second_id = if matches!(
+            operation.as_str(),
+            "concordar" | "fillet" | "chanfrar" | "chamfer"
+        ) {
+            let b_id = element_id(args, "id_b")?;
+            Some(self.find_element(b_id)?)
+        } else {
+            None
+        };
+        let pick_b = match (number(args, "x2")?, number(args, "y2")?) {
+            (Some(x), Some(y)) => Some(to_model(x, y)),
+            _ => None,
+        };
         let point_value = need_point();
         self.edit_elements("Nada mudou.", |project| match operation.as_str() {
             "aparar" => {
@@ -375,8 +404,35 @@ impl FloorPlanApp {
                     pieces,
                 ))
             }
+            "concordar" | "fillet" => {
+                let other = second_id.ok_or("Informe 'id_b' do segundo elemento.")?;
+                let r = radius.unwrap_or(0.0);
+                let created = project.fillet_entities(target, other, r, point, pick_b)?;
+                let mut touched = vec![target, other];
+                if let Some(c) = created {
+                    touched.push(c);
+                    Ok((format!("Concordância criada com raio {r:.2} m."), touched))
+                } else {
+                    Ok(("Canto vivo unido.".to_owned(), touched))
+                }
+            }
+            "chanfrar" | "chamfer" => {
+                let other = second_id.ok_or("Informe 'id_b' do segundo elemento.")?;
+                let d1 = distance.unwrap_or(0.50);
+                let created = if let Some(ang) = angle {
+                    project.chamfer_entities_distance_angle(target, other, d1, ang, point, pick_b)?
+                } else {
+                    let d2 = distance2.unwrap_or(d1);
+                    project.chamfer_entities(target, other, d1, d2, point, pick_b)?
+                };
+                let mut touched = vec![target, other];
+                if let Some(c) = created {
+                    touched.push(c);
+                }
+                Ok(("Chanfro aplicado.".to_owned(), touched))
+            }
             other => Err(format!(
-                "Operação '{other}' desconhecida: aparar, estender, deslocar, dividir ou explodir."
+                "Operação '{other}' desconhecida: aparar, estender, deslocar, dividir, explodir, concordar, chanfrar ou esticar."
             )),
         })
     }

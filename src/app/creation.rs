@@ -36,6 +36,8 @@ impl FloorPlanApp {
         self.draft_input.clear();
         self.modify_anchor = None;
         self.modify_target = None;
+        self.modify_first_pick = None;
+        self.stretch_window_end = None;
         self.constraint_pick = None;
     }
 
@@ -436,6 +438,9 @@ impl FloorPlanApp {
                         | tools::ModifyKind::Rotate
                         | tools::ModifyKind::Mirror
                         | tools::ModifyKind::Offset
+                        | tools::ModifyKind::Fillet
+                        | tools::ModifyKind::Chamfer
+                        | tools::ModifyKind::Stretch
                 )
         )
     }

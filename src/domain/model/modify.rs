@@ -839,6 +839,495 @@ impl Project {
         *self = tx;
         Ok(out)
     }
+
+    /// Extracts endpoints of a straight wall or 2D line for Fillet/Chamfer.
+    fn linear_endpoints(&self, elem: Element) -> Result<(Point, Point, bool), String> {
+        match elem {
+            Element::Wall(id) => {
+                let wall = self
+                    .walls
+                    .iter()
+                    .find(|w| w.id == id)
+                    .ok_or("Parede não encontrada.")?;
+                if wall.is_arc() {
+                    return Err("Concordância e chanfro exigem paredes retas.".to_owned());
+                }
+                Ok((wall.start, wall.end, true))
+            }
+            Element::Drawing(id) => {
+                let drawing = self.drawing(id).ok_or("Desenho não encontrado.")?;
+                match drawing.shape {
+                    Shape::Line { start, end } => Ok((start, end, false)),
+                    _ => Err(
+                        "Concordância e chanfro aplicam-se a paredes retas ou linhas 2D."
+                            .to_owned(),
+                    ),
+                }
+            }
+            _ => Err("Concordância e chanfro aplicam-se a paredes retas ou linhas 2D.".to_owned()),
+        }
+    }
+
+    /// Updates the endpoint of a wall or line closest to the corner while keeping
+    /// the opposite endpoint fixed.
+    fn trim_linear_end(
+        &mut self,
+        elem: Element,
+        keep_start: bool,
+        new_tip: Point,
+    ) -> Result<(), String> {
+        let tip = new_tip.rounded();
+        match elem {
+            Element::Wall(id) => {
+                let wall = self
+                    .walls
+                    .iter_mut()
+                    .find(|w| w.id == id)
+                    .ok_or("Parede não encontrada.")?;
+                let (ns, ne) = if keep_start {
+                    (wall.start, tip)
+                } else {
+                    (tip, wall.end)
+                };
+                if ns.distance(ne) < MIN_WALL_LENGTH - POINT_TOLERANCE {
+                    return Err("A parede ficaria menor que 0,25 m após o recorte.".to_owned());
+                }
+                wall.start = ns;
+                wall.end = ne;
+                Ok(())
+            }
+            Element::Drawing(id) => {
+                let Some(existing) = self.drawing(id) else {
+                    return Err("Desenho não encontrado.".to_owned());
+                };
+                let Shape::Line { start, end } = existing.shape else {
+                    return Err("Apenas linhas 2D podem ser aparadas aqui.".to_owned());
+                };
+                let (ns, ne) = if keep_start { (start, tip) } else { (tip, end) };
+                if ns.distance(ne) < MIN_PIECE {
+                    return Err("A linha ficaria muito curta após o recorte.".to_owned());
+                }
+                self.update_drawing(id, Shape::Line { start: ns, end: ne })
+            }
+            _ => Err("Elemento incompatível.".to_owned()),
+        }
+    }
+
+    /// Connects two non-parallel straight walls or 2D lines with a tangent fillet arc
+    /// of `radius` metres, or trims/extends them to a sharp corner when `radius == 0`.
+    pub fn fillet_entities(
+        &mut self,
+        a: Element,
+        b: Element,
+        radius: f64,
+        pick_a: Option<Point>,
+        pick_b: Option<Point>,
+    ) -> Result<Option<Element>, String> {
+        if a == b {
+            return Err("Escolha dois elementos diferentes para concordância (fillet).".to_owned());
+        }
+        if !radius.is_finite() || radius < 0.0 || radius > 500.0 {
+            return Err("Raio de concordância inválido (use 0 ou um valor positivo).".to_owned());
+        }
+        let (a1, a2, a_is_wall) = self.linear_endpoints(a)?;
+        let (b1, b2, b_is_wall) = self.linear_endpoints(b)?;
+        let corner = infinite_line_intersection(a1, a2, b1, b2)
+            .ok_or("Os dois elementos são paralelos e não se cruzam.")?;
+
+        let (keep_a_start, far_a, dir_a) = kept_side(a1, a2, corner, pick_a)?;
+        let (keep_b_start, far_b, dir_b) = kept_side(b1, b2, corner, pick_b)?;
+
+        let mut tx = self.clone();
+        if radius <= 1e-4 {
+            tx.trim_linear_end(a, keep_a_start, corner)?;
+            tx.trim_linear_end(b, keep_b_start, corner)?;
+            if let Some(reason) = tx.pinned_violation(self) {
+                return Err(reason);
+            }
+            *self = tx;
+            return Ok(None);
+        }
+
+        let cos_theta = dir_a.dot(dir_b).clamp(-1.0, 1.0);
+        let theta = cos_theta.acos();
+        if theta < 1e-3 || (std::f64::consts::PI - theta) < 1e-3 {
+            return Err("Os dois elementos são colineares; não é possível concordar.".to_owned());
+        }
+        let half = theta * 0.5;
+        let tangent_dist = radius / half.tan();
+        if corner.distance(far_a) <= tangent_dist + MIN_PIECE
+            || corner.distance(far_b) <= tangent_dist + MIN_PIECE
+        {
+            return Err(
+                "Raio grande demais para o comprimento dos segmentos selecionados.".to_owned(),
+            );
+        }
+
+        let tan_a = corner.translated(dir_a.scaled(tangent_dist)).rounded();
+        let tan_b = corner.translated(dir_b.scaled(tangent_dist)).rounded();
+        let bisector = dir_a
+            .translated(dir_b)
+            .normalized()
+            .ok_or("Não foi possível calcular a bissetriz da concordância.")?;
+        let center = corner
+            .translated(bisector.scaled(radius / half.sin()))
+            .rounded();
+
+        tx.trim_linear_end(a, keep_a_start, tan_a)?;
+        tx.trim_linear_end(b, keep_b_start, tan_b)?;
+
+        let created = if a_is_wall && b_is_wall && tan_a.distance(tan_b) >= MIN_WALL_LENGTH {
+            // Create a curved arc wall matching the fillet arc radius and tangent points.
+            let mid_dir = corner
+                .minus(center)
+                .normalized()
+                .unwrap_or(bisector.scaled(-1.0));
+            let arc_mid = center.translated(mid_dir.scaled(radius));
+            let sagitta =
+                crate::domain::wall_shapes::sagitta_from_three_points(tan_a, arc_mid, tan_b);
+            let tpl = self
+                .walls
+                .iter()
+                .find(|w| Element::Wall(w.id) == a)
+                .cloned();
+            let new_id = tx.id();
+            let arc_wall = Wall {
+                id: new_id,
+                start: tan_a,
+                end: tan_b,
+                masonry: tpl.as_ref().and_then(|w| w.masonry.clone()),
+                assembly: tpl.as_ref().and_then(|w| w.assembly.clone()),
+                role: tpl.as_ref().map(|w| w.role).unwrap_or_default(),
+                layer_id: tpl.as_ref().and_then(|w| w.layer_id),
+                height_m: tpl.as_ref().and_then(|w| w.height_m),
+                height_end_m: tpl.as_ref().and_then(|w| w.height_end_m),
+                shape: crate::domain::wall_shapes::WallShape {
+                    sagitta_m: if sagitta.abs() > 1e-4 { sagitta } else { 0.0 },
+                    ..Default::default()
+                },
+                framing: None,
+            };
+            tx.walls.push(arc_wall);
+            Some(Element::Wall(new_id))
+        } else {
+            let start_ang = angle_of(center, tan_a);
+            let end_ang = angle_of(center, tan_b);
+            let mut sweep = (end_ang - start_ang).rem_euclid(TAU);
+            if sweep > std::f64::consts::PI {
+                sweep -= TAU;
+            }
+            let arc_id = tx.add_drawing(Shape::Arc {
+                center,
+                radius,
+                start: start_ang,
+                sweep,
+            })?;
+            Some(Element::Drawing(arc_id))
+        };
+
+        if let Some(reason) = tx.pinned_violation(self) {
+            return Err(reason);
+        }
+        *self = tx;
+        Ok(created)
+    }
+
+    /// Bevels the corner between two non-parallel straight walls or 2D lines by
+    /// cutting back `dist_a` along `a` and `dist_b` along `b` from their intersection.
+    pub fn chamfer_entities(
+        &mut self,
+        a: Element,
+        b: Element,
+        dist_a: f64,
+        dist_b: f64,
+        pick_a: Option<Point>,
+        pick_b: Option<Point>,
+    ) -> Result<Option<Element>, String> {
+        if a == b {
+            return Err("Escolha dois elementos diferentes para chanfro (chamfer).".to_owned());
+        }
+        if !dist_a.is_finite()
+            || !dist_b.is_finite()
+            || dist_a < 0.0
+            || dist_b < 0.0
+            || dist_a > 500.0
+            || dist_b > 500.0
+        {
+            return Err("Distâncias de chanfro inválidas.".to_owned());
+        }
+        let (a1, a2, a_is_wall) = self.linear_endpoints(a)?;
+        let (b1, b2, b_is_wall) = self.linear_endpoints(b)?;
+        let corner = infinite_line_intersection(a1, a2, b1, b2)
+            .ok_or("Os dois elementos são paralelos e não se cruzam.")?;
+
+        let (keep_a_start, far_a, dir_a) = kept_side(a1, a2, corner, pick_a)?;
+        let (keep_b_start, far_b, dir_b) = kept_side(b1, b2, corner, pick_b)?;
+
+        let mut tx = self.clone();
+        if dist_a <= 1e-4 && dist_b <= 1e-4 {
+            tx.trim_linear_end(a, keep_a_start, corner)?;
+            tx.trim_linear_end(b, keep_b_start, corner)?;
+            if let Some(reason) = tx.pinned_violation(self) {
+                return Err(reason);
+            }
+            *self = tx;
+            return Ok(None);
+        }
+        if corner.distance(far_a) <= dist_a + MIN_PIECE
+            || corner.distance(far_b) <= dist_b + MIN_PIECE
+        {
+            return Err(
+                "Distância de chanfro maior que o comprimento disponível nos segmentos.".to_owned(),
+            );
+        }
+
+        let p_a = corner.translated(dir_a.scaled(dist_a)).rounded();
+        let p_b = corner.translated(dir_b.scaled(dist_b)).rounded();
+        tx.trim_linear_end(a, keep_a_start, p_a)?;
+        tx.trim_linear_end(b, keep_b_start, p_b)?;
+
+        let created = if a_is_wall && b_is_wall && p_a.distance(p_b) >= MIN_WALL_LENGTH {
+            let tpl = self
+                .walls
+                .iter()
+                .find(|w| Element::Wall(w.id) == a)
+                .cloned();
+            let new_id = tx.id();
+            tx.walls.push(Wall {
+                id: new_id,
+                start: p_a,
+                end: p_b,
+                masonry: tpl.as_ref().and_then(|w| w.masonry.clone()),
+                assembly: tpl.as_ref().and_then(|w| w.assembly.clone()),
+                role: tpl.as_ref().map(|w| w.role).unwrap_or_default(),
+                layer_id: tpl.as_ref().and_then(|w| w.layer_id),
+                height_m: tpl.as_ref().and_then(|w| w.height_m),
+                height_end_m: tpl.as_ref().and_then(|w| w.height_end_m),
+                shape: crate::domain::wall_shapes::WallShape::default(),
+                framing: None,
+            });
+            Some(Element::Wall(new_id))
+        } else if p_a.distance(p_b) >= MIN_PIECE {
+            let line_id = tx.add_drawing(Shape::Line {
+                start: p_a,
+                end: p_b,
+            })?;
+            Some(Element::Drawing(line_id))
+        } else {
+            None
+        };
+
+        if let Some(reason) = tx.pinned_violation(self) {
+            return Err(reason);
+        }
+        *self = tx;
+        Ok(created)
+    }
+
+    /// Bevels the corner by cutting `dist_a` along `a` and setting the bevel edge
+    /// at `angle_deg` degrees from `a` (computing `dist_b` via the Law of Sines).
+    pub fn chamfer_entities_distance_angle(
+        &mut self,
+        a: Element,
+        b: Element,
+        dist_a: f64,
+        angle_deg: f64,
+        pick_a: Option<Point>,
+        pick_b: Option<Point>,
+    ) -> Result<Option<Element>, String> {
+        if !(1.0..179.0).contains(&angle_deg) {
+            return Err("Ângulo do chanfro deve ficar entre 1° e 179°.".to_owned());
+        }
+        let (a1, a2, _) = self.linear_endpoints(a)?;
+        let (b1, b2, _) = self.linear_endpoints(b)?;
+        let corner = infinite_line_intersection(a1, a2, b1, b2)
+            .ok_or("Os dois elementos são paralelos e não se cruzam.")?;
+        let (_, _, dir_a) = kept_side(a1, a2, corner, pick_a)?;
+        let (_, _, dir_b) = kept_side(b1, b2, corner, pick_b)?;
+        let theta = dir_a.dot(dir_b).clamp(-1.0, 1.0).acos();
+        let alpha = angle_deg.to_radians();
+        let gamma = std::f64::consts::PI - theta - alpha;
+        if gamma <= 1e-3 {
+            return Err("Ângulo incompatível com a abertura do canto.".to_owned());
+        }
+        let dist_b = dist_a * alpha.sin() / gamma.sin();
+        self.chamfer_entities(a, b, dist_a, dist_b, pick_a, pick_b)
+    }
+
+    /// Crossing-window Stretch: moves every vertex/endpoint falling inside the
+    /// rectangle `(c1, c2)` by `delta`, keeping vertices outside anchored so
+    /// connected walls, rooms, and CAD segments stretch cleanly.
+    pub fn stretch_window(&mut self, c1: Point, c2: Point, delta: Point) -> Result<usize, String> {
+        if !c1.is_finite() || !c2.is_finite() || !delta.is_finite() {
+            return Err("Coordenadas inválidas para esticar (stretch).".to_owned());
+        }
+        if delta.length() < 1e-5 {
+            return Err("Informe um deslocamento diferente de zero.".to_owned());
+        }
+        let min_x = c1.x.min(c2.x);
+        let max_x = c1.x.max(c2.x);
+        let min_y = c1.y.min(c2.y);
+        let max_y = c1.y.max(c2.y);
+        let inside = |p: Point| {
+            p.x >= min_x - POINT_TOLERANCE
+                && p.x <= max_x + POINT_TOLERANCE
+                && p.y >= min_y - POINT_TOLERANCE
+                && p.y <= max_y + POINT_TOLERANCE
+        };
+
+        let mut tx = self.clone();
+        let mut modified = 0usize;
+
+        for wall in &mut tx.walls {
+            let s_in = inside(wall.start);
+            let e_in = inside(wall.end);
+            if !s_in && !e_in {
+                continue;
+            }
+            let ns = if s_in {
+                wall.start.translated(delta).rounded()
+            } else {
+                wall.start
+            };
+            let ne = if e_in {
+                wall.end.translated(delta).rounded()
+            } else {
+                wall.end
+            };
+            if ns.distance(ne) < MIN_WALL_LENGTH - POINT_TOLERANCE {
+                return Err("Uma parede ficaria menor que 0,25 m após esticar.".to_owned());
+            }
+            wall.start = ns;
+            wall.end = ne;
+            modified += 1;
+        }
+
+        for drawing in &mut tx.drawings {
+            let mut touched = false;
+            match &mut drawing.shape {
+                Shape::Line { start, end } => {
+                    if inside(*start) {
+                        *start = start.translated(delta).rounded();
+                        touched = true;
+                    }
+                    if inside(*end) {
+                        *end = end.translated(delta).rounded();
+                        touched = true;
+                    }
+                    if touched && start.distance(*end) < MIN_PIECE {
+                        return Err("Uma linha 2D ficaria nula após esticar.".to_owned());
+                    }
+                }
+                Shape::Polyline { points, .. } | Shape::Spline { points, .. } => {
+                    for pt in points.iter_mut() {
+                        if inside(*pt) {
+                            *pt = pt.translated(delta).rounded();
+                            touched = true;
+                        }
+                    }
+                }
+                Shape::Arc { center, .. }
+                | Shape::Circle { center, .. }
+                | Shape::Ellipse { center, .. } => {
+                    if inside(*center) {
+                        *center = center.translated(delta).rounded();
+                        touched = true;
+                    }
+                }
+                Shape::PointMarker { position } => {
+                    if inside(*position) {
+                        *position = position.translated(delta).rounded();
+                        touched = true;
+                    }
+                }
+                Shape::ConstructionLine { origin, .. } => {
+                    if inside(*origin) {
+                        *origin = origin.translated(delta).rounded();
+                        touched = true;
+                    }
+                }
+            }
+            if touched {
+                modified += 1;
+            }
+        }
+
+        for room in &mut tx.rooms {
+            if let Some(pts) = &mut room.frozen_outline {
+                let mut touched = false;
+                for pt in pts.iter_mut() {
+                    if inside(*pt) {
+                        *pt = pt.translated(delta).rounded();
+                        touched = true;
+                    }
+                }
+                if touched {
+                    modified += 1;
+                }
+            }
+        }
+
+        for fixture in &mut tx.fixtures {
+            if inside(fixture.center) {
+                fixture.center = fixture.center.translated(delta).rounded();
+                modified += 1;
+            }
+        }
+
+        if modified == 0 {
+            return Err("Nenhum vértice dentro da janela de seleção para esticar.".to_owned());
+        }
+        if let Some(reason) = tx.pinned_violation(self) {
+            return Err(reason);
+        }
+        *self = tx;
+        Ok(modified)
+    }
+}
+
+/// Intersection of two infinite lines `(a1, a2)` and `(b1, b2)`.
+fn infinite_line_intersection(a1: Point, a2: Point, b1: Point, b2: Point) -> Option<Point> {
+    let da = a2.minus(a1);
+    let db = b2.minus(b1);
+    let denom = da.x * db.y - da.y * db.x;
+    if denom.abs() < 1e-9 {
+        return None;
+    }
+    let diff = b1.minus(a1);
+    let t = (diff.x * db.y - diff.y * db.x) / denom;
+    Some(Point::new(a1.x + da.x * t, a1.y + da.y * t))
+}
+
+/// Chooses which endpoint of `(start, end)` to keep relative to `corner` (using
+/// optional `pick` hint if it lies cleanly on one side, else the farther endpoint).
+fn kept_side(
+    start: Point,
+    end: Point,
+    corner: Point,
+    pick: Option<Point>,
+) -> Result<(bool, Point, Point), String> {
+    let keep_start = if let Some(p) = pick {
+        let d_start = start.minus(corner);
+        let d_end = end.minus(corner);
+        let dp = p.minus(corner);
+        let on_start = d_start.length() > 1e-5 && dp.dot(d_start) > 0.0;
+        let on_end = d_end.length() > 1e-5 && dp.dot(d_end) > 0.0;
+        if on_start && !on_end {
+            true
+        } else if on_end && !on_start {
+            false
+        } else {
+            start.distance(corner) >= end.distance(corner)
+        }
+    } else {
+        start.distance(corner) >= end.distance(corner)
+    };
+    let far = if keep_start { start } else { end };
+    let dir = far
+        .minus(corner)
+        .normalized()
+        .ok_or("Segmento com comprimento insuficiente no ponto de encontro.")?;
+    Ok((keep_start, far, dir))
 }
 
 #[cfg(test)]
@@ -1119,5 +1608,223 @@ mod tests {
                 .offset_element(Element::Terrain(0), 1.0, Point::ORIGIN)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn fillet_handles_sharp_corners_2d_arcs_and_curved_wall_joins() {
+        // 1) Sharp corner (R = 0) extends two non-touching lines to meet at (4, 0)
+        let mut project = Project::default();
+        let l1 = project
+            .add_drawing(Shape::Line {
+                start: Point::new(0.0, 0.0),
+                end: Point::new(3.0, 0.0),
+            })
+            .unwrap();
+        let l2 = project
+            .add_drawing(Shape::Line {
+                start: Point::new(4.0, 1.0),
+                end: Point::new(4.0, 4.0),
+            })
+            .unwrap();
+        let created = project
+            .fillet_entities(
+                Element::Drawing(l1),
+                Element::Drawing(l2),
+                0.0,
+                Some(Point::new(1.0, 0.0)),
+                Some(Point::new(4.0, 3.0)),
+            )
+            .unwrap();
+        assert!(created.is_none());
+        assert_eq!(
+            project.drawing(l1).unwrap().shape,
+            Shape::Line {
+                start: Point::new(0.0, 0.0),
+                end: Point::new(4.0, 0.0),
+            }
+        );
+        assert_eq!(
+            project.drawing(l2).unwrap().shape,
+            Shape::Line {
+                start: Point::new(4.0, 0.0),
+                end: Point::new(4.0, 4.0),
+            }
+        );
+
+        // 2) Arc fillet R = 0.5 on those two lines
+        let Some(Element::Drawing(arc_id)) = project
+            .fillet_entities(
+                Element::Drawing(l1),
+                Element::Drawing(l2),
+                0.5,
+                Some(Point::new(1.0, 0.0)),
+                Some(Point::new(4.0, 3.0)),
+            )
+            .unwrap()
+        else {
+            panic!("expected fillet arc drawing");
+        };
+        assert_eq!(
+            project.drawing(l1).unwrap().shape,
+            Shape::Line {
+                start: Point::new(0.0, 0.0),
+                end: Point::new(3.5, 0.0),
+            }
+        );
+        assert_eq!(
+            project.drawing(l2).unwrap().shape,
+            Shape::Line {
+                start: Point::new(4.0, 0.5),
+                end: Point::new(4.0, 4.0),
+            }
+        );
+        match &project.drawing(arc_id).unwrap().shape {
+            Shape::Arc { center, radius, .. } => {
+                assert_eq!(*center, Point::new(3.5, 0.5));
+                assert!((radius - 0.5).abs() < 1e-6);
+            }
+            other => panic!("expected Arc, got {other:?}"),
+        }
+
+        // 3) Wall-to-wall fillet creates an arc wall
+        let w1 = project
+            .add_wall(Point::new(10.0, 0.0), Point::new(14.0, 0.0))
+            .unwrap();
+        let w2 = project
+            .add_wall(Point::new(14.0, 0.0), Point::new(14.0, 4.0))
+            .unwrap();
+        let Some(Element::Wall(arc_wall_id)) = project
+            .fillet_entities(
+                Element::Wall(w1),
+                Element::Wall(w2),
+                0.8,
+                Some(Point::new(11.0, 0.0)),
+                Some(Point::new(14.0, 3.0)),
+            )
+            .unwrap()
+        else {
+            panic!("expected curved fillet wall");
+        };
+        let arc_wall = project.walls.iter().find(|w| w.id == arc_wall_id).unwrap();
+        assert!(arc_wall.is_arc());
+        assert_eq!(arc_wall.start, Point::new(13.2, 0.0));
+        assert_eq!(arc_wall.end, Point::new(14.0, 0.8));
+    }
+
+    #[test]
+    fn chamfer_supports_two_distances_and_distance_angle() {
+        let mut project = Project::default();
+        let l1 = project
+            .add_drawing(Shape::Line {
+                start: Point::new(0.0, 0.0),
+                end: Point::new(4.0, 0.0),
+            })
+            .unwrap();
+        let l2 = project
+            .add_drawing(Shape::Line {
+                start: Point::new(4.0, 0.0),
+                end: Point::new(4.0, 4.0),
+            })
+            .unwrap();
+        let Some(Element::Drawing(bevel_id)) = project
+            .chamfer_entities(
+                Element::Drawing(l1),
+                Element::Drawing(l2),
+                0.6,
+                0.4,
+                Some(Point::new(1.0, 0.0)),
+                Some(Point::new(4.0, 3.0)),
+            )
+            .unwrap()
+        else {
+            panic!("expected bevel line");
+        };
+        assert_eq!(
+            project.drawing(bevel_id).unwrap().shape,
+            Shape::Line {
+                start: Point::new(3.4, 0.0),
+                end: Point::new(4.0, 0.4),
+            }
+        );
+
+        // Distance + angle (45° on 90° wall corner => symmetric bevel)
+        let w1 = project
+            .add_wall(Point::new(10.0, 0.0), Point::new(14.0, 0.0))
+            .unwrap();
+        let w2 = project
+            .add_wall(Point::new(14.0, 0.0), Point::new(14.0, 4.0))
+            .unwrap();
+        let Some(Element::Wall(bevel_w)) = project
+            .chamfer_entities_distance_angle(
+                Element::Wall(w1),
+                Element::Wall(w2),
+                0.5,
+                45.0,
+                Some(Point::new(11.0, 0.0)),
+                Some(Point::new(14.0, 3.0)),
+            )
+            .unwrap()
+        else {
+            panic!("expected bevel wall");
+        };
+        let bw = project.walls.iter().find(|w| w.id == bevel_w).unwrap();
+        assert_eq!(bw.start, Point::new(13.5, 0.0));
+        assert_eq!(bw.end, Point::new(14.0, 0.5));
+    }
+
+    #[test]
+    fn stretch_window_moves_interior_vertices_keeping_exterior_anchored() {
+        let mut project = Project::default();
+        let w_top = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+            .unwrap();
+        let w_right = project
+            .add_wall(Point::new(4.0, 0.0), Point::new(4.0, 3.0))
+            .unwrap();
+        let w_bottom = project
+            .add_wall(Point::new(4.0, 3.0), Point::new(0.0, 3.0))
+            .unwrap();
+        let w_left = project
+            .add_wall(Point::new(0.0, 3.0), Point::new(0.0, 0.0))
+            .unwrap();
+        let poly = project
+            .add_drawing(Shape::Polyline {
+                points: vec![
+                    Point::new(0.0, 5.0),
+                    Point::new(4.0, 5.0),
+                    Point::new(4.0, 7.0),
+                ],
+                closed: false,
+            })
+            .unwrap();
+
+        // Crossing window encloses x in [3.5, 4.5], stretching the right side by +1.5 m in X
+        let count = project
+            .stretch_window(
+                Point::new(3.5, -1.0),
+                Point::new(4.5, 8.0),
+                Point::new(1.5, 0.0),
+            )
+            .unwrap();
+        assert_eq!(count, 4); // w_top, w_right, w_bottom, poly (w_left untouched)
+        let wt = project.walls.iter().find(|w| w.id == w_top).unwrap();
+        let wr = project.walls.iter().find(|w| w.id == w_right).unwrap();
+        let wb = project.walls.iter().find(|w| w.id == w_bottom).unwrap();
+        let wl = project.walls.iter().find(|w| w.id == w_left).unwrap();
+        assert_eq!(wt.start, Point::new(0.0, 0.0));
+        assert_eq!(wt.end, Point::new(5.5, 0.0));
+        assert_eq!(wr.start, Point::new(5.5, 0.0));
+        assert_eq!(wr.end, Point::new(5.5, 3.0));
+        assert_eq!(wb.start, Point::new(5.5, 3.0));
+        assert_eq!(wb.end, Point::new(0.0, 3.0));
+        assert_eq!(wl.start, Point::new(0.0, 3.0));
+        assert_eq!(wl.end, Point::new(0.0, 0.0));
+        if let Shape::Polyline { points, .. } = &project.drawing(poly).unwrap().shape {
+            assert_eq!(points[0], Point::new(0.0, 5.0));
+            assert_eq!(points[1], Point::new(5.5, 5.0));
+            assert_eq!(points[2], Point::new(5.5, 7.0));
+        } else {
+            panic!("expected polyline");
+        }
     }
 }

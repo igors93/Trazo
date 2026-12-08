@@ -141,7 +141,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
 
 ## Phase 3 — Professional CAD (Level 3)
 
-- [ ] **3.1 Advanced Editing Tools (Fillet, Chamfer, Stretch)** — `Missing`
+- [x] **3.1 Advanced Editing Tools (Fillet, Chamfer, Stretch)** — `Missing`
   - **Current state:** Offset, Trim, Extend, Split, Join, Mirror, Rotate, and Repeat exist (`src/domain/model/modify.rs`, `src/app/tools/modify.rs`), while Fillet, Chamfer, and Stretch are absent.
   - **Missing / to improve:** **Fillet** (connect two lines/walls with arc radius `R`, or sharp corner at `R = 0`), **Chamfer** (bevel corner by two distances or distance + angle), and **Stretch** (crossing-window vertex move keeping connected edges/walls attached).
   - **Preliminary plan:** Implement `fillet_entities`, `chamfer_entities`, and `stretch_window` in `src/domain/model/modify.rs` (reusing `src/domain/curves.rs`); add `ModifyKind::{Fillet, Chamfer, Stretch}` in `src/app/tools/modify.rs`, `src/app/ui/options_bar/modify.rs`, `src/app/ui/toolbar/edit.rs`, and `src/app/mcp_tools/editing.rs`.

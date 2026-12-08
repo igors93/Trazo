@@ -144,7 +144,14 @@ impl FloorPlanApp {
         });
         vertical_divider(ui, RIBBON_PANEL_HEIGHT);
         ribbon_panel(ui, "Geometria", |ui| {
-            for kind in [ModifyKind::Offset, ModifyKind::Trim, ModifyKind::Extend] {
+            for kind in [
+                ModifyKind::Offset,
+                ModifyKind::Trim,
+                ModifyKind::Extend,
+                ModifyKind::Fillet,
+                ModifyKind::Chamfer,
+                ModifyKind::Stretch,
+            ] {
                 self.modify_button(ui, kind);
             }
         });

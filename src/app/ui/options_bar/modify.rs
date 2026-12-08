@@ -117,6 +117,96 @@ impl FloorPlanApp {
             );
             return;
         }
+        if kind == ModifyKind::Fillet {
+            caption(ui, "Raio");
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut self.fillet_radius_text)
+                    .desired_width(56.0)
+                    .align(egui::Align2::RIGHT_CENTER),
+            );
+            caption(ui, "m");
+            if ui
+                .small_button("Canto vivo (0)")
+                .on_hover_text("Define raio 0 para unir dois segmentos em canto vivo")
+                .clicked()
+            {
+                self.fillet_radius_text = "0".to_owned();
+            }
+            let typed = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+            match self.fillet_radius() {
+                Some(radius) if typed => {
+                    self.message = format!("Raio de concordância: {}.", format_meters(radius));
+                }
+                None => {
+                    ui.label(
+                        egui::RichText::new("informe um raio ≥ 0")
+                            .size(12.0)
+                            .color(DANGER),
+                    );
+                }
+                _ => {}
+            }
+            divider(ui);
+            caption(
+                ui,
+                if self.modify_target.is_some() {
+                    "2. clique na segunda parede ou linha"
+                } else {
+                    "1. clique na primeira parede ou linha"
+                },
+            );
+            return;
+        }
+        if kind == ModifyKind::Chamfer {
+            caption(ui, "D1");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.chamfer_dist1_text)
+                    .desired_width(50.0)
+                    .align(egui::Align2::RIGHT_CENTER),
+            );
+            caption(ui, "m · D2");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.chamfer_dist2_text)
+                    .desired_width(50.0)
+                    .align(egui::Align2::RIGHT_CENTER),
+            );
+            caption(ui, "m");
+            if self.chamfer_distances().is_none() {
+                ui.label(
+                    egui::RichText::new("distâncias ≥ 0")
+                        .size(12.0)
+                        .color(DANGER),
+                );
+            }
+            divider(ui);
+            caption(
+                ui,
+                if self.modify_target.is_some() {
+                    "2. clique na segunda parede ou linha"
+                } else {
+                    "1. clique na primeira parede ou linha"
+                },
+            );
+            return;
+        }
+        if kind == ModifyKind::Stretch {
+            let step = if self.modify_first_pick.is_none() {
+                "1. primeiro canto da janela de seleção (crossing)"
+            } else if self.stretch_window_end.is_none() {
+                "2. canto oposto da janela de seleção"
+            } else if self.modify_anchor.is_none() {
+                "3. ponto base do deslocamento"
+            } else {
+                "4. ponto de destino (ou digite @dx;dy e Enter)"
+            };
+            caption(ui, step);
+            divider(ui);
+            tip(
+                chip(ui, "Esticar vértices"),
+                "Move apenas vértices dentro da janela mantendo conectadas as paredes e linhas de fora.",
+            );
+            return;
+        }
         caption(
             ui,
             match kind {

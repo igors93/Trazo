@@ -30,10 +30,16 @@ pub(in crate::app) enum ModifyKind {
     Extend,
     /// Cut a wall or drawing at a point, or into equal parts.
     Split,
+    /// Connect two walls or lines with a tangent arc (or sharp corner when R = 0).
+    Fillet,
+    /// Bevel the corner between two walls or lines by two distances.
+    Chamfer,
+    /// Crossing-window vertex stretch keeping connected edges attached.
+    Stretch,
 }
 
 impl ModifyKind {
-    pub(in crate::app) const ALL: [ModifyKind; 9] = [
+    pub(in crate::app) const ALL: [ModifyKind; 12] = [
         ModifyKind::Move,
         ModifyKind::Copy,
         ModifyKind::Rotate,
@@ -43,6 +49,9 @@ impl ModifyKind {
         ModifyKind::Trim,
         ModifyKind::Extend,
         ModifyKind::Split,
+        ModifyKind::Fillet,
+        ModifyKind::Chamfer,
+        ModifyKind::Stretch,
     ];
 
     pub(in crate::app) fn label(self) -> &'static str {
@@ -56,6 +65,9 @@ impl ModifyKind {
             ModifyKind::Trim => "Aparar",
             ModifyKind::Extend => "Estender",
             ModifyKind::Split => "Dividir",
+            ModifyKind::Fillet => "Concordar",
+            ModifyKind::Chamfer => "Chanfrar",
+            ModifyKind::Stretch => "Esticar",
         }
     }
 
@@ -70,6 +82,9 @@ impl ModifyKind {
             ModifyKind::Trim => Glyph::Trim,
             ModifyKind::Extend => Glyph::Extend,
             ModifyKind::Split => Glyph::Split,
+            ModifyKind::Fillet => Glyph::Extend,
+            ModifyKind::Chamfer => Glyph::Trim,
+            ModifyKind::Stretch => Glyph::Move,
         }
     }
 
@@ -132,6 +147,15 @@ impl ModifyKind {
             }
             ModifyKind::Split => {
                 "Clique na parede ou desenho onde dividir, ou escolha dividir em partes iguais na barra de opções."
+            }
+            ModifyKind::Fillet => {
+                "Clique em duas paredes ou linhas para concordar com arco de raio R (ou 0 para canto vivo)."
+            }
+            ModifyKind::Chamfer => {
+                "Clique em duas paredes ou linhas para chanfrar o canto pelas distâncias D1 e D2."
+            }
+            ModifyKind::Stretch => {
+                "Defina a janela de seleção (2 cantos) e depois o ponto base e destino para esticar vértices."
             }
         }
     }
@@ -578,6 +602,35 @@ impl FloorPlanApp {
             .filter(|distance| distance.is_finite() && *distance > 0.0 && *distance <= 1000.0)
     }
 
+    /// The fillet radius typed in the options bar, in metres (`0.0` = sharp corner).
+    pub(in crate::app) fn fillet_radius(&self) -> Option<f64> {
+        self.fillet_radius_text
+            .trim()
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .filter(|r| r.is_finite() && *r >= 0.0 && *r <= 500.0)
+    }
+
+    /// The two chamfer bevel distances typed in the options bar, in metres.
+    pub(in crate::app) fn chamfer_distances(&self) -> Option<(f64, f64)> {
+        let d1 = self
+            .chamfer_dist1_text
+            .trim()
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .filter(|d| d.is_finite() && *d >= 0.0 && *d <= 500.0)?;
+        let d2 = self
+            .chamfer_dist2_text
+            .trim()
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .filter(|d| d.is_finite() && *d >= 0.0 && *d <= 500.0)?;
+        Some((d1, d2))
+    }
+
     /// The wall or drawing under `point` that offset, trim and extend act on.
     pub(in crate::app) fn pick_editable(&self, point: Point) -> Option<Selection> {
         if !self.discipline.allows_architecture_edit() {
@@ -688,6 +741,125 @@ impl FloorPlanApp {
                         self.message = format!(
                             "Dividido em {} partes. Clique em outro ou Esc.",
                             pieces.len()
+                        );
+                    }
+                    Err(error) => self.message = error,
+                }
+            }
+            ModifyKind::Fillet | ModifyKind::Chamfer => {
+                if !self.discipline.allows_architecture_edit() {
+                    self.message = self.architecture_edit_blocked_message();
+                    return;
+                }
+                let Some(picked) = self.pick_editable(point) else {
+                    self.message = "Clique sobre uma parede reta ou linha 2D.".to_owned();
+                    return;
+                };
+                let Some(first) = self.modify_target else {
+                    self.modify_target = Some(picked);
+                    self.modify_first_pick = Some(point);
+                    self.message = if kind == ModifyKind::Fillet {
+                        "Primeiro elemento marcado. Clique na segunda parede ou linha para concordar."
+                    } else {
+                        "Primeiro elemento marcado. Clique na segunda parede ou linha para chanfrar."
+                    }
+                    .to_owned();
+                    return;
+                };
+                let pick_a = self.modify_first_pick;
+                let previous = self.project.clone();
+                let res = if kind == ModifyKind::Fillet {
+                    let Some(radius) = self.fillet_radius() else {
+                        self.message =
+                            "Informe um raio válido (≥ 0) na barra de opções.".to_owned();
+                        return;
+                    };
+                    self.project
+                        .fillet_entities(first, picked, radius, pick_a, Some(point))
+                } else {
+                    let Some((d1, d2)) = self.chamfer_distances() else {
+                        self.message =
+                            "Informe distâncias de chanfro válidas (≥ 0) na barra de opções."
+                                .to_owned();
+                        return;
+                    };
+                    self.project
+                        .chamfer_entities(first, picked, d1, d2, pick_a, Some(point))
+                };
+                match res {
+                    Ok(created) => {
+                        if !self.record_change(previous) {
+                            return;
+                        }
+                        self.modify_target = None;
+                        self.modify_first_pick = None;
+                        self.revalidate_selection();
+                        self.message = match (kind, created) {
+                            (ModifyKind::Fillet, Some(_)) => {
+                                "Concordância com arco criada. Clique no próximo par ou Esc."
+                            }
+                            (ModifyKind::Fillet, None) => {
+                                "Canto vivo unido. Clique no próximo par ou Esc."
+                            }
+                            (_, Some(_)) => "Chanfro criado. Clique no próximo par ou Esc.",
+                            (_, None) => "Canto unido. Clique no próximo par ou Esc.",
+                        }
+                        .to_owned();
+                    }
+                    Err(error) => {
+                        self.message = error;
+                        self.modify_target = None;
+                        self.modify_first_pick = None;
+                    }
+                }
+            }
+            ModifyKind::Stretch => {
+                if !self.discipline.allows_architecture_edit() {
+                    self.message = self.architecture_edit_blocked_message();
+                    return;
+                }
+                if self.modify_first_pick.is_none() {
+                    self.modify_first_pick = Some(point);
+                    self.stretch_window_end = None;
+                    self.modify_anchor = None;
+                    self.message =
+                        "1º canto da janela marcado. Clique no canto oposto da janela de seleção."
+                            .to_owned();
+                    return;
+                }
+                if self.stretch_window_end.is_none() {
+                    self.stretch_window_end = Some(point);
+                    self.message =
+                        "Janela definida. Clique no ponto base do deslocamento.".to_owned();
+                    return;
+                }
+                if self.modify_anchor.is_none() {
+                    self.modify_anchor = Some(point);
+                    self.message =
+                        "Ponto base marcado. Clique no destino (ou digite @dx;dy e Enter)."
+                            .to_owned();
+                    return;
+                }
+                let (Some(c1), Some(c2), Some(anchor)) = (
+                    self.modify_first_pick,
+                    self.stretch_window_end,
+                    self.modify_anchor,
+                ) else {
+                    return;
+                };
+                let delta = point.minus(anchor);
+                let previous = self.project.clone();
+                match self.project.stretch_window(c1, c2, delta) {
+                    Ok(count) => {
+                        if !self.record_change(previous) {
+                            return;
+                        }
+                        self.modify_first_pick = None;
+                        self.stretch_window_end = None;
+                        self.modify_anchor = None;
+                        self.revalidate_selection();
+                        self.message = format!(
+                            "{count} elemento(s) esticado(s). Clique para nova janela ou Esc."
                         );
                     }
                     Err(error) => self.message = error,
@@ -818,6 +990,52 @@ impl FloorPlanApp {
                     }
                     None => {
                         self.message = "Distância inválida: use metros, ex.: 0,15.".to_owned();
+                    }
+                }
+                true
+            }
+            Tool::Modify(ModifyKind::Fillet) => {
+                let value = raw.trim().replace(',', ".").parse::<f64>().ok();
+                match value.filter(|v| v.is_finite() && *v >= 0.0 && *v <= 500.0) {
+                    Some(radius) => {
+                        self.fillet_radius_text = format!("{radius:.2}").replace('.', ",");
+                        self.draft_input.clear();
+                        self.message = format!("Raio de concordância: {}.", format_meters(radius));
+                    }
+                    None => {
+                        self.message =
+                            "Raio inválido: use metros (≥ 0), ex.: 0,50 ou 0.".to_owned();
+                    }
+                }
+                true
+            }
+            Tool::Modify(ModifyKind::Chamfer) => {
+                let parts: Vec<&str> = raw
+                    .trim()
+                    .split([';', ' '])
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                let parse_d = |s: &str| {
+                    s.replace(',', ".")
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite() && *v >= 0.0 && *v <= 500.0)
+                };
+                match (
+                    parts.first().and_then(|s| parse_d(s)),
+                    parts.get(1).and_then(|s| parse_d(s)),
+                ) {
+                    (Some(d1), d2_opt) => {
+                        let d2 = d2_opt.unwrap_or(d1);
+                        self.chamfer_dist1_text = format!("{d1:.2}").replace('.', ",");
+                        self.chamfer_dist2_text = format!("{d2:.2}").replace('.', ",");
+                        self.draft_input.clear();
+                        self.message =
+                            format!("Chanfro: {} × {}.", format_meters(d1), format_meters(d2));
+                    }
+                    _ => {
+                        self.message =
+                            "Distância inválida: digite ex.: 0,50 ou 0,60;0,40.".to_owned();
                     }
                 }
                 true

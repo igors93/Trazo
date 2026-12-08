@@ -462,11 +462,18 @@ pub struct FloorPlanApp {
     /// The first point of a modify tool: base point, centre or first point
     /// of the mirror axis.
     modify_anchor: Option<Point>,
-    /// The wall or drawing picked for an offset.
+    /// The wall or drawing picked for an offset, fillet or chamfer.
     modify_target: Option<Selection>,
+    /// The click location of the first pick (Fillet/Chamfer) or first window corner (Stretch).
+    modify_first_pick: Option<Point>,
+    /// Second corner of the crossing window in Stretch before picking base/target displacement.
+    stretch_window_end: Option<Point>,
     /// Turning and mirroring make copies, keeping the originals.
     modify_keep: bool,
     offset_distance_text: String,
+    fillet_radius_text: String,
+    chamfer_dist1_text: String,
+    chamfer_dist2_text: String,
     /// Dividing: 1 cuts where clicked, 2 or more into equal parts.
     split_parts: u32,
     /// The "Repetir" dialog, while open.
