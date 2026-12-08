@@ -8,6 +8,7 @@
 //! 3Dconnexion SpaceMouse HID navigation.
 
 pub(crate) mod fly;
+pub(crate) mod gizmo;
 pub(crate) mod gpu;
 pub(crate) mod orbit;
 pub(crate) mod spacemouse;
@@ -51,6 +52,9 @@ pub(crate) struct View3DState {
     orbit_pivot: Option<Vec3>,
     /// Active 3D Window/Crossing box-selection drag (T-35).
     box_select: Option<orbit::BoxSelect3D>,
+    /// Direct 3D transform gizmos (wall height, opening sill/header, roof pitch, fixture XY) (4.1).
+    pub show_gizmos: bool,
+    gizmo: gizmo::Gizmo3DState,
     /// Optional 3Dconnexion SpaceMouse HID controller (T-35).
     spacemouse: spacemouse::SpaceMouseHandle,
     /// Last rendered 2D plan canvas rect for Linked 3D plan-crop synchronization.
@@ -83,6 +87,8 @@ impl Default for View3DState {
             fly: fly::FlyModeState::default(),
             orbit_pivot: None,
             box_select: None,
+            show_gizmos: true,
+            gizmo: gizmo::Gizmo3DState::default(),
             spacemouse: spacemouse::SpaceMouseHandle::default(),
             last_plan_rect: None,
             gpu: None,
@@ -111,6 +117,7 @@ impl View3DState {
         self.fitted_once = false;
         self.orbit_pivot = None;
         self.box_select = None;
+        self.gizmo.cancel();
     }
 
     pub(crate) fn fit_camera(&mut self) {
@@ -280,6 +287,15 @@ impl FloorPlanApp {
                 .clicked()
             {
                 self.view3d.paint_mode = !self.view3d.paint_mode;
+            }
+            if ui
+                .selectable_label(self.view3d.show_gizmos, "Gizmo 3D")
+                .on_hover_text(
+                    "Alças interativas 3D para altura de paredes, peitoril/topo de aberturas, cumeeira e posição de mobiliário",
+                )
+                .clicked()
+            {
+                self.view3d.show_gizmos = !self.view3d.show_gizmos;
             }
             if ui
                 .selectable_label(self.view3d.fly.active, "Fly Mode (FY)")
@@ -613,10 +629,18 @@ impl FloorPlanApp {
                 self.view3d.orbit_pivot = None;
                 if response.dragged_by(egui::PointerButton::Middle) {
                     self.view3d.pan_by(delta.x, delta.y);
-                } else if !self.view3d.paint_mode {
+                } else if !self.view3d.paint_mode && !self.view3d.gizmo.is_dragging() {
                     // 3D Window (left→right, blue) / Crossing (right→left, green) box selection.
                     if response.drag_started_by(egui::PointerButton::Primary)
                         && let Some(pos) = response.interact_pointer_pos()
+                        && !(self.view3d.show_gizmos
+                            && gizmo::hits_any_handle(
+                                &self.project,
+                                self.selection,
+                                &self.view3d.camera,
+                                rect,
+                                pos,
+                            ))
                     {
                         self.view3d.box_select = Some(orbit::BoxSelect3D {
                             start: pos,
@@ -761,6 +785,32 @@ impl FloorPlanApp {
             );
         }
 
+        // Interactive 3D Transform Gizmos (wall height, opening sill/header,
+        // roof ridge pitch, and fixture XY position) (4.1).
+        let gizmo_enabled =
+            self.view3d.show_gizmos && !self.view3d.fly.active && !self.view3d.paint_mode;
+        let gizmo_outcome = gizmo::paint_and_handle_gizmos(
+            &mut self.view3d.gizmo,
+            &mut self.project,
+            self.selection,
+            &self.view3d.camera,
+            rect,
+            &response,
+            &painter,
+            gizmo_enabled,
+        );
+        if gizmo_outcome.mutated {
+            self.view3d.invalidate_scene();
+            self.sync_inspector_fields();
+            ui.ctx().request_repaint();
+        }
+        if let Some((before_project, msg)) = gizmo_outcome.committed {
+            self.record_change(before_project);
+            self.view3d.invalidate_scene();
+            self.sync_inspector_fields();
+            self.message = msg;
+        }
+
         // Interactive X/Y/Z Axis Triad in the top-right corner of the viewport (T-35).
         let triad_action = triad::paint_triad(ui, &painter, rect, &self.view3d.camera);
         if let Some(action) = triad_action {
@@ -782,6 +832,7 @@ impl FloorPlanApp {
 
         // BVH 3D click picking: paints face in `PT` mode, else selects element in 2D+3D!
         if triad_action.is_none()
+            && !gizmo_outcome.consumed
             && !self.view3d.fly.active
             && response.clicked_by(egui::PointerButton::Primary)
             && let Some(pos) = response.interact_pointer_pos()

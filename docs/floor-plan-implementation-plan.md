@@ -185,7 +185,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
 
 ## Phase 4 — 3D Modeling (Level 4)
 
-- [ ] **4.1 Native 3D Model & Interactive Editing** — `Exists — enhance`
+- [x] **4.1 Native 3D Model & Interactive Editing** — `Exists — enhance`
   - **Current state:** Headless 3D scene builder, wgpu GPU + CPU software rasterizer, BVH picking, orbit/fly/SpaceMouse navigation, section box, and visual styles (`src/domain/view3d/`, `src/app/view3d/`).
   - **Missing / to improve:** Direct **3D transform gizmos** (edit wall heights, opening sills/headers, roof pitch, and fixture positions directly in 3D) and 3D geometry parity for all expanded doors, windows, and furniture.
   - **Preliminary plan:** Add 3D drag handles using `Bvh3D` ray-plane intersection in `src/app/view3d/mod.rs` and update mesh generators in `src/domain/view3d/build.rs`.

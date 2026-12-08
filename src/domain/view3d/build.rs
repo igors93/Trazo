@@ -387,6 +387,33 @@ pub(super) fn sync_scene(
                     scene.fragments.insert(key, frag);
                     rebuilt += 1;
                 }
+
+                // Separate pickable 3D fragments for every door, window, gate and gap (4.1).
+                for op in &wall_ops {
+                    let op_key = FragmentKey::Opening(st.index, op.id);
+                    seen_keys.insert(op_key);
+                    let op_fp = hash_opening(op, wall, st.elevation_m, st.ceiling_h, wall_alpha);
+                    if scene
+                        .fragments
+                        .get(&op_key)
+                        .is_some_and(|f| f.fingerprint == op_fp)
+                    {
+                        reused += 1;
+                    } else {
+                        let frag = build_opening_fragment(
+                            op_key,
+                            op_fp,
+                            wall,
+                            op,
+                            base_z,
+                            st.ceiling_h,
+                            wall_alpha,
+                            translucent_walls,
+                        );
+                        scene.fragments.insert(op_key, frag);
+                        rebuilt += 1;
+                    }
+                }
             }
         }
 
@@ -675,6 +702,8 @@ pub(super) fn sync_scene(
                         0,
                     );
                 }
+            } else if !is_col && !is_elec && !is_plumb {
+                emit_architectural_fixture_instances(scene, fix, base_z, st.ceiling_h, yaw, disc);
             } else {
                 let center = Vec3::from_plan(fix.center, z_off);
                 let size = Vec3::new(
@@ -1229,8 +1258,6 @@ fn build_wall_fragment(
 ) -> SceneFragment {
     let mut b = MeshBuilder::new(((wall.id as u32) & 0xFFFF) * 64 + 100);
     let wall_col = [0.91, 0.90, 0.87, alpha];
-    let frame_col = [0.36, 0.28, 0.22, alpha];
-    let glass_col = [0.46, 0.74, 0.92, 0.42];
     let half_t = wall.thickness() * 0.5;
     let (h0, h1) = wall.heights(storey_h);
 
@@ -1370,163 +1397,8 @@ fn build_wall_fragment(
                 translucent,
             );
         }
-        // Glazing or door panel inside the opening.
-        let p_a = wall.start.translated(dir.scaled(s0));
-        let p_b = wall.start.translated(dir.scaled(s1));
-        if op.kind == OpeningKind::Window {
-            use crate::domain::openings::WindowType;
-            let nrm = Point::new(-dir.y, dir.x);
-            let side_sign = if op.flip_side { -1.0 } else { 1.0 };
-            let out_n = nrm.scaled(side_sign);
-            match op.effective_window_type() {
-                WindowType::GardenWindow => {
-                    // Outward-projecting rectangular greenhouse glazing box.
-                    let depth = 0.45;
-                    let q_a = p_a.translated(out_n.scaled(depth));
-                    let q_b = p_b.translated(out_n.scaled(depth));
-                    for (u, v) in [(p_a, q_a), (q_a, q_b), (q_b, p_b)] {
-                        b.quad(
-                            Vec3::from_plan(u, base_z + sill),
-                            Vec3::from_plan(v, base_z + sill),
-                            Vec3::from_plan(v, base_z + head),
-                            Vec3::from_plan(u, base_z + head),
-                            glass_col,
-                            0,
-                            true,
-                        );
-                    }
-                    // Glazed top roof & solid sill shelf.
-                    b.quad(
-                        Vec3::from_plan(p_a, base_z + head),
-                        Vec3::from_plan(p_b, base_z + head),
-                        Vec3::from_plan(q_b, base_z + head),
-                        Vec3::from_plan(q_a, base_z + head),
-                        glass_col,
-                        0,
-                        true,
-                    );
-                    b.quad(
-                        Vec3::from_plan(p_a, base_z + sill),
-                        Vec3::from_plan(q_a, base_z + sill),
-                        Vec3::from_plan(q_b, base_z + sill),
-                        Vec3::from_plan(p_b, base_z + sill),
-                        frame_col,
-                        2,
-                        translucent,
-                    );
-                }
-                WindowType::BayWindow => {
-                    let depth = 0.50;
-                    let inset = (s1 - s0) * 0.18;
-                    let q_a = p_a
-                        .translated(dir.scaled(inset))
-                        .translated(out_n.scaled(depth));
-                    let q_b = p_b
-                        .translated(dir.scaled(-inset))
-                        .translated(out_n.scaled(depth));
-                    for (u, v) in [(p_a, q_a), (q_a, q_b), (q_b, p_b)] {
-                        b.quad(
-                            Vec3::from_plan(u, base_z + sill),
-                            Vec3::from_plan(v, base_z + sill),
-                            Vec3::from_plan(v, base_z + head),
-                            Vec3::from_plan(u, base_z + head),
-                            glass_col,
-                            0,
-                            true,
-                        );
-                    }
-                }
-                WindowType::WindowWall => {
-                    b.quad(
-                        Vec3::from_plan(p_a, base_z + sill),
-                        Vec3::from_plan(p_b, base_z + sill),
-                        Vec3::from_plan(p_b, base_z + head),
-                        Vec3::from_plan(p_a, base_z + head),
-                        glass_col,
-                        0,
-                        true,
-                    );
-                    // Intermediate vertical mullions every ~0.90 m.
-                    let span = (s1 - s0).max(0.2);
-                    let bays = ((span / 0.90).round() as usize).clamp(2, 8);
-                    let m_half = 0.025;
-                    let m_depth = nrm.scaled(0.035);
-                    for i in 1..bays {
-                        let sm = s0 + span * (i as f64 / bays as f64);
-                        let m0 = wall.start.translated(dir.scaled(sm - m_half));
-                        let m1 = wall.start.translated(dir.scaled(sm + m_half));
-                        b.box_segment(
-                            Vec3::from_plan(m0.translated(m_depth), 0.0),
-                            Vec3::from_plan(m1.translated(m_depth), 0.0),
-                            Vec3::from_plan(m1.minus(m_depth), 0.0),
-                            Vec3::from_plan(m0.minus(m_depth), 0.0),
-                            (base_z + sill) as f32,
-                            (base_z + head) as f32,
-                            (base_z + sill) as f32,
-                            (base_z + head) as f32,
-                            frame_col,
-                            2,
-                            translucent,
-                        );
-                    }
-                }
-                _ => {
-                    b.quad(
-                        Vec3::from_plan(p_a, base_z + sill),
-                        Vec3::from_plan(p_b, base_z + sill),
-                        Vec3::from_plan(p_b, base_z + head),
-                        Vec3::from_plan(p_a, base_z + head),
-                        glass_col,
-                        0,
-                        true,
-                    );
-                }
-            }
-        } else if op.kind.is_door() {
-            use crate::domain::openings::DoorType;
-            let thin = Point::new(-dir.y, dir.x).scaled(0.025);
-            if op.effective_door_type() == DoorType::SlidingGlass {
-                b.quad(
-                    Vec3::from_plan(p_a, base_z + sill),
-                    Vec3::from_plan(p_b, base_z + sill),
-                    Vec3::from_plan(p_b, base_z + head),
-                    Vec3::from_plan(p_a, base_z + head),
-                    glass_col,
-                    0,
-                    true,
-                );
-                let mid = p_a.midpoint(p_b);
-                let m0 = mid.translated(dir.scaled(-0.03));
-                let m1 = mid.translated(dir.scaled(0.03));
-                b.box_segment(
-                    Vec3::from_plan(m0.translated(thin), 0.0),
-                    Vec3::from_plan(m1.translated(thin), 0.0),
-                    Vec3::from_plan(m1.minus(thin), 0.0),
-                    Vec3::from_plan(m0.minus(thin), 0.0),
-                    (base_z + sill) as f32,
-                    (base_z + head) as f32,
-                    (base_z + sill) as f32,
-                    (base_z + head) as f32,
-                    frame_col,
-                    2,
-                    translucent,
-                );
-            } else {
-                b.box_segment(
-                    Vec3::from_plan(p_a.translated(thin), 0.0),
-                    Vec3::from_plan(p_b.translated(thin), 0.0),
-                    Vec3::from_plan(p_b.minus(thin), 0.0),
-                    Vec3::from_plan(p_a.minus(thin), 0.0),
-                    (base_z + sill) as f32,
-                    (base_z + head) as f32,
-                    (base_z + sill) as f32,
-                    (base_z + head) as f32,
-                    frame_col,
-                    2,
-                    translucent,
-                );
-            }
-        }
+        // Opening frames, sashes, doors, and glazing are built in their own
+        // `FragmentKey::Opening` fragments so they are directly pickable in 3D.
         cursor = s1.max(cursor);
     }
 
@@ -1554,6 +1426,1168 @@ fn build_wall_fragment(
         Some(Element::Wall(wall.id)),
         DisciplineFilter3D::Architecture,
     )
+}
+
+/// Builds a dedicated pickable 3D fragment (`Element::Opening(op.id)`) with
+/// full architectural geometry parity across all 14 `DoorType`s, 9 `WindowType`s,
+/// saloon doors, gates, and wall openings (4.1).
+#[allow(clippy::too_many_arguments)]
+fn build_opening_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    wall: &Wall,
+    op: &Opening,
+    base_z: f64,
+    storey_h: f64,
+    alpha: f32,
+    translucent: bool,
+) -> SceneFragment {
+    use crate::domain::openings::{DoorType, WindowType};
+
+    let mut b = MeshBuilder::new(260_000 + ((op.id as u32) & 0xFFFF) * 16);
+    let len = wall.length();
+    if len < 0.05 || wall.is_arc() {
+        return b.finish(
+            key,
+            fingerprint,
+            Some(Element::Opening(op.id)),
+            DisciplineFilter3D::Architecture,
+        );
+    }
+    let dir = wall.end.minus(wall.start).scaled(1.0 / len);
+    let nrm = Point::new(-dir.y, dir.x);
+    let side_sign = if op.flip_side { -1.0 } else { 1.0 };
+    let out_n = nrm.scaled(side_sign);
+    let half_t = wall.thickness() * 0.5;
+    let (h0, h1) = wall.heights(storey_h);
+    let mid_s = (op.t * len).clamp(0.0, len);
+    let half_w = op.width() * 0.5;
+    let s0 = (mid_s - half_w).max(0.01);
+    let s1 = (mid_s + half_w).min(len - 0.01);
+    if s1 - s0 < 0.05 {
+        return b.finish(
+            key,
+            fingerprint,
+            Some(Element::Opening(op.id)),
+            DisciplineFilter3D::Architecture,
+        );
+    }
+    let span = s1 - s0;
+    let t_mid = ((s0 + s1) * 0.5 / len).clamp(0.0, 1.0);
+    let wall_top = h0 + (h1 - h0) * t_mid;
+    let sill = op.sill().max(0.0);
+    let op_h = op.height().unwrap_or(wall_top);
+    let head = (sill + op_h).min(wall_top);
+    if head - sill < 0.05 {
+        return b.finish(
+            key,
+            fingerprint,
+            Some(Element::Opening(op.id)),
+            DisciplineFilter3D::Architecture,
+        );
+    }
+
+    let z0 = (base_z + sill) as f32;
+    let z1 = (base_z + head) as f32;
+    let frame_col = [0.36, 0.28, 0.22, alpha];
+    let metal_col = [0.34, 0.38, 0.44, alpha];
+    let leaf_col = [0.54, 0.40, 0.28, alpha];
+    let garage_col = [0.76, 0.78, 0.80, alpha];
+    let glass_col = [0.46, 0.74, 0.92, 0.42];
+    let handle_col = [0.78, 0.74, 0.56, alpha];
+
+    let p_a = wall.start.translated(dir.scaled(s0));
+    let p_b = wall.start.translated(dir.scaled(s1));
+
+    // Helper: emit a vertical/horizontal prism bar along the wall plane.
+    let emit_bar = |b: &mut MeshBuilder,
+                    pa: Point,
+                    pb: Point,
+                    offset_n: f64,
+                    half_depth: f64,
+                    za: f32,
+                    zb: f32,
+                    col: [f32; 4],
+                    mat: u32,
+                    trans: bool| {
+        let c_a = pa.translated(out_n.scaled(offset_n));
+        let c_b = pb.translated(out_n.scaled(offset_n));
+        let dn = out_n.scaled(half_depth);
+        b.box_segment(
+            Vec3::from_plan(c_a.translated(dn), 0.0),
+            Vec3::from_plan(c_b.translated(dn), 0.0),
+            Vec3::from_plan(c_b.minus(dn), 0.0),
+            Vec3::from_plan(c_a.minus(dn), 0.0),
+            za,
+            zb,
+            za,
+            zb,
+            col,
+            mat,
+            trans,
+        );
+    };
+
+    // Perimeter jambs + head casing (present on all doors, windows, gates & gaps).
+    let jamb_w = 0.045_f64.min(span * 0.12);
+    let frame_d = (half_t + 0.012).min(0.14);
+    let casing_col = if op.kind == OpeningKind::Window {
+        metal_col
+    } else {
+        frame_col
+    };
+    let j_a1 = p_a.translated(dir.scaled(jamb_w));
+    let j_b0 = p_b.translated(dir.scaled(-jamb_w));
+    emit_bar(
+        &mut b,
+        p_a,
+        j_a1,
+        0.0,
+        frame_d,
+        z0,
+        z1,
+        casing_col,
+        2,
+        translucent,
+    );
+    emit_bar(
+        &mut b,
+        j_b0,
+        p_b,
+        0.0,
+        frame_d,
+        z0,
+        z1,
+        casing_col,
+        2,
+        translucent,
+    );
+    emit_bar(
+        &mut b,
+        p_a,
+        p_b,
+        0.0,
+        frame_d,
+        (z1 - 0.045).max(z0),
+        z1,
+        casing_col,
+        2,
+        translucent,
+    );
+
+    if op.kind == OpeningKind::Window {
+        // Bottom sill frame ledge.
+        emit_bar(
+            &mut b,
+            p_a,
+            p_b,
+            0.0,
+            frame_d + 0.015,
+            z0,
+            (z0 + 0.045).min(z1),
+            casing_col,
+            2,
+            translucent,
+        );
+        let z_in0 = (z0 + 0.04).min(z1);
+        let z_in1 = (z1 - 0.04).max(z_in0);
+        let in_a = j_a1;
+        let in_b = j_b0;
+        let in_mid = in_a.midpoint(in_b);
+        match op.effective_window_type() {
+            WindowType::GardenWindow => {
+                let depth = 0.45;
+                let q_a = p_a.translated(out_n.scaled(depth));
+                let q_b = p_b.translated(out_n.scaled(depth));
+                for (u, v) in [(p_a, q_a), (q_a, q_b), (q_b, p_b)] {
+                    b.quad(
+                        Vec3::from_plan(u, base_z + sill),
+                        Vec3::from_plan(v, base_z + sill),
+                        Vec3::from_plan(v, base_z + head),
+                        Vec3::from_plan(u, base_z + head),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+                b.quad(
+                    Vec3::from_plan(p_a, base_z + head),
+                    Vec3::from_plan(p_b, base_z + head),
+                    Vec3::from_plan(q_b, base_z + head),
+                    Vec3::from_plan(q_a, base_z + head),
+                    glass_col,
+                    0,
+                    true,
+                );
+                b.quad(
+                    Vec3::from_plan(p_a, base_z + sill),
+                    Vec3::from_plan(q_a, base_z + sill),
+                    Vec3::from_plan(q_b, base_z + sill),
+                    Vec3::from_plan(p_b, base_z + sill),
+                    metal_col,
+                    2,
+                    translucent,
+                );
+            }
+            WindowType::BayWindow => {
+                let depth = 0.50;
+                let inset = span * 0.18;
+                let q_a = p_a
+                    .translated(dir.scaled(inset))
+                    .translated(out_n.scaled(depth));
+                let q_b = p_b
+                    .translated(dir.scaled(-inset))
+                    .translated(out_n.scaled(depth));
+                for (u, v) in [(p_a, q_a), (q_a, q_b), (q_b, p_b)] {
+                    b.quad(
+                        Vec3::from_plan(u, base_z + sill),
+                        Vec3::from_plan(v, base_z + sill),
+                        Vec3::from_plan(v, base_z + head),
+                        Vec3::from_plan(u, base_z + head),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+                // Solid top cap and sill bench of the bay.
+                for (u, v, w) in [(p_a, q_a, q_b), (p_a, q_b, p_b)] {
+                    b.tri(
+                        Vec3::from_plan(u, base_z + sill),
+                        Vec3::from_plan(v, base_z + sill),
+                        Vec3::from_plan(w, base_z + sill),
+                        metal_col,
+                        2,
+                        translucent,
+                    );
+                    b.tri(
+                        Vec3::from_plan(u, base_z + head),
+                        Vec3::from_plan(w, base_z + head),
+                        Vec3::from_plan(v, base_z + head),
+                        metal_col,
+                        2,
+                        translucent,
+                    );
+                }
+            }
+            WindowType::WindowWall => {
+                b.quad(
+                    Vec3::from_plan(in_a, f64::from(z_in0)),
+                    Vec3::from_plan(in_b, f64::from(z_in0)),
+                    Vec3::from_plan(in_b, f64::from(z_in1)),
+                    Vec3::from_plan(in_a, f64::from(z_in1)),
+                    glass_col,
+                    0,
+                    true,
+                );
+                let bays = ((span / 0.90).round() as usize).clamp(2, 8);
+                for i in 1..bays {
+                    let sm = s0 + span * (i as f64 / bays as f64);
+                    let m0 = wall.start.translated(dir.scaled(sm - 0.022));
+                    let m1 = wall.start.translated(dir.scaled(sm + 0.022));
+                    emit_bar(
+                        &mut b,
+                        m0,
+                        m1,
+                        0.0,
+                        0.035,
+                        z_in0,
+                        z_in1,
+                        metal_col,
+                        2,
+                        translucent,
+                    );
+                }
+                // Horizontal transom bar at ~75% height.
+                let zt = z_in0 + (z_in1 - z_in0) * 0.75;
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    0.0,
+                    0.035,
+                    zt - 0.02,
+                    zt + 0.02,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+            }
+            WindowType::Sliding => {
+                // Two offset overlapping sliding sashes + center meeting stile.
+                let p_m1 = in_mid.translated(dir.scaled(0.02));
+                let p_m0 = in_mid.translated(dir.scaled(-0.02));
+                let g1a = in_a.translated(out_n.scaled(0.022));
+                let g1b = p_m1.translated(out_n.scaled(0.022));
+                let g2a = p_m0.translated(out_n.scaled(-0.022));
+                let g2b = in_b.translated(out_n.scaled(-0.022));
+                for (u, v) in [(g1a, g1b), (g2a, g2b)] {
+                    b.quad(
+                        Vec3::from_plan(u, f64::from(z_in0)),
+                        Vec3::from_plan(v, f64::from(z_in0)),
+                        Vec3::from_plan(v, f64::from(z_in1)),
+                        Vec3::from_plan(u, f64::from(z_in1)),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+                emit_bar(
+                    &mut b,
+                    p_m0,
+                    p_m1,
+                    0.0,
+                    0.032,
+                    z_in0,
+                    z_in1,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+            }
+            WindowType::Casement | WindowType::TiltTurn => {
+                // Two side-hung sashes meeting at a central mullion (tilted slightly open if flagged).
+                let open_off = if op.window_open_graphic { 0.16 } else { 0.0 };
+                let mid_open = in_mid.translated(out_n.scaled(open_off));
+                for (u, v) in [(in_a, mid_open), (mid_open, in_b)] {
+                    b.quad(
+                        Vec3::from_plan(u, f64::from(z_in0)),
+                        Vec3::from_plan(v, f64::from(z_in0)),
+                        Vec3::from_plan(v, f64::from(z_in1)),
+                        Vec3::from_plan(u, f64::from(z_in1)),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+                let m0 = in_mid.translated(dir.scaled(-0.02));
+                let m1 = in_mid.translated(dir.scaled(0.02));
+                emit_bar(
+                    &mut b,
+                    m0,
+                    m1,
+                    0.0,
+                    0.03,
+                    z_in0,
+                    z_in1,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+            }
+            WindowType::Basculante | WindowType::MaximAr => {
+                // Outward-projecting tilted awning / pivot sash.
+                let proj = if op.effective_window_type() == WindowType::MaximAr {
+                    0.24
+                } else {
+                    0.15
+                };
+                let bot_a = in_a.translated(out_n.scaled(proj));
+                let bot_b = in_b.translated(out_n.scaled(proj));
+                b.quad(
+                    Vec3::from_plan(bot_a, f64::from(z_in0)),
+                    Vec3::from_plan(bot_b, f64::from(z_in0)),
+                    Vec3::from_plan(in_b, f64::from(z_in1)),
+                    Vec3::from_plan(in_a, f64::from(z_in1)),
+                    glass_col,
+                    0,
+                    true,
+                );
+                // Horizontal pivot/stay bar across mid-height.
+                let zm = (z_in0 + z_in1) * 0.5;
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    proj * 0.5,
+                    0.018,
+                    zm - 0.015,
+                    zm + 0.015,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+            }
+            WindowType::Fixed => {
+                b.quad(
+                    Vec3::from_plan(in_a, f64::from(z_in0)),
+                    Vec3::from_plan(in_b, f64::from(z_in0)),
+                    Vec3::from_plan(in_b, f64::from(z_in1)),
+                    Vec3::from_plan(in_a, f64::from(z_in1)),
+                    glass_col,
+                    0,
+                    true,
+                );
+            }
+        }
+    } else if op.kind == OpeningKind::SaloonDoor {
+        // Half-height dual swinging cafe/saloon leaves with central gap.
+        let z_lo = z0 + (z1 - z0) * 0.20;
+        let z_hi = z0 + (z1 - z0) * 0.80;
+        let mid_l = j_a1.midpoint(j_b0).translated(dir.scaled(-0.02));
+        let mid_r = j_a1.midpoint(j_b0).translated(dir.scaled(0.02));
+        emit_bar(
+            &mut b,
+            j_a1,
+            mid_l,
+            0.0,
+            0.02,
+            z_lo,
+            z_hi,
+            leaf_col,
+            2,
+            translucent,
+        );
+        emit_bar(
+            &mut b,
+            mid_r,
+            j_b0,
+            0.0,
+            0.02,
+            z_lo,
+            z_hi,
+            leaf_col,
+            2,
+            translucent,
+        );
+    } else if op.kind == OpeningKind::Gate {
+        // Vertical picket/slat metal gate with top & bottom rails.
+        emit_bar(
+            &mut b,
+            j_a1,
+            j_b0,
+            0.0,
+            0.022,
+            z0 + 0.08,
+            z0 + 0.14,
+            metal_col,
+            2,
+            translucent,
+        );
+        emit_bar(
+            &mut b,
+            j_a1,
+            j_b0,
+            0.0,
+            0.022,
+            z1 - 0.14,
+            z1 - 0.08,
+            metal_col,
+            2,
+            translucent,
+        );
+        let pickets = ((span / 0.16).round() as usize).clamp(3, 18);
+        for i in 1..pickets {
+            let sp = s0 + span * (i as f64 / pickets as f64);
+            let k0 = wall.start.translated(dir.scaled(sp - 0.014));
+            let k1 = wall.start.translated(dir.scaled(sp + 0.014));
+            emit_bar(
+                &mut b,
+                k0,
+                k1,
+                0.0,
+                0.016,
+                z0 + 0.05,
+                z1 - 0.05,
+                metal_col,
+                2,
+                translucent,
+            );
+        }
+    } else if op.kind.is_door() {
+        let z_hi = (z1 - 0.045).max(z0 + 0.05);
+        let in_a = j_a1;
+        let in_b = j_b0;
+        let in_span = (span - 2.0 * jamb_w).max(0.10);
+        match op.effective_door_type() {
+            DoorType::SlidingGlass => {
+                // Patio glazed sliding door with two offset glass panes and perimeter stiles.
+                let mid = in_a.midpoint(in_b);
+                let g1a = in_a.translated(out_n.scaled(0.022));
+                let g1b = mid.translated(out_n.scaled(0.022));
+                let g2a = mid.translated(out_n.scaled(-0.022));
+                let g2b = in_b.translated(out_n.scaled(-0.022));
+                for (u, v) in [(g1a, g1b), (g2a, g2b)] {
+                    b.quad(
+                        Vec3::from_plan(u, f64::from(z0 + 0.06)),
+                        Vec3::from_plan(v, f64::from(z0 + 0.06)),
+                        Vec3::from_plan(v, f64::from(z_hi)),
+                        Vec3::from_plan(u, f64::from(z_hi)),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+                emit_bar(
+                    &mut b,
+                    mid.translated(dir.scaled(-0.03)),
+                    mid.translated(dir.scaled(0.03)),
+                    0.0,
+                    0.036,
+                    z0,
+                    z_hi,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    0.0,
+                    0.036,
+                    z0,
+                    z0 + 0.08,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::DoubleSwing => {
+                let mid = in_a.midpoint(in_b);
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    mid.translated(dir.scaled(-0.008)),
+                    0.0,
+                    0.022,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    mid.translated(dir.scaled(0.008)),
+                    in_b,
+                    0.0,
+                    0.022,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                // Dual handles at ~1.0 m height.
+                let zh = (z0 + 1.00).min(z_hi - 0.15);
+                emit_bar(
+                    &mut b,
+                    mid.translated(dir.scaled(-0.09)),
+                    mid.translated(dir.scaled(-0.03)),
+                    0.0,
+                    0.042,
+                    zh - 0.02,
+                    zh + 0.02,
+                    handle_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    mid.translated(dir.scaled(0.03)),
+                    mid.translated(dir.scaled(0.09)),
+                    0.0,
+                    0.042,
+                    zh - 0.02,
+                    zh + 0.02,
+                    handle_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::UnevenSwing => {
+                // 67% active leaf + 33% secondary leaf.
+                let split = in_a.translated(dir.scaled(in_span * 0.67));
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    split.translated(dir.scaled(-0.008)),
+                    0.0,
+                    0.022,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    split.translated(dir.scaled(0.008)),
+                    in_b,
+                    0.0,
+                    0.022,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::OpposingSwing => {
+                // Two leaves offset on opposite sides of the wall centerline.
+                let mid = in_a.midpoint(in_b);
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    mid.translated(dir.scaled(-0.008)),
+                    0.025,
+                    0.020,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    mid.translated(dir.scaled(0.008)),
+                    in_b,
+                    -0.025,
+                    0.020,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::Sliding | DoorType::PocketSliding => {
+                // Top sliding track + offset leaf panel.
+                let track_off = if op.effective_door_type() == DoorType::PocketSliding {
+                    0.0
+                } else {
+                    half_t + 0.035
+                };
+                emit_bar(
+                    &mut b,
+                    in_a.translated(dir.scaled(-0.08)),
+                    in_b.translated(dir.scaled(0.08)),
+                    track_off,
+                    0.028,
+                    z_hi - 0.02,
+                    z_hi + 0.04,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    track_off,
+                    0.020,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::DoubleSliding | DoorType::BypassSliding => {
+                let mid = in_a.midpoint(in_b);
+                let overlap = if op.effective_door_type() == DoorType::BypassSliding {
+                    0.06
+                } else {
+                    0.0
+                };
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    0.0,
+                    0.048,
+                    z_hi - 0.02,
+                    z_hi + 0.03,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    mid.translated(dir.scaled(overlap)),
+                    0.024,
+                    0.018,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    mid.translated(dir.scaled(-overlap)),
+                    in_b,
+                    -0.024,
+                    0.018,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::Bifold | DoorType::DoubleBifold => {
+                // Zig-zag angled accordion fold panels.
+                let folds: usize = if op.effective_door_type() == DoorType::DoubleBifold {
+                    4
+                } else {
+                    2
+                };
+                let step = in_span / folds as f64;
+                let apex = 0.14;
+                for i in 0..folds {
+                    let a_off = if i % 2 == 0 { 0.0 } else { apex };
+                    let b_off = if i % 2 == 0 { apex } else { 0.0 };
+                    let pa = in_a
+                        .translated(dir.scaled(step * i as f64))
+                        .translated(out_n.scaled(a_off));
+                    let pb = in_a
+                        .translated(dir.scaled(step * (i + 1) as f64))
+                        .translated(out_n.scaled(b_off));
+                    let seg_dir = pb.minus(pa).normalized().unwrap_or(dir);
+                    let seg_n = Point::new(-seg_dir.y, seg_dir.x).scaled(0.018);
+                    b.box_segment(
+                        Vec3::from_plan(pa.translated(seg_n), 0.0),
+                        Vec3::from_plan(pb.translated(seg_n), 0.0),
+                        Vec3::from_plan(pb.minus(seg_n), 0.0),
+                        Vec3::from_plan(pa.minus(seg_n), 0.0),
+                        z0,
+                        z_hi,
+                        z0,
+                        z_hi,
+                        leaf_col,
+                        2,
+                        translucent,
+                    );
+                }
+            }
+            DoorType::OverheadGarage => {
+                // Ribbed horizontal sectional panels with crisp reveal grooves.
+                let panels = 5usize;
+                let ph = (z_hi - z0) / panels as f32;
+                for i in 0..panels {
+                    let pz0 = z0 + ph * i as f32 + 0.008;
+                    let pz1 = z0 + ph * (i + 1) as f32 - 0.008;
+                    emit_bar(
+                        &mut b,
+                        in_a,
+                        in_b,
+                        0.0,
+                        0.028,
+                        pz0,
+                        pz1,
+                        garage_col,
+                        2,
+                        translucent,
+                    );
+                }
+                // Upper glazed vision strip on top panel.
+                let vz0 = z_hi - ph * 0.72;
+                let vz1 = z_hi - ph * 0.25;
+                b.quad(
+                    Vec3::from_plan(
+                        in_a.translated(dir.scaled(in_span * 0.12))
+                            .translated(out_n.scaled(0.032)),
+                        f64::from(vz0),
+                    ),
+                    Vec3::from_plan(
+                        in_b.translated(dir.scaled(-in_span * 0.12))
+                            .translated(out_n.scaled(0.032)),
+                        f64::from(vz0),
+                    ),
+                    Vec3::from_plan(
+                        in_b.translated(dir.scaled(-in_span * 0.12))
+                            .translated(out_n.scaled(0.032)),
+                        f64::from(vz1),
+                    ),
+                    Vec3::from_plan(
+                        in_a.translated(dir.scaled(in_span * 0.12))
+                            .translated(out_n.scaled(0.032)),
+                        f64::from(vz1),
+                    ),
+                    glass_col,
+                    0,
+                    true,
+                );
+            }
+            DoorType::Revolving => {
+                // Central vertical shaft + 4 crossed glazed revolving wings + curved drum rails.
+                let center = in_a.midpoint(in_b);
+                let radius = (in_span * 0.48).max(0.35);
+                let post_r = 0.04;
+                emit_bar(
+                    &mut b,
+                    center.translated(dir.scaled(-post_r)),
+                    center.translated(dir.scaled(post_r)),
+                    0.0,
+                    post_r,
+                    z0,
+                    z_hi,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+                for k in 0..4 {
+                    let ang = std::f64::consts::FRAC_PI_4 + k as f64 * std::f64::consts::FRAC_PI_2;
+                    let wdir = dir.scaled(ang.cos()).translated(out_n.scaled(ang.sin()));
+                    let tip = center.translated(wdir.scaled(radius));
+                    b.quad(
+                        Vec3::from_plan(center, f64::from(z0 + 0.04)),
+                        Vec3::from_plan(tip, f64::from(z0 + 0.04)),
+                        Vec3::from_plan(tip, f64::from(z_hi - 0.04)),
+                        Vec3::from_plan(center, f64::from(z_hi - 0.04)),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+                // Cylindrical drum enclosure segments on front and back arcs.
+                let segs = 12usize;
+                for i in 0..segs {
+                    let a0 = (i as f64 / segs as f64) * std::f64::consts::TAU;
+                    let a1 = ((i + 1) as f64 / segs as f64) * std::f64::consts::TAU;
+                    // Leave front/back walk-through openings near ±90°.
+                    let mid_a = (a0 + a1) * 0.5;
+                    if mid_a.sin().abs() > 0.78 {
+                        continue;
+                    }
+                    let q0 = center
+                        .translated(dir.scaled(a0.cos() * radius))
+                        .translated(out_n.scaled(a0.sin() * radius));
+                    let q1 = center
+                        .translated(dir.scaled(a1.cos() * radius))
+                        .translated(out_n.scaled(a1.sin() * radius));
+                    b.quad(
+                        Vec3::from_plan(q0, f64::from(z0)),
+                        Vec3::from_plan(q1, f64::from(z0)),
+                        Vec3::from_plan(q1, f64::from(z_hi)),
+                        Vec3::from_plan(q0, f64::from(z_hi)),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+            }
+            DoorType::Pivot => {
+                // Pivot door leaf with prominent vertical pull bar near the latch edge.
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    0.0,
+                    0.028,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                let pull = if op.flip_hinge {
+                    in_a.translated(dir.scaled(0.14))
+                } else {
+                    in_b.translated(dir.scaled(-0.14))
+                };
+                emit_bar(
+                    &mut b,
+                    pull.translated(dir.scaled(-0.018)),
+                    pull.translated(dir.scaled(0.018)),
+                    0.0,
+                    0.055,
+                    z0 + 0.65,
+                    (z0 + 1.55).min(z_hi - 0.15),
+                    handle_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::Swing => {
+                // Standard single hinged leaf + lever handle on latch edge.
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    0.0,
+                    0.022,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                let latch = if op.flip_hinge {
+                    in_a.translated(dir.scaled(0.09))
+                } else {
+                    in_b.translated(dir.scaled(-0.09))
+                };
+                let zh = (z0 + 1.00).min(z_hi - 0.15);
+                emit_bar(
+                    &mut b,
+                    latch.translated(dir.scaled(-0.04)),
+                    latch.translated(dir.scaled(0.04)),
+                    0.0,
+                    0.044,
+                    zh - 0.018,
+                    zh + 0.018,
+                    handle_col,
+                    2,
+                    translucent,
+                );
+            }
+        }
+    }
+
+    b.finish(
+        key,
+        fingerprint,
+        Some(Element::Opening(op.id)),
+        DisciplineFilter3D::Architecture,
+    )
+}
+
+/// Emits realistic multi-part GPU-instanced 3D geometry for architectural
+/// furniture, equipment, HVAC, accessibility, landscaping and commercial
+/// fixtures (4.1).
+fn emit_architectural_fixture_instances(
+    scene: &mut Scene3D,
+    fix: &Fixture,
+    base_z: f64,
+    ceiling_h: f64,
+    yaw: f32,
+    disc: DisciplineFilter3D,
+) {
+    let el = Some(Element::Fixture(fix.id));
+    let w = fix.width.max(0.08);
+    let d = fix.depth.max(0.08);
+    let (sy, cy) = (f64::from(yaw)).sin_cos();
+
+    // Local helper: transform local `(lx, ly)` (in fixture space: +lx along width,
+    // +ly toward front / -Y in 3D when yaw=0) into 3D world center at height `zc`.
+    let mut part = |lx: f64, ly: f64, zc: f64, sx: f64, sy_dim: f64, sz: f64, col: [f32; 4]| {
+        let base = Vec3::from_plan(fix.center, zc);
+        // Rotate `(lx, ly)` by `yaw` in 3D XY plane.
+        let wx = base.x as f64 + lx * cy - ly * sy;
+        let wy = base.y as f64 + lx * sy + ly * cy;
+        push_box_instance(
+            scene,
+            el,
+            disc,
+            Vec3::new(wx as f32, wy as f32, zc as f32),
+            Vec3::new(
+                sx.max(0.02) as f32,
+                sy_dim.max(0.02) as f32,
+                sz.max(0.01) as f32,
+            ),
+            yaw,
+            col,
+            0,
+        );
+    };
+
+    let wood = [0.68, 0.56, 0.42, 1.0];
+    let dark_wood = [0.46, 0.34, 0.24, 1.0];
+    let fabric = [0.74, 0.72, 0.68, 1.0];
+    let linen = [0.92, 0.91, 0.88, 1.0];
+    let stone = [0.84, 0.84, 0.82, 1.0];
+    let ceramic = [0.95, 0.96, 0.97, 1.0];
+    let stainless = [0.72, 0.75, 0.78, 1.0];
+    let hvac_white = [0.90, 0.92, 0.94, 1.0];
+    let foliage = [0.28, 0.58, 0.26, 1.0];
+    let trunk = [0.44, 0.30, 0.18, 1.0];
+
+    match fix.kind {
+        FixtureKind::BedDouble | FixtureKind::BedSingle => {
+            // Frame + mattress + headboard + pillows.
+            part(0.0, 0.0, base_z + 0.14, w, d, 0.28, dark_wood);
+            part(0.0, -0.02, base_z + 0.38, w * 0.94, d * 0.90, 0.22, linen);
+            part(0.0, d * 0.45, base_z + 0.52, w, 0.08, 1.04, dark_wood);
+            part(0.0, d * 0.30, base_z + 0.54, w * 0.82, 0.32, 0.14, fabric);
+        }
+        FixtureKind::Sofa | FixtureKind::Armchair => {
+            // Base seat + backrest + left/right armrests.
+            part(0.0, 0.0, base_z + 0.22, w, d, 0.44, fabric);
+            part(0.0, d * 0.38, base_z + 0.58, w, d * 0.24, 0.46, fabric);
+            part(-w * 0.44, 0.0, base_z + 0.48, w * 0.12, d, 0.26, fabric);
+            part(w * 0.44, 0.0, base_z + 0.48, w * 0.12, d, 0.26, fabric);
+        }
+        FixtureKind::Table
+        | FixtureKind::Desk
+        | FixtureKind::DiningSet
+        | FixtureKind::ConferenceTable
+        | FixtureKind::Workstation => {
+            // Tabletop + 4 corner legs.
+            let top_z = base_z + 0.74;
+            part(0.0, 0.0, top_z, w, d, 0.05, wood);
+            let leg_x = (w * 0.5 - 0.06).max(0.05);
+            let leg_y = (d * 0.5 - 0.06).max(0.05);
+            for sx in [-leg_x, leg_x] {
+                for sy_pos in [-leg_y, leg_y] {
+                    part(sx, sy_pos, base_z + 0.36, 0.06, 0.06, 0.72, dark_wood);
+                }
+            }
+        }
+        FixtureKind::ReceptionDesk => {
+            // Lower work counter + raised visitor modesty front panel.
+            part(0.0, 0.0, base_z + 0.38, w, d, 0.76, wood);
+            part(0.0, -d * 0.42, base_z + 0.56, w, 0.12, 1.12, dark_wood);
+        }
+        FixtureKind::Counter | FixtureKind::KitchenSink => {
+            // Base cabinetry + stone countertop + low backsplash.
+            part(0.0, 0.0, base_z + 0.42, w, d * 0.96, 0.84, wood);
+            part(0.0, 0.0, base_z + 0.87, w, d, 0.05, stone);
+            part(0.0, d * 0.47, base_z + 0.94, w, 0.04, 0.12, stone);
+        }
+        FixtureKind::Stove | FixtureKind::WoodStove | FixtureKind::Grill => {
+            let body_col = if fix.kind == FixtureKind::WoodStove {
+                [0.42, 0.26, 0.20, 1.0]
+            } else {
+                stainless
+            };
+            part(0.0, 0.0, base_z + 0.44, w, d, 0.88, body_col);
+            part(
+                0.0,
+                0.0,
+                base_z + 0.90,
+                w * 0.92,
+                d * 0.92,
+                0.04,
+                [0.22, 0.22, 0.24, 1.0],
+            );
+        }
+        FixtureKind::Fridge => {
+            part(0.0, 0.0, base_z + 0.92, w, d, 1.84, stainless);
+        }
+        FixtureKind::Wardrobe | FixtureKind::Shelves => {
+            let h = if fix.kind == FixtureKind::Wardrobe {
+                2.15
+            } else {
+                1.80
+            };
+            part(0.0, 0.0, base_z + h * 0.5, w, d, h, wood);
+        }
+        FixtureKind::TvStand => {
+            // Low console + flat-screen TV panel on top.
+            part(0.0, 0.0, base_z + 0.26, w, d, 0.52, dark_wood);
+            part(
+                0.0,
+                d * 0.20,
+                base_z + 0.92,
+                w * 0.72,
+                0.06,
+                0.68,
+                [0.14, 0.16, 0.18, 1.0],
+            );
+        }
+        FixtureKind::Washer => {
+            part(0.0, 0.0, base_z + 0.43, w, d, 0.86, ceramic);
+        }
+        FixtureKind::Washbasin => {
+            part(0.0, 0.0, base_z + 0.44, w * 0.35, d * 0.35, 0.76, ceramic);
+            part(0.0, 0.0, base_z + 0.84, w, d, 0.14, ceramic);
+        }
+        FixtureKind::Toilet | FixtureKind::AccessibleToilet => {
+            part(
+                0.0,
+                -d * 0.10,
+                base_z + 0.22,
+                w * 0.78,
+                d * 0.72,
+                0.44,
+                ceramic,
+            );
+            part(
+                0.0,
+                d * 0.32,
+                base_z + 0.48,
+                w * 0.84,
+                d * 0.28,
+                0.52,
+                ceramic,
+            );
+        }
+        FixtureKind::Bathtub => {
+            part(0.0, 0.0, base_z + 0.28, w, d, 0.56, ceramic);
+        }
+        FixtureKind::Shower => {
+            part(0.0, 0.0, base_z + 0.05, w, d, 0.10, ceramic);
+            part(
+                0.0,
+                -d * 0.48,
+                base_z + 1.05,
+                w,
+                0.03,
+                1.95,
+                [0.54, 0.78, 0.92, 0.55],
+            );
+        }
+        FixtureKind::Car => {
+            // Lower chassis + upper greenhouse cabin.
+            part(0.0, 0.0, base_z + 0.46, w, d, 0.66, [0.36, 0.44, 0.54, 1.0]);
+            part(
+                0.0,
+                -d * 0.04,
+                base_z + 1.06,
+                w * 0.82,
+                d * 0.52,
+                0.56,
+                [0.46, 0.58, 0.68, 1.0],
+            );
+        }
+        FixtureKind::AcSplit => {
+            // Wall-mounted high indoor evaporator unit near the ceiling.
+            let mount_z = base_z + (ceiling_h - 0.35).max(2.15);
+            part(0.0, 0.0, mount_z, w, d.min(0.28), 0.30, hvac_white);
+        }
+        FixtureKind::HvacCondenser => {
+            part(0.0, 0.0, base_z + 0.34, w, d, 0.68, stainless);
+        }
+        FixtureKind::Tree => {
+            // Trunk + foliage crown.
+            let crown = w.min(d).max(0.8);
+            part(
+                0.0,
+                0.0,
+                base_z + 0.95,
+                crown * 0.18,
+                crown * 0.18,
+                1.90,
+                trunk,
+            );
+            part(0.0, 0.0, base_z + 2.45, crown, crown, crown * 0.85, foliage);
+        }
+        FixtureKind::Planter => {
+            part(0.0, 0.0, base_z + 0.24, w, d, 0.48, [0.64, 0.46, 0.36, 1.0]);
+            part(0.0, 0.0, base_z + 0.64, w * 0.88, d * 0.88, 0.36, foliage);
+        }
+        FixtureKind::Umbrella => {
+            part(0.0, 0.0, base_z + 1.15, 0.08, 0.08, 2.30, dark_wood);
+            part(0.0, 0.0, base_z + 2.28, w, d, 0.18, [0.88, 0.82, 0.68, 1.0]);
+        }
+        FixtureKind::SunLounger => {
+            part(0.0, 0.0, base_z + 0.20, w, d, 0.28, wood);
+            part(
+                0.0,
+                d * 0.32,
+                base_z + 0.44,
+                w * 0.92,
+                d * 0.30,
+                0.22,
+                linen,
+            );
+        }
+        FixtureKind::WheelchairTurn | FixtureKind::AirConditionedZone => {
+            // Thin floor-level clearance / thermal zone marker (never blocks 3D view).
+            let zone_col = if fix.kind == FixtureKind::WheelchairTurn {
+                [0.24, 0.56, 0.86, 0.35]
+            } else {
+                [0.32, 0.74, 0.88, 0.28]
+            };
+            part(0.0, 0.0, base_z + 0.015, w, d, 0.02, zone_col);
+        }
+        _ => {
+            part(0.0, 0.0, base_z + 0.38, w, d, 0.75, [0.76, 0.69, 0.58, 1.0]);
+        }
+    }
 }
 
 fn build_curtain_glass_fragment(
@@ -2474,6 +3508,37 @@ fn hash_wall(wall: &Wall, elev: f64, storey_h: f64, ops: &[&Opening], alpha: f32
         o.sill().to_bits().hash(&mut h);
         o.height().map(f64::to_bits).hash(&mut h);
     }
+    h.finish()
+}
+
+fn hash_opening(op: &Opening, wall: &Wall, elev: f64, storey_h: f64, alpha: f32) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    op.id.hash(&mut h);
+    op.wall_id.hash(&mut h);
+    std::mem::discriminant(&op.kind).hash(&mut h);
+    op.t.to_bits().hash(&mut h);
+    op.width().to_bits().hash(&mut h);
+    op.sill().to_bits().hash(&mut h);
+    op.height().map(f64::to_bits).hash(&mut h);
+    op.flip_side.hash(&mut h);
+    op.flip_hinge.hash(&mut h);
+    op.door_type
+        .map(|d| std::mem::discriminant(&d))
+        .hash(&mut h);
+    op.window_type
+        .map(|w| std::mem::discriminant(&w))
+        .hash(&mut h);
+    op.window_open_graphic.hash(&mut h);
+    wall.start.x.to_bits().hash(&mut h);
+    wall.start.y.to_bits().hash(&mut h);
+    wall.end.x.to_bits().hash(&mut h);
+    wall.end.y.to_bits().hash(&mut h);
+    wall.thickness().to_bits().hash(&mut h);
+    let (h0, h1) = wall.heights(storey_h);
+    h0.to_bits().hash(&mut h);
+    h1.to_bits().hash(&mut h);
+    elev.to_bits().hash(&mut h);
+    alpha.to_bits().hash(&mut h);
     h.finish()
 }
 

@@ -279,6 +279,22 @@ pub struct Ray3 {
     pub dir: Vec3,
 }
 
+impl Ray3 {
+    /// Intersects this ray with an infinite plane defined by `(plane_origin, plane_normal)`.
+    /// Returns `None` when the ray is nearly parallel to the plane or hits behind the origin.
+    pub fn intersect_plane(&self, plane_origin: Vec3, plane_normal: Vec3) -> Option<Vec3> {
+        let denom = self.dir.dot(plane_normal);
+        if denom.abs() < 1e-5 {
+            return None;
+        }
+        let t = plane_origin.sub(self.origin).dot(plane_normal) / denom;
+        if t < 0.0 || !t.is_finite() {
+            return None;
+        }
+        Some(self.origin.add(self.dir.scale(t)))
+    }
+}
+
 /// 6-plane view frustum extracted from a view-projection matrix for culling.
 #[derive(Clone, Copy, Debug)]
 pub struct Frustum3D {
@@ -496,6 +512,24 @@ impl Camera3D {
             }
         }
     }
+
+    /// Projects a world-space point into normalized device coordinates
+    /// `(ndc_x in [-1, 1], ndc_y in [-1, 1], depth in [0, 1])`. Returns `None`
+    /// when the point is behind the camera or degenerate.
+    pub fn project_to_ndc(&self, world: Vec3, aspect: f32) -> Option<Vec3> {
+        let clip = self
+            .view_proj(aspect)
+            .mul_vec4([world.x, world.y, world.z, 1.0]);
+        if clip[3].abs() < 1e-5 || clip[3] < 0.0 {
+            return None;
+        }
+        let inv_w = 1.0 / clip[3];
+        let ndc = Vec3::new(clip[0] * inv_w, clip[1] * inv_w, clip[2] * inv_w);
+        if !(ndc.x.is_finite() && ndc.y.is_finite() && ndc.z.is_finite()) {
+            return None;
+        }
+        Some(ndc)
+    }
 }
 
 /// 3D discipline filter allowing isolated inspection of architecture, structure
@@ -689,6 +723,7 @@ pub struct LineVertex3D {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FragmentKey {
     Wall(usize, u64),
+    Opening(usize, u64),
     RoomSlab(usize, u64),
     Roof(usize, u64),
     SkeletonRoof(u64),
@@ -1101,5 +1136,105 @@ mod face_paint_tests {
             .position(|m| m.element == Some(Element::Fixture(col_id)))
             .unwrap();
         assert_eq!(scene.instances[col_idx].color, blue.base_rgba);
+    }
+
+    #[test]
+    fn openings_have_pickable_3d_parity_and_fixtures_emit_multipart_geometry() {
+        use crate::domain::fixtures::FixtureKind;
+        use crate::domain::model::OpeningKind;
+        use crate::domain::openings::{DoorType, WindowType};
+
+        // Ray-plane intersection and camera NDC projection round-trip.
+        let cam = Camera3D::default();
+        let target_ndc = cam.project_to_ndc(cam.target, 1.5).unwrap();
+        assert!(target_ndc.x.abs() < 1e-3 && target_ndc.y.abs() < 1e-3);
+        let ray = Ray3 {
+            origin: Vec3::new(1.0, 2.0, 5.0),
+            dir: Vec3::new(0.0, 0.0, -1.0),
+        };
+        let hit_p = ray
+            .intersect_plane(Vec3::new(0.0, 0.0, 1.5), Vec3::Z)
+            .unwrap();
+        assert!((hit_p.z - 1.5).abs() < 1e-5 && (hit_p.x - 1.0).abs() < 1e-5);
+
+        // Verify all 14 DoorTypes and 9 WindowTypes generate non-empty FragmentKey::Opening fragments.
+        for door_type in DoorType::ALL {
+            let mut p = Project::default();
+            let w = p
+                .add_wall(Point::new(0.0, 0.0), Point::new(6.0, 0.0))
+                .unwrap();
+            let op_id = p
+                .add_opening_sized(w, OpeningKind::Door, 0.5, Some(1.6))
+                .unwrap();
+            p.openings[0].door_type = Some(door_type);
+            let scene = Scene3D::build(&p, DisciplineFilter3D::All);
+            let frag = scene
+                .fragments
+                .get(&FragmentKey::Opening(0, op_id))
+                .expect("door should emit its own opening fragment");
+            assert_eq!(frag.element, Some(Element::Opening(op_id)));
+            assert!(
+                !frag.opaque_indices.is_empty() || !frag.translucent_indices.is_empty(),
+                "DoorType::{door_type:?} must emit 3D geometry"
+            );
+        }
+        for win_type in WindowType::ALL {
+            let mut p = Project::default();
+            let w = p
+                .add_wall(Point::new(0.0, 0.0), Point::new(6.0, 0.0))
+                .unwrap();
+            let op_id = p
+                .add_opening_sized(w, OpeningKind::Window, 0.5, Some(1.6))
+                .unwrap();
+            p.openings[0].window_type = Some(win_type);
+            let scene = Scene3D::build(&p, DisciplineFilter3D::All);
+            let frag = scene
+                .fragments
+                .get(&FragmentKey::Opening(0, op_id))
+                .expect("window should emit its own opening fragment");
+            assert_eq!(frag.element, Some(Element::Opening(op_id)));
+            assert!(
+                !frag.opaque_indices.is_empty() || !frag.translucent_indices.is_empty(),
+                "WindowType::{win_type:?} must emit 3D geometry"
+            );
+        }
+
+        // Verify expanded architectural fixtures produce multi-part 3D instances.
+        let mut p = Project::default();
+        let bed = p
+            .add_fixture(FixtureKind::BedDouble, Point::new(2.0, 2.0), 1.6, 2.0, 0)
+            .unwrap();
+        let sofa = p
+            .add_fixture(FixtureKind::Sofa, Point::new(5.0, 2.0), 2.1, 0.9, 0)
+            .unwrap();
+        let ac = p
+            .add_fixture(FixtureKind::AcSplit, Point::new(2.0, 5.0), 0.9, 0.25, 0)
+            .unwrap();
+        let tree = p
+            .add_fixture(FixtureKind::Tree, Point::new(8.0, 5.0), 2.0, 2.0, 0)
+            .unwrap();
+        let scene = Scene3D::build(&p, DisciplineFilter3D::All);
+        let count_for = |id: u64| {
+            scene
+                .instance_meta
+                .iter()
+                .filter(|m| m.element == Some(Element::Fixture(id)))
+                .count()
+        };
+        assert!(
+            count_for(bed) >= 4,
+            "BedDouble should have multi-part 3D mesh"
+        );
+        assert!(count_for(sofa) >= 4, "Sofa should have multi-part 3D mesh");
+        assert!(count_for(tree) >= 2, "Tree should have trunk + canopy");
+        let ac_idx = scene
+            .instance_meta
+            .iter()
+            .position(|m| m.element == Some(Element::Fixture(ac)))
+            .unwrap();
+        assert!(
+            scene.instances[ac_idx].col3[2] > 2.0,
+            "AcSplit should mount high near ceiling"
+        );
     }
 }
