@@ -185,6 +185,11 @@ impl FixtureKind {
                     | Self::Car
                     | Self::Umbrella
                     | Self::SunLounger
+                    | Self::AirConditionedZone
+                    | Self::WheelchairTurn
+                    | Self::Tree
+                    | Self::ConferenceTable
+                    | Self::Workstation
             )
     }
 

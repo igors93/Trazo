@@ -172,6 +172,16 @@ pub fn fixture_z_span(fixture: &Fixture, storey_height: f64) -> (f64, f64) {
         FixtureKind::Sofa | FixtureKind::Armchair | FixtureKind::Toilet => (0.0, 0.85),
         FixtureKind::BedDouble | FixtureKind::BedSingle | FixtureKind::TvStand => (0.0, 0.65),
         FixtureKind::Bathtub | FixtureKind::SunLounger => (0.0, 0.60),
+        FixtureKind::AcSplit => (2.10, 2.40),
+        FixtureKind::HvacCondenser => (0.0, 0.80),
+        FixtureKind::AirConditionedZone | FixtureKind::WheelchairTurn => {
+            ((h_storey - 0.04).max(0.0), h_storey)
+        }
+        FixtureKind::AccessibleToilet => (0.0, 0.85),
+        FixtureKind::Tree => (0.0, 2.60),
+        FixtureKind::Planter => (0.0, 0.65),
+        FixtureKind::ConferenceTable | FixtureKind::Workstation => (0.0, 0.78),
+        FixtureKind::ReceptionDesk => (0.0, 1.15),
         FixtureKind::HeavyEquipment => (0.0, 1.50),
     }
 }

@@ -38,6 +38,17 @@ pub enum FixtureKind {
     Car,
     Umbrella,
     SunLounger,
+    // HVAC, accessibility (NBR 9050), landscaping & commercial layouts (2.3).
+    AcSplit,
+    HvacCondenser,
+    AirConditionedZone,
+    WheelchairTurn,
+    AccessibleToilet,
+    Tree,
+    Planter,
+    ConferenceTable,
+    Workstation,
+    ReceptionDesk,
     // Electrical devices (see `electrical.rs`).
     OutletLow,
     OutletMid,
@@ -68,7 +79,7 @@ pub enum FixtureKind {
 }
 
 impl FixtureKind {
-    pub const ALL: [FixtureKind; 24] = [
+    pub const ALL: [FixtureKind; 34] = [
         FixtureKind::Counter,
         FixtureKind::KitchenSink,
         FixtureKind::Stove,
@@ -93,6 +104,16 @@ impl FixtureKind {
         FixtureKind::Car,
         FixtureKind::Umbrella,
         FixtureKind::SunLounger,
+        FixtureKind::AcSplit,
+        FixtureKind::HvacCondenser,
+        FixtureKind::AirConditionedZone,
+        FixtureKind::WheelchairTurn,
+        FixtureKind::AccessibleToilet,
+        FixtureKind::Tree,
+        FixtureKind::Planter,
+        FixtureKind::ConferenceTable,
+        FixtureKind::Workstation,
+        FixtureKind::ReceptionDesk,
     ];
 
     pub fn label(self) -> &'static str {
@@ -121,6 +142,16 @@ impl FixtureKind {
             Self::Car => "Carro",
             Self::Umbrella => "Guarda-sol",
             Self::SunLounger => "Cadeira de sol",
+            Self::AcSplit => "Ar-condicionado split",
+            Self::HvacCondenser => "Condensadora / HVAC",
+            Self::AirConditionedZone => "Espaço climatizado (HVAC)",
+            Self::WheelchairTurn => "Giro cadeira de rodas (NBR 9050)",
+            Self::AccessibleToilet => "Sanitário acessível (NBR 9050)",
+            Self::Tree => "Árvore / paisagismo",
+            Self::Planter => "Jardineira / canteiro",
+            Self::ConferenceTable => "Mesa de reunião",
+            Self::Workstation => "Estação de trabalho",
+            Self::ReceptionDesk => "Balcão de recepção",
             Self::OutletLow => "Tomada baixa",
             Self::OutletMid => "Tomada média",
             Self::OutletHigh => "Tomada alta",
@@ -171,6 +202,16 @@ impl FixtureKind {
             Self::Car => "carro",
             Self::Umbrella => "guarda_sol",
             Self::SunLounger => "cadeira_sol",
+            Self::AcSplit => "ar_condicionado",
+            Self::HvacCondenser => "condensadora_hvac",
+            Self::AirConditionedZone => "espaco_climatizado",
+            Self::WheelchairTurn => "giro_pne",
+            Self::AccessibleToilet => "sanitario_pne",
+            Self::Tree => "arvore",
+            Self::Planter => "jardineira",
+            Self::ConferenceTable => "mesa_reuniao",
+            Self::Workstation => "estacao_trabalho",
+            Self::ReceptionDesk => "balcao_recepcao",
             Self::OutletLow => "tomada_baixa",
             Self::OutletMid => "tomada_media",
             Self::OutletHigh => "tomada_alta",
@@ -229,6 +270,16 @@ impl FixtureKind {
             Self::Car => (1.85, 4.50),
             Self::Umbrella => (2.40, 2.40),
             Self::SunLounger => (0.75, 1.95),
+            Self::AcSplit => (0.90, 0.25),
+            Self::HvacCondenser => (0.85, 0.35),
+            Self::AirConditionedZone => (2.40, 2.40),
+            Self::WheelchairTurn => (1.50, 1.50),
+            Self::AccessibleToilet => (1.50, 1.70),
+            Self::Tree => (2.20, 2.20),
+            Self::Planter => (1.50, 0.50),
+            Self::ConferenceTable => (2.40, 1.10),
+            Self::Workstation => (1.50, 1.40),
+            Self::ReceptionDesk => (2.20, 0.75),
             Self::OutletLow | Self::OutletMid | Self::OutletHigh | Self::OutletSpecific => {
                 (0.3, 0.22)
             }
@@ -282,6 +333,15 @@ impl FixtureKind {
             Self::Shelves | Self::TvStand => 0.50,
             Self::Car => 0.60,
             Self::SunLounger | Self::Umbrella => 0.50,
+            Self::ConferenceTable | Self::Workstation => 0.80,
+            Self::ReceptionDesk => 0.90,
+            Self::HvacCondenser => 0.60,
+            Self::AccessibleToilet => 0.80,
+            Self::AcSplit
+            | Self::AirConditionedZone
+            | Self::WheelchairTurn
+            | Self::Tree
+            | Self::Planter => 0.0,
             // Wall and ceiling devices take no floor space; the panel and
             // telecom rack need free access in front (NBR 5410 / NBR 14565 §7.3).
             Self::Panel => 0.70,
@@ -918,5 +978,32 @@ mod tests {
         assert!(valid_size(FixtureKind::Table, 0.20, 0.20));
         assert!(!valid_size(FixtureKind::Footing, 0.14, 0.80));
         assert!(valid_size(FixtureKind::Footing, 0.20, 0.20));
+    }
+
+    #[test]
+    fn expanded_hvac_accessibility_landscaping_and_commercial_fixtures_have_symbols() {
+        let added = [
+            FixtureKind::AcSplit,
+            FixtureKind::HvacCondenser,
+            FixtureKind::AirConditionedZone,
+            FixtureKind::WheelchairTurn,
+            FixtureKind::AccessibleToilet,
+            FixtureKind::Tree,
+            FixtureKind::Planter,
+            FixtureKind::ConferenceTable,
+            FixtureKind::Workstation,
+            FixtureKind::ReceptionDesk,
+        ];
+        for kind in added {
+            assert_eq!(FixtureKind::from_key(kind.key()), Some(kind));
+            assert!(!kind.label().is_empty());
+            let (w, d) = kind.default_size();
+            assert!(valid_size(kind, w, d));
+            assert!(
+                !symbol(kind, w, d).is_empty(),
+                "fixture {} should emit vector symbol shapes",
+                kind.key()
+            );
+        }
     }
 }

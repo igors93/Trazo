@@ -199,47 +199,6 @@ impl FloorPlanApp {
                     );
                     ui.add_space(6.0);
 
-                    ui.horizontal(|ui| {
-                        ui.label("Buscar:");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.library_search)
-                                .desired_width(220.0)
-                                .hint_text("Ex.: cama, sofá, tomada..."),
-                        );
-                        if !self.library_search.is_empty() && ui.small_button("Limpar").clicked() {
-                            self.library_search.clear();
-                        }
-                    });
-                    ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
-                        if toggle_pill(
-                            ui,
-                            "Todos",
-                            self.library_category_filter.is_none(),
-                            "Mostrar todas as categorias",
-                        )
-                        .clicked()
-                        {
-                            self.library_category_filter = None;
-                        }
-                        for cat in LibraryCategory::ALL {
-                            if toggle_pill(
-                                ui,
-                                cat.label(),
-                                self.library_category_filter == Some(cat),
-                                cat.label(),
-                            )
-                            .clicked()
-                            {
-                                self.library_category_filter = Some(cat);
-                            }
-                        }
-                    });
-
-                    ui.add_space(6.0);
-                    ui.separator();
-
-                    let query = self.library_search.trim().to_lowercase();
                     let mut all_items: Vec<(LibraryItem, LibraryOrigin)> = self
                         .personal_library
                         .items
@@ -260,37 +219,98 @@ impl FloorPlanApp {
                             .map(|i| (i, LibraryOrigin::Builtin)),
                     );
 
+                    ui.horizontal(|ui| {
+                        ui.label("Buscar:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.library_search)
+                                .desired_width(240.0)
+                                .hint_text("Ex.: sofá, HVAC, NBR 9050, árvore, recepção..."),
+                        );
+                        if !self.library_search.is_empty() && ui.small_button("Limpar").clicked() {
+                            self.library_search.clear();
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if toggle_pill(
+                            ui,
+                            &format!("Todos ({})", all_items.len()),
+                            self.library_category_filter.is_none(),
+                            "Mostrar todas as categorias",
+                        )
+                        .clicked()
+                        {
+                            self.library_category_filter = None;
+                        }
+                        for cat in LibraryCategory::ALL {
+                            let count = all_items.iter().filter(|(i, _)| i.category == cat).count();
+                            if count == 0 && self.library_category_filter != Some(cat) {
+                                continue;
+                            }
+                            if toggle_pill(
+                                ui,
+                                &format!("{} ({count})", cat.label()),
+                                self.library_category_filter == Some(cat),
+                                cat.label(),
+                            )
+                            .clicked()
+                            {
+                                self.library_category_filter = Some(cat);
+                            }
+                        }
+                    });
+
+                    ui.add_space(6.0);
+                    ui.separator();
+
+                    let query = self.library_search.trim().to_lowercase();
+                    let filtered: Vec<(LibraryItem, LibraryOrigin)> = all_items
+                        .into_iter()
+                        .filter(|(item, _)| {
+                            self.library_category_filter
+                                .is_none_or(|cat| item.category == cat)
+                                && item.matches_query(&query)
+                        })
+                        .collect();
+
                     egui::ScrollArea::vertical()
                         .id_salt("library_catalog_scroll")
                         .max_height(280.0)
                         .show(ui, |ui| {
-                            let mut shown = 0usize;
-                            for (item, origin) in all_items {
-                                if let Some(cat) = self.library_category_filter
-                                    && item.category != cat
-                                {
-                                    continue;
-                                }
-                                if !item.matches_query(&query) {
-                                    continue;
-                                }
-                                shown += 1;
-                                match catalog_card(ui,&item,origin) {
-                                    Some(CatalogAction::Insert) => place_item = Some(item.clone()),
-                                    Some(CatalogAction::Place) => pick_model = Some(item.clone()),
-                                    Some(CatalogAction::Share) => promote_item_to_personal = Some(item.clone()),
-                                    Some(CatalogAction::Delete) if origin == LibraryOrigin::Personal => remove_personal_item_id = Some(item.id),
-                                    Some(CatalogAction::Delete) => remove_custom_id = Some(item.id),
-                                    None => {}
-                                }
-                                ui.add_space(4.0);
-                            }
-                            if shown == 0 {
+                            if filtered.is_empty() {
                                 ui.label(
                                     RichText::new("Nenhum item encontrado para o filtro atual.")
                                         .size(12.0)
                                         .color(MUTED),
                                 );
+                            } else {
+                                for pair in filtered.chunks(2) {
+                                    ui.columns(2, |cols| {
+                                        for (col_idx, (item, origin)) in pair.iter().enumerate() {
+                                            match catalog_card(&mut cols[col_idx], item, *origin) {
+                                                Some(CatalogAction::Insert) => {
+                                                    place_item = Some(item.clone())
+                                                }
+                                                Some(CatalogAction::Place) => {
+                                                    pick_model = Some(item.clone())
+                                                }
+                                                Some(CatalogAction::Share) => {
+                                                    promote_item_to_personal = Some(item.clone())
+                                                }
+                                                Some(CatalogAction::Delete)
+                                                    if *origin == LibraryOrigin::Personal =>
+                                                {
+                                                    remove_personal_item_id = Some(item.id)
+                                                }
+                                                Some(CatalogAction::Delete) => {
+                                                    remove_custom_id = Some(item.id)
+                                                }
+                                                None => {}
+                                            }
+                                        }
+                                    });
+                                    ui.add_space(4.0);
+                                }
                             }
                         });
 

@@ -23,21 +23,29 @@ pub enum LibraryCategory {
     Kitchen,
     Bathroom,
     Office,
+    Commercial,
     Laundry,
     Outdoor,
+    Landscaping,
+    Hvac,
+    Accessibility,
     Symbols,
     Custom,
 }
 
 impl LibraryCategory {
-    pub const ALL: [LibraryCategory; 9] = [
+    pub const ALL: [LibraryCategory; 13] = [
         LibraryCategory::Living,
         LibraryCategory::Bedroom,
         LibraryCategory::Kitchen,
         LibraryCategory::Bathroom,
         LibraryCategory::Office,
+        LibraryCategory::Commercial,
         LibraryCategory::Laundry,
         LibraryCategory::Outdoor,
+        LibraryCategory::Landscaping,
+        LibraryCategory::Hvac,
+        LibraryCategory::Accessibility,
         LibraryCategory::Symbols,
         LibraryCategory::Custom,
     ];
@@ -49,8 +57,12 @@ impl LibraryCategory {
             Self::Kitchen => "Cozinha",
             Self::Bathroom => "Banheiro",
             Self::Office => "Escritório",
+            Self::Commercial => "Comercial",
             Self::Laundry => "Área de serviço",
             Self::Outdoor => "Garagem e lazer",
+            Self::Landscaping => "Paisagismo",
+            Self::Hvac => "Climatização / HVAC",
+            Self::Accessibility => "Acessibilidade NBR 9050",
             Self::Symbols => "Símbolos técnicos",
             Self::Custom => "Personalizados",
         }
@@ -438,6 +450,98 @@ impl LibraryItem {
                 Some(FixtureKind::Fridge),
                 None,
             ),
+            // HVAC & conditioned space equipment.
+            mk(
+                "Ar-condicionado split (9.000–12.000 BTU)",
+                LibraryCategory::Hvac,
+                0.90,
+                0.25,
+                Some(FixtureKind::AcSplit),
+                None,
+            ),
+            mk(
+                "Condensadora externa / HVAC",
+                LibraryCategory::Hvac,
+                0.85,
+                0.35,
+                Some(FixtureKind::HvacCondenser),
+                None,
+            ),
+            mk(
+                "Espaço climatizado (difusor HVAC)",
+                LibraryCategory::Hvac,
+                2.40,
+                2.40,
+                Some(FixtureKind::AirConditionedZone),
+                None,
+            ),
+            // NBR 9050 accessibility clearance templates.
+            mk(
+                "Giro cadeira de rodas Ø 1,50 m (NBR 9050)",
+                LibraryCategory::Accessibility,
+                1.50,
+                1.50,
+                Some(FixtureKind::WheelchairTurn),
+                None,
+            ),
+            mk(
+                "Sanitário acessível completo (NBR 9050)",
+                LibraryCategory::Accessibility,
+                1.50,
+                1.70,
+                Some(FixtureKind::AccessibleToilet),
+                None,
+            ),
+            // Landscaping.
+            mk(
+                "Árvore médio porte (copa Ø 2,20 m)",
+                LibraryCategory::Landscaping,
+                2.20,
+                2.20,
+                Some(FixtureKind::Tree),
+                None,
+            ),
+            mk(
+                "Árvore pequeno porte / palmeira",
+                LibraryCategory::Landscaping,
+                1.40,
+                1.40,
+                Some(FixtureKind::Tree),
+                None,
+            ),
+            mk(
+                "Jardineira / canteiro linear",
+                LibraryCategory::Landscaping,
+                1.50,
+                0.50,
+                Some(FixtureKind::Planter),
+                None,
+            ),
+            // Commercial & corporate layouts.
+            mk(
+                "Mesa de reunião (8 lugares)",
+                LibraryCategory::Commercial,
+                2.40,
+                1.10,
+                Some(FixtureKind::ConferenceTable),
+                None,
+            ),
+            mk(
+                "Estação de trabalho em L",
+                LibraryCategory::Commercial,
+                1.50,
+                1.40,
+                Some(FixtureKind::Workstation),
+                None,
+            ),
+            mk(
+                "Balcão de recepção",
+                LibraryCategory::Commercial,
+                2.20,
+                0.75,
+                Some(FixtureKind::ReceptionDesk),
+                None,
+            ),
         ]);
         catalog
     }
@@ -560,11 +664,20 @@ mod tests {
 
     #[test]
     fn expanded_fixture_catalog_and_custom_library_place_and_round_trip() {
-        assert_eq!(FixtureKind::ALL.len(), 24);
+        assert_eq!(FixtureKind::ALL.len(), 34);
         for kind in FixtureKind::ALL {
             let (w, d) = kind.default_size();
             assert!(!crate::domain::fixtures::symbol(kind, w, d).is_empty());
-            assert!(kind.front_clearance_m() >= 0.45);
+            if !matches!(
+                kind,
+                FixtureKind::AcSplit
+                    | FixtureKind::AirConditionedZone
+                    | FixtureKind::WheelchairTurn
+                    | FixtureKind::Tree
+                    | FixtureKind::Planter
+            ) {
+                assert!(kind.front_clearance_m() >= 0.45);
+            }
         }
 
         let catalog = LibraryItem::builtin_catalog();

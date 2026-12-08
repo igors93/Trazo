@@ -543,6 +543,109 @@ pub(super) fn interior_symbol(
                 p.stroke(&[(0.14, v), (0.86, v)], Fine);
             }
         }
+        FixtureKind::AcSplit => {
+            // Wall-mounted split evaporator with louver slats and airflow chevron.
+            p.box_at([0.0, 0.0, 1.0, 1.0], 0.12, Outline);
+            p.stroke(&[(0.08, 0.35), (0.92, 0.35)], Detail);
+            p.stroke(&[(0.08, 0.65), (0.92, 0.65)], Detail);
+            p.stroke(&[(0.35, 0.98), (0.50, 1.25), (0.65, 0.98)], Fine);
+            p.stroke(&[(0.50, 0.72), (0.50, 1.25)], Fine);
+        }
+        FixtureKind::HvacCondenser => {
+            // Exterior HVAC condenser box with circular fan grille.
+            p.box_at([0.0, 0.0, 1.0, 1.0], 0.06, Outline);
+            p.dot_ring(0.5, 0.5, 0.38, Detail);
+            p.dot_ring(0.5, 0.5, 0.16, Fine);
+            p.stroke(&[(0.18, 0.50), (0.82, 0.50)], Fine);
+            p.stroke(&[(0.50, 0.18), (0.50, 0.82)], Fine);
+        }
+        FixtureKind::AirConditionedZone => {
+            // Conditioned space diffuser zone with perimeter outline and 4-way supply arrows.
+            p.box_at([0.0, 0.0, 1.0, 1.0], 0.03, Detail);
+            p.box_at([0.40, 0.40, 0.60, 0.60], 0.04, Outline);
+            p.stroke(&[(0.40, 0.40), (0.60, 0.60)], Fine);
+            p.stroke(&[(0.60, 0.40), (0.40, 0.60)], Fine);
+            // 4-way conditioned airflow vectors.
+            p.stroke(&[(0.50, 0.34), (0.50, 0.14)], Fine);
+            p.stroke(&[(0.50, 0.66), (0.50, 0.86)], Fine);
+            p.stroke(&[(0.34, 0.50), (0.14, 0.50)], Fine);
+            p.stroke(&[(0.66, 0.50), (0.86, 0.50)], Fine);
+        }
+        FixtureKind::WheelchairTurn => {
+            // NBR 9050 Ø 1.50 m 360° wheelchair turning clearance circle + axes.
+            p.dot_ring(0.5, 0.5, 0.48, Outline);
+            p.dot_ring(0.5, 0.5, 0.36, Fine);
+            p.stroke(&[(0.12, 0.50), (0.88, 0.50)], Fine);
+            p.stroke(&[(0.50, 0.12), (0.50, 0.88)], Fine);
+            p.box_at([0.36, 0.34, 0.64, 0.66], 0.10, Detail);
+        }
+        FixtureKind::AccessibleToilet => {
+            // NBR 9050 accessible WC box: toilet + L-grab bars + lateral transfer zone.
+            p.box_at([0.0, 0.0, 1.0, 1.0], 0.02, Fine);
+            // Cistern + bowl on left side.
+            p.box_at([0.10, 0.04, 0.38, 0.18], 0.12, Outline);
+            p.box_at([0.12, 0.18, 0.36, 0.46], 0.35, Outline);
+            // Grab bars along back and side wall.
+            p.stroke(&[(0.04, 0.08), (0.04, 0.52)], Detail);
+            p.stroke(&[(0.08, 0.03), (0.52, 0.03)], Detail);
+            // 0.80 x 1.20 lateral transfer zone.
+            p.box_at([0.44, 0.12, 0.94, 0.86], 0.03, Detail);
+            p.stroke(&[(0.44, 0.12), (0.94, 0.86)], Fine);
+            p.stroke(&[(0.94, 0.12), (0.44, 0.86)], Fine);
+        }
+        FixtureKind::Tree => {
+            // Architectural tree canopy (lobed outer ring + trunk + radial branches).
+            p.dot_ring(0.5, 0.5, 0.47, Outline);
+            p.dot_ring(0.5, 0.5, 0.31, Fine);
+            p.dot_ring(0.5, 0.5, 0.08, Detail);
+            for i in 0..6 {
+                let a = std::f64::consts::TAU * i as f64 / 6.0;
+                p.stroke(
+                    &[(0.5, 0.5), (0.5 + 0.38 * a.cos(), 0.5 + 0.38 * a.sin())],
+                    Fine,
+                );
+            }
+        }
+        FixtureKind::Planter => {
+            // Rectangular planter box with greenery circles.
+            p.box_at([0.0, 0.0, 1.0, 1.0], 0.04, Outline);
+            p.box_at([0.05, 0.10, 0.95, 0.90], 0.04, Fine);
+            for cx in [0.22, 0.50, 0.78] {
+                p.dot_ring(cx, 0.50, 0.16, Detail);
+                p.dot_ring(cx, 0.50, 0.06, Fine);
+            }
+        }
+        FixtureKind::ConferenceTable => {
+            // Large meeting table with perimeter chairs.
+            p.box_at([0.12, 0.18, 0.88, 0.82], 0.08, Outline);
+            p.box_at([0.22, 0.32, 0.78, 0.68], 0.05, Fine);
+            let cols = ((p.w / 0.68).round() as usize).clamp(2, 6);
+            for i in 0..cols {
+                let cx = 0.16 + 0.68 * (i as f64 + 0.5) / cols as f64;
+                p.box_at([cx - 0.07, 0.02, cx + 0.07, 0.15], 0.2, Detail);
+                p.box_at([cx - 0.07, 0.85, cx + 0.07, 0.98], 0.2, Detail);
+            }
+            // Head chairs.
+            p.box_at([0.01, 0.38, 0.10, 0.62], 0.2, Detail);
+            p.box_at([0.90, 0.38, 0.99, 0.62], 0.2, Detail);
+        }
+        FixtureKind::Workstation => {
+            // L-shaped corporate workstation desk + monitor + ergonomic swivel chair.
+            p.box_at([0.0, 0.0, 1.0, 0.42], 0.03, Outline);
+            p.box_at([0.0, 0.42, 0.42, 1.0], 0.03, Outline);
+            // Monitor & keyboard.
+            p.box_at([0.36, 0.06, 0.74, 0.16], 0.06, Detail);
+            p.box_at([0.40, 0.22, 0.70, 0.32], 0.06, Fine);
+            // Swivel chair.
+            p.dot_ring(0.68, 0.70, 0.17, Detail);
+            p.box_at([0.56, 0.82, 0.80, 0.92], 0.25, Detail);
+        }
+        FixtureKind::ReceptionDesk => {
+            // Commercial reception counter with raised transaction ledge.
+            p.box_at([0.0, 0.0, 1.0, 1.0], 0.04, Outline);
+            p.box_at([0.0, 0.68, 1.0, 1.0], 0.04, Detail);
+            p.box_at([0.32, 0.18, 0.68, 0.46], 0.06, Fine);
+        }
         _ => {}
     }
     p.shapes

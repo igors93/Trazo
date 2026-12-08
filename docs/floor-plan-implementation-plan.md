@@ -97,7 +97,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Missing architectural typologies from the reference catalog: **Uneven Door**, **Opposing Door**, **Double Sliding Door**, **By-pass Door**, **Double Bi-fold Door**, **Sliding Glass Door**, **Overhead / Garage Door**, **Garden Window**, **Window Wall** preset, configurable open-window graphic variants, and a visual stencil selector in the ribbon.
   - **Preliminary plan:** Extend `DoorType` and `WindowType` in `src/domain/openings.rs`, render matching 2D plan symbols in `src/app/canvas/walls.rs` and `src/io/export/sheet.rs`, add 3D geometry in `src/domain/view3d/build.rs`, and add a categorized opening gallery in `src/app/ui/toolbar.rs`.
 
-- [ ] **2.3 Furniture, Equipment & Space Library** — `Exists — enhance`
+- [x] **2.3 Furniture, Equipment & Space Library** — `Exists — enhance`
   - **Current state:** 24 interior/furniture `FixtureKind`s with shared vector symbols plus custom user library (`src/domain/fixtures.rs`, `src/domain/fixtures/symbols.rs`, `src/domain/library.rs`, `src/app/ui/library.rs`).
   - **Missing / to improve:** Expanded categories (HVAC / **air-conditioned space** & mechanical equipment, NBR 9050 accessibility clearance templates, landscaping, office/commercial layouts), searchable visual browser, and magnetic wall-face snapping on placement.
   - **Preliminary plan:** Add new symbol presets in `src/domain/fixtures.rs` and `src/domain/fixtures/symbols.rs`; add wall-face auto-orientation in `src/app/interaction.rs` and category search/thumbnails in `src/app/ui/library.rs`.

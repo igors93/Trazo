@@ -1425,9 +1425,34 @@ impl FloorPlanApp {
                     wall.start.x + if right { offset } else { -offset },
                     step(point.y),
                 );
-            } else if !wall.is_arc()
-                && let Some(dir) = wall.end.minus(wall.start).normalized()
+            } else if wall.is_arc()
+                && let Some(arc) = wall.arc()
             {
+                // Magnetic snapping & tangent orientation along curved walls.
+                let radial = point.minus(arc.center);
+                if let Some(unit_r) = radial.normalized() {
+                    let angle = radial.y.atan2(radial.x);
+                    // Clamp angle onto arc sweep.
+                    let rel = (angle - arc.start_angle).rem_euclid(std::f64::consts::TAU);
+                    let t = if arc.sweep >= 0.0 {
+                        (rel / arc.sweep).clamp(0.0, 1.0)
+                    } else {
+                        let neg_rel = (arc.start_angle - angle).rem_euclid(std::f64::consts::TAU);
+                        (neg_rel / arc.sweep.abs()).clamp(0.0, 1.0)
+                    };
+                    let on_arc = wall.point_at(t);
+                    let out_r = on_arc.minus(arc.center).normalized().unwrap_or(unit_r);
+                    let side_sign = if point.distance(arc.center) >= arc.radius {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    let outward = out_r.scaled(side_sign);
+                    fixture.center = on_arc.translated(outward.scaled(offset)).rounded();
+                    fixture.quarter_turns = 0;
+                    fixture.angle_rad = (-outward.x).atan2(outward.y);
+                }
+            } else if let Some(dir) = wall.end.minus(wall.start).normalized() {
                 let (proj, _) =
                     crate::domain::geometry::nearest_point_on_segment(point, wall.start, wall.end);
                 let left_normal = Point::new(-dir.y, dir.x);
