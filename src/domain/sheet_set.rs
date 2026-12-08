@@ -24,6 +24,9 @@ pub struct RevisionEntry {
     pub date: String,
     pub author: String,
     pub description: String,
+    /// Optional revision cloud / markup id automatically linked to this row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_markup_id: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +141,20 @@ impl SheetSet {
         self.sheets.is_empty()
     }
 
+    pub fn ensure_default_sheet(&mut self, base_layout: &SheetLayout, title: &str) -> u64 {
+        if let Some(id) = self.active_sheet_id
+            && self.sheets.iter().any(|s| s.id == id)
+        {
+            return id;
+        }
+        if let Some(first) = self.sheets.first() {
+            let id = first.id;
+            self.active_sheet_id = Some(id);
+            return id;
+        }
+        self.add_sheet(title, SheetContent::FloorPlan, base_layout)
+    }
+
     pub fn add_sheet(
         &mut self,
         title: &str,
@@ -170,6 +187,7 @@ impl SheetSet {
                 date: initial_date,
                 author: initial_author,
                 description: "Emissão inicial".to_owned(),
+                linked_markup_id: None,
             }],
             release_review: None,
             discipline: super::discipline::Discipline::All,
@@ -240,6 +258,7 @@ impl SheetSet {
             date: date.trim().to_owned(),
             author: author.trim().to_owned(),
             description: desc.to_owned(),
+            linked_markup_id: None,
         });
         sheet.layout.title_block.revision = code.clone();
         sheet.release_review = None;
@@ -286,6 +305,56 @@ impl SheetSet {
             ));
         }
         out
+    }
+}
+
+impl Project {
+    /// Auto-links unresolved review markups / revision clouds in `self.markups`
+    /// to rows in the target sheet's revision table, returning how many rows were added.
+    pub fn sync_revision_clouds_to_sheet(&mut self, sheet_id: u64) -> Result<usize, String> {
+        let author = self.sheet.title_block.author.clone();
+        let date = self.sheet.title_block.date.clone();
+        let markups: Vec<(u64, String)> = self
+            .markups
+            .iter()
+            .filter(|m| !m.resolved)
+            .map(|m| {
+                let desc = if m.comment.trim().is_empty() {
+                    format!("Nuvem de revisão #{} ({})", m.id, m.kind.label())
+                } else {
+                    format!("Nuvem #{}: {}", m.id, m.comment.trim())
+                };
+                (m.id, desc)
+            })
+            .collect();
+        let sheet = self
+            .sheet_set
+            .sheets
+            .iter_mut()
+            .find(|s| s.id == sheet_id)
+            .ok_or_else(|| "Prancha não encontrada.".to_owned())?;
+        let mut added = 0usize;
+        for (mid, desc) in markups {
+            if sheet
+                .revisions
+                .iter()
+                .any(|r| r.linked_markup_id == Some(mid))
+            {
+                continue;
+            }
+            let code = format!("R{:02}", sheet.revisions.len());
+            sheet.revisions.push(RevisionEntry {
+                code: code.clone(),
+                date: date.clone(),
+                author: author.clone(),
+                description: desc,
+                linked_markup_id: Some(mid),
+            });
+            sheet.layout.title_block.revision = code.clone();
+            self.sheet.title_block.revision = code;
+            added += 1;
+        }
+        Ok(added)
     }
 }
 

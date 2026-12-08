@@ -161,7 +161,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** In-place **Block Editor** mode (edit definition once, propagate to all instances), 2D dynamic block parameters (stretch, flip, rotation, visibility states) with canvas grips, and attribute extraction to schedules.
   - **Preliminary plan:** Add parametric stretch/flip actions and live definition propagation in `src/domain/blocks.rs`, add an in-place edit state in `src/app/mod.rs` and `src/app/ui/library.rs`, and bind block attributes into `src/domain/schedules/custom.rs`.
 
-- [ ] **3.5 Sheets, Title Blocks & Revision Control** — `Exists — enhance`
+- [x] **3.5 Sheets, Title Blocks & Revision Control** — `Exists — enhance`
   - **Current state:** ISO A4–A0/custom sheets, ABNT NBR 16752 margins, multi-sheet sets, `RevisionEntry`, `ReleaseReview`, CREA/CAU metadata, and sheet release gate (`src/domain/sheet.rs`, `src/domain/sheet_set.rs`, `src/domain/parameters.rs`, `src/io/export/sheet.rs`).
   - **Missing / to improve:** Interactive **paper-space sheet composer** (drag/arrange multiple viewports, schedules, legends, and detail callouts on one sheet), **customizable Title Block templates** with office logo embedding, and revision clouds auto-linked to title-block revision rows.
   - **Preliminary plan:** Introduce multi-viewport `SheetViewport` entries and `TitleBlockTemplate` in `src/domain/sheet.rs`, render in `src/io/export/sheet.rs` and `src/io/export/sheet_layout.rs`, and build a visual composer preview in `src/app/ui/sheet.rs`.

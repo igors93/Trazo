@@ -225,6 +225,87 @@ fn default_true() -> bool {
     true
 }
 
+/// Visual layout preset for the sheet's title block (carimbo).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TitleBlockTemplate {
+    #[default]
+    AbntStandard,
+    Compact,
+    SideStrip,
+    Custom,
+}
+
+impl TitleBlockTemplate {
+    pub const ALL: [TitleBlockTemplate; 4] = [
+        TitleBlockTemplate::AbntStandard,
+        TitleBlockTemplate::Compact,
+        TitleBlockTemplate::SideStrip,
+        TitleBlockTemplate::Custom,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::AbntStandard => "ABNT Padrão",
+            Self::Compact => "Compacto",
+            Self::SideStrip => "Faixa lateral",
+            Self::Custom => "Personalizado",
+        }
+    }
+
+    /// Nominal `(width_mm, height_mm)` box for this title block template.
+    pub fn dimensions_mm(self) -> (f64, f64) {
+        match self {
+            Self::AbntStandard => (175.0, 44.0),
+            Self::Compact => (135.0, 32.0),
+            Self::SideStrip => (55.0, 115.0),
+            Self::Custom => (185.0, 50.0),
+        }
+    }
+}
+
+/// Type of content placed in a paper-space viewport on a sheet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SheetViewportKind {
+    #[default]
+    FloorPlan,
+    Schedule,
+    Legend,
+    DetailCallout {
+        detail_id: u64,
+    },
+    RevisionTable,
+}
+
+impl SheetViewportKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::FloorPlan => "Planta",
+            Self::Schedule => "Quadro",
+            Self::Legend => "Legenda",
+            Self::DetailCallout { .. } => "Detalhe",
+            Self::RevisionTable => "Revisões",
+        }
+    }
+}
+
+/// Draggable paper-space viewport frame positioned on a sheet in millimetres
+/// relative to the printable area's top-left corner `(0, 0)`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SheetViewport {
+    pub id: u64,
+    pub title: String,
+    #[serde(default)]
+    pub kind: SheetViewportKind,
+    pub x_mm: f64,
+    pub y_mm: f64,
+    pub width_mm: f64,
+    pub height_mm: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<DrawingScale>,
+}
+
 /// Editable ABNT title block (carimbo), legend and pagination metadata.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -243,6 +324,15 @@ pub struct TitleBlock {
     /// The city hall's process number (T-17).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub permit_number: String,
+    /// Title block visual template (ABNT, Compact, SideStrip, Custom).
+    #[serde(default)]
+    pub template: TitleBlockTemplate,
+    /// Optional architectural office / engineering firm name displayed in the header.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub office_name: String,
+    /// Optional embedded data URI (`data:image/png;base64,...` or SVG) for office logo.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub logo_data_uri: String,
     #[serde(default = "default_true")]
     pub show_title_block: bool,
     #[serde(default = "default_true")]
@@ -266,6 +356,9 @@ impl Default for TitleBlock {
             revision: "R00".to_owned(),
             notes: String::new(),
             permit_number: String::new(),
+            template: TitleBlockTemplate::default(),
+            office_name: String::new(),
+            logo_data_uri: String::new(),
             show_title_block: true,
             show_legend: true,
             show_north: true,
@@ -282,6 +375,9 @@ pub struct SheetLayout {
     pub margins: SheetMargins,
     pub scale: DrawingScale,
     pub title_block: TitleBlock,
+    /// Optional multi-viewport paper-space layout items placed on this sheet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub viewports: Vec<SheetViewport>,
 }
 
 impl Default for SheetLayout {
@@ -298,7 +394,93 @@ impl SheetLayout {
             margins: SheetMargins::abnt_for(size),
             scale: DrawingScale::S1_50,
             title_block: TitleBlock::default(),
+            viewports: Vec::new(),
         }
+    }
+
+    /// Adds a paper-space viewport clamped inside the printable frame.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_viewport(
+        &mut self,
+        title: &str,
+        kind: SheetViewportKind,
+        x_mm: f64,
+        y_mm: f64,
+        width_mm: f64,
+        height_mm: f64,
+        scale: Option<DrawingScale>,
+    ) -> u64 {
+        let (_, _, fw, fh) = self.printable_rect_mm();
+        let w = width_mm.clamp(25.0, fw);
+        let h = height_mm.clamp(20.0, fh);
+        let x = x_mm.clamp(0.0, (fw - w).max(0.0));
+        let y = y_mm.clamp(0.0, (fh - h).max(0.0));
+        let id = self.viewports.iter().map(|v| v.id).max().unwrap_or(0) + 1;
+        self.viewports.push(SheetViewport {
+            id,
+            title: title.trim().to_owned(),
+            kind,
+            x_mm: (x * 10.0).round() / 10.0,
+            y_mm: (y * 10.0).round() / 10.0,
+            width_mm: (w * 10.0).round() / 10.0,
+            height_mm: (h * 10.0).round() / 10.0,
+            scale,
+        });
+        id
+    }
+
+    /// Moves a paper-space viewport, clamping it inside the printable sheet frame.
+    pub fn move_viewport(&mut self, id: u64, x_mm: f64, y_mm: f64) -> bool {
+        let (_, _, fw, fh) = self.printable_rect_mm();
+        let Some(vp) = self.viewports.iter_mut().find(|v| v.id == id) else {
+            return false;
+        };
+        vp.x_mm = (x_mm.clamp(0.0, (fw - vp.width_mm).max(0.0)) * 10.0).round() / 10.0;
+        vp.y_mm = (y_mm.clamp(0.0, (fh - vp.height_mm).max(0.0)) * 10.0).round() / 10.0;
+        true
+    }
+
+    #[allow(dead_code)]
+    pub fn remove_viewport(&mut self, id: u64) -> bool {
+        let before = self.viewports.len();
+        self.viewports.retain(|v| v.id != id);
+        self.viewports.len() < before
+    }
+
+    /// Populates a clean default 3-viewport paper-space composition (plan + schedule + legend).
+    pub fn auto_compose_default_viewports(&mut self) {
+        self.viewports.clear();
+        let (_, _, fw, fh) = self.printable_rect_mm();
+        let draw_h = (fh - self.title_block_reserve_mm()).max(40.0);
+        let plan_w = (fw * 0.68).max(40.0);
+        let side_w = (fw - plan_w - 6.0).max(30.0);
+        self.add_viewport(
+            "Planta Baixa Principal",
+            SheetViewportKind::FloorPlan,
+            3.0,
+            3.0,
+            plan_w - 3.0,
+            draw_h - 6.0,
+            Some(self.scale),
+        );
+        self.add_viewport(
+            "Quadro de Áreas e Esquadrias",
+            SheetViewportKind::Schedule,
+            plan_w + 3.0,
+            3.0,
+            side_w,
+            (draw_h * 0.62).max(25.0),
+            None,
+        );
+        self.add_viewport(
+            "Legenda Técnica",
+            SheetViewportKind::Legend,
+            plan_w + 3.0,
+            (draw_h * 0.65).max(30.0),
+            side_w,
+            (draw_h * 0.30).max(20.0),
+            None,
+        );
     }
 
     /// Physical `(width_mm, height_mm)` of the full sheet.
@@ -470,5 +652,55 @@ mod tests {
         project.sheet.scale = DrawingScale::best_fit(max.x - min.x, max.y - min.y, draw_w, draw_h);
         let fitted_svg = scaled_sheet_svg(&project);
         assert!(fitted_svg.contains("data-escala-efetiva=\"1:75\""));
+    }
+
+    #[test]
+    fn paper_space_viewports_title_block_templates_and_revision_clouds_sync() {
+        use crate::domain::{geometry::Point, markups::MarkupKind, model::Project};
+        use crate::io::export::sheet::scaled_sheet_svg;
+
+        let mut project = Project::default();
+        project.set_terrain(Point::new(0.0, 0.0), Point::new(8.0, 6.0));
+        project.sheet.title_block.template = TitleBlockTemplate::Compact;
+        project.sheet.title_block.office_name = "Trazo Arquitetura".to_owned();
+        project.sheet.auto_compose_default_viewports();
+        assert_eq!(project.sheet.viewports.len(), 3);
+        let vp_id = project.sheet.viewports[0].id;
+        assert!(project.sheet.move_viewport(vp_id, 12.0, 8.0));
+        assert!((project.sheet.viewports[0].x_mm - 12.0).abs() < 1e-6);
+
+        let svg = scaled_sheet_svg(&project);
+        assert!(svg.contains("data-template=\"Compacto\""));
+        assert!(svg.contains("Trazo Arquitetura"));
+        assert!(svg.contains("id=\"paper_space_viewports\""));
+
+        // Auto-link revision cloud markups to sheet revision rows
+        let sheet_id = project
+            .sheet_set
+            .ensure_default_sheet(&project.sheet, &project.name);
+        project
+            .add_markup(crate::domain::markups::Markup {
+                id: 0,
+                kind: MarkupKind::Circle,
+                points: vec![Point::new(2.0, 2.0), Point::new(3.0, 2.0)],
+                color: [220, 38, 38],
+                comment: "Ajustar janela da fachada".to_owned(),
+                resolved: false,
+                linked_elements: Vec::new(),
+            })
+            .unwrap();
+        let added = project.sync_revision_clouds_to_sheet(sheet_id).unwrap();
+        assert_eq!(added, 1);
+        // Re-syncing is idempotent (no duplicates)
+        assert_eq!(project.sync_revision_clouds_to_sheet(sheet_id).unwrap(), 0);
+        let sheet = project
+            .sheet_set
+            .sheets
+            .iter()
+            .find(|s| s.id == sheet_id)
+            .unwrap();
+        assert_eq!(sheet.revisions.len(), 2);
+        assert_eq!(sheet.latest_revision_code(), "R01");
+        assert!(sheet.revisions[1].linked_markup_id.is_some());
     }
 }

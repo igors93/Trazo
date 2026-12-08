@@ -2256,6 +2256,32 @@ fn scaled_sheet_svg_with_overlay(
         );
     }
 
+    if !layout.viewports.is_empty() {
+        let _ = writeln!(svg, "<g id=\"paper_space_viewports\">");
+        for vp in &layout.viewports {
+            let vx = frame_x + vp.x_mm;
+            let vy = frame_y + vp.y_mm;
+            let _ = writeln!(
+                svg,
+                "<rect x=\"{vx:.2}\" y=\"{vy:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"none\" stroke=\"#64748b\" stroke-width=\"0.22\" stroke-dasharray=\"1.5,1.0\"/>",
+                vp.width_mm, vp.height_mm
+            );
+            let title = if let Some(sc) = vp.scale {
+                format!("{} ({})", vp.title, sc.label())
+            } else {
+                vp.title.clone()
+            };
+            let _ = writeln!(
+                svg,
+                "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.2\" font-weight=\"700\" fill=\"#1d2836\">{}</text>",
+                vx + 2.0,
+                vy + vp.height_mm - 2.0,
+                escaped(&title)
+            );
+        }
+        svg.push_str("</g>\n");
+    }
+
     let stack_bottom = frame_y + frame_h - title_h - rev_band;
     // The schedules column, and the legend block at its foot on narrow sheets.
     let table_width = layout_fit::schedule_width_mm(frame_w);
@@ -2503,16 +2529,47 @@ pub(crate) fn write_title_block(
     paper_name: &str,
 ) {
     let tb = &project.sheet.title_block;
-    let w = 175.0_f64.min(frame_w);
-    let h = 44.0_f64.min(frame_h * 0.35);
+    let (nom_w, nom_h) = tb.template.dimensions_mm();
+    let w = nom_w.min(frame_w);
+    let h = nom_h.min(
+        frame_h
+            * if tb.template == crate::domain::sheet::TitleBlockTemplate::SideStrip {
+                0.85
+            } else {
+                0.35
+            },
+    );
     let x = frame_x + frame_w - w;
     let y = frame_y + frame_h - h;
 
-    let _ = writeln!(svg, "<g id=\"carimbo\">");
+    let _ = writeln!(
+        svg,
+        "<g id=\"carimbo\" data-template=\"{}\">",
+        escaped(tb.template.label())
+    );
     let _ = writeln!(
         svg,
         "<rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{h:.2}\" fill=\"#ffffff\" stroke=\"#1d2836\" stroke-width=\"0.45\"/>"
     );
+    if !tb.logo_data_uri.trim().is_empty() {
+        let logo_h = (h * 0.24).clamp(6.0, 11.0);
+        let logo_w = (logo_h * 2.2).min(w * 0.26);
+        let lx = x + w - logo_w - 2.0;
+        let ly = y + 1.2;
+        let _ = writeln!(
+            svg,
+            "<image href=\"{}\" x=\"{lx:.2}\" y=\"{ly:.2}\" width=\"{logo_w:.2}\" height=\"{logo_h:.2}\" preserveAspectRatio=\"xMaxYMid meet\"/>",
+            escaped(tb.logo_data_uri.trim())
+        );
+    } else if !tb.office_name.trim().is_empty() {
+        let _ = writeln!(
+            svg,
+            "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"Arial, sans-serif\" font-size=\"2.2\" font-weight=\"700\" fill=\"#2878d2\" text-anchor=\"end\">{}</text>",
+            x + w - 2.2,
+            y + 4.5,
+            escaped(tb.office_name.trim())
+        );
+    }
     let factor = h / 44.0;
     let at = |dy: f64| y + dy * factor;
     for dy in [12.0, 22.0, 32.0] {

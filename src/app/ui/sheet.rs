@@ -446,6 +446,271 @@ impl FloorPlanApp {
                                         .color(MUTED),
                                 );
                             });
+
+                        ui.add_space(10.0);
+                        egui::Frame::new()
+                            .fill(PANEL_ALT)
+                            .stroke(Stroke::new(1.0, BORDER))
+                            .corner_radius(8)
+                            .inner_margin(Margin::same(12))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new("Modelo de carimbo, escritório e logotipo")
+                                        .font(strong(13.0))
+                                        .color(TEXT),
+                                );
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    for tpl in crate::domain::sheet::TitleBlockTemplate::ALL {
+                                        if toggle_pill(
+                                            ui,
+                                            tpl.label(),
+                                            self.project.sheet.title_block.template == tpl,
+                                            tpl.label(),
+                                        )
+                                        .clicked()
+                                        {
+                                            let prev = self.project.clone();
+                                            self.project.sheet.title_block.template = tpl;
+                                            self.record_change(prev);
+                                        }
+                                    }
+                                });
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new("Escritório:").size(12.0).color(TEXT_2));
+                                    if ui
+                                        .add(
+                                            egui::TextEdit::singleline(
+                                                &mut self.project.sheet.title_block.office_name,
+                                            )
+                                            .desired_width(210.0),
+                                        )
+                                        .changed()
+                                    {
+                                        self.mark_edited_outside_history();
+                                    }
+                                    if secondary_button(ui, "Logo PNG/SVG…").clicked()
+                                        && let Some(path) = rfd::FileDialog::new()
+                                            .add_filter("Logo", &["png", "svg", "jpg", "jpeg"])
+                                            .pick_file()
+                                        && let Ok(bytes) = std::fs::read(&path)
+                                        && bytes.len() <= 512 * 1024
+                                    {
+                                        use base64::Engine;
+                                        let mime = match path
+                                            .extension()
+                                            .and_then(|e| e.to_str())
+                                            .unwrap_or("")
+                                            .to_lowercase()
+                                            .as_str()
+                                        {
+                                            "svg" => "image/svg+xml",
+                                            "jpg" | "jpeg" => "image/jpeg",
+                                            _ => "image/png",
+                                        };
+                                        let encoded =
+                                            base64::engine::general_purpose::STANDARD.encode(bytes);
+                                        let prev = self.project.clone();
+                                        self.project.sheet.title_block.logo_data_uri =
+                                            format!("data:{mime};base64,{encoded}");
+                                        self.record_change(prev);
+                                        self.message = "Logotipo incorporado ao carimbo.".to_owned();
+                                    }
+                                    if !self.project.sheet.title_block.logo_data_uri.is_empty()
+                                        && ui.small_button("Limpar logo").clicked()
+                                    {
+                                        let prev = self.project.clone();
+                                        self.project.sheet.title_block.logo_data_uri.clear();
+                                        self.record_change(prev);
+                                    }
+                                });
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if secondary_button(ui, "Sincronizar nuvens de revisão")
+                                        .on_hover_text("Vincula marcações abertas da planta como novas linhas na tabela de revisões da prancha")
+                                        .clicked()
+                                    {
+                                        let prev = self.project.clone();
+                                        let sid = self.project.sheet_set.ensure_default_sheet(
+                                            &self.project.sheet,
+                                            &self.project.name,
+                                        );
+                                        match self.project.sync_revision_clouds_to_sheet(sid) {
+                                            Ok(n) if n > 0 => {
+                                                self.record_change(prev);
+                                                self.message = format!(
+                                                    "{n} nuvem(ns) de revisão vinculada(s) ao carimbo."
+                                                );
+                                            }
+                                            Ok(_) => {
+                                                self.message =
+                                                    "Nenhuma nova nuvem de revisão pendente."
+                                                        .to_owned();
+                                            }
+                                            Err(err) => self.message = err,
+                                        }
+                                    }
+                                });
+                            });
+
+                        ui.add_space(10.0);
+                        egui::Frame::new()
+                            .fill(PANEL_ALT)
+                            .stroke(Stroke::new(1.0, BORDER))
+                            .corner_radius(8)
+                            .inner_margin(Margin::same(12))
+                            .show(ui, |ui| {
+                                use crate::domain::sheet::SheetViewportKind;
+                                ui.label(
+                                    RichText::new("Compositor de Prancha (Paper Space · arraste as vistas)")
+                                        .font(strong(13.0))
+                                        .color(TEXT),
+                                );
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if secondary_button(ui, "Auto-compor").clicked() {
+                                        let prev = self.project.clone();
+                                        self.project.sheet.auto_compose_default_viewports();
+                                        self.record_change(prev);
+                                    }
+                                    if secondary_button(ui, "+ Planta").clicked() {
+                                        let prev = self.project.clone();
+                                        let sc = Some(self.project.sheet.scale);
+                                        self.project.sheet.add_viewport(
+                                            "Planta Baixa",
+                                            SheetViewportKind::FloorPlan,
+                                            5.0,
+                                            5.0,
+                                            160.0,
+                                            120.0,
+                                            sc,
+                                        );
+                                        self.record_change(prev);
+                                    }
+                                    if secondary_button(ui, "+ Quadro").clicked() {
+                                        let prev = self.project.clone();
+                                        self.project.sheet.add_viewport(
+                                            "Quadro de Áreas",
+                                            SheetViewportKind::Schedule,
+                                            170.0,
+                                            5.0,
+                                            95.0,
+                                            90.0,
+                                            None,
+                                        );
+                                        self.record_change(prev);
+                                    }
+                                    if secondary_button(ui, "+ Detalhe").clicked() {
+                                        let prev = self.project.clone();
+                                        self.project.sheet.add_viewport(
+                                            "Ampliação / Detalhe",
+                                            SheetViewportKind::DetailCallout { detail_id: 1 },
+                                            170.0,
+                                            100.0,
+                                            90.0,
+                                            70.0,
+                                            Some(DrawingScale::S1_20),
+                                        );
+                                        self.record_change(prev);
+                                    }
+                                    if !self.project.sheet.viewports.is_empty()
+                                        && ui.small_button("Limpar vistas").clicked()
+                                    {
+                                        let prev = self.project.clone();
+                                        self.project.sheet.viewports.clear();
+                                        self.record_change(prev);
+                                    }
+                                });
+                                ui.add_space(6.0);
+                                // Interactive scaled preview canvas of the sheet
+                                let (sw, sh) = self.project.sheet.sheet_mm();
+                                let (mx, my, fw, fh) = self.project.sheet.printable_rect_mm();
+                                let preview_w = 540.0_f32;
+                                let px_per_mm = (preview_w / sw.max(100.0) as f32).min(220.0 / sh.max(100.0) as f32);
+                                let canvas_size = egui::vec2(sw as f32 * px_per_mm, sh as f32 * px_per_mm);
+                                let (rect, resp) = ui.allocate_exact_size(canvas_size, egui::Sense::drag());
+                                let painter = ui.painter_at(rect);
+                                painter.rect(
+                                    rect,
+                                    2.0,
+                                    egui::Color32::WHITE,
+                                    Stroke::new(1.2, BORDER_STRONG),
+                                    egui::StrokeKind::Inside,
+                                );
+                                let frame_rect = egui::Rect::from_min_size(
+                                    rect.min + egui::vec2(mx as f32 * px_per_mm, my as f32 * px_per_mm),
+                                    egui::vec2(fw as f32 * px_per_mm, fh as f32 * px_per_mm),
+                                );
+                                painter.rect_stroke(
+                                    frame_rect,
+                                    0.0,
+                                    Stroke::new(1.0, TEXT),
+                                    egui::StrokeKind::Inside,
+                                );
+                                // Title block preview box
+                                if self.project.sheet.title_block.show_title_block {
+                                    let (tw, th) = self.project.sheet.title_block.template.dimensions_mm();
+                                    let tb_w = (tw.min(fw) as f32) * px_per_mm;
+                                    let tb_h = (th.min(fh * 0.45) as f32) * px_per_mm;
+                                    let tb_rect = egui::Rect::from_min_size(
+                                        egui::pos2(frame_rect.max.x - tb_w, frame_rect.max.y - tb_h),
+                                        egui::vec2(tb_w, tb_h),
+                                    );
+                                    painter.rect(
+                                        tb_rect,
+                                        1.0,
+                                        egui::Color32::from_rgb(241, 245, 249),
+                                        Stroke::new(1.0, TEXT_2),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    painter.text(
+                                        tb_rect.center(),
+                                        egui::Align2::CENTER_CENTER,
+                                        format!("Carimbo ({})", self.project.sheet.title_block.template.label()),
+                                        regular(9.0),
+                                        TEXT_2,
+                                    );
+                                }
+                                // Paint & drag paper-space viewports
+                                let mut moved_vp: Option<(u64, f64, f64)> = None;
+                                let pointer = resp.interact_pointer_pos();
+                                let delta = resp.drag_delta();
+                                for vp in &self.project.sheet.viewports {
+                                    let vr = egui::Rect::from_min_size(
+                                        frame_rect.min + egui::vec2(vp.x_mm as f32 * px_per_mm, vp.y_mm as f32 * px_per_mm),
+                                        egui::vec2(vp.width_mm as f32 * px_per_mm, vp.height_mm as f32 * px_per_mm),
+                                    );
+                                    painter.rect(
+                                        vr,
+                                        2.0,
+                                        egui::Color32::from_rgba_unmultiplied(40, 120, 210, 26),
+                                        Stroke::new(1.1, ACCENT),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    painter.text(
+                                        vr.center(),
+                                        egui::Align2::CENTER_CENTER,
+                                        format!("{} [{}]", vp.title, vp.kind.label()),
+                                        strong(9.5),
+                                        ACCENT_TEXT,
+                                    );
+                                    if resp.dragged()
+                                        && let Some(p) = pointer
+                                        && vr.expand(4.0).contains(p)
+                                    {
+                                        moved_vp = Some((
+                                            vp.id,
+                                            vp.x_mm + (delta.x / px_per_mm) as f64,
+                                            vp.y_mm + (delta.y / px_per_mm) as f64,
+                                        ));
+                                    }
+                                }
+                                if let Some((id, nx, ny)) = moved_vp {
+                                    self.project.sheet.move_viewport(id, nx, ny);
+                                    self.mark_edited_outside_history();
+                                }
+                            });
                     });
 
                 ui.add_space(12.0);
