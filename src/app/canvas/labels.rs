@@ -102,28 +102,29 @@ pub(super) fn paint_room_labels(
         if name.size().y > inner.height() {
             continue;
         }
-        // Rectangles show their sides, other shapes their area.
-        let dimensions = match project.room_bounds(room) {
-            Some((min, max)) if project.room_is_rectangle(room) => format!(
-                "{} × {}",
-                format_meters(max.x - min.x),
-                format_meters(max.y - min.y)
-            ),
-            _ => project
-                .room_area(room)
-                .map(|area| format!("{area:.2} m²").replace('.', ","))
-                .unwrap_or_default(),
+        // Configurable room tag template lines (clear W × L, unit-aware area, perimeter, finish, level).
+        let tag_lines = project.room_tag_lines(room);
+        let detail_text = tag_lines.join(" · ");
+        let measure = if detail_text.is_empty() {
+            None
+        } else {
+            fit_text(
+                painter,
+                &detail_text,
+                inner.width(),
+                12,
+                9,
+                measure_color,
+                false,
+            )
+            .or_else(|| {
+                // Fall back to the first tag line (e.g. W × L or area) in smaller rooms.
+                tag_lines.first().and_then(|first| {
+                    fit_text(painter, first, inner.width(), 12, 9, measure_color, false)
+                })
+            })
+            .filter(|galley| name.size().y + 4.0 + galley.size().y <= inner.height())
         };
-        let measure = fit_text(
-            painter,
-            &dimensions,
-            inner.width(),
-            12,
-            9,
-            measure_color,
-            false,
-        )
-        .filter(|galley| name.size().y + 4.0 + galley.size().y <= inner.height());
         let block_height =
             name.size().y + measure.as_ref().map_or(0.0, |galley| 4.0 + galley.size().y);
         let block_width = name

@@ -1961,33 +1961,42 @@ impl FloorPlanApp {
                 ))
             })
             .collect();
+        let fmt_area = |sq_m: f64| self.project.units.format_area(sq_m);
         section(ui, "project_areas", "Quadro de áreas", |ui| {
             grid(ui, "project_areas_grid", |ui| {
                 for (name, room_area) in &rooms {
                     property_label(ui, name);
-                    property_value(ui, &area(*room_area));
+                    property_value(ui, &fmt_area(*room_area));
                     ui.end_row();
                 }
                 property_label(ui, "Área útil");
-                property_value(ui, &area(summary.usable));
+                property_value(ui, &fmt_area(summary.usable));
                 ui.end_row();
+                if summary.conditioned > 0.0 || summary.unconditioned > 0.0 {
+                    property_label(ui, "  Climatizada");
+                    property_value(ui, &fmt_area(summary.conditioned));
+                    ui.end_row();
+                    property_label(ui, "  Não climatizada");
+                    property_value(ui, &fmt_area(summary.unconditioned));
+                    ui.end_row();
+                }
                 property_label(ui, "Paredes");
-                property_value(ui, &area(summary.walls));
+                property_value(ui, &fmt_area(summary.walls));
                 ui.end_row();
                 property_label(ui, "Área construída");
                 ui.label(
-                    RichText::new(area(summary.constructed))
+                    RichText::new(fmt_area(summary.constructed))
                         .font(strong(13.0))
                         .color(ACCENT_TEXT),
                 );
                 ui.end_row();
                 property_label(ui, "Área de projeção");
-                property_value(ui, &area(summary.projection));
+                property_value(ui, &fmt_area(summary.projection));
                 ui.end_row();
                 if summary.uncovered > 0.0 {
                     ui.label(RichText::new(crate::i18n::tr("Áreas descobertas")).color(MUTED))
                         .on_hover_text(crate::i18n::tr("Piscina, quintal, jardim, deck e outras áreas a céu aberto: ficam fora da área construída e da ocupação."));
-                    property_value(ui, &area(summary.uncovered));
+                    property_value(ui, &fmt_area(summary.uncovered));
                     ui.end_row();
                 }
                 property_label(ui, "Área do terreno");
@@ -1997,7 +2006,7 @@ impl FloorPlanApp {
                         .project
                         .terrain
                         .as_ref()
-                        .map_or_else(|| "—".to_owned(), |_| area(summary.terrain)),
+                        .map_or_else(|| "—".to_owned(), |_| fmt_area(summary.terrain)),
                 );
                 ui.end_row();
                 if summary.terrain > 0.0 {
@@ -2011,6 +2020,27 @@ impl FloorPlanApp {
                 }
             });
         });
+
+        let mut tpl = self.project.room_tag_template;
+        let mut tpl_changed = false;
+        section(ui, "room_tag_template", "Etiquetas de cômodos", |ui| {
+            tpl_changed |= ui
+                .checkbox(&mut tpl.show_dimensions, "Dimensões livres (L × C)")
+                .changed();
+            tpl_changed |= ui.checkbox(&mut tpl.show_area, "Área (m² / ft²)").changed();
+            tpl_changed |= ui.checkbox(&mut tpl.show_perimeter, "Perímetro").changed();
+            tpl_changed |= ui
+                .checkbox(&mut tpl.show_floor_finish, "Acabamento de piso")
+                .changed();
+            tpl_changed |= ui
+                .checkbox(&mut tpl.show_level, "Nível do pavimento")
+                .changed();
+        });
+        if tpl_changed {
+            let prev = self.project.clone();
+            self.project.room_tag_template = tpl;
+            self.record_change(prev);
+        }
 
         let doors = self
             .project

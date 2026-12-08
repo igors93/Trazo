@@ -356,6 +356,13 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guide_lines: Vec<super::snap::GuideLine>,
 
+    /// Configurable room tag fields displayed on canvas and exported sheets.
+    #[serde(
+        default,
+        skip_serializing_if = "super::areas::RoomTagTemplate::is_default"
+    )]
+    pub room_tag_template: super::areas::RoomTagTemplate,
+
     next_id: u64,
 }
 
@@ -476,6 +483,7 @@ impl Default for Project {
             info: super::parameters::ProjectInformation::default(),
             units: super::geometry::UnitSettings::default(),
             guide_lines: Vec::new(),
+            room_tag_template: super::areas::RoomTagTemplate::default(),
             next_id: 1,
         }
     }
@@ -565,6 +573,7 @@ impl Project {
             info: self.info.clone(),
             units: self.units,
             guide_lines: self.guide_lines.clone(),
+            room_tag_template: self.room_tag_template,
             next_id: self.next_id,
         }
     }
@@ -643,6 +652,7 @@ impl Project {
             info,
             units,
             guide_lines,
+            room_tag_template,
             next_id,
         } = self;
         *version == other.version
@@ -706,6 +716,7 @@ impl Project {
             && *info == other.info
             && *units == other.units
             && *guide_lines == other.guide_lines
+            && *room_tag_template == other.room_tag_template
             && *next_id == other.next_id
     }
 }

@@ -235,8 +235,10 @@ pub(super) fn write_sheet_room_labels(
             };
             details.push((row.plan_badge_text(), color));
         }
-        if !has_schedule && let Some(area) = project.room_area(room) {
-            details.push((format!("{area:.2} m²").replace('.', ","), "#3b4e63"));
+        if !has_schedule {
+            for line in project.room_tag_lines(room) {
+                details.push((line, "#3b4e63"));
+            }
         }
         let name = room.display_name();
         let Some(label) = place_sheet_room_label(name, inner, &details, &occupied) else {
@@ -351,19 +353,19 @@ pub(super) fn write_room_labels(
         else {
             continue;
         };
-        let dimensions = match project.room_bounds(room) {
-            Some((min, max)) if project.room_is_rectangle(room) => format!(
-                "{} × {}",
-                format_meters(max.x - min.x),
-                format_meters(max.y - min.y)
-            ),
-            _ => project
-                .room_area(room)
-                .map(|area| format!("{area:.2} m²").replace('.', ","))
-                .unwrap_or_default(),
+        let tag_lines = project.room_tag_lines(room);
+        let dimensions = tag_lines.join(" · ");
+        let measure = if dimensions.is_empty() {
+            None
+        } else {
+            fit_export_text(&dimensions, inner.width, 14, 10, false)
+                .or_else(|| {
+                    tag_lines
+                        .first()
+                        .and_then(|first| fit_export_text(first, inner.width, 14, 10, false))
+                })
+                .filter(|(_, size)| name_size * 1.2 + 4.0 + size * 1.2 <= inner.height)
         };
-        let measure = fit_export_text(&dimensions, inner.width, 14, 10, false)
-            .filter(|(_, size)| name_size * 1.2 + 4.0 + size * 1.2 <= inner.height);
         let block_height =
             name_size * 1.2 + measure.as_ref().map_or(0.0, |(_, size)| 4.0 + size * 1.2);
         if block_height > inner.height {

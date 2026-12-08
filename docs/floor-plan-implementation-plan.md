@@ -107,7 +107,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** One-click **L-Room**, **T-Room**, and wall-less **Space / L-Space / T-Space** zone stencils for fast programming, plus optional automatic room update whenever closed wall loops are drawn or split.
   - **Preliminary plan:** Add `LRoom`, `TRoom`, and zone/space generators in `src/domain/model/rooms.rs` and `src/app/tools/room_polygon.rs`, and hook auto-detection toggle into wall creation in `src/app/creation.rs`.
 
-- [ ] **2.5 Area, Perimeter & Room Dimension Calculations** — `Exists — enhance`
+- [x] **2.5 Area, Perimeter & Room Dimension Calculations** — `Exists — enhance`
   - **Current state:** Net/gross room areas, lot occupancy, finishes, and area schedules (`src/domain/areas.rs`, `src/domain/finishes.rs`, `src/domain/schedules/mod.rs`).
   - **Missing / to improve:** Configurable room tag templates (showing name + area + clear `W × L` + perimeter + floor finish + level), conditioned vs. unconditioned area totals, and unit-aware area formatting (`m²` / `ft²`).
   - **Preliminary plan:** Extend `Room` label formatting options in `src/domain/areas.rs`, `src/app/canvas/labels.rs`, and `src/io/export/labels.rs` to consume `UnitSettings` and per-view tag fields.

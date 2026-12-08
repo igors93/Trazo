@@ -295,6 +295,8 @@ impl FloorPlanApp {
                 .collect::<Vec<_>>(),
             "areas": {
                 "util_m2": round(areas.usable),
+                "climatizada_m2": round(areas.conditioned),
+                "nao_climatizada_m2": round(areas.unconditioned),
                 "paredes_m2": round(areas.walls),
                 "construida_m2": round(areas.constructed),
                 "projecao_m2": round(areas.projection),
