@@ -27,11 +27,25 @@ use crate::domain::view3d::{
     VisualStyle3D, WorkPlane3D, raster::rasterize,
 };
 
+/// Docked split-screen layout orientation for Linked 2D ↔ 3D mode (4.2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Split3DOrientation {
+    /// 2D plan on the left, live 3D viewport on the right.
+    #[default]
+    Horizontal,
+    /// 2D plan on top, live 3D viewport on the bottom.
+    Vertical,
+}
+
 /// Persistent state of the interactive 3D viewport inside `FloorPlanApp`.
 pub(crate) struct View3DState {
     pub open: bool,
-    /// Side-by-side 2D plan + live 3D viewport split (`TD`, T-35).
+    /// Side-by-side or stacked 2D plan + live 3D viewport split (`TD`, T-35 / 4.2).
     pub linked_split: bool,
+    pub split_orientation: Split3DOrientation,
+    /// When enabled, selecting an element in 2D focuses the 3D camera target on it.
+    pub follow_selection: bool,
+    last_followed_selection: Option<crate::domain::element::Element>,
     pub scene: Scene3D,
     pub camera: Camera3D,
     pub filter: DisciplineFilter3D,
@@ -71,6 +85,9 @@ impl Default for View3DState {
         Self {
             open: false,
             linked_split: false,
+            split_orientation: Split3DOrientation::Horizontal,
+            follow_selection: false,
+            last_followed_selection: None,
             scene: Scene3D::default(),
             camera: Camera3D::default(),
             filter: DisciplineFilter3D::All,
@@ -135,6 +152,24 @@ impl View3DState {
         self.camera.target = self.camera.target.add(shift);
     }
 
+    pub(crate) fn focus_on_bounds(&mut self, bounds: crate::domain::view3d::Aabb3) {
+        if !bounds.is_valid() {
+            return;
+        }
+        let center = bounds.center();
+        let radius = bounds.radius().max(1.2);
+        let dir = self.camera.eye.sub(self.camera.target).normalized();
+        let dir = if dir.length() > 1e-3 {
+            dir
+        } else {
+            Vec3::new(0.62, -0.62, 0.48).normalized()
+        };
+        let dist = (radius * 2.8).clamp(2.2, 45.0);
+        self.camera.target = center;
+        self.camera.eye = center.add(dir.scale(dist));
+        self.camera.ortho_half_height = (radius * 1.6).clamp(1.5, 40.0);
+    }
+
     pub(crate) fn zoom_by(&mut self, scroll_y: f32) {
         let factor = (-scroll_y * 0.0018).exp().clamp(0.5, 2.0);
         match self.camera.projection {
@@ -153,13 +188,7 @@ impl View3DState {
 
 impl FloorPlanApp {
     pub(crate) fn sync_3d_scene(&mut self) {
-        let fp = crate::app::canvas::retained::RetainedPlanCache::fingerprint(
-            &self.project,
-            false,
-            false,
-        ) ^ (self.view3d.filter as u64).wrapping_mul(0x9E37_79B9)
-            ^ crate::domain::view3d::hash_face_paints(&self.project.views.face_paints)
-                .wrapping_mul(0x517C_C1B7);
+        let fp = Scene3D::project_fingerprint(&self.project, self.view3d.filter);
         if fp != self.view3d.last_project_fp {
             self.view3d.last_project_fp = fp;
             self.view3d
@@ -167,6 +196,14 @@ impl FloorPlanApp {
                 .update_incremental(&self.project, self.view3d.filter);
             if !self.view3d.fitted_once {
                 self.view3d.fit_camera();
+            }
+        }
+        if self.view3d.follow_selection && self.selection != self.view3d.last_followed_selection {
+            self.view3d.last_followed_selection = self.selection;
+            if let Some(el) = self.selection
+                && let Some(bounds) = self.view3d.scene.element_bounds(el)
+            {
+                self.view3d.focus_on_bounds(bounds);
             }
         }
     }

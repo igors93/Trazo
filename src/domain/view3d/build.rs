@@ -151,12 +151,120 @@ fn light_rgba(light: Light) -> [f32; 4] {
     }
 }
 
-/// Synchronizes `scene` incrementally with `project`, returning `(reused, rebuilt)`.
+/// Computes a fast 3D-complete fingerprint over all storeys, heights, openings,
+/// roofs, structure, MEP, terrain, toposolid, and face paints (4.2).
+pub(super) fn hash_project_3d(project: &Project, filter: DisciplineFilter3D) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (filter as u8).hash(&mut h);
+    project.wall_height.to_bits().hash(&mut h);
+    project.floors.active_floor_id.hash(&mut h);
+    super::hash_face_paints(&project.views.face_paints).hash(&mut h);
+    let storeys = collect_storeys(project);
+    storeys.len().hash(&mut h);
+    for st in &storeys {
+        st.index.hash(&mut h);
+        st.elevation_m.to_bits().hash(&mut h);
+        st.ceiling_h.to_bits().hash(&mut h);
+        st.slab_h.to_bits().hash(&mut h);
+        st.walls.len().hash(&mut h);
+        for w in st.walls {
+            let wall_ops: Vec<&Opening> =
+                st.openings.iter().filter(|o| o.wall_id == w.id).collect();
+            hash_wall(w, st.elevation_m, st.ceiling_h, &wall_ops, 1.0).hash(&mut h);
+            for op in &wall_ops {
+                hash_opening(op, w, st.elevation_m, st.ceiling_h, 1.0).hash(&mut h);
+            }
+        }
+        st.rooms.len().hash(&mut h);
+        for r in st.rooms {
+            r.id.hash(&mut h);
+            r.wall_ids.hash(&mut h);
+        }
+        st.fixtures.len().hash(&mut h);
+        for f in st.fixtures {
+            f.id.hash(&mut h);
+            std::mem::discriminant(&f.kind).hash(&mut h);
+            f.center.x.to_bits().hash(&mut h);
+            f.center.y.to_bits().hash(&mut h);
+            f.width.to_bits().hash(&mut h);
+            f.depth.to_bits().hash(&mut h);
+            f.quarter_turns.hash(&mut h);
+            f.angle_rad.to_bits().hash(&mut h);
+        }
+        st.roofs.len().hash(&mut h);
+        for r in st.roofs {
+            hash_roof(r, st.elevation_m).hash(&mut h);
+        }
+        st.beams.len().hash(&mut h);
+        for b in st.beams {
+            b.id.hash(&mut h);
+            b.from.hash(&mut h);
+            b.to.hash(&mut h);
+        }
+        st.circulations.len().hash(&mut h);
+        for c in st.circulations {
+            c.id.hash(&mut h);
+            c.origin.x.to_bits().hash(&mut h);
+            c.origin.y.to_bits().hash(&mut h);
+            c.rotation_deg.to_bits().hash(&mut h);
+            std::mem::discriminant(&c.railing).hash(&mut h);
+        }
+        st.runs.len().hash(&mut h);
+        for r in st.runs {
+            r.id.hash(&mut h);
+            r.start.x.to_bits().hash(&mut h);
+            r.start.y.to_bits().hash(&mut h);
+            r.end.x.to_bits().hash(&mut h);
+            r.end.y.to_bits().hash(&mut h);
+            r.type_name.hash(&mut h);
+        }
+        st.family_instances.len().hash(&mut h);
+        for fi in st.family_instances {
+            fi.id.hash(&mut h);
+            fi.position.x.to_bits().hash(&mut h);
+            fi.position.y.to_bits().hash(&mut h);
+            fi.elevation_m.to_bits().hash(&mut h);
+            fi.rotation_deg.to_bits().hash(&mut h);
+        }
+    }
+    project.skeleton_roofs.len().hash(&mut h);
+    for sr in &project.skeleton_roofs {
+        hash_skeleton_roof(sr).hash(&mut h);
+    }
+    project.masses.len().hash(&mut h);
+    for m in &project.masses {
+        m.id.hash(&mut h);
+        m.height_m.to_bits().hash(&mut h);
+        hash_points(&m.outline).hash(&mut h);
+    }
+    if let Some(t) = &project.terrain {
+        hash_points(&t.outline()).hash(&mut h);
+    }
+    if let Some(topo) = &project.toposolid {
+        topo.points.len().hash(&mut h);
+        for pt in &topo.points {
+            pt.at.x.to_bits().hash(&mut h);
+            pt.at.y.to_bits().hash(&mut h);
+            pt.z.to_bits().hash(&mut h);
+        }
+        topo.interval_m.to_bits().hash(&mut h);
+        topo.reference_m.to_bits().hash(&mut h);
+    }
+    h.finish()
+}
+
+/// Synchronizes `scene` incrementally with `project`, returning
+/// `(reused, rebuilt, removed, rebuilt_keys)`.
 pub(super) fn sync_scene(
     scene: &mut Scene3D,
     project: &Project,
     filter: DisciplineFilter3D,
-) -> (usize, usize) {
+) -> (usize, usize, usize, Vec<FragmentKey>) {
+    let prev_fps: HashMap<FragmentKey, u64> = scene
+        .fragments
+        .iter()
+        .map(|(&k, f)| (k, f.fingerprint))
+        .collect();
     let storeys = collect_storeys(project);
     let struct_report: Option<StructureReport> =
         (filter == DisciplineFilter3D::Structure).then(|| project.structure_report());
@@ -966,9 +1074,16 @@ pub(super) fn sync_scene(
         }
     }
 
-    // Remove deleted elements' fragments cleanly.
+    // Remove deleted elements' fragments cleanly and report rebuilt/removed keys.
+    let before_len = scene.fragments.len();
     scene.fragments.retain(|k, _| seen_keys.contains(k));
-    (reused, rebuilt)
+    let removed = before_len.saturating_sub(scene.fragments.len());
+    let rebuilt_keys: Vec<FragmentKey> = scene
+        .fragments
+        .iter()
+        .filter_map(|(&k, f)| (prev_fps.get(&k).copied() != Some(f.fingerprint)).then_some(k))
+        .collect();
+    (reused, rebuilt, removed, rebuilt_keys)
 }
 
 /// Colours cycled by circuit number.

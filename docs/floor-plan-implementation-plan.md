@@ -190,7 +190,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Direct **3D transform gizmos** (edit wall heights, opening sills/headers, roof pitch, and fixture positions directly in 3D) and 3D geometry parity for all expanded doors, windows, and furniture.
   - **Preliminary plan:** Add 3D drag handles using `Bvh3D` ray-plane intersection in `src/app/view3d/mod.rs` and update mesh generators in `src/domain/view3d/build.rs`.
 
-- [ ] **4.2 Live 2D ↔ 3D Synchronization** — `Exists — enhance`
+- [x] **4.2 Live 2D ↔ 3D Synchronization** — `Exists — enhance`
   - **Current state:** Synchronized multi-view tabs share one `Project` model and live selection (`src/app/tabs/`, `src/app/plan_sync.rs`).
   - **Missing / to improve:** **Split-screen docked viewport** (simultaneous 2D plan + 3D view) and incremental dirty-element 3D mesh rebuilds so editing one wall does not retessellate the entire building.
   - **Preliminary plan:** Add split-pane layout support in `src/app/tabs/workspace.rs` and `src/app/mod.rs`, and key `Scene3D` mesh chunks by element revision (`src/domain/storage.rs`) in `src/domain/view3d/build.rs`.

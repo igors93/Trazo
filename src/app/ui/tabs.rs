@@ -118,49 +118,74 @@ impl FloorPlanApp {
         let full = ui.available_rect_before_wrap();
 
         if self.view3d.linked_split {
-            let width = full.width().max(1.0);
-            let min_pane = (width * 0.22).min(220.0);
-            let min_x = full.left() + min_pane;
-            let max_x = (full.right() - min_pane).max(min_x);
-            let middle = (full.left() + width * self.split_ratio())
-                .clamp(min_x, max_x)
-                .round();
+            let vertical =
+                self.view3d.split_orientation == crate::app::view3d::Split3DOrientation::Vertical;
+            let (plan_strip, plan_body, view3d_strip, view3d_body, split_pos) = if vertical {
+                let height = full.height().max(1.0);
+                let min_pane = (height * 0.22).min(180.0);
+                let min_y = full.top() + min_pane;
+                let max_y = (full.bottom() - min_pane).max(min_y);
+                let middle = (full.top() + height * self.split_ratio())
+                    .clamp(min_y, max_y)
+                    .round();
+                let top_strip =
+                    Rect::from_min_max(full.min, Pos2::new(full.right(), full.top() + STRIP));
+                let top_body = Rect::from_min_max(
+                    Pos2::new(full.left(), top_strip.bottom()),
+                    Pos2::new(full.right(), middle - 1.0),
+                );
+                let bot_strip = Rect::from_min_max(
+                    Pos2::new(full.left(), middle + 1.0),
+                    Pos2::new(full.right(), middle + 1.0 + STRIP),
+                );
+                let bot_body =
+                    Rect::from_min_max(Pos2::new(full.left(), bot_strip.bottom()), full.max);
+                (top_strip, top_body, bot_strip, bot_body, middle)
+            } else {
+                let width = full.width().max(1.0);
+                let min_pane = (width * 0.22).min(220.0);
+                let min_x = full.left() + min_pane;
+                let max_x = (full.right() - min_pane).max(min_x);
+                let middle = (full.left() + width * self.split_ratio())
+                    .clamp(min_x, max_x)
+                    .round();
+                let left_strip =
+                    Rect::from_min_max(full.min, Pos2::new(middle - 1.0, full.top() + STRIP));
+                let left_body = Rect::from_min_max(
+                    Pos2::new(full.left(), left_strip.bottom()),
+                    Pos2::new(middle - 1.0, full.bottom()),
+                );
+                let right_strip = Rect::from_min_max(
+                    Pos2::new(middle + 1.0, full.top()),
+                    Pos2::new(full.right(), full.top() + STRIP),
+                );
+                let right_body =
+                    Rect::from_min_max(Pos2::new(middle + 1.0, right_strip.bottom()), full.max);
+                (left_strip, left_body, right_strip, right_body, middle)
+            };
 
-            let left_strip =
-                Rect::from_min_max(full.min, Pos2::new(middle - 1.0, full.top() + STRIP));
-            let left_body = Rect::from_min_max(
-                Pos2::new(full.left(), left_strip.bottom()),
-                Pos2::new(middle - 1.0, full.bottom()),
-            );
-            let right_strip = Rect::from_min_max(
-                Pos2::new(middle + 1.0, full.top()),
-                Pos2::new(full.right(), full.top() + STRIP),
-            );
-            let right_body =
-                Rect::from_min_max(Pos2::new(middle + 1.0, right_strip.bottom()), full.max);
-
-            self.view3d.last_plan_rect = Some(left_body);
+            self.view3d.last_plan_rect = Some(plan_body);
 
             let action = ui
-                .scope_builder(egui::UiBuilder::new().max_rect(left_strip), |ui| {
+                .scope_builder(egui::UiBuilder::new().max_rect(plan_strip), |ui| {
                     self.render_tab_strip(ui, None, false)
                 })
                 .inner;
             self.apply_tab_action(action);
 
-            ui.scope_builder(egui::UiBuilder::new().max_rect(left_body), |ui| {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(plan_body), |ui| {
                 self.canvas(ui)
             });
 
-            // Right pane header strip for the live linked 3D viewport.
-            ui.painter().rect_filled(right_strip, 0.0, BAND);
+            // Header strip for the live linked 3D docked viewport.
+            ui.painter().rect_filled(view3d_strip, 0.0, BAND);
             ui.painter().line_segment(
-                [right_strip.left_bottom(), right_strip.right_bottom()],
+                [view3d_strip.left_bottom(), view3d_strip.right_bottom()],
                 Stroke::new(1.0, BORDER),
             );
             let mut close_linked = false;
             ui.scope_builder(
-                egui::UiBuilder::new().max_rect(right_strip.shrink2(vec2(8.0, 3.0))),
+                egui::UiBuilder::new().max_rect(view3d_strip.shrink2(vec2(8.0, 3.0))),
                 |ui| {
                     ui.horizontal_centered(|ui| {
                         ui.label(
@@ -186,6 +211,40 @@ impl FloorPlanApp {
                                 self.view3d.linked_split = false;
                                 self.view3d.open = true;
                             }
+                            let orient_label = if vertical { "⬌ Lado a lado" } else { "⬍ Empilhado" };
+                            if ui
+                                .small_button(orient_label)
+                                .on_hover_text(crate::i18n::tr(
+                                    "Alternar divisão horizontal / vertical da vista 2D + 3D",
+                                ))
+                                .clicked()
+                            {
+                                self.view3d.split_orientation = if vertical {
+                                    crate::app::view3d::Split3DOrientation::Horizontal
+                                } else {
+                                    crate::app::view3d::Split3DOrientation::Vertical
+                                };
+                            }
+                            if ui
+                                .selectable_label(self.view3d.follow_selection, "Seguir seleção")
+                                .on_hover_text(crate::i18n::tr(
+                                    "Centralizar câmera 3D automaticamente ao selecionar um elemento na planta 2D",
+                                ))
+                                .clicked()
+                            {
+                                self.view3d.follow_selection = !self.view3d.follow_selection;
+                            }
+                            if let Some(el) = self.selection
+                                && ui
+                                    .small_button("Focar")
+                                    .on_hover_text(crate::i18n::tr(
+                                        "Enquadrar o elemento selecionado na Vista 3D",
+                                    ))
+                                    .clicked()
+                                && let Some(bounds) = self.view3d.scene.element_bounds(el)
+                            {
+                                self.view3d.focus_on_bounds(bounds);
+                            }
                         });
                     });
                 },
@@ -194,16 +253,20 @@ impl FloorPlanApp {
                 self.view3d.linked_split = false;
                 self.view3d.open = false;
             } else {
-                ui.painter().rect_filled(right_body, 0.0, PANEL);
+                ui.painter().rect_filled(view3d_body, 0.0, PANEL);
                 ui.scope_builder(
-                    egui::UiBuilder::new().max_rect(right_body.shrink(4.0)),
+                    egui::UiBuilder::new().max_rect(view3d_body.shrink(4.0)),
                     |ui| {
                         self.show_view3d_contents(ui);
                     },
                 );
             }
 
-            self.paint_split_divider(ui, full, middle);
+            if vertical {
+                self.paint_horizontal_split_divider(ui, full, split_pos);
+            } else {
+                self.paint_split_divider(ui, full, split_pos);
+            }
             return;
         }
 
@@ -343,6 +406,58 @@ impl FloorPlanApp {
         let _ = tip(
             response,
             "Arraste para redimensionar os lados · duplo clique volta para 50/50",
+        );
+    }
+
+    fn paint_horizontal_split_divider(&mut self, ui: &mut Ui, full: Rect, middle_y: f32) {
+        let hit = Rect::from_center_size(
+            Pos2::new(full.center().x, middle_y),
+            vec2(full.width(), 10.0),
+        );
+        let response = ui
+            .interact(
+                hit,
+                ui.scope_id().with("split_divider_h"),
+                Sense::click_and_drag(),
+            )
+            .on_hover_cursor(CursorIcon::ResizeVertical);
+
+        if response.dragged()
+            && let Some(pointer) = ui.ctx().pointer_interact_pos()
+            && full.height() > 1.0
+        {
+            self.set_split_ratio((pointer.y - full.top()) / full.height());
+        }
+        if response.double_clicked() {
+            self.set_split_ratio(0.5);
+        }
+
+        let active = response.hovered() || response.dragged();
+        let line_color = if active { ACCENT } else { BORDER_STRONG };
+        let line_width = if active { 2.5 } else { 1.5 };
+        let painter = ui.painter();
+        painter.line_segment(
+            [
+                Pos2::new(full.left(), middle_y),
+                Pos2::new(full.right(), middle_y),
+            ],
+            Stroke::new(line_width, line_color),
+        );
+        let grip = Rect::from_center_size(Pos2::new(full.center().x, middle_y), vec2(28.0, 8.0));
+        painter.rect(
+            grip,
+            4.0,
+            if active { ACCENT_SOFT } else { PANEL },
+            Stroke::new(1.0, if active { ACCENT } else { BORDER_STRONG }),
+            StrokeKind::Inside,
+        );
+        let dot_color = if active { ACCENT_TEXT } else { MUTED };
+        for dx in [-6.0_f32, 0.0, 6.0] {
+            painter.circle_filled(Pos2::new(full.center().x + dx, middle_y), 1.15, dot_color);
+        }
+        let _ = tip(
+            response,
+            "Arraste para redimensionar topo/base · duplo clique volta para 50/50",
         );
     }
 
