@@ -210,10 +210,15 @@ impl Project {
                 // How far the leaves reach, and whether they swing both ways.
                 let (reach, both_sides) = match opening.kind {
                     OpeningKind::Door | OpeningKind::Gate => match opening.effective_door_type() {
-                        DoorType::Sliding | DoorType::PocketSliding => continue,
+                        dt if dt.is_sliding_kind() => continue,
                         DoorType::DoubleSwing => (half, false),
+                        DoorType::UnevenSwing => (opening.width() * 0.67, false),
+                        DoorType::OpposingSwing => (half, true),
                         DoorType::Pivot => (opening.width() * 0.8, false),
-                        DoorType::Bifold => (opening.width() * 0.35, false),
+                        DoorType::Bifold | DoorType::DoubleBifold => {
+                            (opening.width() * 0.35, false)
+                        }
+                        DoorType::OverheadGarage => ((opening.width() * 0.55).min(1.60), false),
                         _ => (opening.width(), false),
                     },
                     OpeningKind::SaloonDoor => (half, true),

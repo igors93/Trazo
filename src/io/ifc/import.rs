@@ -2397,6 +2397,7 @@ pub fn import_document(
                 sill,
                 door_type: None,
                 window_type: None,
+                window_open_graphic: false,
             });
             register_element(
                 &mut project,
@@ -2449,6 +2450,7 @@ pub fn import_document(
             sill: None,
             door_type: None,
             window_type: None,
+            window_open_graphic: false,
         });
         register_element(
             &mut project,

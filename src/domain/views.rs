@@ -832,7 +832,10 @@ pub fn elevation_svg(project: &Project, elevation: &ElevationView) -> String {
                             "<line x1=\"{mid_x:.1}\" y1=\"{oy_top:.1}\" x2=\"{mid_x:.1}\" y2=\"{oy_bot:.1}\" stroke=\"{stroke}\" stroke-width=\"1.0\"/><polyline points=\"{ox:.1},{oy_top:.1} {mid_x:.1},{mid_y:.1} {ox:.1},{oy_bot:.1}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"0.9\" stroke-dasharray=\"4 3\"/>"
                         );
                     }
-                    WindowType::Fixed | WindowType::BayWindow => {
+                    WindowType::Fixed
+                    | WindowType::BayWindow
+                    | WindowType::GardenWindow
+                    | WindowType::WindowWall => {
                         let _ = writeln!(
                             svg,
                             "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{stroke}\" stroke-width=\"0.9\"/>",

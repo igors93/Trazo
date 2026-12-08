@@ -1098,6 +1098,9 @@ pub struct Opening {
     /// Architectural window typology (sliding, basculante, maxim-ar, etc.) when `kind == Window`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_type: Option<super::openings::WindowType>,
+    /// Renders open-sash architectural plan graphics on operable windows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub window_open_graphic: bool,
 }
 
 impl Opening {
@@ -2862,6 +2865,7 @@ impl Project {
             sill: None,
             door_type: None,
             window_type: None,
+            window_open_graphic: false,
         });
         Some(id)
     }
@@ -3945,6 +3949,7 @@ mod tests {
             sill: None,
             door_type: None,
             window_type: None,
+            window_open_graphic: false,
         });
 
         project.deduplicate_walls();
@@ -4010,6 +4015,7 @@ mod tests {
             sill: None,
             door_type: None,
             window_type: None,
+            window_open_graphic: false,
         });
         // 0.90 + 0.16 = 1.06 > 1.00 => should fail with wall too short / abertura maior que a parede
         let err_short = project.update_opening_width(short_door, 0.90);

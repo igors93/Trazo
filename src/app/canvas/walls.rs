@@ -213,6 +213,40 @@ pub(super) fn paint_wall_openings(
                             painter.add(Shape::line(arc, Stroke::new(1.0, arc_color)));
                         }
                     }
+                    DoorType::UnevenSwing => {
+                        let major = leaf * 0.67;
+                        let minor = leaf * 0.33;
+                        outline_extent = major + 4.0;
+                        let (major_h, major_d, minor_h, minor_d) = if opening.flip_hinge {
+                            (end, -direction, start, direction)
+                        } else {
+                            (start, direction, end, -direction)
+                        };
+                        for (h, dir_h, r) in [(major_h, major_d, major), (minor_h, minor_d, minor)]
+                        {
+                            painter.line_segment([h, h + side * r], Stroke::new(2.0, leaf_color));
+                            let arc: Vec<Pos2> = (0..=14)
+                                .map(|step| {
+                                    let theta = std::f32::consts::FRAC_PI_2 * step as f32 / 14.0;
+                                    h + dir_h * (theta.sin() * r) + side * (theta.cos() * r)
+                                })
+                                .collect();
+                            painter.add(Shape::line(arc, Stroke::new(1.0, arc_color)));
+                        }
+                    }
+                    DoorType::OpposingSwing => {
+                        outline_extent = half + 4.0;
+                        for (h, dir_h, s) in [(start, direction, side), (end, -direction, -side)] {
+                            painter.line_segment([h, h + s * half], Stroke::new(2.0, leaf_color));
+                            let arc: Vec<Pos2> = (0..=14)
+                                .map(|step| {
+                                    let theta = std::f32::consts::FRAC_PI_2 * step as f32 / 14.0;
+                                    h + dir_h * (theta.sin() * half) + s * (theta.cos() * half)
+                                })
+                                .collect();
+                            painter.add(Shape::line(arc, Stroke::new(1.0, arc_color)));
+                        }
+                    }
                     DoorType::Sliding => {
                         outline_extent = half_wall + 8.0;
                         let track_off = side * (half_wall + 2.5);
@@ -242,6 +276,54 @@ pub(super) fn paint_wall_openings(
                             Stroke::new(1.1, arc_color),
                         );
                     }
+                    DoorType::DoubleSliding => {
+                        outline_extent = half_wall + 8.0;
+                        let mid = start.lerp(end, 0.5);
+                        let off_a = side * (half_wall + 3.0);
+                        let off_b = side * (half_wall + 5.5);
+                        painter.line_segment(
+                            [start + off_a, mid + direction * 2.0 + off_a],
+                            Stroke::new(2.2, leaf_color),
+                        );
+                        painter.line_segment(
+                            [mid - direction * 2.0 + off_b, end + off_b],
+                            Stroke::new(2.2, leaf_color),
+                        );
+                        // Opposing slide arrows.
+                        for (base, dir_a) in [
+                            (start.lerp(mid, 0.5), -direction),
+                            (mid.lerp(end, 0.5), direction),
+                        ] {
+                            let y = base + side * (half_wall + 9.0);
+                            let tip = y + dir_a * (half * 0.25);
+                            painter.line_segment(
+                                [y - dir_a * (half * 0.20), tip],
+                                Stroke::new(1.0, arc_color),
+                            );
+                            painter.line_segment(
+                                [tip, tip - dir_a * 3.5 + side * 2.0],
+                                Stroke::new(1.0, arc_color),
+                            );
+                            painter.line_segment(
+                                [tip, tip - dir_a * 3.5 - side * 2.0],
+                                Stroke::new(1.0, arc_color),
+                            );
+                        }
+                    }
+                    DoorType::BypassSliding => {
+                        outline_extent = half_wall + 4.0;
+                        let mid = start.lerp(end, 0.5);
+                        let overlap = (half * 0.16).min(6.0);
+                        let off = normal * (half_wall * 0.35).max(2.0);
+                        painter.line_segment(
+                            [start + off, mid + direction * overlap + off],
+                            Stroke::new(2.2, leaf_color),
+                        );
+                        painter.line_segment(
+                            [mid - direction * overlap - off, end - off],
+                            Stroke::new(2.2, leaf_color),
+                        );
+                    }
                     DoorType::PocketSliding => {
                         outline_extent = half_wall + 6.0;
                         let pocket_end = hinge - along * leaf;
@@ -261,6 +343,31 @@ pub(super) fn paint_wall_openings(
                             [hinge, hinge + along * (leaf * 0.65)],
                             Stroke::new(2.4, leaf_color),
                         );
+                    }
+                    DoorType::SlidingGlass => {
+                        outline_extent = half_wall + 6.0;
+                        let mid = start.lerp(end, 0.5);
+                        let overlap = (half * 0.14).min(5.0);
+                        let off = normal * (half_wall * 0.38).max(2.2);
+                        let glass_tint = if op_color == Color32::TRANSPARENT {
+                            theme::WINDOW
+                        } else {
+                            op_color
+                        };
+                        painter.add(Shape::convex_polygon(
+                            vec![start + off, end + off, end - off, start - off],
+                            glass_tint.gamma_multiply(0.14),
+                            Stroke::NONE,
+                        ));
+                        painter.line_segment(
+                            [start + off, mid + direction * overlap + off],
+                            Stroke::new(2.0, glass_tint),
+                        );
+                        painter.line_segment(
+                            [mid - direction * overlap - off, end - off],
+                            Stroke::new(2.0, glass_tint),
+                        );
+                        painter.line_segment([start, end], Stroke::new(1.0, arc_color));
                     }
                     DoorType::Pivot => {
                         let pivot = hinge + along * (leaf * 0.20);
@@ -312,6 +419,52 @@ pub(super) fn paint_wall_openings(
                             Stroke::new(1.0, arc_color),
                             4.0,
                             3.0,
+                        ));
+                    }
+                    DoorType::DoubleBifold => {
+                        outline_extent = half * 0.55 + 4.0;
+                        let peak = half * 0.45;
+                        for (h, dir_h) in [(start, direction), (end, -direction)] {
+                            let step_along = half * 0.72 / 2.0;
+                            let pts = vec![
+                                h,
+                                h + dir_h * step_along + side * peak,
+                                h + dir_h * (step_along * 2.0),
+                            ];
+                            painter.add(Shape::line(pts, Stroke::new(2.0, leaf_color)));
+                        }
+                        painter.extend(Shape::dashed_line(
+                            &[start, end],
+                            Stroke::new(1.0, arc_color),
+                            4.0,
+                            3.0,
+                        ));
+                    }
+                    DoorType::OverheadGarage => {
+                        let depth = (leaf * 0.55).min(view.pixels(1.60)).max(14.0);
+                        outline_extent = depth + 4.0;
+                        // Closed paneled leaf across opening.
+                        painter.line_segment([start, end], Stroke::new(2.4, leaf_color));
+                        // Dashed overhead ceiling track & panel projection.
+                        let corners = [start, start + side * depth, end + side * depth, end];
+                        painter.extend(Shape::dashed_line(
+                            &corners,
+                            Stroke::new(1.1, arc_color),
+                            5.0,
+                            3.5,
+                        ));
+                        // Cross diagonals inside overhead projection.
+                        painter.extend(Shape::dashed_line(
+                            &[start, end + side * depth],
+                            Stroke::new(0.8, arc_color),
+                            4.0,
+                            4.0,
+                        ));
+                        painter.extend(Shape::dashed_line(
+                            &[end, start + side * depth],
+                            Stroke::new(0.8, arc_color),
+                            4.0,
+                            4.0,
                         ));
                     }
                     DoorType::Revolving => {
@@ -541,6 +694,74 @@ pub(super) fn paint_wall_openings(
                             Stroke::new(1.8, window_color),
                         ));
                         painter.line_segment([start, end], Stroke::new(0.9, window_color));
+                    }
+                    WindowType::GardenWindow => {
+                        // Outward-projecting rectangular glazed greenhouse box with shelf line.
+                        let depth = (offset + 11.0).max(half * 0.40);
+                        let p1 = start + side * depth;
+                        let p2 = end + side * depth;
+                        painter.add(Shape::convex_polygon(
+                            vec![start, p1, p2, end],
+                            window_color.gamma_multiply(0.10),
+                            Stroke::NONE,
+                        ));
+                        painter.add(Shape::line(
+                            vec![start, p1, p2, end],
+                            Stroke::new(1.8, window_color),
+                        ));
+                        // Interior greenhouse shelf line.
+                        painter.extend(Shape::dashed_line(
+                            &[start + side * (depth * 0.55), end + side * (depth * 0.55)],
+                            Stroke::new(0.9, window_color),
+                            3.5,
+                            2.5,
+                        ));
+                    }
+                    WindowType::WindowWall => {
+                        // Multi-mullion full-height glazed span.
+                        painter.line_segment([start, end], Stroke::new(1.5, window_color));
+                        let span_m = opening.width().max(0.4);
+                        let bays = ((span_m / 0.90).round() as usize).clamp(2, 8);
+                        for i in 1..bays {
+                            let frac = i as f32 / bays as f32;
+                            let m = start.lerp(end, frac);
+                            painter.line_segment(
+                                [m - normal * offset, m + normal * offset],
+                                Stroke::new(1.6, window_color),
+                            );
+                        }
+                    }
+                }
+                // Configurable open-window graphic variant (open sash projection/swing).
+                if opening.window_open_graphic
+                    && !matches!(
+                        opening.effective_window_type(),
+                        WindowType::Fixed | WindowType::WindowWall
+                    )
+                {
+                    let sash_r = (half * 0.65).max(8.0);
+                    match opening.effective_window_type() {
+                        WindowType::Sliding => {
+                            // Half-open offset sash + open arrow.
+                            let open_off = side * (offset + 5.0);
+                            painter.line_segment(
+                                [start + open_off, mid + open_off],
+                                Stroke::new(1.8, window_color),
+                            );
+                        }
+                        WindowType::Casement | WindowType::TiltTurn => {
+                            for (h, dir_h) in [(start, direction), (end, -direction)] {
+                                let tip = h + dir_h * (sash_r * 0.35) + side * (sash_r * 0.94);
+                                painter.line_segment([h, tip], Stroke::new(1.8, window_color));
+                            }
+                        }
+                        _ => {
+                            let proj = offset + 9.0;
+                            painter.line_segment(
+                                [start + side * proj, end + side * proj],
+                                Stroke::new(1.5, window_color),
+                            );
+                        }
                     }
                 }
                 if op_color != Color32::TRANSPARENT {

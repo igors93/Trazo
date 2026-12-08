@@ -325,6 +325,79 @@ impl FloorPlanApp {
         ribbon_panel(ui, "Aberturas", |ui| {
             self.opening_tile(ui, OpeningKind::Door, "Porta", Icon::Door);
             self.opening_tile(ui, OpeningKind::Window, "Janela", Icon::Window);
+            let gallery_btn = tip(
+                ribbon_button(
+                    ui,
+                    Icon::Door,
+                    "Catálogo ▾",
+                    matches!(self.tool, Tool::Opening(_)),
+                    false,
+                ),
+                "Catálogo categorizado de portas, janelas e esquadrias especiais",
+            );
+            egui::Popup::menu(&gallery_btn).show(|ui| {
+                ui.set_min_width(240.0);
+                let mut picked_door: Option<crate::domain::openings::DoorType> = None;
+                let mut picked_window: Option<crate::domain::openings::WindowType> = None;
+                for cat in ["Giro e pivotante", "De correr", "Especiais e garagem"] {
+                    ui.label(egui::RichText::new(cat).font(strong(11.0)).color(TEXT_2));
+                    for dt in crate::domain::openings::DoorType::ALL {
+                        if dt.category() == cat
+                            && ui
+                                .selectable_label(
+                                    matches!(
+                                        self.tool,
+                                        Tool::Opening(OpeningKind::Door | OpeningKind::Gate)
+                                    ) && self.opening_tool_door_type == dt,
+                                    format!("{} ({:.2} m)", dt.label(), dt.typical_width())
+                                        .replace('.', ","),
+                                )
+                                .clicked()
+                        {
+                            picked_door = Some(dt);
+                        }
+                    }
+                    ui.separator();
+                }
+                ui.label(
+                    egui::RichText::new("Janelas e esquadrias")
+                        .font(strong(11.0))
+                        .color(TEXT_2),
+                );
+                for wt in crate::domain::openings::WindowType::ALL {
+                    if ui
+                        .selectable_label(
+                            self.tool == Tool::Opening(OpeningKind::Window)
+                                && self.opening_tool_window_type == wt,
+                            format!("{} ({:.2} m)", wt.label(), wt.typical_width())
+                                .replace('.', ","),
+                        )
+                        .clicked()
+                    {
+                        picked_window = Some(wt);
+                    }
+                }
+                if let Some(dt) = picked_door {
+                    let kind = if dt == crate::domain::openings::DoorType::OverheadGarage {
+                        OpeningKind::Gate
+                    } else {
+                        OpeningKind::Door
+                    };
+                    self.set_tool(Tool::Opening(kind));
+                    self.opening_tool_door_type = dt;
+                    self.opening_tool_width =
+                        Some(dt.typical_width().clamp(kind.min_width(), kind.max_width()));
+                    ui.close();
+                } else if let Some(wt) = picked_window {
+                    self.set_tool(Tool::Opening(OpeningKind::Window));
+                    self.opening_tool_window_type = wt;
+                    self.opening_tool_width = Some(wt.typical_width().clamp(
+                        OpeningKind::Window.min_width(),
+                        OpeningKind::Window.max_width(),
+                    ));
+                    ui.close();
+                }
+            });
             ribbon_stack(ui, |ui| {
                 if tip(
                     ribbon_small(

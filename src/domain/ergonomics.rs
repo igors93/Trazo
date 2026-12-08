@@ -338,7 +338,7 @@ pub fn analyze_ergonomics(project: &Project, min_passage_m: f64) -> ErgonomicsRe
         } else {
             opening.effective_door_type()
         };
-        if matches!(door_type, DoorType::Sliding | DoorType::PocketSliding) {
+        if door_type.is_sliding_kind() {
             continue;
         }
         let Some(wall) = project.walls.iter().find(|w| w.id == opening.wall_id) else {

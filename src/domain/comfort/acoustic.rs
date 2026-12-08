@@ -502,12 +502,12 @@ fn opening_rw_db(opening: &crate::domain::model::Opening, glazing: GlazingAcoust
     match opening.kind {
         OpeningKind::Window => {
             let base = match opening.effective_window_type() {
-                WindowType::Sliding | WindowType::BayWindow => 20.0,
+                WindowType::Sliding | WindowType::BayWindow | WindowType::GardenWindow => 20.0,
                 WindowType::Basculante => 21.0,
                 WindowType::MaximAr => 23.0,
                 WindowType::Casement => 24.0,
                 WindowType::TiltTurn => 27.0,
-                WindowType::Fixed => 26.0,
+                WindowType::Fixed | WindowType::WindowWall => 26.0,
             };
             (base + glazing.bonus_db()).min(42.0)
         }

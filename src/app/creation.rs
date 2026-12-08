@@ -366,6 +366,7 @@ impl FloorPlanApp {
             sill: None,
             door_type,
             window_type,
+            window_open_graphic: false,
         };
         Some((wall_id, ghost, valid))
     }

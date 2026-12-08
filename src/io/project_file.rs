@@ -374,6 +374,7 @@ mod tests {
             sill: None,
             door_type: None,
             window_type: None,
+            window_open_graphic: false,
         });
         // Opening on valid wall
         project.add_opening(w1, OpeningKind::Window, 0.5);

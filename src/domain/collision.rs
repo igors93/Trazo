@@ -548,7 +548,7 @@ pub fn door_swing_polygons(wall: &Wall, opening: &Opening) -> Vec<Vec<Point>> {
     } else {
         opening.effective_door_type()
     };
-    if matches!(door_type, DoorType::Sliding | DoorType::PocketSliding) {
+    if door_type.is_sliding_kind() {
         return Vec::new();
     }
     let Some(dir) = wall.end.minus(wall.start).normalized() else {
@@ -607,6 +607,26 @@ pub fn door_swing_polygons(wall: &Wall, opening: &Opening) -> Vec<Vec<Point>> {
             }
             polys
         }
+        DoorType::UnevenSwing => {
+            let main_w = w * 0.67;
+            let minor_w = w * 0.33;
+            let (major_j, major_dir, minor_j, minor_dir) = if opening.flip_hinge {
+                (jamb_b, Point::new(-dir.x, -dir.y), jamb_a, dir)
+            } else {
+                (jamb_a, dir, jamb_b, Point::new(-dir.x, -dir.y))
+            };
+            vec![
+                quarter_sector(major_j, major_dir, side, main_w),
+                quarter_sector(minor_j, minor_dir, side, minor_w),
+            ]
+        }
+        DoorType::OpposingSwing => {
+            let opp = Point::new(-side.x, -side.y);
+            vec![
+                quarter_sector(jamb_a, dir, side, half_w),
+                quarter_sector(jamb_b, Point::new(-dir.x, -dir.y), opp, half_w),
+            ]
+        }
         DoorType::Pivot => {
             let pivot_offset = w * 0.20;
             let (pivot, along) = if opening.flip_hinge {
@@ -619,8 +639,17 @@ pub fn door_swing_polygons(wall: &Wall, opening: &Opening) -> Vec<Vec<Point>> {
             };
             vec![quarter_sector(pivot, along, side, w * 0.80)]
         }
-        DoorType::Bifold => {
+        DoorType::Bifold | DoorType::DoubleBifold => {
             let reach = w * 0.35;
+            vec![vec![
+                jamb_a,
+                jamb_b,
+                jamb_b.translated(side.scaled(reach)),
+                jamb_a.translated(side.scaled(reach)),
+            ]]
+        }
+        DoorType::OverheadGarage => {
+            let reach = (w * 0.55).min(1.60);
             vec![vec![
                 jamb_a,
                 jamb_b,
@@ -639,7 +668,11 @@ pub fn door_swing_polygons(wall: &Wall, opening: &Opening) -> Vec<Vec<Point>> {
                 .collect();
             vec![poly]
         }
-        DoorType::Sliding | DoorType::PocketSliding => Vec::new(),
+        DoorType::Sliding
+        | DoorType::DoubleSliding
+        | DoorType::BypassSliding
+        | DoorType::PocketSliding
+        | DoorType::SlidingGlass => Vec::new(),
     }
 }
 

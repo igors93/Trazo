@@ -1487,6 +1487,7 @@ impl FloorPlanApp {
             }
         } else if opening.kind == OpeningKind::Window {
             let mut chosen_window_type = None;
+            let mut toggle_open_graphic = None;
             section(ui, "window_typology", "Tipologia da janela", |ui| {
                 let current = opening.effective_window_type();
                 egui::ComboBox::from_id_salt("window_type_combo")
@@ -1499,10 +1500,31 @@ impl FloorPlanApp {
                             }
                         }
                     });
+                ui.add_space(4.0);
+                let mut open_g = opening.window_open_graphic;
+                if ui
+                    .checkbox(
+                        &mut open_g,
+                        crate::i18n::tr("Representar folha aberta em planta"),
+                    )
+                    .changed()
+                {
+                    toggle_open_graphic = Some(open_g);
+                }
             });
             if let Some(wt) = chosen_window_type {
                 let prev = self.project.clone();
                 if self.project.set_opening_window_type(id, wt).is_ok() {
+                    self.record_change(prev);
+                }
+            }
+            if let Some(open_g) = toggle_open_graphic {
+                let prev = self.project.clone();
+                if self
+                    .project
+                    .set_opening_window_open_graphic(id, open_g)
+                    .is_ok()
+                {
                     self.record_change(prev);
                 }
             }

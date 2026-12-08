@@ -145,6 +145,8 @@ pub fn default_window_vent_factor(wt: WindowType) -> f64 {
         WindowType::TiltTurn => 0.85,
         WindowType::Fixed => 0.0,
         WindowType::BayWindow => 0.50,
+        WindowType::GardenWindow => 0.40,
+        WindowType::WindowWall => 0.25,
     }
 }
 
@@ -157,6 +159,8 @@ pub fn window_type_key(wt: WindowType) -> &'static str {
         WindowType::TiltTurn => "tilt_turn",
         WindowType::Fixed => "fixed",
         WindowType::BayWindow => "bay_window",
+        WindowType::GardenWindow => "garden_window",
+        WindowType::WindowWall => "window_wall",
     }
 }
 

@@ -15,26 +15,47 @@ pub enum DoorType {
     Swing,
     /// Two symmetric hinged leaves meeting at the centre.
     DoubleSwing,
+    /// Asymmetric two-leaf hinged door (active ~67% leaf + secondary ~33% leaf).
+    UnevenSwing,
+    /// Two hinged leaves swinging toward opposite sides of the wall.
+    OpposingSwing,
     /// Surface-mounted sliding leaf on a parallel track.
     Sliding,
+    /// Two center-meeting sliding leaves gliding apart on parallel tracks.
+    DoubleSliding,
+    /// Overlapping parallel sliding leaves inside the opening (closet / by-pass).
+    BypassSliding,
     /// Sliding leaf that retracts into a wall pocket cavity.
     PocketSliding,
     /// Offset-axis pivot door (~20% / 80% swing).
     Pivot,
     /// Multi-panel accordion / bifold door.
     Bifold,
+    /// Two opposing bifold sets folding toward each jamb.
+    DoubleBifold,
+    /// Patio / balcony glazed sliding door with mullions.
+    SlidingGlass,
+    /// Overhead sectional / tilting garage door with ceiling track projection.
+    OverheadGarage,
     /// Four-wing revolving entrance door.
     Revolving,
 }
 
 impl DoorType {
-    pub const ALL: [DoorType; 7] = [
+    pub const ALL: [DoorType; 14] = [
         DoorType::Swing,
         DoorType::DoubleSwing,
+        DoorType::UnevenSwing,
+        DoorType::OpposingSwing,
         DoorType::Sliding,
+        DoorType::DoubleSliding,
+        DoorType::BypassSliding,
         DoorType::PocketSliding,
+        DoorType::SlidingGlass,
         DoorType::Pivot,
         DoorType::Bifold,
+        DoorType::DoubleBifold,
+        DoorType::OverheadGarage,
         DoorType::Revolving,
     ];
 
@@ -42,10 +63,17 @@ impl DoorType {
         match self {
             Self::Swing => "Porta de giro (1 folha)",
             Self::DoubleSwing => "Porta dupla (2 folhas)",
+            Self::UnevenSwing => "Porta dupla desigual (folha + bandeira)",
+            Self::OpposingSwing => "Porta dupla oposta",
             Self::Sliding => "Porta de correr",
+            Self::DoubleSliding => "Porta de correr dupla",
+            Self::BypassSliding => "Porta by-pass / sobreposta",
             Self::PocketSliding => "Porta de correr embutida",
+            Self::SlidingGlass => "Porta balcão / correr vidro",
             Self::Pivot => "Porta pivotante",
             Self::Bifold => "Porta sanfonada / camarão",
+            Self::DoubleBifold => "Porta camarão dupla",
+            Self::OverheadGarage => "Portão basculante / garagem",
             Self::Revolving => "Porta giratória",
         }
     }
@@ -54,11 +82,74 @@ impl DoorType {
         match self {
             Self::Swing => "Giro",
             Self::DoubleSwing => "Dupla",
+            Self::UnevenSwing => "Desigual",
+            Self::OpposingSwing => "Oposta",
             Self::Sliding => "Correr",
+            Self::DoubleSliding => "Correr dupla",
+            Self::BypassSliding => "By-pass",
             Self::PocketSliding => "Correr embutida",
+            Self::SlidingGlass => "Balcão vidro",
             Self::Pivot => "Pivotante",
             Self::Bifold => "Sanfonada",
+            Self::DoubleBifold => "Camarão dupla",
+            Self::OverheadGarage => "Garagem",
             Self::Revolving => "Giratória",
+        }
+    }
+
+    pub fn category(self) -> &'static str {
+        match self {
+            Self::Swing
+            | Self::DoubleSwing
+            | Self::UnevenSwing
+            | Self::OpposingSwing
+            | Self::Pivot => "Giro e pivotante",
+            Self::Sliding
+            | Self::DoubleSliding
+            | Self::BypassSliding
+            | Self::PocketSliding
+            | Self::SlidingGlass => "De correr",
+            Self::Bifold | Self::DoubleBifold | Self::OverheadGarage | Self::Revolving => {
+                "Especiais e garagem"
+            }
+        }
+    }
+
+    /// True for door typologies that slide without sweeping floor clearance arcs.
+    pub fn is_sliding_kind(self) -> bool {
+        matches!(
+            self,
+            Self::Sliding
+                | Self::DoubleSliding
+                | Self::BypassSliding
+                | Self::PocketSliding
+                | Self::SlidingGlass
+        )
+    }
+
+    pub fn from_str_loose(value: &str) -> Option<Self> {
+        match value.trim().to_lowercase().as_str() {
+            "giro" | "swing" => Some(Self::Swing),
+            "dupla" | "double_swing" => Some(Self::DoubleSwing),
+            "desigual" | "uneven" | "uneven_swing" => Some(Self::UnevenSwing),
+            "oposta" | "opposing" | "opposing_swing" => Some(Self::OpposingSwing),
+            "correr" | "sliding" => Some(Self::Sliding),
+            "correr_dupla" | "double_sliding" => Some(Self::DoubleSliding),
+            "bypass" | "by_pass" | "by-pass" | "bypass_sliding" | "sobreposta" => {
+                Some(Self::BypassSliding)
+            }
+            "correr_embutida" | "pocket_sliding" => Some(Self::PocketSliding),
+            "balcao" | "balcao_vidro" | "correr_vidro" | "sliding_glass" => {
+                Some(Self::SlidingGlass)
+            }
+            "pivotante" | "pivot" => Some(Self::Pivot),
+            "sanfonada" | "camarao" | "bifold" => Some(Self::Bifold),
+            "camarao_dupla" | "sanfonada_dupla" | "double_bifold" => Some(Self::DoubleBifold),
+            "garagem" | "overhead" | "overhead_garage" | "garage" | "basculante_garagem" => {
+                Some(Self::OverheadGarage)
+            }
+            "giratoria" | "giratória" | "revolving" => Some(Self::Revolving),
+            _ => None,
         }
     }
 
@@ -68,8 +159,13 @@ impl DoorType {
         match self {
             Self::Swing | Self::Sliding | Self::PocketSliding | Self::Bifold => 0.80,
             Self::Pivot => 1.00,
-            Self::DoubleSwing => 1.40,
+            Self::UnevenSwing => 1.20,
+            Self::DoubleSwing | Self::OpposingSwing => 1.40,
+            Self::BypassSliding => 1.50,
+            Self::DoubleSliding | Self::DoubleBifold => 1.60,
             Self::Revolving => 1.80,
+            Self::SlidingGlass => 2.00,
+            Self::OverheadGarage => 2.80,
         }
     }
 }
@@ -94,10 +190,14 @@ pub enum WindowType {
     Fixed,
     /// Outward-projecting trapezoidal bay window.
     BayWindow,
+    /// Outward-projecting rectangular glazed garden / greenhouse window.
+    GardenWindow,
+    /// Full-height multi-mullion glazed window wall preset.
+    WindowWall,
 }
 
 impl WindowType {
-    pub const ALL: [WindowType; 7] = [
+    pub const ALL: [WindowType; 9] = [
         WindowType::Sliding,
         WindowType::Basculante,
         WindowType::MaximAr,
@@ -105,6 +205,8 @@ impl WindowType {
         WindowType::TiltTurn,
         WindowType::Fixed,
         WindowType::BayWindow,
+        WindowType::GardenWindow,
+        WindowType::WindowWall,
     ];
 
     pub fn label(self) -> &'static str {
@@ -116,6 +218,8 @@ impl WindowType {
             Self::TiltTurn => "Janela oscilo-batente",
             Self::Fixed => "Vidro fixo",
             Self::BayWindow => "Bay window (projetada)",
+            Self::GardenWindow => "Janela jardim (estufa)",
+            Self::WindowWall => "Parede envidraçada (Window Wall)",
         }
     }
 
@@ -128,6 +232,34 @@ impl WindowType {
             Self::TiltTurn => "Oscilo-batente",
             Self::Fixed => "Fixa",
             Self::BayWindow => "Bay window",
+            Self::GardenWindow => "Jardim",
+            Self::WindowWall => "Window Wall",
+        }
+    }
+
+    pub fn from_str_loose(value: &str) -> Option<Self> {
+        match value.trim().to_lowercase().as_str() {
+            "correr" | "sliding" => Some(Self::Sliding),
+            "basculante" => Some(Self::Basculante),
+            "maxim_ar" | "maximar" | "maxim-ar" => Some(Self::MaximAr),
+            "abrir" | "casement" => Some(Self::Casement),
+            "oscilo_batente" | "oscilo-batente" | "tilt_turn" => Some(Self::TiltTurn),
+            "fixa" | "fixed" => Some(Self::Fixed),
+            "bay_window" | "bay" => Some(Self::BayWindow),
+            "jardim" | "garden" | "garden_window" | "estufa" => Some(Self::GardenWindow),
+            "window_wall" | "parede_envidracada" | "parede_vidro" => Some(Self::WindowWall),
+            _ => None,
+        }
+    }
+
+    pub fn typical_width(self) -> f64 {
+        match self {
+            Self::Basculante | Self::MaximAr => 0.80,
+            Self::GardenWindow | Self::Sliding | Self::Casement | Self::TiltTurn | Self::Fixed => {
+                1.20
+            }
+            Self::BayWindow => 1.80,
+            Self::WindowWall => 3.00,
         }
     }
 
@@ -137,6 +269,8 @@ impl WindowType {
             Self::Basculante | Self::MaximAr => (1.50, 0.60),
             Self::Fixed => (0.90, 1.20),
             Self::BayWindow => (0.80, 1.30),
+            Self::GardenWindow => (0.90, 1.10),
+            Self::WindowWall => (0.05, 2.40),
             _ => (1.10, 1.00),
         }
     }
@@ -178,6 +312,24 @@ impl Project {
         } else {
             Some(window_type)
         };
+        Ok(())
+    }
+
+    /// Toggles the open-sash architectural plan graphic variant on a window.
+    pub fn set_opening_window_open_graphic(
+        &mut self,
+        id: u64,
+        open_graphic: bool,
+    ) -> Result<(), String> {
+        let opening = self
+            .openings
+            .iter_mut()
+            .find(|o| o.id == id)
+            .ok_or_else(|| "Abertura não encontrada.".to_owned())?;
+        if opening.kind != OpeningKind::Window {
+            return Err("Apenas janelas suportam representação gráfica aberta.".to_owned());
+        }
+        opening.window_open_graphic = open_graphic;
         Ok(())
     }
 }
@@ -350,5 +502,65 @@ mod tests {
         }
         // Out-of-bounds boneca (> 3.0 m) rejected.
         assert!(project.set_opening_jamb_offset(gate_id, true, 3.5).is_err());
+    }
+
+    #[test]
+    fn expanded_door_and_window_catalog_and_open_graphic_round_trip() {
+        assert_eq!(DoorType::ALL.len(), 14);
+        for dt in DoorType::ALL {
+            assert!(!dt.label().is_empty());
+            assert!(!dt.short_label().is_empty());
+            assert!(!dt.category().is_empty());
+            assert!(dt.typical_width() >= 0.80);
+        }
+        assert_eq!(WindowType::ALL.len(), 9);
+        for wt in WindowType::ALL {
+            assert!(!wt.label().is_empty());
+            assert!(!wt.short_label().is_empty());
+            assert!(wt.typical_width() >= 0.80);
+            let (sill, height) = wt.typical_sill_and_height();
+            assert!(sill >= 0.0 && height > 0.0);
+        }
+        assert_eq!(
+            DoorType::from_str_loose("overhead_garage"),
+            Some(DoorType::OverheadGarage)
+        );
+        assert_eq!(
+            DoorType::from_str_loose("by-pass"),
+            Some(DoorType::BypassSliding)
+        );
+        assert_eq!(
+            WindowType::from_str_loose("garden_window"),
+            Some(WindowType::GardenWindow)
+        );
+        assert_eq!(
+            WindowType::from_str_loose("window_wall"),
+            Some(WindowType::WindowWall)
+        );
+
+        let mut project = Project::default();
+        let wall = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(8.0, 0.0))
+            .unwrap();
+        let door = project.add_opening(wall, OpeningKind::Door, 0.25).unwrap();
+        let win = project
+            .add_opening(wall, OpeningKind::Window, 0.70)
+            .unwrap();
+        project
+            .set_opening_door_type(door, DoorType::SlidingGlass)
+            .unwrap();
+        project
+            .set_opening_window_type(win, WindowType::GardenWindow)
+            .unwrap();
+        project.set_opening_window_open_graphic(win, true).unwrap();
+        assert!(project.set_opening_window_open_graphic(door, true).is_err());
+
+        let json = serde_json::to_string(&project).unwrap();
+        let loaded: Project = serde_json::from_str(&json).unwrap();
+        let loaded_door = loaded.openings.iter().find(|o| o.id == door).unwrap();
+        let loaded_win = loaded.openings.iter().find(|o| o.id == win).unwrap();
+        assert_eq!(loaded_door.effective_door_type(), DoorType::SlidingGlass);
+        assert_eq!(loaded_win.effective_window_type(), WindowType::GardenWindow);
+        assert!(loaded_win.window_open_graphic);
     }
 }

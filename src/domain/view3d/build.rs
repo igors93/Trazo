@@ -1374,30 +1374,158 @@ fn build_wall_fragment(
         let p_a = wall.start.translated(dir.scaled(s0));
         let p_b = wall.start.translated(dir.scaled(s1));
         if op.kind == OpeningKind::Window {
-            b.quad(
-                Vec3::from_plan(p_a, base_z + sill),
-                Vec3::from_plan(p_b, base_z + sill),
-                Vec3::from_plan(p_b, base_z + head),
-                Vec3::from_plan(p_a, base_z + head),
-                glass_col,
-                0,
-                true,
-            );
+            use crate::domain::openings::WindowType;
+            let nrm = Point::new(-dir.y, dir.x);
+            let side_sign = if op.flip_side { -1.0 } else { 1.0 };
+            let out_n = nrm.scaled(side_sign);
+            match op.effective_window_type() {
+                WindowType::GardenWindow => {
+                    // Outward-projecting rectangular greenhouse glazing box.
+                    let depth = 0.45;
+                    let q_a = p_a.translated(out_n.scaled(depth));
+                    let q_b = p_b.translated(out_n.scaled(depth));
+                    for (u, v) in [(p_a, q_a), (q_a, q_b), (q_b, p_b)] {
+                        b.quad(
+                            Vec3::from_plan(u, base_z + sill),
+                            Vec3::from_plan(v, base_z + sill),
+                            Vec3::from_plan(v, base_z + head),
+                            Vec3::from_plan(u, base_z + head),
+                            glass_col,
+                            0,
+                            true,
+                        );
+                    }
+                    // Glazed top roof & solid sill shelf.
+                    b.quad(
+                        Vec3::from_plan(p_a, base_z + head),
+                        Vec3::from_plan(p_b, base_z + head),
+                        Vec3::from_plan(q_b, base_z + head),
+                        Vec3::from_plan(q_a, base_z + head),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                    b.quad(
+                        Vec3::from_plan(p_a, base_z + sill),
+                        Vec3::from_plan(q_a, base_z + sill),
+                        Vec3::from_plan(q_b, base_z + sill),
+                        Vec3::from_plan(p_b, base_z + sill),
+                        frame_col,
+                        2,
+                        translucent,
+                    );
+                }
+                WindowType::BayWindow => {
+                    let depth = 0.50;
+                    let inset = (s1 - s0) * 0.18;
+                    let q_a = p_a
+                        .translated(dir.scaled(inset))
+                        .translated(out_n.scaled(depth));
+                    let q_b = p_b
+                        .translated(dir.scaled(-inset))
+                        .translated(out_n.scaled(depth));
+                    for (u, v) in [(p_a, q_a), (q_a, q_b), (q_b, p_b)] {
+                        b.quad(
+                            Vec3::from_plan(u, base_z + sill),
+                            Vec3::from_plan(v, base_z + sill),
+                            Vec3::from_plan(v, base_z + head),
+                            Vec3::from_plan(u, base_z + head),
+                            glass_col,
+                            0,
+                            true,
+                        );
+                    }
+                }
+                WindowType::WindowWall => {
+                    b.quad(
+                        Vec3::from_plan(p_a, base_z + sill),
+                        Vec3::from_plan(p_b, base_z + sill),
+                        Vec3::from_plan(p_b, base_z + head),
+                        Vec3::from_plan(p_a, base_z + head),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                    // Intermediate vertical mullions every ~0.90 m.
+                    let span = (s1 - s0).max(0.2);
+                    let bays = ((span / 0.90).round() as usize).clamp(2, 8);
+                    let m_half = 0.025;
+                    let m_depth = nrm.scaled(0.035);
+                    for i in 1..bays {
+                        let sm = s0 + span * (i as f64 / bays as f64);
+                        let m0 = wall.start.translated(dir.scaled(sm - m_half));
+                        let m1 = wall.start.translated(dir.scaled(sm + m_half));
+                        b.box_segment(
+                            Vec3::from_plan(m0.translated(m_depth), 0.0),
+                            Vec3::from_plan(m1.translated(m_depth), 0.0),
+                            Vec3::from_plan(m1.minus(m_depth), 0.0),
+                            Vec3::from_plan(m0.minus(m_depth), 0.0),
+                            (base_z + sill) as f32,
+                            (base_z + head) as f32,
+                            (base_z + sill) as f32,
+                            (base_z + head) as f32,
+                            frame_col,
+                            2,
+                            translucent,
+                        );
+                    }
+                }
+                _ => {
+                    b.quad(
+                        Vec3::from_plan(p_a, base_z + sill),
+                        Vec3::from_plan(p_b, base_z + sill),
+                        Vec3::from_plan(p_b, base_z + head),
+                        Vec3::from_plan(p_a, base_z + head),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+            }
         } else if op.kind.is_door() {
+            use crate::domain::openings::DoorType;
             let thin = Point::new(-dir.y, dir.x).scaled(0.025);
-            b.box_segment(
-                Vec3::from_plan(p_a.translated(thin), 0.0),
-                Vec3::from_plan(p_b.translated(thin), 0.0),
-                Vec3::from_plan(p_b.minus(thin), 0.0),
-                Vec3::from_plan(p_a.minus(thin), 0.0),
-                (base_z + sill) as f32,
-                (base_z + head) as f32,
-                (base_z + sill) as f32,
-                (base_z + head) as f32,
-                frame_col,
-                2,
-                translucent,
-            );
+            if op.effective_door_type() == DoorType::SlidingGlass {
+                b.quad(
+                    Vec3::from_plan(p_a, base_z + sill),
+                    Vec3::from_plan(p_b, base_z + sill),
+                    Vec3::from_plan(p_b, base_z + head),
+                    Vec3::from_plan(p_a, base_z + head),
+                    glass_col,
+                    0,
+                    true,
+                );
+                let mid = p_a.midpoint(p_b);
+                let m0 = mid.translated(dir.scaled(-0.03));
+                let m1 = mid.translated(dir.scaled(0.03));
+                b.box_segment(
+                    Vec3::from_plan(m0.translated(thin), 0.0),
+                    Vec3::from_plan(m1.translated(thin), 0.0),
+                    Vec3::from_plan(m1.minus(thin), 0.0),
+                    Vec3::from_plan(m0.minus(thin), 0.0),
+                    (base_z + sill) as f32,
+                    (base_z + head) as f32,
+                    (base_z + sill) as f32,
+                    (base_z + head) as f32,
+                    frame_col,
+                    2,
+                    translucent,
+                );
+            } else {
+                b.box_segment(
+                    Vec3::from_plan(p_a.translated(thin), 0.0),
+                    Vec3::from_plan(p_b.translated(thin), 0.0),
+                    Vec3::from_plan(p_b.minus(thin), 0.0),
+                    Vec3::from_plan(p_a.minus(thin), 0.0),
+                    (base_z + sill) as f32,
+                    (base_z + head) as f32,
+                    (base_z + sill) as f32,
+                    (base_z + head) as f32,
+                    frame_col,
+                    2,
+                    translucent,
+                );
+            }
         }
         cursor = s1.max(cursor);
     }

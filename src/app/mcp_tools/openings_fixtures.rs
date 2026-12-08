@@ -212,48 +212,25 @@ impl FloorPlanApp {
         let sill = number(args, "peitoril")?;
         let door_type = match text(args, "tipo_porta") {
             Some(raw) => {
-                let key = raw.to_lowercase().replace(['-', ' '], "_");
-                let dt = match key.as_str() {
-                    "giro" | "swing" => DoorType::Swing,
-                    "dupla" | "double_swing" => DoorType::DoubleSwing,
-                    "correr" | "sliding" => DoorType::Sliding,
-                    "correr_embutida" | "pocket_sliding" => DoorType::PocketSliding,
-                    "pivotante" | "pivot" => DoorType::Pivot,
-                    "sanfonada" | "camarao" | "bifold" => DoorType::Bifold,
-                    "giratoria" | "revolving" => DoorType::Revolving,
-                    _ => {
-                        return Err(
-                            "'tipo_porta' deve ser giro, dupla, correr, correr_embutida, pivotante, sanfonada ou giratoria."
-                                .to_owned(),
-                        );
-                    }
-                };
+                let dt = DoorType::from_str_loose(&raw.replace(['-', ' '], "_")).ok_or_else(|| {
+                    "'tipo_porta' inválido. Use: giro, dupla, desigual, oposta, correr, correr_dupla, bypass, correr_embutida, balcao_vidro, pivotante, sanfonada, camarao_dupla, garagem ou giratoria."
+                        .to_owned()
+                })?;
                 Some(dt)
             }
             None => None,
         };
         let window_type = match text(args, "tipo_janela") {
             Some(raw) => {
-                let key = raw.to_lowercase().replace(['-', ' '], "_");
-                let wt = match key.as_str() {
-                    "correr" | "sliding" => WindowType::Sliding,
-                    "basculante" => WindowType::Basculante,
-                    "maxim_ar" | "maximar" => WindowType::MaximAr,
-                    "abrir" | "casement" => WindowType::Casement,
-                    "oscilo_batente" | "tilt_turn" => WindowType::TiltTurn,
-                    "fixa" | "fixed" => WindowType::Fixed,
-                    "bay_window" => WindowType::BayWindow,
-                    _ => {
-                        return Err(
-                            "'tipo_janela' deve ser correr, basculante, maxim_ar, abrir, oscilo_batente, fixa ou bay_window."
-                                .to_owned(),
-                        );
-                    }
-                };
+                let wt = WindowType::from_str_loose(&raw.replace(['-', ' '], "_")).ok_or_else(|| {
+                    "'tipo_janela' inválido. Use: correr, basculante, maxim_ar, abrir, oscilo_batente, fixa, bay_window, jardim ou window_wall."
+                        .to_owned()
+                })?;
                 Some(wt)
             }
             None => None,
         };
+        let open_graphic = args.get("grafica_aberta").and_then(|v| v.as_bool());
         if width.is_none()
             && position.is_none()
             && !flip_side
@@ -262,9 +239,10 @@ impl FloorPlanApp {
             && sill.is_none()
             && door_type.is_none()
             && window_type.is_none()
+            && open_graphic.is_none()
         {
             return Err(
-                "Informe largura, posicao, altura, peitoril, tipo_porta, tipo_janela, inverter_lado ou inverter_dobradica."
+                "Informe largura, posicao, altura, peitoril, tipo_porta, tipo_janela, grafica_aberta, inverter_lado ou inverter_dobradica."
                     .to_owned(),
             );
         }
@@ -304,6 +282,9 @@ impl FloorPlanApp {
             }
             if let Some(wt) = window_type {
                 project.set_opening_window_type(id, wt)?;
+            }
+            if let Some(og) = open_graphic {
+                project.set_opening_window_open_graphic(id, og)?;
             }
             Ok(Change::new(format!("Abertura {id} atualizada.")).select(Selection::Opening(id)))
         })

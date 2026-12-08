@@ -991,6 +991,55 @@ fn scaled_sheet_svg_with_overlay(
                                 );
                             }
                         }
+                        DoorType::UnevenSwing => {
+                            let pairs = if op.flip_hinge {
+                                [(right, -1.0, leaf * 0.67), (left, 1.0, leaf * 0.33)]
+                            } else {
+                                [(left, 1.0, leaf * 0.67), (right, -1.0, leaf * 0.33)]
+                            };
+                            for (h, dir_h, r) in pairs {
+                                let arc: String = (0..=12)
+                                    .map(|s| {
+                                        let theta = std::f64::consts::FRAC_PI_2 * s as f64 / 12.0;
+                                        format!(
+                                            "{:.2},{:.2}",
+                                            h + dir_h * theta.sin() * r,
+                                            side * theta.cos() * r
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join(" ");
+                                let _ = writeln!(
+                                    svg,
+                                    "<line x1=\"{h:.2}\" y1=\"0\" x2=\"{h:.2}\" y2=\"{:.2}\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\"/><polyline points=\"{arc}\" fill=\"none\" stroke=\"{dim_color}\" stroke-width=\"{:.2}\"/>",
+                                    side * r,
+                                    doc_style.opening_pen_mm,
+                                    doc_style.dimension_pen_mm
+                                );
+                            }
+                        }
+                        DoorType::OpposingSwing => {
+                            for (h, dir_h, s) in [(left, 1.0, side), (right, -1.0, -side)] {
+                                let arc: String = (0..=12)
+                                    .map(|st| {
+                                        let theta = std::f64::consts::FRAC_PI_2 * st as f64 / 12.0;
+                                        format!(
+                                            "{:.2},{:.2}",
+                                            h + dir_h * theta.sin() * half,
+                                            s * theta.cos() * half
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join(" ");
+                                let _ = writeln!(
+                                    svg,
+                                    "<line x1=\"{h:.2}\" y1=\"0\" x2=\"{h:.2}\" y2=\"{:.2}\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\"/><polyline points=\"{arc}\" fill=\"none\" stroke=\"{dim_color}\" stroke-width=\"{:.2}\"/>",
+                                    s * half,
+                                    doc_style.opening_pen_mm,
+                                    doc_style.dimension_pen_mm
+                                );
+                            }
+                        }
                         DoorType::Sliding => {
                             let y_leaf = side * (wall_w_mm * 0.5 + 0.8);
                             let _ = writeln!(
@@ -998,6 +1047,30 @@ fn scaled_sheet_svg_with_overlay(
                                 "<line x1=\"{hinge:.2}\" y1=\"{y_leaf:.2}\" x2=\"{:.2}\" y2=\"{y_leaf:.2}\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\"/>",
                                 hinge + along * leaf,
                                 doc_style.opening_pen_mm * 1.3
+                            );
+                        }
+                        DoorType::DoubleSliding => {
+                            let y1 = side * (wall_w_mm * 0.5 + 0.6);
+                            let y2 = side * (wall_w_mm * 0.5 + 1.1);
+                            let _ = writeln!(
+                                svg,
+                                "<line x1=\"{left:.2}\" y1=\"{y1:.2}\" x2=\"{center:.2}\" y2=\"{y1:.2}\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\"/><line x1=\"{center:.2}\" y1=\"{y2:.2}\" x2=\"{right:.2}\" y2=\"{y2:.2}\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\"/>",
+                                doc_style.opening_pen_mm * 1.2,
+                                doc_style.opening_pen_mm * 1.2
+                            );
+                        }
+                        DoorType::BypassSliding => {
+                            let oy = (wall_w_mm * 0.20).max(0.3);
+                            let ov = (half * 0.14).min(1.0);
+                            let _ = writeln!(
+                                svg,
+                                "<line x1=\"{left:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\"/><line x1=\"{:.2}\" y1=\"{oy:.2}\" x2=\"{right:.2}\" y2=\"{oy:.2}\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\"/>",
+                                -oy,
+                                center + ov,
+                                -oy,
+                                doc_style.opening_pen_mm * 1.2,
+                                center - ov,
+                                doc_style.opening_pen_mm * 1.2
                             );
                         }
                         DoorType::PocketSliding => {
@@ -1008,6 +1081,20 @@ fn scaled_sheet_svg_with_overlay(
                                 doc_style.dimension_pen_mm,
                                 hinge + along * (leaf * 0.65),
                                 doc_style.opening_pen_mm * 1.3
+                            );
+                        }
+                        DoorType::SlidingGlass => {
+                            let oy = (wall_w_mm * 0.25).max(0.35);
+                            let ov = (half * 0.14).min(1.0);
+                            let _ = writeln!(
+                                svg,
+                                "<line x1=\"{left:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"{opening_color}\" stroke-width=\"{:.2}\"/><line x1=\"{:.2}\" y1=\"{oy:.2}\" x2=\"{right:.2}\" y2=\"{oy:.2}\" stroke=\"{opening_color}\" stroke-width=\"{:.2}\"/>",
+                                -oy,
+                                center + ov,
+                                -oy,
+                                doc_style.opening_pen_mm,
+                                center - ov,
+                                doc_style.opening_pen_mm
                             );
                         }
                         DoorType::Pivot => {
@@ -1034,6 +1121,32 @@ fn scaled_sheet_svg_with_overlay(
                                 svg,
                                 "<polyline points=\"{pts}\" fill=\"none\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\"/>",
                                 doc_style.opening_pen_mm
+                            );
+                        }
+                        DoorType::DoubleBifold => {
+                            let step = half * 0.72 / 2.0;
+                            let peak = half * 0.45;
+                            let _ = writeln!(
+                                svg,
+                                "<polyline points=\"{left:.2},0 {:.2},{:.2} {:.2},0\" fill=\"none\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\"/><polyline points=\"{right:.2},0 {:.2},{:.2} {:.2},0\" fill=\"none\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\"/>",
+                                left + step,
+                                side * peak,
+                                left + step * 2.0,
+                                doc_style.opening_pen_mm,
+                                right - step,
+                                side * peak,
+                                right - step * 2.0,
+                                doc_style.opening_pen_mm
+                            );
+                        }
+                        DoorType::OverheadGarage => {
+                            let depth = (leaf * 0.55).max(3.0);
+                            let y_d = side * depth;
+                            let _ = writeln!(
+                                svg,
+                                "<line x1=\"{left:.2}\" y1=\"0\" x2=\"{right:.2}\" y2=\"0\" stroke=\"{wall_color}\" stroke-width=\"{:.2}\"/><polyline points=\"{left:.2},0 {left:.2},{y_d:.2} {right:.2},{y_d:.2} {right:.2},0\" fill=\"none\" stroke=\"{dim_color}\" stroke-width=\"{:.2}\" stroke-dasharray=\"1.2 0.8\"/>",
+                                doc_style.opening_pen_mm * 1.2,
+                                doc_style.dimension_pen_mm
                             );
                         }
                         DoorType::Revolving => {
@@ -1136,6 +1249,46 @@ fn scaled_sheet_svg_with_overlay(
                                 doc_style.opening_pen_mm
                             );
                         }
+                        WindowType::GardenWindow => {
+                            let py = side * (off + 2.2);
+                            let _ = writeln!(
+                                svg,
+                                "<polyline points=\"{left:.2},0 {left:.2},{py:.2} {right:.2},{py:.2} {right:.2},0\" fill=\"none\" stroke=\"{opening_color}\" stroke-width=\"{:.2}\"/><line x1=\"{left:.2}\" y1=\"{:.2}\" x2=\"{right:.2}\" y2=\"{:.2}\" stroke=\"{opening_color}\" stroke-width=\"{:.2}\" stroke-dasharray=\"1.0 0.7\"/>",
+                                doc_style.opening_pen_mm,
+                                py * 0.55,
+                                py * 0.55,
+                                doc_style.dimension_pen_mm
+                            );
+                        }
+                        WindowType::WindowWall => {
+                            let bays = ((op.width().max(0.4) / 0.90).round() as usize).clamp(2, 8);
+                            let _ = writeln!(
+                                svg,
+                                "<line x1=\"{left:.2}\" y1=\"0\" x2=\"{right:.2}\" y2=\"0\" stroke=\"{opening_color}\" stroke-width=\"{:.2}\"/>",
+                                doc_style.opening_pen_mm
+                            );
+                            for i in 1..bays {
+                                let x = left + (right - left) * (i as f64 / bays as f64);
+                                let _ = writeln!(
+                                    svg,
+                                    "<line x1=\"{x:.2}\" y1=\"{:.2}\" x2=\"{x:.2}\" y2=\"{off:.2}\" stroke=\"{opening_color}\" stroke-width=\"{:.2}\"/>",
+                                    -off, doc_style.opening_pen_mm
+                                );
+                            }
+                        }
+                    }
+                    if op.window_open_graphic
+                        && !matches!(
+                            op.effective_window_type(),
+                            WindowType::Fixed | WindowType::WindowWall
+                        )
+                    {
+                        let py = side * (off + 1.5);
+                        let _ = writeln!(
+                            svg,
+                            "<line x1=\"{left:.2}\" y1=\"{py:.2}\" x2=\"{right:.2}\" y2=\"{py:.2}\" stroke=\"{opening_color}\" stroke-width=\"{:.2}\"/>",
+                            doc_style.dimension_pen_mm
+                        );
                     }
                 }
             }
