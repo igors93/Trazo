@@ -589,3 +589,229 @@ pub(super) fn import_hatch(
         import_polyline_points(project, layer_name, pts, true, layer_ids, report);
     }
 }
+
+pub(super) fn import_ellipse(
+    project: &mut Project,
+    slice: &[DxfPair<'_>],
+    scale: f64,
+    layer_ids: &mut HashMap<String, u64>,
+    report: &mut DxfImportReport,
+) {
+    let (Some(cx), Some(cy), Some(mx), Some(my)) = (
+        find_f64(slice, 10),
+        find_f64(slice, 20),
+        find_f64(slice, 11),
+        find_f64(slice, 21),
+    ) else {
+        return;
+    };
+    let ratio = find_f64(slice, 40).unwrap_or(0.5).clamp(1e-4, 1.0);
+    let center = from_dxf(cx, cy, scale);
+    let rx = (mx * scale).hypot(my * scale);
+    if rx < 1e-3 {
+        return;
+    }
+    let ry = rx * ratio;
+    // DXF Y-up major axis angle -> Trazo Y-down rotation radians.
+    let rotation = -my.atan2(mx);
+    let layer_name = find_str(slice, 8).unwrap_or("0");
+    let layer_id = ensure_layer_id(project, layer_name, layer_ids, report);
+    if let Ok(id) = project.add_drawing(Shape::Ellipse {
+        center,
+        rx,
+        ry,
+        rotation,
+    }) {
+        if let Some(d) = project.drawings.iter_mut().find(|d| d.id == id) {
+            d.layer_id = layer_id;
+        }
+        report.drawings += 1;
+    }
+}
+
+pub(super) fn import_leader(
+    project: &mut Project,
+    slice: &[DxfPair<'_>],
+    scale: f64,
+    layer_ids: &mut HashMap<String, u64>,
+    report: &mut DxfImportReport,
+) {
+    let layer_name = find_str(slice, 8).unwrap_or("Anotacoes");
+    let layer_id = ensure_layer_id(project, layer_name, layer_ids, report);
+    let mut pts = Vec::new();
+    let mut pending_x: Option<f64> = None;
+    for pair in slice {
+        match pair.code {
+            10 => {
+                pending_x = pair
+                    .value
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite());
+            }
+            20 => {
+                if let (Some(x), Some(y)) = (
+                    pending_x.take(),
+                    pair.value
+                        .trim()
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite()),
+                ) {
+                    pts.push(from_dxf(x, y, scale));
+                }
+            }
+            _ => {}
+        }
+    }
+    if pts.len() < 2 {
+        return;
+    }
+    if let Ok(id) = project.add_drawing(Shape::Polyline {
+        points: pts,
+        closed: false,
+    }) {
+        if let Some(d) = project.drawings.iter_mut().find(|d| d.id == id) {
+            d.layer_id = layer_id;
+        }
+        report.drawings += 1;
+    }
+}
+
+pub(super) fn import_insert(
+    project: &mut Project,
+    slice: &[DxfPair<'_>],
+    scale: f64,
+    block_defs: &HashMap<String, Vec<Shape>>,
+    layer_ids: &mut HashMap<String, u64>,
+    report: &mut DxfImportReport,
+) {
+    let Some(raw_name) = find_str(slice, 2) else {
+        return;
+    };
+    let name_key = raw_name.trim().to_uppercase();
+    if name_key.starts_with("*D")
+        || name_key.starts_with("*MODEL")
+        || name_key.starts_with("*PAPER")
+    {
+        return;
+    }
+    let Some(shapes) = block_defs.get(&name_key) else {
+        report.skipped_entities += 1;
+        return;
+    };
+    let (Some(ix), Some(iy)) = (find_f64(slice, 10), find_f64(slice, 20)) else {
+        return;
+    };
+    let origin = from_dxf(ix, iy, scale);
+    let sx = find_f64(slice, 41).unwrap_or(1.0);
+    let sy = find_f64(slice, 42).unwrap_or(1.0);
+    let rot_rad = -find_f64(slice, 50).unwrap_or(0.0).to_radians();
+    let cos_r = rot_rad.cos();
+    let sin_r = rot_rad.sin();
+    let map_pt = |p: Point| {
+        let px = p.x * sx;
+        let py = p.y * sy;
+        Point::new(
+            origin.x + px * cos_r - py * sin_r,
+            origin.y + px * sin_r + py * cos_r,
+        )
+        .rounded()
+    };
+    let layer_name = find_str(slice, 8).unwrap_or("Blocos");
+    let layer_id = ensure_layer_id(project, layer_name, layer_ids, report);
+
+    let mut member_elems = Vec::new();
+    for shape in shapes {
+        let transformed = match shape {
+            Shape::Line { start, end } => Shape::Line {
+                start: map_pt(*start),
+                end: map_pt(*end),
+            },
+            Shape::Polyline { points, closed } => Shape::Polyline {
+                points: points.iter().map(|&p| map_pt(p)).collect(),
+                closed: *closed,
+            },
+            Shape::Circle { center, radius } => Shape::Circle {
+                center: map_pt(*center),
+                radius: (radius * (sx.abs() + sy.abs()) * 0.5).max(1e-3),
+            },
+            Shape::Arc {
+                center,
+                radius,
+                start,
+                sweep,
+            } => Shape::Arc {
+                center: map_pt(*center),
+                radius: (radius * (sx.abs() + sy.abs()) * 0.5).max(1e-3),
+                start: *start + rot_rad,
+                sweep: *sweep,
+            },
+            Shape::Ellipse {
+                center,
+                rx,
+                ry,
+                rotation,
+            } => Shape::Ellipse {
+                center: map_pt(*center),
+                rx: (rx * sx.abs()).max(1e-3),
+                ry: (ry * sy.abs()).max(1e-3),
+                rotation: *rotation + rot_rad,
+            },
+            other => other.clone(),
+        };
+        if let Ok(did) = project.add_drawing(transformed) {
+            if let Some(d) = project.drawings.iter_mut().find(|d| d.id == did) {
+                d.layer_id = layer_id;
+            }
+            member_elems.push(crate::domain::element::Element::Drawing(did));
+            report.drawings += 1;
+        }
+    }
+    if !member_elems.is_empty() {
+        let def_id = if let Some(existing) = project
+            .blocks
+            .iter()
+            .find(|b| b.name.eq_ignore_ascii_case(raw_name.trim()))
+        {
+            existing.id
+        } else if let Ok(def) = project.define_block_from_elements(
+            raw_name.trim(),
+            "DXF",
+            "Bloco importado de DXF",
+            &member_elems,
+            Vec::new(),
+        ) {
+            def.id
+        } else {
+            0
+        };
+        if def_id > 0 {
+            let iid = project
+                .block_instances
+                .iter()
+                .map(|i| i.id)
+                .max()
+                .unwrap_or(0)
+                + 1;
+            project
+                .block_instances
+                .push(crate::domain::blocks::BlockInstance {
+                    id: iid,
+                    block_id: def_id,
+                    block_name: raw_name.trim().to_owned(),
+                    origin: origin.rounded(),
+                    members: member_elems,
+                    attributes: Vec::new(),
+                    scale_x: sx.abs().max(0.1),
+                    scale_y: sy.abs().max(0.1),
+                    rotation_deg: (-rot_rad).to_degrees().rem_euclid(360.0),
+                    flip_x: sx < 0.0,
+                    flip_y: sy < 0.0,
+                    visibility_state: String::new(),
+                });
+            report.blocks += 1;
+        }
+    }
+}

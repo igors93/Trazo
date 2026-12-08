@@ -7,8 +7,8 @@ use crate::domain::{layers::LineType, model::Project};
 
 use super::{
     DxfImportReport, aci_to_rgb, from_dxf, import_arc, import_circle, import_dimension,
-    import_hatch, import_line, import_lwpolyline, import_polyline_points, import_spline,
-    import_text, linetype_from_dxf, sanitize_layer_name,
+    import_ellipse, import_hatch, import_insert, import_leader, import_line, import_lwpolyline,
+    import_polyline_points, import_spline, import_text, linetype_from_dxf, sanitize_layer_name,
 };
 
 pub(super) struct DxfPair<'a> {
@@ -78,6 +78,7 @@ pub fn import_str(project: &mut Project, content: &str) -> Result<DxfImportRepor
 
     let mut i = 0usize;
     let mut section = String::new();
+    let mut block_defs: HashMap<String, Vec<crate::domain::drawing::Shape>> = HashMap::new();
 
     while i < pairs.len() {
         let pair = &pairs[i];
@@ -158,6 +159,122 @@ pub fn import_str(project: &mut Project, content: &str) -> Result<DxfImportRepor
                             layer_ids.insert(sanitize_layer_name(&name).to_uppercase(), new_id);
                             report.layers += 1;
                         }
+                    }
+                    continue;
+                }
+                i += 1;
+            }
+            "BLOCKS" => {
+                if pair.code == 0 && pair.value.trim().eq_ignore_ascii_case("BLOCK") {
+                    i += 1;
+                    let h_start = i;
+                    while i < pairs.len() && pairs[i].code != 0 {
+                        i += 1;
+                    }
+                    let header_slice = &pairs[h_start..i];
+                    let bname = find_str(header_slice, 2)
+                        .unwrap_or("")
+                        .trim()
+                        .to_uppercase();
+                    let mut shapes = Vec::new();
+                    while i < pairs.len() {
+                        if pairs[i].code == 0
+                            && pairs[i].value.trim().eq_ignore_ascii_case("ENDBLK")
+                        {
+                            i += 1;
+                            while i < pairs.len() && pairs[i].code != 0 {
+                                i += 1;
+                            }
+                            break;
+                        }
+                        if pairs[i].code == 0 {
+                            let etype = pairs[i].value.trim().to_ascii_uppercase();
+                            i += 1;
+                            let es = i;
+                            while i < pairs.len() && pairs[i].code != 0 {
+                                i += 1;
+                            }
+                            let eslice = &pairs[es..i];
+                            match etype.as_str() {
+                                "LINE" => {
+                                    if let (Some(x1), Some(y1), Some(x2), Some(y2)) = (
+                                        find_f64(eslice, 10),
+                                        find_f64(eslice, 20),
+                                        find_f64(eslice, 11),
+                                        find_f64(eslice, 21),
+                                    ) {
+                                        shapes.push(crate::domain::drawing::Shape::Line {
+                                            start: from_dxf(x1, y1, scale),
+                                            end: from_dxf(x2, y2, scale),
+                                        });
+                                    }
+                                }
+                                "CIRCLE" => {
+                                    if let (Some(cx), Some(cy), Some(r)) = (
+                                        find_f64(eslice, 10),
+                                        find_f64(eslice, 20),
+                                        find_f64(eslice, 40),
+                                    ) && r * scale > 1e-4
+                                    {
+                                        shapes.push(crate::domain::drawing::Shape::Circle {
+                                            center: from_dxf(cx, cy, scale),
+                                            radius: r * scale,
+                                        });
+                                    }
+                                }
+                                "LWPOLYLINE" => {
+                                    let closed = eslice
+                                        .iter()
+                                        .find(|p| p.code == 70)
+                                        .and_then(|p| p.value.trim().parse::<i32>().ok())
+                                        .is_some_and(|f| (f & 1) != 0);
+                                    let mut pts = Vec::new();
+                                    let mut px: Option<f64> = None;
+                                    for p in eslice {
+                                        if p.code == 10 {
+                                            px = p.value.trim().parse::<f64>().ok();
+                                        } else if p.code == 20
+                                            && let (Some(x), Some(y)) =
+                                                (px.take(), p.value.trim().parse::<f64>().ok())
+                                        {
+                                            pts.push(from_dxf(x, y, scale));
+                                        }
+                                    }
+                                    if pts.len() >= 2 {
+                                        shapes.push(crate::domain::drawing::Shape::Polyline {
+                                            points: pts,
+                                            closed,
+                                        });
+                                    }
+                                }
+                                "ELLIPSE" => {
+                                    if let (Some(cx), Some(cy), Some(mx), Some(my)) = (
+                                        find_f64(eslice, 10),
+                                        find_f64(eslice, 20),
+                                        find_f64(eslice, 11),
+                                        find_f64(eslice, 21),
+                                    ) {
+                                        let ratio =
+                                            find_f64(eslice, 40).unwrap_or(0.5).clamp(1e-4, 1.0);
+                                        let rx = (mx * scale).hypot(my * scale);
+                                        if rx > 1e-4 {
+                                            shapes.push(crate::domain::drawing::Shape::Ellipse {
+                                                center: from_dxf(cx, cy, scale),
+                                                rx,
+                                                ry: rx * ratio,
+                                                rotation: -my.atan2(mx),
+                                            });
+                                        }
+                                    }
+                                }
+                                _ => {}
+                            }
+                            continue;
+                        }
+                        i += 1;
+                    }
+                    if !bname.is_empty() && !shapes.is_empty() {
+                        block_defs.insert(bname, shapes);
                     }
                     continue;
                 }
@@ -248,6 +365,22 @@ pub fn import_str(project: &mut Project, content: &str) -> Result<DxfImportRepor
                         }
                         "HATCH" => {
                             import_hatch(project, slice, scale, &mut layer_ids, &mut report);
+                        }
+                        "ELLIPSE" => {
+                            import_ellipse(project, slice, scale, &mut layer_ids, &mut report);
+                        }
+                        "LEADER" => {
+                            import_leader(project, slice, scale, &mut layer_ids, &mut report);
+                        }
+                        "INSERT" => {
+                            import_insert(
+                                project,
+                                slice,
+                                scale,
+                                &block_defs,
+                                &mut layer_ids,
+                                &mut report,
+                            );
                         }
                         "ENDSEC" | "EOF" | "SEQEND" | "VERTEX" => {}
                         _ => {

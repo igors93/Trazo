@@ -382,3 +382,72 @@ fn dxf_handles_utf8_bom_linear_vs_angular_dimensions_and_multiline_overrides() {
     let rt_report = import_str(&mut roundtrip, &exported).unwrap();
     assert_eq!(rt_report.dimensions, 1);
 }
+
+#[test]
+fn dxf_round_trips_ellipses_leaders_blocks_structural_axes_and_paper_space() {
+    use crate::domain::{drawing::Shape, element::Element, notes::NoteKind};
+
+    let mut project = Project::default();
+    // Ellipse
+    project
+        .add_drawing(Shape::Ellipse {
+            center: Point::new(2.0, 2.0),
+            rx: 1.5,
+            ry: 0.8,
+            rotation: 0.25,
+        })
+        .unwrap();
+    // Leader callout note
+    project
+        .add_note(
+            Point::new(5.0, 1.0),
+            "Concreto fck 25 MPa",
+            NoteKind::Callout {
+                target: Point::new(3.5, 2.0),
+            },
+        )
+        .unwrap();
+    // Structural axis
+    project
+        .add_structural_axis("A", Point::new(0.0, 0.0), Point::new(0.0, 6.0))
+        .unwrap();
+    // Reusable block + placed instance
+    let blk_line = project
+        .add_drawing(Shape::Line {
+            start: Point::new(0.0, 0.0),
+            end: Point::new(1.0, 0.0),
+        })
+        .unwrap();
+    let def = project
+        .define_block_from_elements(
+            "Simbolo",
+            "DXF",
+            "",
+            &[Element::Drawing(blk_line)],
+            Vec::new(),
+        )
+        .unwrap();
+    project
+        .insert_block(&def, Point::new(6.0, 4.0), &[])
+        .unwrap();
+    // Paper-space viewports
+    project.sheet.auto_compose_default_viewports();
+
+    let dxf = to_dxf_string(&project);
+    assert!(dxf.contains("\nELLIPSE\n"));
+    assert!(dxf.contains("\nLEADER\n"));
+    assert!(dxf.contains("\nINSERT\n"));
+    assert!(dxf.contains("\nEixos\n"));
+    assert!(dxf.contains("\nPrancha_PaperSpace\n"));
+
+    let mut imported = Project::default();
+    let report = import_str(&mut imported, &dxf).unwrap();
+    assert!(report.blocks >= 1, "expected INSERT block round-trip");
+    assert!(
+        imported
+            .drawings
+            .iter()
+            .any(|d| matches!(d.shape, Shape::Ellipse { .. })),
+        "expected ELLIPSE entity round-trip"
+    );
+}

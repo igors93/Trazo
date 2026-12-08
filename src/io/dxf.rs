@@ -28,13 +28,15 @@ use export::{Extents, sanitize_layer_name};
 pub use import::import_str;
 use import::{DxfPair, ensure_layer_id, find_f64, find_str, is_terrain_layer, is_wall_layer};
 use import_entities::{
-    import_arc, import_circle, import_dimension, import_hatch, import_line, import_lwpolyline,
-    import_polyline_points, import_spline, import_text,
+    import_arc, import_circle, import_dimension, import_ellipse, import_hatch, import_insert,
+    import_leader, import_line, import_lwpolyline, import_polyline_points, import_spline,
+    import_text,
 };
 pub use styles::{aci_to_rgb, rgb_to_aci};
 use styles::{linetype_from_dxf, linetype_to_dxf};
 use writer::{
-    write_arc, write_blocks, write_circle, write_header, write_line, write_linear_dimension_block,
+    write_arc, write_block_definition, write_blocks, write_circle, write_ellipse, write_header,
+    write_insert, write_leader, write_line, write_linear_dimension_block,
     write_linear_dimension_entity, write_pair, write_polyline, write_polyline_styled, write_tables,
     write_text,
 };
@@ -47,6 +49,8 @@ pub struct DxfImportReport {
     pub drawings: usize,
     pub notes: usize,
     pub dimensions: usize,
+    pub blocks: usize,
+    pub axes: usize,
     pub terrain_imported: bool,
     pub skipped_entities: usize,
     pub units_label: &'static str,
@@ -58,6 +62,8 @@ impl DxfImportReport {
             + self.drawings
             + self.notes
             + self.dimensions
+            + self.blocks
+            + self.axes
             + usize::from(self.terrain_imported)
     }
 

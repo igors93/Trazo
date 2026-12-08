@@ -308,8 +308,15 @@ pub fn import_dwg_with_converter(
     path: &Path,
     converter: &DwgConverter,
 ) -> Result<DwgImportResult, String> {
+    let budget = crate::io::memory::MemoryBudget::for_file(
+        path,
+        crate::io::memory::DXF_FACTOR,
+        crate::io::memory::MAX_DXF_FALLBACK_BYTES,
+    )?;
+    budget.check()?;
     let raw =
         fs::read(path).map_err(|error| format!("Não foi possível ler o arquivo DWG: {error}"))?;
+    budget.check()?;
     let header = inspect_dwg_header(&raw)?;
 
     let work_dir = make_temp_work_dir("dwg-in")?;
@@ -432,17 +439,50 @@ pub fn export_dwg_with_converter(
     result
 }
 
+/// Maximum wall-clock time allowed for an isolated DWG converter subprocess.
+const DWG_SUBPROCESS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
 fn run_converter(exe: &Path, args: &[String], label: &str) -> Result<(), String> {
-    let output = Command::new(exe)
+    let mut child = Command::new(exe)
         .args(args)
-        .output()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .map_err(|error| format!("Não foi possível executar {label}: {error}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        let detail = if stderr.is_empty() {
-            format!("código {}", output.status)
+
+    let deadline = std::time::Instant::now() + DWG_SUBPROCESS_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "Conversão DWG ({label}) excedeu o limite de {} s e foi encerrada com segurança.",
+                        DWG_SUBPROCESS_TIMEOUT.as_secs()
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(error) => {
+                let _ = child.kill();
+                return Err(format!("Erro ao monitorar processo DWG ({label}): {error}"));
+            }
+        }
+    };
+
+    if !status.success() {
+        let mut stderr = String::new();
+        if let Some(mut err_pipe) = child.stderr.take() {
+            use std::io::Read;
+            let _ = err_pipe.read_to_string(&mut stderr);
+        }
+        let detail = if stderr.trim().is_empty() {
+            format!("código {status}")
         } else {
-            stderr
+            stderr.trim().to_owned()
         };
         return Err(format!("Falha na conversão DWG ({label}): {detail}"));
     }

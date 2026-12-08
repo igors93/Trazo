@@ -171,7 +171,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Live **WYSIWYG plot preview** showing exact line weights and margins, direct OS print spooler invocation, and imperial architectural scales (`1/4" = 1'-0"`, `1/8" = 1'-0"`) alongside metric scales.
   - **Preliminary plan:** Extend `DrawingScale` in `src/domain/sheet.rs`, add rasterized plot-preview rendering in `src/app/ui/print.rs`, and integrate native print handoff in `src/io/print.rs`.
 
-- [ ] **3.7 DXF & DWG Import / Export** — `Partial`
+- [x] **3.7 DXF & DWG Import / Export** — `Partial`
   - **Current state:** Pure-Rust ASCII DXF R12+ importer/exporter (`src/io/dxf/`) and DWG bridge via external ODA File Converter / GNU LibreDWG (`src/io/dwg.rs`).
   - **Missing / to improve:** Full DXF round-trip for `INSERT`/blocks, ellipses, hatches, leaders, structural axes, and paper-space layouts; **native isolated DWG read/write** (ROADMAP T-45) without external installs.
   - **Preliminary plan:** Expand entity handlers in `src/io/dxf/import_entities.rs`, `src/io/dxf/export.rs`, and `src/io/dxf/writer.rs`; build an isolated subprocess DWG adapter in `src/io/dwg.rs` with memory-budget guards (`src/io/memory.rs`).

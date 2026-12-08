@@ -15,7 +15,8 @@ use crate::domain::{
 };
 
 use super::{
-    rgb_to_aci, to_dxf, write_arc, write_blocks, write_circle, write_header, write_line,
+    rgb_to_aci, to_dxf, write_arc, write_block_definition, write_blocks, write_circle,
+    write_ellipse, write_header, write_insert, write_leader, write_line,
     write_linear_dimension_block, write_linear_dimension_entity, write_pair, write_polyline,
     write_polyline_styled, write_tables, write_text,
 };
@@ -289,10 +290,24 @@ pub fn to_dxf_string(project: &Project) -> String {
                 write_polyline(&mut entities_buf, &layer, &sampled, *closed, None);
                 bounds.include_slice(&sampled);
             }
-            Shape::Ellipse { .. } => {
-                let sampled = drawing.shape.outline();
-                write_polyline(&mut entities_buf, &layer, &sampled, true, None);
-                bounds.include_slice(&sampled);
+            Shape::Ellipse {
+                center,
+                rx,
+                ry,
+                rotation,
+            } => {
+                write_ellipse(
+                    &mut entities_buf,
+                    &layer,
+                    *center,
+                    *rx,
+                    *ry,
+                    *rotation,
+                    None,
+                );
+                let r = rx.max(*ry);
+                bounds.include(Point::new(center.x - r, center.y - r));
+                bounds.include(Point::new(center.x + r, center.y + r));
             }
             Shape::PointMarker { position } => {
                 write_circle(&mut entities_buf, &layer, *position, 0.04, None);
@@ -428,7 +443,7 @@ pub fn to_dxf_string(project: &Project) -> String {
                 text_height,
             );
             let points: Vec<Point> = path.iter().map(|&(x, y)| Point::new(x, y)).collect();
-            write_polyline(&mut entities_buf, &layer, &points, false, None);
+            write_leader(&mut entities_buf, &layer, &points, None);
             write_circle(&mut entities_buf, &layer, target, text_height * 0.25, None);
             bounds.include(target);
         }
@@ -442,6 +457,160 @@ pub fn to_dxf_string(project: &Project) -> String {
             None,
         );
         bounds.include(note.position);
+    }
+
+    // 9b. Structural axes / grids (dash-dot lines + numbered/lettered bubbles).
+    if !project.structural_axes.is_empty() {
+        let axis_layer = "Eixos";
+        for axis in &project.structural_axes {
+            write_polyline_styled(
+                &mut entities_buf,
+                axis_layer,
+                &[axis.start, axis.end],
+                false,
+                Some(1),
+                Some("DASHDOT"),
+            );
+            let dir = axis
+                .end
+                .minus(axis.start)
+                .normalized()
+                .unwrap_or(Point::new(1.0, 0.0));
+            let r = 0.24;
+            if axis.bubble_start {
+                let c = axis.start.translated(dir.scaled(-r));
+                write_circle(&mut entities_buf, axis_layer, c, r, Some(1));
+                write_text(
+                    &mut entities_buf,
+                    axis_layer,
+                    c,
+                    0.18,
+                    0.0,
+                    &axis.label,
+                    Some(1),
+                );
+                bounds.include(c);
+            }
+            if axis.bubble_end {
+                let c = axis.end.translated(dir.scaled(r));
+                write_circle(&mut entities_buf, axis_layer, c, r, Some(1));
+                write_text(
+                    &mut entities_buf,
+                    axis_layer,
+                    c,
+                    0.18,
+                    0.0,
+                    &axis.label,
+                    Some(1),
+                );
+                bounds.include(c);
+            }
+            bounds.include(axis.start);
+            bounds.include(axis.end);
+        }
+    }
+
+    // 9c. Reusable CAD block definitions (BLOCKS) and placed INSERT references.
+    if !project.blocks.is_empty() {
+        for block in &project.blocks {
+            let bname = sanitize_layer_name(&format!("TRZ_BLK_{}_{}", block.id, block.name));
+            let mut body = String::new();
+            for d in &block.fragment.drawings {
+                match &d.shape {
+                    Shape::Line { start, end } => write_line(&mut body, "0", *start, *end, None),
+                    Shape::Polyline { points, closed } => {
+                        write_polyline(&mut body, "0", points, *closed, None)
+                    }
+                    Shape::Circle { center, radius } => {
+                        write_circle(&mut body, "0", *center, *radius, None)
+                    }
+                    Shape::Arc {
+                        center,
+                        radius,
+                        start,
+                        sweep,
+                    } => write_arc(&mut body, "0", *center, *radius, *start, *sweep, None),
+                    Shape::Ellipse {
+                        center,
+                        rx,
+                        ry,
+                        rotation,
+                    } => write_ellipse(&mut body, "0", *center, *rx, *ry, *rotation, None),
+                    _ => {}
+                }
+            }
+            write_block_definition(&mut blocks_buf, &bname, "0", &body);
+        }
+        for inst in &project.block_instances {
+            if let Some(def) = project.blocks.iter().find(|b| b.id == inst.block_id) {
+                let bname = sanitize_layer_name(&format!("TRZ_BLK_{}_{}", def.id, def.name));
+                write_insert(
+                    &mut entities_buf,
+                    "Blocos",
+                    &bname,
+                    inst.origin,
+                    if inst.flip_x {
+                        -inst.scale_x
+                    } else {
+                        inst.scale_x
+                    },
+                    if inst.flip_y {
+                        -inst.scale_y
+                    } else {
+                        inst.scale_y
+                    },
+                    inst.rotation_deg,
+                    None,
+                );
+                bounds.include(inst.origin);
+            }
+        }
+    }
+
+    // 9d. Paper-space sheet layout frames when viewports are configured.
+    if !project.sheet.viewports.is_empty() {
+        let layout_layer = "Prancha_PaperSpace";
+        let origin_x = bounds.max_x.unwrap_or(10.0) + 4.0;
+        let origin_y = bounds.min_y.unwrap_or(0.0);
+        let (sw, sh) = project.sheet.sheet_mm();
+        let sw_m = sw / 100.0;
+        let sh_m = sh / 100.0;
+        let sheet_rect = [
+            Point::new(origin_x, origin_y),
+            Point::new(origin_x + sw_m, origin_y),
+            Point::new(origin_x + sw_m, origin_y + sh_m),
+            Point::new(origin_x, origin_y + sh_m),
+        ];
+        write_polyline(&mut entities_buf, layout_layer, &sheet_rect, true, Some(8));
+        for vp in &project.sheet.viewports {
+            let vx = origin_x + vp.x_mm / 100.0;
+            let vy = origin_y + vp.y_mm / 100.0;
+            let vw = vp.width_mm / 100.0;
+            let vh = vp.height_mm / 100.0;
+            let rect = [
+                Point::new(vx, vy),
+                Point::new(vx + vw, vy),
+                Point::new(vx + vw, vy + vh),
+                Point::new(vx, vy + vh),
+            ];
+            write_polyline_styled(
+                &mut entities_buf,
+                layout_layer,
+                &rect,
+                true,
+                Some(5),
+                Some("DASHED"),
+            );
+            write_text(
+                &mut entities_buf,
+                layout_layer,
+                Point::new(vx + 0.08, vy + vh - 0.10),
+                0.10,
+                0.0,
+                &vp.title,
+                Some(5),
+            );
+        }
     }
 
     let mut export_layers = project.layers.clone();

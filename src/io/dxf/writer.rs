@@ -380,3 +380,96 @@ pub(super) fn write_text(
     }
     write_pair(out, 7, "STANDARD");
 }
+
+pub(super) fn write_ellipse(
+    out: &mut String,
+    layer: &str,
+    center: Point,
+    rx: f64,
+    ry: f64,
+    rotation_rad: f64,
+    aci: Option<u8>,
+) {
+    let (cx, cy) = to_dxf(center);
+    let (major, minor, rot) = if rx >= ry {
+        (rx.max(1e-4), ry.max(1e-4), -rotation_rad)
+    } else {
+        (ry.max(1e-4), rx.max(1e-4), -rotation_rad + FRAC_PI_2)
+    };
+    let ratio = (minor / major).clamp(1e-4, 1.0);
+    write_pair(out, 0, "ELLIPSE");
+    write_pair(out, 8, layer);
+    if let Some(color) = aci {
+        write_i32(out, 62, i32::from(color));
+    }
+    write_f64(out, 10, cx);
+    write_f64(out, 20, cy);
+    write_f64(out, 30, 0.0);
+    write_f64(out, 11, major * rot.cos());
+    write_f64(out, 21, major * rot.sin());
+    write_f64(out, 31, 0.0);
+    write_f64(out, 40, ratio);
+    write_f64(out, 41, 0.0);
+    write_f64(out, 42, TAU);
+}
+
+pub(super) fn write_leader(out: &mut String, layer: &str, points: &[Point], aci: Option<u8>) {
+    if points.len() < 2 {
+        return;
+    }
+    write_pair(out, 0, "LEADER");
+    write_pair(out, 8, layer);
+    if let Some(color) = aci {
+        write_i32(out, 62, i32::from(color));
+    }
+    write_i32(out, 71, 1); // arrowhead enabled
+    write_i32(out, 72, 0); // straight segments
+    write_i32(out, 73, 0); // created with text annotation
+    write_i32(out, 76, points.len() as i32);
+    for &p in points {
+        let (x, y) = to_dxf(p);
+        write_f64(out, 10, x);
+        write_f64(out, 20, y);
+        write_f64(out, 30, 0.0);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn write_insert(
+    out: &mut String,
+    layer: &str,
+    block_name: &str,
+    origin: Point,
+    scale_x: f64,
+    scale_y: f64,
+    rotation_deg: f64,
+    aci: Option<u8>,
+) {
+    let (x, y) = to_dxf(origin);
+    write_pair(out, 0, "INSERT");
+    write_pair(out, 8, layer);
+    if let Some(color) = aci {
+        write_i32(out, 62, i32::from(color));
+    }
+    write_pair(out, 2, block_name);
+    write_f64(out, 10, x);
+    write_f64(out, 20, y);
+    write_f64(out, 30, 0.0);
+    write_f64(out, 41, scale_x);
+    write_f64(out, 42, scale_y);
+    write_f64(out, 43, 1.0);
+    write_f64(out, 50, (-rotation_deg).rem_euclid(360.0));
+}
+
+pub(super) fn write_block_definition(out: &mut String, block_name: &str, layer: &str, body: &str) {
+    write_pair(out, 0, "BLOCK");
+    write_pair(out, 8, layer);
+    write_pair(out, 2, block_name);
+    write_i32(out, 70, 0);
+    write_f64(out, 10, 0.0);
+    write_f64(out, 20, 0.0);
+    write_f64(out, 30, 0.0);
+    out.push_str(body);
+    write_pair(out, 0, "ENDBLK");
+    write_pair(out, 8, layer);
+}
