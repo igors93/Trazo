@@ -166,7 +166,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Interactive **paper-space sheet composer** (drag/arrange multiple viewports, schedules, legends, and detail callouts on one sheet), **customizable Title Block templates** with office logo embedding, and revision clouds auto-linked to title-block revision rows.
   - **Preliminary plan:** Introduce multi-viewport `SheetViewport` entries and `TitleBlockTemplate` in `src/domain/sheet.rs`, render in `src/io/export/sheet.rs` and `src/io/export/sheet_layout.rs`, and build a visual composer preview in `src/app/ui/sheet.rs`.
 
-- [ ] **3.6 Scales & Printing / Plotting** — `Exists — enhance`
+- [x] **3.6 Scales & Printing / Plotting** — `Exists — enhance`
   - **Current state:** Exact physical-scale SVG/PDF output, tiled A4 printing (`src/io/print_tiling.rs`), print sets (`src/io/publish.rs`), and scale-dependent pen weights (`src/domain/graphics/pens.rs`).
   - **Missing / to improve:** Live **WYSIWYG plot preview** showing exact line weights and margins, direct OS print spooler invocation, and imperial architectural scales (`1/4" = 1'-0"`, `1/8" = 1'-0"`) alongside metric scales.
   - **Preliminary plan:** Extend `DrawingScale` in `src/domain/sheet.rs`, add rasterized plot-preview rendering in `src/app/ui/print.rs`, and integrate native print handoff in `src/io/print.rs`.

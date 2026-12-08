@@ -146,6 +146,14 @@ pub enum DrawingScale {
     S1_75,
     S1_100,
     S1_200,
+    /// Imperial architectural scale `1/2" = 1'-0"` (exact ratio 1:24).
+    ImperialHalf,
+    /// Imperial architectural scale `1/4" = 1'-0"` (exact ratio 1:48).
+    ImperialQuarter,
+    /// Imperial architectural scale `3/16" = 1'-0"` (exact ratio 1:64).
+    ImperialThreeSixteenth,
+    /// Imperial architectural scale `1/8" = 1'-0"` (exact ratio 1:96).
+    ImperialEighth,
     Custom {
         denominator: f64,
     },
@@ -172,6 +180,14 @@ impl DrawingScale {
         DrawingScale::S1_250,
     ];
 
+    /// Standard imperial architectural scales (`1/2"` down to `1/8" = 1'-0"`).
+    pub const IMPERIAL_OPTIONS: [DrawingScale; 4] = [
+        DrawingScale::ImperialHalf,
+        DrawingScale::ImperialQuarter,
+        DrawingScale::ImperialThreeSixteenth,
+        DrawingScale::ImperialEighth,
+    ];
+
     /// The scales of detail callouts.
     pub const DETAIL: [DrawingScale; 3] = [
         DrawingScale::S1_10,
@@ -188,6 +204,10 @@ impl DrawingScale {
             DrawingScale::S1_75 => 75.0,
             DrawingScale::S1_100 => 100.0,
             DrawingScale::S1_200 => 200.0,
+            DrawingScale::ImperialHalf => 24.0,
+            DrawingScale::ImperialQuarter => 48.0,
+            DrawingScale::ImperialThreeSixteenth => 64.0,
+            DrawingScale::ImperialEighth => 96.0,
             DrawingScale::Custom { denominator } => denominator.clamp(1.0, 10_000.0),
         }
     }
@@ -198,11 +218,19 @@ impl DrawingScale {
     }
 
     pub fn label(self) -> String {
-        let d = self.denominator();
-        if (d - d.round()).abs() < 1e-3 {
-            format!("1:{:.0}", d.round())
-        } else {
-            format!("1:{d:.1}").replace('.', ",")
+        match self {
+            DrawingScale::ImperialHalf => "1/2\" = 1'-0\"".to_owned(),
+            DrawingScale::ImperialQuarter => "1/4\" = 1'-0\"".to_owned(),
+            DrawingScale::ImperialThreeSixteenth => "3/16\" = 1'-0\"".to_owned(),
+            DrawingScale::ImperialEighth => "1/8\" = 1'-0\"".to_owned(),
+            _ => {
+                let d = self.denominator();
+                if (d - d.round()).abs() < 1e-3 {
+                    format!("1:{:.0}", d.round())
+                } else {
+                    format!("1:{d:.1}").replace('.', ",")
+                }
+            }
         }
     }
 
@@ -702,5 +730,20 @@ mod tests {
         assert_eq!(sheet.revisions.len(), 2);
         assert_eq!(sheet.latest_revision_code(), "R01");
         assert!(sheet.revisions[1].linked_markup_id.is_some());
+    }
+
+    #[test]
+    fn imperial_architectural_scales_have_exact_ratios_labels_and_round_trip() {
+        assert!((DrawingScale::ImperialHalf.denominator() - 24.0).abs() < 1e-6);
+        assert!((DrawingScale::ImperialQuarter.denominator() - 48.0).abs() < 1e-6);
+        assert!((DrawingScale::ImperialThreeSixteenth.denominator() - 64.0).abs() < 1e-6);
+        assert!((DrawingScale::ImperialEighth.denominator() - 96.0).abs() < 1e-6);
+        assert_eq!(DrawingScale::ImperialQuarter.label(), "1/4\" = 1'-0\"");
+        assert_eq!(DrawingScale::ImperialEighth.label(), "1/8\" = 1'-0\"");
+        assert!((DrawingScale::ImperialQuarter.mm_per_meter() - 1000.0 / 48.0).abs() < 1e-6);
+
+        let json = serde_json::to_string(&DrawingScale::ImperialQuarter).unwrap();
+        let loaded: DrawingScale = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded, DrawingScale::ImperialQuarter);
     }
 }

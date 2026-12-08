@@ -3612,10 +3612,12 @@ mod tests {
         project.validate_and_repair().unwrap();
         assert!(project.id() > 1500);
         project.room_separators.clear();
-        project.floors.levels[0]
-            .data
-            .room_separators
-            .push(super::super::room_separators::RoomSeparator { id: 1600, ..separator });
+        project.floors.levels[0].data.room_separators.push(
+            super::super::room_separators::RoomSeparator {
+                id: 1600,
+                ..separator
+            },
+        );
         project.next_id = 1;
         project.validate_and_repair().unwrap();
         assert!(project.id() > 1600);

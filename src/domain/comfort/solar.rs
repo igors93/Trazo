@@ -299,8 +299,8 @@ pub fn utc_offset_for_longitude(lon_deg: f64) -> f64 {
 
 /// States on Brasília time (UTC-3).
 const UF_BRASILIA_TIME: [&str; 21] = [
-    "AL", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "PA", "PB", "PE", "PI", "PR", "RJ",
-    "RN", "RS", "SC", "SE", "SP", "TO",
+    "AL", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "PA", "PB", "PE", "PI", "PR", "RJ", "RN",
+    "RS", "SC", "SE", "SP", "TO",
 ];
 
 /// Legal UTC offset (hours) of a site in Brazil from its state, which is how
@@ -1288,7 +1288,10 @@ mod tests {
         assert_eq!(utc_offset_for_site(Some("AC"), -67.81), -5.0); // Rio Branco
         assert_eq!(utc_offset_for_site(Some("PE"), -34.88), -3.0); // Recife
         assert_eq!(utc_offset_for_site(Some("PE"), -32.42), -2.0); // Noronha
-        assert_eq!(utc_offset_for_site(None, -54.59), utc_offset_for_longitude(-54.59));
+        assert_eq!(
+            utc_offset_for_site(None, -54.59),
+            utc_offset_for_longitude(-54.59)
+        );
     }
 
     #[test]

@@ -1151,6 +1151,58 @@ impl FloorPlanApp {
                         }
                     }
                 });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new("Imperiais:")
+                            .size(11.0)
+                            .color(MUTED),
+                    );
+                    for scale in DrawingScale::IMPERIAL_OPTIONS {
+                        let mm_txt = format!("{:.2}", scale.mm_per_meter()).replace('.', ",");
+                        let tip = format!(
+                            "Escala arquitetônica imperial (1:{:.0} · 1,00 m = {mm_txt} mm)",
+                            scale.denominator()
+                        );
+                        if toggle_pill(
+                            ui,
+                            &scale.label(),
+                            self.project.sheet.scale == scale,
+                            &tip,
+                        )
+                        .clicked()
+                        {
+                            let prev = self.project.clone();
+                            self.set_sheet_scale(scale);
+                            self.record_change(prev);
+                            self.print_state.preview_tile_index = None;
+                        }
+                    }
+                });
+                let pens = self
+                    .project
+                    .graphics
+                    .scaled_doc_style(&self.project.doc_style, self.project.sheet.scale);
+                let m = self.project.sheet.margins;
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(
+                        format!(
+                            "Espessuras WYSIWYG na escala {}: paredes {:.2} mm · aberturas {:.2} mm · cotas {:.2} mm · margens E/D/S/I {:.0}/{:.0}/{:.0}/{:.0} mm",
+                            self.project.sheet.scale.label(),
+                            pens.wall_pen_mm,
+                            pens.opening_pen_mm,
+                            pens.dimension_pen_mm,
+                            m.left_mm,
+                            m.right_mm,
+                            m.top_mm,
+                            m.bottom_mm
+                        )
+                        .replace('.', ","),
+                    )
+                    .size(11.0)
+                    .color(MUTED),
+                );
                 if let Some(meta) = &self.print_state.preview_meta {
                     ui.add_space(5.0);
                     let mm_txt = format!("{:.1}", meta.mm_per_meter).replace('.', ",");

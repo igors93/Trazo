@@ -194,6 +194,28 @@ impl FloorPlanApp {
                                 self.record_change(prev);
                             }
                         });
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("Imperiais:").size(11.5).color(MUTED));
+                            for scale in DrawingScale::IMPERIAL_OPTIONS {
+                                if toggle_pill(
+                                    ui,
+                                    &scale.label(),
+                                    self.project.sheet.scale == scale,
+                                    &format!(
+                                        "1:{:.0} · 1,00 m real = {:.2} mm no papel",
+                                        scale.denominator(),
+                                        scale.mm_per_meter()
+                                    ),
+                                )
+                                .clicked()
+                                {
+                                    let prev = self.project.clone();
+                                    self.set_sheet_scale(scale);
+                                    self.record_change(prev);
+                                }
+                            }
+                        });
                         if let Some((min, max)) = self.project.bounds() {
                             let plan_w = (max.x - min.x).max(0.5);
                             let plan_h = (max.y - min.y).max(0.5);

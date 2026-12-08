@@ -55,6 +55,12 @@ pub(in crate::app::mcp_tools) fn parse_scale(raw: &str) -> Option<DrawingScale> 
         "1:75" | "75" => Some(DrawingScale::S1_75),
         "1:100" | "100" => Some(DrawingScale::S1_100),
         "1:200" | "200" => Some(DrawingScale::S1_200),
+        "1/2\"=1'-0\"" | "1/2\"=1'" | "1/2" | "1:24" => Some(DrawingScale::ImperialHalf),
+        "1/4\"=1'-0\"" | "1/4\"=1'" | "1/4" | "1:48" => Some(DrawingScale::ImperialQuarter),
+        "3/16\"=1'-0\"" | "3/16\"=1'" | "3/16" | "1:64" => {
+            Some(DrawingScale::ImperialThreeSixteenth)
+        }
+        "1/8\"=1'-0\"" | "1/8\"=1'" | "1/8" | "1:96" => Some(DrawingScale::ImperialEighth),
         other => {
             let denom = other.strip_prefix("1:").unwrap_or(other);
             denom
