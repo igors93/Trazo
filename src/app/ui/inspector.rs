@@ -904,6 +904,34 @@ impl FloorPlanApp {
         if use_active {
             self.apply_masonry_to_walls(Some(id));
         }
+        let mut next_role: Option<(crate::domain::wall_layers::WallRole, bool)> = None;
+        section(ui, "wall_role", "Função e envoltória", |ui| {
+            ui.horizontal(|ui| {
+                for role in crate::domain::wall_layers::WallRole::ALL {
+                    let active = wall.role == role;
+                    if ui
+                        .selectable_label(active, role.short_label())
+                        .on_hover_text(role.hint())
+                        .clicked()
+                    {
+                        next_role = Some((role, false));
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            if secondary_button(ui, "Aplicar composição padrão da função")
+                .on_hover_text(wall.role.hint())
+                .clicked()
+            {
+                next_role = Some((wall.role, true));
+            }
+        });
+        if let Some((role, apply_preset)) = next_role {
+            let prev = self.project.clone();
+            if self.project.set_wall_role(id, role, apply_preset).is_ok() {
+                self.record_change(prev);
+            }
+        }
         let mut next_assembly: Option<Option<crate::domain::wall_layers::WallAssembly>> = None;
         section(ui, "wall_multilayer", "Paredes multicamadas", |ui| {
             let current_name = wall

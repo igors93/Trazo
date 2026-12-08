@@ -5,6 +5,99 @@ use serde::{Deserialize, Serialize};
 
 use super::{masonry::Masonry, model::Project};
 
+/// Architectural and envelope role of a wall: governs default thickness,
+/// multilayer assembly preset, 2D graphic hierarchy, and thermal envelope
+/// classification.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WallRole {
+    #[default]
+    Interior,
+    Exterior,
+    Retaining,
+    Partition,
+}
+
+impl WallRole {
+    pub const ALL: [WallRole; 4] = [
+        WallRole::Exterior,
+        WallRole::Interior,
+        WallRole::Partition,
+        WallRole::Retaining,
+    ];
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::Interior
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Exterior => "Externa",
+            Self::Interior => "Interna",
+            Self::Partition => "Divisória",
+            Self::Retaining => "Arrimo",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::Exterior => "Ext.",
+            Self::Interior => "Int.",
+            Self::Partition => "Div.",
+            Self::Retaining => "Arr.",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Exterior => "Parede externa de envoltória (19 cm, traço reforçado)",
+            Self::Interior => "Parede interna de vedação (14 cm, traço padrão)",
+            Self::Partition => "Divisória leve / drywall (11,5 cm, traço fino)",
+            Self::Retaining => "Muro de arrimo / contenção (25 cm, concreto armado)",
+        }
+    }
+
+    pub fn from_str_loose(value: &str) -> Option<Self> {
+        match value.trim().to_lowercase().as_str() {
+            "externa" | "exterior" | "ext" | "fachada" => Some(Self::Exterior),
+            "interna" | "interior" | "int" => Some(Self::Interior),
+            "divisoria" | "divisória" | "partition" | "div" | "drywall" => Some(Self::Partition),
+            "arrimo" | "retaining" | "contencao" | "contenção" => Some(Self::Retaining),
+            _ => None,
+        }
+    }
+
+    /// True when the wall belongs to the building thermal/weather envelope.
+    pub fn is_envelope(self) -> bool {
+        matches!(self, Self::Exterior | Self::Retaining)
+    }
+
+    /// Default finished wall thickness (metres) for this role.
+    pub fn default_thickness_m(self) -> f64 {
+        WallAssembly::default_for_role(self).total_thickness()
+    }
+
+    /// Graphic stroke weight multiplier for 2D plan hierarchy.
+    pub fn stroke_weight_factor(self) -> f32 {
+        match self {
+            Self::Retaining => 1.35,
+            Self::Exterior => 1.22,
+            Self::Interior => 1.0,
+            Self::Partition => 0.80,
+        }
+    }
+
+    /// Subtle interior core fill tint (RGB) for non-multilayer 2D rendering.
+    pub fn core_fill_rgb(self) -> [u8; 3] {
+        match self {
+            Self::Exterior => [234, 238, 244],
+            Self::Retaining => [206, 213, 223],
+            Self::Interior => [255, 255, 255],
+            Self::Partition => [249, 250, 252],
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WallLayerRole {
@@ -140,10 +233,18 @@ impl WallAssembly {
         }
     }
 
-    /// Standard Brazilian architectural multilayer wall presets.
-    pub fn presets() -> Vec<WallAssembly> {
-        vec![
-            WallAssembly {
+    /// Default multilayer assembly preset matching a [`WallRole`].
+    pub fn default_for_role(role: WallRole) -> WallAssembly {
+        match role {
+            WallRole::Exterior => WallAssembly {
+                name: "Parede externa padrão (19 cm)".to_owned(),
+                layers: vec![
+                    WallLayer::new("Reboco externo", WallLayerRole::Plaster, 2.0),
+                    WallLayer::new("Bloco cerâmico 15 cm", WallLayerRole::Structure, 15.0),
+                    WallLayer::new("Reboco interno", WallLayerRole::Plaster, 2.0),
+                ],
+            },
+            WallRole::Interior => WallAssembly {
                 name: "Alvenaria rebocada (14 cm)".to_owned(),
                 layers: vec![
                     WallLayer::new("Reboco externo", WallLayerRole::Plaster, 1.5),
@@ -151,6 +252,29 @@ impl WallAssembly {
                     WallLayer::new("Reboco interno", WallLayerRole::Plaster, 1.5),
                 ],
             },
+            WallRole::Partition => WallAssembly {
+                name: "Drywall acústico (11,5 cm)".to_owned(),
+                layers: vec![
+                    WallLayer::new("Chapa gesso acartonado", WallLayerRole::Finish, 1.25),
+                    WallLayer::new("Montante + lã de vidro", WallLayerRole::Insulation, 9.0),
+                    WallLayer::new("Chapa gesso acartonado", WallLayerRole::Finish, 1.25),
+                ],
+            },
+            WallRole::Retaining => WallAssembly {
+                name: "Muro de arrimo em concreto (25 cm)".to_owned(),
+                layers: vec![
+                    WallLayer::new("Impermeabilização", WallLayerRole::Insulation, 1.0),
+                    WallLayer::new("Concreto armado 22 cm", WallLayerRole::Structure, 22.0),
+                    WallLayer::new("Reboco de regularização", WallLayerRole::Plaster, 2.0),
+                ],
+            },
+        }
+    }
+
+    /// Standard Brazilian architectural multilayer wall presets.
+    pub fn presets() -> Vec<WallAssembly> {
+        vec![
+            Self::default_for_role(WallRole::Interior),
             WallAssembly {
                 name: "Parede externa com cerâmica (16,5 cm)".to_owned(),
                 layers: vec![
@@ -171,14 +295,7 @@ impl WallAssembly {
                     WallLayer::new("Gesso liso", WallLayerRole::Finish, 1.5),
                 ],
             },
-            WallAssembly {
-                name: "Drywall acústico (11,5 cm)".to_owned(),
-                layers: vec![
-                    WallLayer::new("Chapa gesso acartonado", WallLayerRole::Finish, 1.25),
-                    WallLayer::new("Montante + lã de vidro", WallLayerRole::Insulation, 9.0),
-                    WallLayer::new("Chapa gesso acartonado", WallLayerRole::Finish, 1.25),
-                ],
-            },
+            Self::default_for_role(WallRole::Partition),
             WallAssembly {
                 name: "Parede dupla com câmara de ar (24 cm)".to_owned(),
                 layers: vec![
@@ -189,6 +306,8 @@ impl WallAssembly {
                     WallLayer::new("Reboco interno", WallLayerRole::Plaster, 1.5),
                 ],
             },
+            Self::default_for_role(WallRole::Exterior),
+            Self::default_for_role(WallRole::Retaining),
         ]
     }
 }
@@ -214,6 +333,26 @@ impl Project {
             .find(|w| w.id == wall_id)
             .ok_or_else(|| "Parede não encontrada.".to_owned())?;
         wall.assembly = assembly;
+        Ok(())
+    }
+
+    /// Sets the architectural role (`Exterior`, `Interior`, `Partition`, `Retaining`)
+    /// on a wall, optionally applying the matching default multilayer assembly preset.
+    pub fn set_wall_role(
+        &mut self,
+        wall_id: u64,
+        role: WallRole,
+        apply_preset: bool,
+    ) -> Result<(), String> {
+        let wall = self
+            .walls
+            .iter_mut()
+            .find(|w| w.id == wall_id)
+            .ok_or_else(|| "Parede não encontrada.".to_owned())?;
+        wall.role = role;
+        if apply_preset {
+            wall.assembly = Some(WallAssembly::default_for_role(role));
+        }
         Ok(())
     }
 }
@@ -272,5 +411,40 @@ mod tests {
         assert!(asm.valid());
         assert!((asm.total_thickness() - m.thickness()).abs() < 1e-6);
         assert_eq!(asm.layers.len(), 3);
+    }
+
+    #[test]
+    fn wall_role_presets_thickness_hierarchy_and_round_trip() {
+        for role in WallRole::ALL {
+            let asm = WallAssembly::default_for_role(role);
+            assert!(asm.valid());
+            assert!((asm.total_thickness() - role.default_thickness_m()).abs() < 1e-9);
+            assert_eq!(WallRole::from_str_loose(role.label()), Some(role));
+        }
+        assert!(WallRole::Exterior.is_envelope());
+        assert!(WallRole::Retaining.is_envelope());
+        assert!(!WallRole::Interior.is_envelope());
+        assert!(!WallRole::Partition.is_envelope());
+        assert!(
+            WallRole::Exterior.stroke_weight_factor() > WallRole::Interior.stroke_weight_factor()
+        );
+        assert!(
+            WallRole::Interior.stroke_weight_factor() > WallRole::Partition.stroke_weight_factor()
+        );
+
+        let mut project = Project::default();
+        let wall_id = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(5.0, 0.0))
+            .unwrap();
+        assert_eq!(project.walls[0].role, WallRole::Interior);
+        project
+            .set_wall_role(wall_id, WallRole::Exterior, true)
+            .unwrap();
+        assert_eq!(project.walls[0].role, WallRole::Exterior);
+        assert!((project.walls[0].thickness() - 0.19).abs() < 1e-6);
+
+        let json = serde_json::to_string(&project).unwrap();
+        let loaded: Project = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.walls[0].role, WallRole::Exterior);
     }
 }

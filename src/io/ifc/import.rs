@@ -2266,6 +2266,7 @@ pub fn import_document(
                 end,
                 masonry: None,
                 assembly,
+                role: Default::default(),
                 layer_id: None,
                 height_m: Some(height.clamp(0.30, 20.0)),
                 height_end_m: None,

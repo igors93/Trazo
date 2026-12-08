@@ -279,6 +279,14 @@ pub struct FloorPlanApp {
     snap_enabled: bool,
     osnap: crate::domain::snap::OsnapSettings,
     wall_reference: crate::domain::wall_reference::WallReference,
+    /// Active architectural role for newly drawn walls (Exterior, Interior, Partition, Retaining).
+    wall_role: crate::domain::wall_layers::WallRole,
+    /// Whether selecting a role preset also assigns its default multilayer assembly on new walls.
+    wall_use_role_preset: bool,
+    /// Interactive 3-point curved wall drafting mode (start → end → curve point).
+    wall_curved: bool,
+    /// Second point (chord end) placed while drafting a 3-point curved wall.
+    wall_curved_end: Option<Point>,
     /// Continuous wall chain mode: each new wall starts at the previous wall's end.
     wall_chain: bool,
     /// Origin vertex of the active wall chain, so closing a loop finishes cleanly.

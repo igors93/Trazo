@@ -307,6 +307,7 @@ impl Project {
                     end: wall.end,
                     masonry: wall.masonry.clone(),
                     assembly: wall.assembly.clone(),
+                    role: wall.role,
                     layer_id: wall.layer_id,
                     height_m: tail.0,
                     height_end_m: tail.1,

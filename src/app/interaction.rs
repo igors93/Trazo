@@ -501,11 +501,9 @@ impl FloorPlanApp {
             }
         }
 
-        let creation_tool = matches!(
-            self.tool,
-            Tool::Wall | Tool::Room | Tool::Terrain | Tool::ZoomWindow
-        ) || (self.tool == Tool::Measure
-            && self.measure_mode == super::MeasureMode::Distance);
+        let creation_tool = (self.tool == Tool::Wall && !self.wall_curved)
+            || matches!(self.tool, Tool::Room | Tool::Terrain | Tool::ZoomWindow)
+            || (self.tool == Tool::Measure && self.measure_mode == super::MeasureMode::Distance);
         if creation_tool
             && response.drag_started_by(PointerButton::Primary)
             && self.creation_state == CreationState::Idle
@@ -638,7 +636,17 @@ impl FloorPlanApp {
         let preview_cursor = numeric_point.or(snapped);
 
         let preview = match (self.draft_start(), preview_cursor, self.tool) {
-            (Some(start), Some(end), Tool::Wall) => Some(Preview::Wall(start, end)),
+            (Some(start), Some(cursor), Tool::Wall) => {
+                if let Some(end) = self.wall_curved_end {
+                    Some(Preview::CurvedWall {
+                        start,
+                        end,
+                        through: cursor,
+                    })
+                } else {
+                    Some(Preview::Wall(start, cursor))
+                }
+            }
             (Some(start), Some(end), Tool::Room) => Some(Preview::Room(start, end)),
             (Some(start), Some(end), Tool::Terrain) => Some(Preview::Terrain(start, end)),
             _ => None,

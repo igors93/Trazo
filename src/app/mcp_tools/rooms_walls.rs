@@ -50,6 +50,16 @@ impl FloorPlanApp {
     pub(super) fn tool_create_wall(&mut self, args: &Value) -> Result<ToolOutput, String> {
         let start = to_model(required_number(args, "x1")?, required_number(args, "y1")?);
         let end = to_model(required_number(args, "x2")?, required_number(args, "y2")?);
+        let role = match text(args, "funcao") {
+            Some(raw) => Some(
+                crate::domain::wall_layers::WallRole::from_str_loose(&raw).ok_or_else(|| {
+                    "funcao inválida. Use: externa, interna, divisoria ou arrimo.".to_owned()
+                })?,
+            ),
+            None => None,
+        };
+        let apply_preset = flag(args, "aplicar_composicao");
+        let sagitta_m = number(args, "flecha_m")?;
         self.apply_change(None, |project| {
             if project.segment_already_walled(start, end) {
                 return Err(
@@ -60,6 +70,14 @@ impl FloorPlanApp {
             // Joined like a wall drawn by hand: T-junctions and crossings split
             // the walls they meet, and stretches already walled are not doubled.
             let id = project.add_wall_connected_checked(start, end)?;
+            if let Some(role) = role {
+                project.set_wall_role(id, role, apply_preset)?;
+            }
+            if let Some(sagitta) = sagitta_m
+                && sagitta.abs() > 1e-4
+            {
+                project.set_wall_arc(id, sagitta)?;
+            }
             Ok(Change::new(format!(
                 "Parede criada (id {id}), {}.",
                 format_meters(start.distance(end))

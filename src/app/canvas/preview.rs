@@ -75,6 +75,73 @@ pub(super) fn paint_preview(
                 occupied,
             );
         }
+        Preview::CurvedWall {
+            start: ref_a,
+            end: ref_b,
+            through,
+        } => {
+            let (a, b) = reference.offset_segment(ref_a, ref_b, thickness);
+            let sagitta = crate::domain::wall_shapes::sagitta_from_three_points(a, b, through);
+            let valid = a.distance(b) >= 0.24
+                && project
+                    .terrain
+                    .as_ref()
+                    .is_none_or(|t| t.contains(a) && t.contains(b));
+            let color = if valid { valid_color } else { invalid_color };
+            let ghost = crate::domain::model::Wall {
+                id: 0,
+                start: a,
+                end: b,
+                masonry: Some(project.masonry.clone()),
+                assembly: None,
+                role: Default::default(),
+                layer_id: None,
+                height_m: None,
+                height_end_m: None,
+                shape: crate::domain::wall_shapes::WallShape {
+                    sagitta_m: sagitta,
+                    ..Default::default()
+                },
+                framing: None,
+            };
+            let pts: Vec<egui::Pos2> = ghost
+                .centerline()
+                .into_iter()
+                .map(|p| view.to_screen(p))
+                .collect();
+            if pts.len() >= 2 {
+                painter.add(egui::Shape::line(
+                    pts,
+                    Stroke::new(
+                        wall_screen_width(view.scale, thickness),
+                        color.gamma_multiply(0.85),
+                    ),
+                ));
+            }
+            painter.circle_filled(view.to_screen(ref_a), 3.5, color);
+            painter.circle_filled(view.to_screen(ref_b), 3.5, color);
+            painter.circle_filled(view.to_screen(through), 4.5, color);
+            let arc_len = ghost.true_length();
+            let label = if let Some(arc) = ghost.arc() {
+                format!(
+                    "Arco {} · R {}",
+                    project.units.format_length(arc_len),
+                    project.units.format_length(arc.radius)
+                )
+            } else {
+                project.units.format_length(arc_len)
+            };
+            let mid = view.to_screen(ghost.point_at(0.5));
+            paint_preview_measure(
+                painter,
+                mid + egui::vec2(0.0, -22.0),
+                view.rect,
+                view.to_screen(through),
+                &label,
+                view.rect,
+                occupied,
+            );
+        }
         Preview::Room(ref_a, ref_b) => {
             let w = (ref_b.x - ref_a.x).abs();
             let h = (ref_b.y - ref_a.y).abs();

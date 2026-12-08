@@ -194,6 +194,61 @@ impl WallShape {
     }
 }
 
+/// Computes the signed arc sagitta (`sagitta_m`) for a curved wall running
+/// between `start` and `end` whose circular arc passes through `through`.
+///
+/// Returns `0.0` when `through` is nearly collinear with the chord, and clamps
+/// to ±half the chord length (semi-circle limit).
+pub fn sagitta_from_three_points(start: Point, end: Point, through: Point) -> f64 {
+    let chord = start.distance(end);
+    if chord < 1e-6 {
+        return 0.0;
+    }
+    let Some(dir) = end.minus(start).normalized() else {
+        return 0.0;
+    };
+    // Positive sagitta curves to the left of start -> end in user Y-up space,
+    // which is `(dir.y, -dir.x)` in plan Y-down coordinates.
+    let left = Point::new(dir.y, -dir.x);
+    let ax = start.x;
+    let ay = start.y;
+    let bx = end.x;
+    let by = end.y;
+    let cx = through.x;
+    let cy = through.y;
+    let denom = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+    if denom.abs() < 1e-8 {
+        return 0.0;
+    }
+    let a2 = ax * ax + ay * ay;
+    let b2 = bx * bx + by * by;
+    let c2 = cx * cx + cy * cy;
+    let ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / denom;
+    let uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / denom;
+    let center = Point::new(ux, uy);
+    let radius = center.distance(start);
+    if !radius.is_finite() || radius < chord * 0.5 - 1e-6 {
+        return 0.0;
+    }
+    let mid = start.midpoint(end);
+    let through_side = through.minus(mid).dot(left);
+    if through_side.abs() < 1e-4 {
+        return 0.0;
+    }
+    let sign = through_side.signum();
+    // Distance from chord midpoint to center along `left`.
+    let center_side = center.minus(mid).dot(left);
+    // The arc midpoint lies on the circle on the same side as `through`.
+    let sagitta = if sign * center_side >= 0.0 {
+        // Center is on the same side as through (arc > 180 deg would exceed half-chord; clamp to semicircle).
+        sign * (radius + center_side.abs())
+    } else {
+        sign * (radius - center_side.abs())
+    };
+    let max_sag = chord * 0.495;
+    sagitta.clamp(-max_sag, max_sag)
+}
+
 /// An arc wall's circle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WallArc {
@@ -816,5 +871,29 @@ mod tests {
         );
         assert!(project.set_wall_arc(a, 5.0).is_err());
         assert!(project.set_wall_slant(a, 75.0).is_err());
+    }
+
+    #[test]
+    fn sagitta_from_three_points_recovers_arc_passing_through_point() {
+        let start = Point::new(0.0, 0.0);
+        let end = Point::new(4.0, 0.0);
+        // Through midpoint (2, -1) -> positive sagitta = 1.0 (plan -Y is left of +X).
+        let s = sagitta_from_three_points(start, end, Point::new(2.0, -1.0));
+        assert!((s - 1.0).abs() < 1e-6, "expected 1.0, got {s}");
+        // Through midpoint (2, +1) -> negative sagitta = -1.0.
+        let s_neg = sagitta_from_three_points(start, end, Point::new(2.0, 1.0));
+        assert!((s_neg + 1.0).abs() < 1e-6, "expected -1.0, got {s_neg}");
+        // Collinear point gives 0.
+        assert_eq!(
+            sagitta_from_three_points(start, end, Point::new(2.0, 0.0)),
+            0.0
+        );
+        // Arbitrary off-center point lies on the resulting wall arc.
+        let through = Point::new(1.0, -0.75);
+        let sag = sagitta_from_three_points(start, end, through);
+        let mut w = wall(start, end);
+        w.shape.sagitta_m = sag;
+        let arc = w.arc().unwrap();
+        assert!((arc.center.distance(through) - arc.radius).abs() < 1e-4);
     }
 }

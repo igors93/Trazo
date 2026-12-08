@@ -754,6 +754,13 @@ pub struct Wall {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assembly: Option<super::wall_layers::WallAssembly>,
 
+    /// Architectural & thermal envelope role (Exterior, Interior, Partition, Retaining).
+    #[serde(
+        default,
+        skip_serializing_if = "super::wall_layers::WallRole::is_default"
+    )]
+    pub role: super::wall_layers::WallRole,
+
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer_id: Option<u64>,
 
@@ -1936,6 +1943,7 @@ impl Project {
             end,
             masonry: Some(self.masonry.clone()),
             assembly: None,
+            role: Default::default(),
             layer_id: self.active_layer_id,
             height_m: None,
             height_end_m: None,
@@ -2176,6 +2184,7 @@ impl Project {
         let new_id = self.id();
         let built_with = self.walls[wall_idx].masonry.clone();
         let assembly = self.walls[wall_idx].assembly.clone();
+        let role = self.walls[wall_idx].role;
         let layer_id = self.walls[wall_idx].layer_id;
         let framing = self.walls[wall_idx].framing.clone();
 
@@ -2185,6 +2194,7 @@ impl Project {
             end: old_end,
             masonry: built_with,
             assembly,
+            role,
             layer_id,
             height_m: second.0,
             height_end_m: second.1,
@@ -3899,6 +3909,7 @@ mod tests {
             end: Point::new(10.0, 0.0),
             masonry: None,
             assembly: None,
+            role: Default::default(),
             layer_id: None,
             height_m: None,
             height_end_m: None,
@@ -3912,6 +3923,7 @@ mod tests {
             end: Point::new(0.0, 0.0),
             masonry: None,
             assembly: None,
+            role: Default::default(),
             layer_id: None,
             height_m: None,
             height_end_m: None,

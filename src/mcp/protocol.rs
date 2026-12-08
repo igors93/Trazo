@@ -327,12 +327,15 @@ fn catalogue() -> Vec<Tool> {
         Tool {
             name: "criar_parede",
             title: "Criar parede",
-            description: "Cria uma parede avulsa (12 cm de espessura) entre dois pontos, com pelo menos 0,25 m.",
+            description: "Cria uma parede avulsa entre dois pontos (mín. 0,25 m), com função opcional (externa, interna, divisoria, arrimo) e curvatura opcional em arco (flecha_m).",
             properties: json!({
                 "x1": number("X do início."),
                 "y1": number("Y do início."),
                 "x2": number("X do fim."),
                 "y2": number("Y do fim."),
+                "funcao": { "type": "string", "enum": ["externa", "interna", "divisoria", "arrimo"], "description": "Opcional: função arquitetônica/envoltória da parede." },
+                "aplicar_composicao": { "type": "boolean", "description": "Opcional: quando true com funcao, aplica também a composição multicamadas padrão da função." },
+                "flecha_m": number("Opcional: flecha do arco em metros (positivo curva à esquerda de início→fim, 0 = reta)."),
             }),
             required: &["x1", "y1", "x2", "y2"],
             read_only: false,

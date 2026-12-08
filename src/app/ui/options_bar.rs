@@ -183,8 +183,49 @@ impl FloorPlanApp {
                                 match tool {
                                     Tool::Terrain => self.terrain_options(ui),
                                     Tool::Wall => {
-                                        self.masonry_options(ui);
+                                        caption(ui, "Função");
+                                        for role in crate::domain::wall_layers::WallRole::ALL {
+                                            let active = self.wall_role == role
+                                                && self.wall_use_role_preset;
+                                            if toggle_pill(ui, role.short_label(), active, role.hint())
+                                                .clicked()
+                                            {
+                                                if active {
+                                                    self.wall_use_role_preset = false;
+                                                } else {
+                                                    self.wall_role = role;
+                                                    self.wall_use_role_preset = true;
+                                                }
+                                            }
+                                        }
                                         divider(ui);
+                                        caption(ui, "Ref.");
+                                        for reference in
+                                            crate::domain::wall_reference::WallReference::ALL
+                                        {
+                                            if toggle_pill(
+                                                ui,
+                                                reference.short_label(),
+                                                self.wall_reference == reference,
+                                                "Alinhamento da parede ao desenhar (Tab alterna)",
+                                            )
+                                            .clicked()
+                                            {
+                                                self.wall_reference = reference;
+                                            }
+                                        }
+                                        divider(ui);
+                                        if toggle_pill(
+                                            ui,
+                                            "Curva",
+                                            self.wall_curved,
+                                            "Desenha parede curva em arco por 3 pontos (início → fim → curvatura)",
+                                        )
+                                        .clicked()
+                                        {
+                                            self.wall_curved = !self.wall_curved;
+                                            self.wall_curved_end = None;
+                                        }
                                         if toggle_pill(
                                             ui,
                                             "Cadeia",
@@ -195,6 +236,8 @@ impl FloorPlanApp {
                                         {
                                             self.wall_chain = !self.wall_chain;
                                         }
+                                        divider(ui);
+                                        self.masonry_options(ui);
                                     }
                                     Tool::Room => self.masonry_options(ui),
                                     Tool::Draw(kind) => self.draw_options(ui, kind),

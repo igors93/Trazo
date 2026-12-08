@@ -97,6 +97,11 @@ impl ViewTransform {
 #[derive(Clone, Copy)]
 pub enum Preview {
     Wall(Point, Point),
+    CurvedWall {
+        start: Point,
+        end: Point,
+        through: Point,
+    },
     Room(Point, Point),
     Terrain(Point, Point),
 }
@@ -415,8 +420,11 @@ pub fn paint(painter: &Painter, view: ViewTransform, project: &Project, options:
                     paint_wall_assembly_segment(painter, from, to, normal, entry.width, assembly);
                 }
             } else {
+                let role_border = (border_px * entry.wall.role.stroke_weight_factor()).max(1.0);
+                let [r, g, b] = entry.wall.role.core_fill_rgb();
+                let role_fill = egui::Color32::from_rgb(r, g, b);
                 for &(from, to) in &entry.runs {
-                    wall_core_run(painter, from, to, entry.width, border_px, theme::WALL_FILL);
+                    wall_core_run(painter, from, to, entry.width, role_border, role_fill);
                 }
             }
         }

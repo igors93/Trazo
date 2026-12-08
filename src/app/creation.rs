@@ -29,6 +29,7 @@ impl FloorPlanApp {
         self.markup_state.cancel_draft();
         self.creation_state = CreationState::Idle;
         self.wall_chain_origin = None;
+        self.wall_curved_end = None;
         self.polygon_draft.clear();
         self.draw_points.clear();
         self.measure_points.clear();
@@ -174,17 +175,25 @@ impl FloorPlanApp {
                 }
             }
             Tool::Wall => {
-                let (wall_start, wall_end) = self.wall_reference.offset_segment(
-                    start,
-                    end,
-                    self.project.masonry.thickness(),
-                );
+                let effective_thickness = if self.wall_use_role_preset {
+                    self.wall_role.default_thickness_m()
+                } else {
+                    self.project.masonry.thickness()
+                };
+                let (wall_start, wall_end) =
+                    self.wall_reference
+                        .offset_segment(start, end, effective_thickness);
                 let previous = self.project.clone();
                 match self
                     .project
                     .add_wall_connected_checked(wall_start, wall_end)
                 {
-                    Ok(_) => {
+                    Ok(wall_id) => {
+                        let _ = self.project.set_wall_role(
+                            wall_id,
+                            self.wall_role,
+                            self.wall_use_role_preset,
+                        );
                         if !self.record_change(previous) {
                             return;
                         }
@@ -436,11 +445,83 @@ impl FloorPlanApp {
                 CreationState::Idle => {
                     self.creation_state = CreationState::WaitingSecondPoint { start: point };
                     self.wall_chain_origin = Some(point);
-                    self.message =
+                    self.wall_curved_end = None;
+                    self.message = if self.wall_curved {
+                        "Clique no ponto final da parede curva (3º clique define o arco)."
+                            .to_owned()
+                    } else {
                         "Clique no segundo ponto ou digite a medida (ex.: 3,47 · 3,5<45) e Enter."
-                            .to_owned();
+                            .to_owned()
+                    };
                 }
                 CreationState::WaitingSecondPoint { start } | CreationState::Dragging { start } => {
+                    if self.wall_curved {
+                        if let Some(end) = self.wall_curved_end.take() {
+                            let effective_thickness = if self.wall_use_role_preset {
+                                self.wall_role.default_thickness_m()
+                            } else {
+                                self.project.masonry.thickness()
+                            };
+                            let (wall_start, wall_end) =
+                                self.wall_reference
+                                    .offset_segment(start, end, effective_thickness);
+                            let sagitta = crate::domain::wall_shapes::sagitta_from_three_points(
+                                wall_start, wall_end, point,
+                            );
+                            let previous = self.project.clone();
+                            match self
+                                .project
+                                .add_wall_connected_checked(wall_start, wall_end)
+                            {
+                                Ok(wall_id) => {
+                                    let _ = self.project.set_wall_role(
+                                        wall_id,
+                                        self.wall_role,
+                                        self.wall_use_role_preset,
+                                    );
+                                    if sagitta.abs() > 1e-4 {
+                                        let _ = self.project.set_wall_arc(wall_id, sagitta);
+                                    }
+                                    if self.record_change(previous) {
+                                        let closed_loop =
+                                            self.wall_chain_origin.is_some_and(|origin| {
+                                                end.near(
+                                                    origin,
+                                                    crate::domain::geometry::JOIN_TOLERANCE,
+                                                ) && !start.near(
+                                                    origin,
+                                                    crate::domain::geometry::JOIN_TOLERANCE,
+                                                )
+                                            });
+                                        if self.wall_chain && !closed_loop {
+                                            self.creation_state =
+                                                CreationState::WaitingSecondPoint { start: end };
+                                            self.message =
+                                                "Parede curva criada (modo cadeia: clique no próximo fim)."
+                                                    .to_owned();
+                                        } else {
+                                            self.creation_state = CreationState::Idle;
+                                            self.wall_chain_origin = None;
+                                            self.message = "Parede curva criada.".to_owned();
+                                        }
+                                    }
+                                }
+                                Err(error) => {
+                                    self.creation_state = CreationState::Idle;
+                                    self.message = error;
+                                }
+                            }
+                        } else if start.distance(point) >= 0.25 {
+                            self.wall_curved_end = Some(point);
+                            self.creation_state = CreationState::WaitingSecondPoint { start };
+                            self.message =
+                                "Clique no 3º ponto para definir a curvatura do arco. Esc cancela."
+                                    .to_owned();
+                        } else {
+                            self.message = "A parede precisa ter pelo menos 0,25 m.".to_owned();
+                        }
+                        return;
+                    }
                     let prev_walls = self.project.walls.len();
                     self.complete_creation(start, point);
                     let closed_loop = self.wall_chain_origin.is_some_and(|origin| {

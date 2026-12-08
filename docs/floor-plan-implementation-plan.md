@@ -87,7 +87,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
 
 ## Phase 2 — Architectural Floor-Plan Editor (Level 2)
 
-- [ ] **2.1 Smart Walls (Internal, External, Curved & Multilayer)** — `Exists — enhance`
+- [x] **2.1 Smart Walls (Internal, External, Curved & Multilayer)** — `Exists — enhance`
   - **Current state:** Multilayer assemblies (`src/domain/wall_layers.rs`), masonry modulation (`src/domain/masonry.rs`), arbitrary-angle core joins (`src/domain/junctions.rs`), arc/slanted/profiled walls (`src/domain/wall_shapes.rs`), and axis/face references (`src/domain/wall_reference.rs`).
   - **Missing / to improve:** Explicit **External vs. Internal wall presets/roles** (distinct default thicknesses, graphic hierarchy, and thermal/envelope role), direct interactive **Curved Wall** canvas drafting mode, and quick draw-justification toggle (centerline / interior face / exterior face) in the options bar.
   - **Preliminary plan:** Add `WallRole` (`Exterior`, `Interior`, `Retaining`, `Partition`) and default presets in `src/domain/model.rs` and `src/domain/wall_layers.rs`; add curved-wall and justification controls in `src/app/ui/options_bar/drafting.rs` and `src/app/interaction.rs`.
