@@ -202,7 +202,7 @@ impl FloorPlanApp {
                 project.set_all_walls_masonry(&material);
             }
             if let Some(height) = height {
-                project.wall_height = height;
+                project.set_storey_height(height);
             }
             Ok(Change::new(format!(
                 "Alvenaria: {label}, parede acabada de {}{}.",

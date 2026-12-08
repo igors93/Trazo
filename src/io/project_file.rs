@@ -163,6 +163,7 @@ pub(crate) fn load_with_budget(
         .validate_and_repair()
         .map_err(|error| format!("Erro de validação: {}", error))?;
     warnings.extend(repair_warnings);
+    project.sync_active_floor_height();
     project.ensure_all_guids();
     Ok((project, warnings))
 }

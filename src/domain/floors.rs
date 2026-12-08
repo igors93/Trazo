@@ -205,6 +205,26 @@ impl Project {
         self.structure.slab_framing = data.slab_framing;
     }
 
+    /// Sets the ceiling height (pé-direito) of the storey being edited. The
+    /// live `wall_height` and the active floor level's copy change together:
+    /// code checks, the 3D view and IFC read the level's, so a copy left
+    /// behind would judge and draw the old height.
+    pub fn set_storey_height(&mut self, height: f64) {
+        self.wall_height = height;
+        self.sync_active_floor_height();
+    }
+
+    /// Copies the live `wall_height` to the active floor level, the copy
+    /// files saved before `set_storey_height` may have left behind.
+    pub fn sync_active_floor_height(&mut self) {
+        let Some(active) = self.floors.active_floor_id else {
+            return;
+        };
+        if let Some(level) = self.floors.levels.iter_mut().find(|l| l.id == active) {
+            level.ceiling_height_m = self.wall_height;
+        }
+    }
+
     pub fn active_floor(&self) -> Option<&FloorLevel> {
         let id = self.floors.active_floor_id?;
         self.floors.levels.iter().find(|l| l.id == id)
@@ -758,6 +778,28 @@ mod tests {
         assert_eq!(project.guid_of(wall_id), wall_guid);
         project.switch_floor(upper).unwrap();
         assert_eq!(project.walls[0].id, copied);
+    }
+
+    #[test]
+    fn storey_height_edits_reach_the_active_floor_level() {
+        let mut project = Project::default();
+        project.ensure_default_floor();
+        // The properties panel and the MCP set the pé-direito of the storey
+        // being edited; the room-height check reads the level's copy.
+        project.set_storey_height(2.40);
+        assert_eq!(project.active_floor().unwrap().ceiling_height_m, 2.40);
+        let upper = project.add_floor("Superior", true, false);
+        assert!((project.active_floor().unwrap().elevation_m - 2.55).abs() < 1e-6);
+        project.set_storey_height(2.70);
+        let ground = project.floors.levels[0].id;
+        project.switch_floor(ground).unwrap();
+        assert_eq!(project.wall_height, 2.40);
+        project.switch_floor(upper).unwrap();
+        assert_eq!(project.wall_height, 2.70);
+        // A file saved with the copy left behind is mended on opening.
+        project.wall_height = 3.10;
+        project.sync_active_floor_height();
+        assert_eq!(project.active_floor().unwrap().ceiling_height_m, 3.10);
     }
 
     #[test]

@@ -122,7 +122,7 @@ impl FloorPlanApp {
             return;
         }
         let previous = self.project.clone();
-        self.project.wall_height = height;
+        self.project.set_storey_height(height);
         self.record_change(previous);
     }
 
