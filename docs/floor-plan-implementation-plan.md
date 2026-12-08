@@ -210,7 +210,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Physically based **PBR material library** (albedo, roughness, metallic, normal, glass refraction/opacity), physical **sun/sky lighting** driven by `comfort/solar.rs` latitude/date/time, and **artificial interior lighting** linked to `electrical/lighting.rs`.
   - **Preliminary plan:** Extend material descriptors in `src/domain/view3d/textures.rs`, upgrade WGSL shaders in `src/app/view3d/gpu.wgsl` and `src/app/view3d/gpu.rs` with directional sun + point lights, and sync sun vectors from `src/domain/comfort/solar.rs`.
 
-- [ ] **4.6 Automatic Sections & Elevations** — `Exists — enhance`
+- [x] **4.6 Automatic Sections & Elevations** — `Exists — enhance`
   - **Current state:** Background worker generates occluded 2D sections and elevations with hidden lines, far-clip, crop boxes, and section annotations (`src/domain/section_engine.rs`, `src/app/section_worker.rs`, `src/app/ui/section_view.rs`).
   - **Missing / to improve:** Automatic **cut-material hatches** (concrete, masonry, insulation, earth), automatic **storey level datum lines & vertical dimension chains**, cast shadows on elevations, and two-way height editing inside section views.
   - **Preliminary plan:** Add cut-polygon hatch emission and storey datum annotations in `src/domain/section_engine.rs`, elevation shadow projection using `comfort/solar.rs`, and interactive height drag handlers in `src/app/ui/section_view.rs`.

@@ -77,7 +77,9 @@ fn default_detail_color() -> [u8; 3] {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SectionPrimKind {
     CutFill,
+    CutHatch,
     BackgroundFill,
+    ElevationShadow,
     HiddenEdge,
     OpeningFrame,
     SlabFill,
@@ -1106,18 +1108,14 @@ impl SectionWork {
         }
         primitives.extend(roof_prims);
 
-        // Floor & ceiling slabs.
+        // Floor & ceiling slabs + ABNT concrete cross-hatch (4.6).
         for (su0, su1, top_z, slab_h) in cut_extents {
+            let z_bot = top_z - slab_h;
             primitives.push(SectionPrimitive {
                 element: None,
                 kind: SectionPrimKind::SlabFill,
                 depth_m: 0.0,
-                points: vec![
-                    [su0, top_z - slab_h],
-                    [su1, top_z - slab_h],
-                    [su1, top_z],
-                    [su0, top_z],
-                ],
+                points: vec![[su0, z_bot], [su1, z_bot], [su1, top_z], [su0, top_z]],
                 closed: true,
                 fill_rgba: Some([203, 213, 225, 255]),
                 stroke_rgba: Some([29, 40, 54, 255]),
@@ -1126,11 +1124,138 @@ impl SectionWork {
                 dashed: false,
                 label: None,
             });
+            emit_rect_hatch(
+                &mut primitives,
+                su0,
+                su1,
+                z_bot,
+                top_z,
+                0.22,
+                true,
+                [100, 116, 139, 155],
+            );
         }
 
-        primitives.extend(cut_prims);
+        // Cast shadows on elevations from `comfort/solar.rs` (4.6).
+        if frame.is_elevation {
+            let solar = crate::domain::comfort::solar::solar_study_report(project);
+            let alt_deg = solar.position.altitude_deg;
+            if alt_deg > 3.0 {
+                let shadow_drop_factor = alt_deg.to_radians().tan().clamp(0.18, 2.2);
+                // Horizontal shift of shadow along elevation `u_dir` (opposite sun_dir_plan).
+                let sun_u =
+                    solar.sun_dir_plan.x * frame.u_dir.x + solar.sun_dir_plan.y * frame.u_dir.y;
+                let shift_sign = if sun_u >= 0.0 { -1.0 } else { 1.0 };
+                let shadow_rgba = [30, 41, 59, 58];
+                let mut shadow_prims: Vec<SectionPrimitive> = Vec::new();
+                // Eave overhang cast shadow beneath each roof primitive.
+                for p in &primitives {
+                    if p.kind == SectionPrimKind::RoofFill
+                        && let Some((ru0, ru1, rz0, _)) = p.bounds()
+                    {
+                        let drop = (0.55 * shadow_drop_factor).clamp(0.18, 0.95);
+                        let su_shift = shift_sign * drop * 0.28;
+                        shadow_prims.push(SectionPrimitive {
+                            element: None,
+                            kind: SectionPrimKind::ElevationShadow,
+                            depth_m: (p.depth_m - 0.005).max(0.0),
+                            points: vec![
+                                [ru0, rz0],
+                                [ru1, rz0],
+                                [ru1 + su_shift, (rz0 - drop).max(z_min)],
+                                [ru0 + su_shift, (rz0 - drop).max(z_min)],
+                            ],
+                            closed: true,
+                            fill_rgba: Some(shadow_rgba),
+                            stroke_rgba: None,
+                            tint_rgba: None,
+                            stroke_px: 0.0,
+                            dashed: false,
+                            label: None,
+                        });
+                    } else if p.kind == SectionPrimKind::OpeningFrame
+                        && let Some((ou0, ou1, oz0, oz1)) = p.bounds()
+                    {
+                        // Recessed reveal shadow along lintel + sun-facing jamb.
+                        let recess = (0.14 * shadow_drop_factor).clamp(0.06, 0.24);
+                        let jamb_w = (recess * 0.65).min((ou1 - ou0) * 0.35);
+                        let top_h = recess.min((oz1 - oz0) * 0.35);
+                        shadow_prims.push(SectionPrimitive {
+                            element: None,
+                            kind: SectionPrimKind::ElevationShadow,
+                            depth_m: (p.depth_m - 0.004).max(0.0),
+                            points: vec![
+                                [ou0, oz1],
+                                [ou1, oz1],
+                                [ou1, oz1 - top_h],
+                                [ou0, oz1 - top_h],
+                            ],
+                            closed: true,
+                            fill_rgba: Some([30, 41, 59, 72]),
+                            stroke_rgba: None,
+                            tint_rgba: None,
+                            stroke_px: 0.0,
+                            dashed: false,
+                            label: None,
+                        });
+                        let (j0, j1) = if shift_sign > 0.0 {
+                            (ou0, ou0 + jamb_w)
+                        } else {
+                            (ou1 - jamb_w, ou1)
+                        };
+                        shadow_prims.push(SectionPrimitive {
+                            element: None,
+                            kind: SectionPrimKind::ElevationShadow,
+                            depth_m: (p.depth_m - 0.004).max(0.0),
+                            points: vec![[j0, oz0], [j1, oz0], [j1, oz1], [j0, oz1]],
+                            closed: true,
+                            fill_rgba: Some([30, 41, 59, 64]),
+                            stroke_rgba: None,
+                            tint_rgba: None,
+                            stroke_px: 0.0,
+                            dashed: false,
+                            label: None,
+                        });
+                    }
+                }
+                primitives.extend(shadow_prims);
+            }
+        }
 
-        // Surveyed terrain cut profile (T-29).
+        // Emit ABNT cut-material hatches (masonry 45° / insulation cross-hatch) inside cut walls (4.6).
+        let mut wall_hatches: Vec<SectionPrimitive> = Vec::new();
+        for cp in &cut_prims {
+            if cp.kind == SectionPrimKind::CutFill
+                && let Some(Element::Wall(wid)) = cp.element
+                && let Some((wu0, wu1, wz0, wz1)) = cp.bounds()
+            {
+                let has_insulation = project
+                    .walls
+                    .iter()
+                    .find(|w| w.id == wid)
+                    .and_then(|w| w.assembly.as_ref())
+                    .is_some_and(|a| {
+                        a.layers.iter().any(|l| {
+                            let n = l.name.to_lowercase();
+                            n.contains("isol") || n.contains("lã") || n.contains("eps")
+                        })
+                    });
+                emit_rect_hatch(
+                    &mut wall_hatches,
+                    wu0,
+                    wu1,
+                    wz0,
+                    wz1,
+                    0.18,
+                    has_insulation,
+                    [71, 85, 105, 165],
+                );
+            }
+        }
+        primitives.extend(cut_prims);
+        primitives.extend(wall_hatches);
+
+        // Surveyed terrain cut profile (T-29) + ABNT earth cut hatch (4.6).
         let profile = project.terrain_profile(frame.origin, frame.end);
         if profile.len() >= 2 {
             let mut pts: Vec<[f64; 2]> = profile.iter().map(|&(d, z)| [d, z]).collect();
@@ -1152,6 +1277,44 @@ impl SectionWork {
                 dashed: false,
                 label: None,
             });
+            // Alternating earth-hatch diagonal triplets beneath the terrain cut line.
+            let mut u_cursor = first_u + 0.35;
+            let mut flip = false;
+            while u_cursor + 0.35 < last_u {
+                if let Some(gz) = profile.windows(2).find_map(|w| {
+                    let (d0, z0) = w[0];
+                    let (d1, z1) = w[1];
+                    (u_cursor >= d0 && u_cursor <= d1 && (d1 - d0).abs() > 1e-6)
+                        .then(|| z0 + (z1 - z0) * ((u_cursor - d0) / (d1 - d0)))
+                }) {
+                    let dz = (gz - z_min).min(0.45);
+                    if dz > 0.08 {
+                        for k in 0..3 {
+                            let du = k as f64 * 0.08;
+                            let (ua, za, ub, zb) = if flip {
+                                (u_cursor + du, gz - 0.04, u_cursor + du - dz * 0.65, gz - dz)
+                            } else {
+                                (u_cursor + du, gz - 0.04, u_cursor + du + dz * 0.65, gz - dz)
+                            };
+                            primitives.push(SectionPrimitive {
+                                element: None,
+                                kind: SectionPrimKind::CutHatch,
+                                depth_m: 0.0,
+                                points: vec![[ua, za], [ub, zb]],
+                                closed: false,
+                                fill_rgba: None,
+                                stroke_rgba: Some([120, 96, 68, 150]),
+                                tint_rgba: None,
+                                stroke_px: 0.75,
+                                dashed: false,
+                                label: None,
+                            });
+                        }
+                    }
+                }
+                u_cursor += 0.70;
+                flip = !flip;
+            }
             primitives.push(SectionPrimitive {
                 element: None,
                 kind: SectionPrimKind::TerrainCut,
@@ -1167,28 +1330,108 @@ impl SectionWork {
             });
         }
 
-        // Multi-storey level guide lines.
-        for lvl in &levels {
+        // Multi-storey level datum lines, ABNT datum triangles & automatic vertical dimension chain (4.6).
+        let mut datum_levels: Vec<(String, f64)> = levels
+            .iter()
+            .map(|l| (l.floor_name.clone(), l.elevation_m))
+            .collect();
+        if let Some(top_lvl) = levels.last()
+            && top_lvl.top_m > top_lvl.elevation_m + 0.2
+        {
+            datum_levels.push(("Cobertura".to_owned(), top_lvl.top_m));
+        }
+        for (name, elev) in &datum_levels {
+            let right_u = u_max + 0.45;
+            primitives.push(SectionPrimitive {
+                element: None,
+                kind: SectionPrimKind::LevelGuide,
+                depth_m: 0.0,
+                points: vec![[u_min - 0.45, *elev], [right_u, *elev]],
+                closed: false,
+                fill_rgba: None,
+                stroke_rgba: Some([100, 116, 139, 155]),
+                tint_rgba: None,
+                stroke_px: 0.9,
+                dashed: true,
+                label: Some(format!("{name} {}", format_elevation(*elev))),
+            });
+            // ABNT triangular elevation datum head at right end.
             primitives.push(SectionPrimitive {
                 element: None,
                 kind: SectionPrimKind::LevelGuide,
                 depth_m: 0.0,
                 points: vec![
-                    [u_min - 0.4, lvl.elevation_m],
-                    [u_max + 0.4, lvl.elevation_m],
+                    [right_u - 0.16, *elev + 0.14],
+                    [right_u - 0.02, *elev],
+                    [right_u - 0.16, *elev],
                 ],
-                closed: false,
-                fill_rgba: None,
-                stroke_rgba: Some([100, 116, 139, 140]),
+                closed: true,
+                fill_rgba: Some([71, 85, 105, 220]),
+                stroke_rgba: Some([51, 65, 85, 255]),
                 tint_rgba: None,
-                stroke_px: 0.9,
-                dashed: true,
-                label: Some(format!(
-                    "{} {}",
-                    lvl.floor_name,
-                    format_elevation(lvl.elevation_m)
-                )),
+                stroke_px: 0.8,
+                dashed: false,
+                label: None,
             });
+        }
+        // Automatic vertical floor-to-floor dimension chain along the left margin.
+        if datum_levels.len() >= 2 {
+            let dim_u = u_min - 0.65;
+            for pair in datum_levels.windows(2) {
+                let z0 = pair[0].1;
+                let z1 = pair[1].1;
+                let dz = (z1 - z0).abs();
+                if dz < 0.05 {
+                    continue;
+                }
+                primitives.push(SectionPrimitive {
+                    element: None,
+                    kind: SectionPrimKind::Annotation,
+                    depth_m: 0.0,
+                    points: vec![[dim_u, z0], [dim_u, z1]],
+                    closed: false,
+                    fill_rgba: None,
+                    stroke_rgba: Some([51, 65, 85, 220]),
+                    tint_rgba: None,
+                    stroke_px: 0.95,
+                    dashed: false,
+                    label: Some(format!("{dz:.2} m").replace('.', ",")),
+                });
+                // Architectural 45° tick marks at each datum intersection.
+                for zt in [z0, z1] {
+                    primitives.push(SectionPrimitive {
+                        element: None,
+                        kind: SectionPrimKind::Annotation,
+                        depth_m: 0.0,
+                        points: vec![[dim_u - 0.07, zt - 0.07], [dim_u + 0.07, zt + 0.07]],
+                        closed: false,
+                        fill_rgba: None,
+                        stroke_rgba: Some([51, 65, 85, 235]),
+                        tint_rgba: None,
+                        stroke_px: 1.1,
+                        dashed: false,
+                        label: None,
+                    });
+                }
+            }
+            if datum_levels.len() >= 3 {
+                let z_first = datum_levels[0].1;
+                let z_last = datum_levels[datum_levels.len() - 1].1;
+                let total_u = u_min - 1.10;
+                primitives.push(SectionPrimitive {
+                    element: None,
+                    kind: SectionPrimKind::Annotation,
+                    depth_m: 0.0,
+                    points: vec![[total_u, z_first], [total_u, z_last]],
+                    closed: false,
+                    fill_rgba: None,
+                    stroke_rgba: Some([33, 107, 214, 220]),
+                    tint_rgba: None,
+                    stroke_px: 1.0,
+                    dashed: false,
+                    label: Some(format!("{:.2} m", (z_last - z_first).abs()).replace('.', ",")),
+                });
+            }
         }
 
         // User-authored in-section detail lines and vertical dimensions.
@@ -1477,6 +1720,38 @@ impl Project {
         Err("Abertura não encontrada no projeto.".to_owned())
     }
 
+    /// Two-way editing of a wall's top height directly inside a section or elevation view (4.6).
+    pub fn edit_wall_height_in_section(
+        &mut self,
+        wall_id: u64,
+        new_height_m: f64,
+    ) -> Result<(), String> {
+        if !new_height_m.is_finite() || !(0.40..=12.0).contains(&new_height_m) {
+            return Err("Altura da parede deve ficar entre 0,40 m e 12,00 m.".to_owned());
+        }
+        if let Some(wall) = self.walls.iter_mut().find(|w| w.id == wall_id) {
+            wall.height_m = Some(new_height_m);
+            if wall.height_end_m.is_some() {
+                wall.height_end_m = Some(new_height_m);
+            }
+            return Ok(());
+        }
+        let active_id = self.floors.active_floor_id;
+        for lvl in &mut self.floors.levels {
+            if Some(lvl.id) == active_id {
+                continue;
+            }
+            if let Some(wall) = lvl.data.walls.iter_mut().find(|w| w.id == wall_id) {
+                wall.height_m = Some(new_height_m);
+                if wall.height_end_m.is_some() {
+                    wall.height_end_m = Some(new_height_m);
+                }
+                return Ok(());
+            }
+        }
+        Err(format!("Parede #{wall_id} não encontrada no projeto."))
+    }
+
     /// Adds a 2D detail line directly inside a section or elevation view (T-32).
     pub fn add_section_detail_line(
         &mut self,
@@ -1562,6 +1837,76 @@ impl Project {
                 .map(|e| &mut e.annotations)
                 .ok_or_else(|| format!("Fachada {id} não encontrada.")),
         }
+    }
+}
+
+/// Emits clipped 45° diagonal (or cross-hatched) cut-material lines inside a
+/// section rectangle `[u0, u1] × [z0, z1]` (4.6).
+#[allow(clippy::too_many_arguments)]
+fn emit_rect_hatch(
+    out: &mut Vec<SectionPrimitive>,
+    u0: f64,
+    u1: f64,
+    z0: f64,
+    z1: f64,
+    spacing: f64,
+    cross: bool,
+    stroke: [u8; 4],
+) {
+    let lo_u = u0.min(u1);
+    let hi_u = u0.max(u1);
+    let lo_z = z0.min(z1);
+    let hi_z = z0.max(z1);
+    let w = hi_u - lo_u;
+    let h = hi_z - lo_z;
+    if w < 0.03 || h < 0.03 {
+        return;
+    }
+    let step = spacing.max(0.06);
+    // +45° lines: z - u = c  =>  c in [lo_z - hi_u, hi_z - lo_u]
+    let mut emit_dir = |sign: f64| {
+        let mut count = 0usize;
+        let c_min = if sign > 0.0 { lo_z - hi_u } else { lo_z + lo_u };
+        let c_max = if sign > 0.0 { hi_z - lo_u } else { hi_z + hi_u };
+        let mut c = (c_min / step).ceil() * step;
+        while c < c_max && count < 64 {
+            let mut pts: Vec<[f64; 2]> = Vec::with_capacity(2);
+            // Intersect with u = lo_u and u = hi_u.
+            for &u in &[lo_u, hi_u] {
+                let z = if sign > 0.0 { u + c } else { c - u };
+                if z >= lo_z - 1e-6 && z <= hi_z + 1e-6 {
+                    pts.push([u, z.clamp(lo_z, hi_z)]);
+                }
+            }
+            // Intersect with z = lo_z and z = hi_z.
+            for &z in &[lo_z, hi_z] {
+                let u = if sign > 0.0 { z - c } else { c - z };
+                if u > lo_u + 1e-6 && u < hi_u - 1e-6 {
+                    pts.push([u.clamp(lo_u, hi_u), z]);
+                }
+            }
+            if pts.len() >= 2 && (pts[0][0] - pts[1][0]).hypot(pts[0][1] - pts[1][1]) > 0.02 {
+                out.push(SectionPrimitive {
+                    element: None,
+                    kind: SectionPrimKind::CutHatch,
+                    depth_m: 0.0,
+                    points: vec![pts[0], pts[1]],
+                    closed: false,
+                    fill_rgba: None,
+                    stroke_rgba: Some(stroke),
+                    tint_rgba: None,
+                    stroke_px: 0.65,
+                    dashed: false,
+                    label: None,
+                });
+                count += 1;
+            }
+            c += step;
+        }
+    };
+    emit_dir(1.0);
+    if cross {
+        emit_dir(-1.0);
     }
 }
 
@@ -1795,5 +2140,86 @@ mod tests {
         short_sec.end = Point::new(0.2, 0.0);
         let short_work = SectionWork::build_section(&project, &short_sec, None).unwrap();
         assert!((short_work.u_dir.length() - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn sections_emit_cut_hatches_and_datum_chains_and_elevations_cast_shadows() {
+        let mut project = Project::default();
+        let w1 = project
+            .add_wall(Point::new(0.0, 0.0), Point::new(6.0, 0.0))
+            .unwrap();
+        project
+            .add_wall(Point::new(6.0, 0.0), Point::new(6.0, 4.0))
+            .unwrap();
+        project
+            .add_wall(Point::new(6.0, 4.0), Point::new(0.0, 4.0))
+            .unwrap();
+        project
+            .add_wall(Point::new(0.0, 4.0), Point::new(0.0, 0.0))
+            .unwrap();
+        project
+            .add_opening_sized(w1, OpeningKind::Window, 0.5, Some(1.4))
+            .unwrap();
+        let mut roof = Roof::new(
+            Point::new(0.0, 0.0),
+            Point::new(6.0, 4.0),
+            crate::domain::roof::RoofSide::North,
+            4.2,
+            2.8,
+        );
+        roof.id = 5;
+        project.structure.roofs.push(roof);
+
+        let sec = SectionLine {
+            id: 1,
+            label: "Corte AA".to_owned(),
+            start: Point::new(-1.0, 2.0),
+            end: Point::new(7.0, 2.0),
+            look_left: false,
+            far_clip_m: None,
+            crop: None,
+            show_hidden_lines: true,
+            annotations: Vec::new(),
+            target_sheet: None,
+        };
+        let work = SectionWork::build_section(&project, &sec, None).unwrap();
+        assert!(
+            work.primitives
+                .iter()
+                .any(|p| p.kind == SectionPrimKind::CutHatch),
+            "cut walls and slabs should emit ABNT cut hatches"
+        );
+        assert!(
+            work.primitives
+                .iter()
+                .any(|p| p.kind == SectionPrimKind::Annotation
+                    && p.label.as_deref().is_some_and(|l| l.contains("2,80"))),
+            "section should auto-emit vertical storey dimension chain"
+        );
+
+        // Elevation view casts sun shadows beneath roof eave and inside window recess.
+        project.comfort.solar.hour = 11.0;
+        let elev = ElevationView {
+            id: 2,
+            label: "Fachada Norte".to_owned(),
+            side: ElevationSide::North,
+            far_clip_m: None,
+            crop: None,
+            show_hidden_lines: false,
+            annotations: Vec::new(),
+            target_sheet: None,
+        };
+        let elev_work = SectionWork::build_elevation(&project, &elev, None).unwrap();
+        assert!(
+            elev_work
+                .primitives
+                .iter()
+                .any(|p| p.kind == SectionPrimKind::ElevationShadow),
+            "elevation should project cast sun shadows"
+        );
+
+        // Two-way wall height edit updates model cleanly.
+        project.edit_wall_height_in_section(w1, 3.6).unwrap();
+        assert_eq!(project.walls[0].height_m, Some(3.6));
     }
 }
