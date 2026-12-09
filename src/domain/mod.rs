@@ -49,6 +49,7 @@ pub mod junctions;
 pub mod label_layout;
 pub mod layers;
 pub mod library;
+pub mod lifecycle;
 pub mod lightning;
 pub mod limits;
 pub mod loads;

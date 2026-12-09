@@ -900,6 +900,9 @@ pub struct ConstructionPlan {
     /// Site progress diary entries with photos, notes and actual costs (#139).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub progress_log: Vec<super::progress::ProgressEntry>,
+    /// Post-handover 6D/7D asset register, NBR 5674 maintenance, LCA & renovations (Phase 6.8).
+    #[serde(default, skip_serializing_if = "crate::domain::lifecycle::BuildingLifecycle::is_empty")]
+    pub lifecycle: crate::domain::lifecycle::BuildingLifecycle,
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -914,6 +917,7 @@ impl ConstructionPlan {
             && self.checked_safety_items.is_empty()
             && self.progress_reference_day == 0
             && self.progress_log.is_empty()
+            && self.lifecycle.is_empty()
     }
 }
 

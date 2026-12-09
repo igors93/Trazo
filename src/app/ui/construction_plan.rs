@@ -1661,4 +1661,298 @@ impl FloorPlanApp {
             d.insert_temp(photos_id, form_photos);
         });
     }
+
+    /// Tab 7: Building Lifecycle, Facility Management (7D O&M) & Carbon LCA (6D) (Phase 6.8).
+    pub(super) fn lifecycle_om_tab(&mut self, ui: &mut egui::Ui) {
+        use crate::domain::lifecycle::{
+            AssetRecord, RenovationEntry, build_lca_report, default_nbr5674_maintenance_plan,
+            lifecycle_om_csv, populate_default_assets,
+        };
+
+        let lca = build_lca_report(&self.project);
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new("Operação, Manutenção (NBR 5674 · 7D) e Carbono/LCA (6D)")
+                    .font(strong(13.0)),
+            );
+            ui.separator();
+            if secondary_button(ui, "Gerar ativos As-Built do modelo").clicked() {
+                let before = self.project.clone();
+                let added = populate_default_assets(&mut self.project);
+                if added > 0 {
+                    self.record_change(before);
+                    self.message =
+                        format!("{added} ativo(s) As-Built vinculados a GUIDs do modelo.");
+                } else {
+                    self.message =
+                        "Todos os equipamentos do modelo já estão no registro As-Built.".to_owned();
+                }
+            }
+            if secondary_button(ui, "Carregar plano NBR 5674").clicked() {
+                let before = self.project.clone();
+                self.project.construction.lifecycle.maintenance_tasks =
+                    default_nbr5674_maintenance_plan(&self.project);
+                self.record_change(before);
+                self.message = "Plano de manutenção preventiva NBR 5674 carregado.".to_owned();
+            }
+            if secondary_button(ui, "Exportar Dossiê O&M (CSV)").clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Planilha CSV", &["csv"])
+                    .set_file_name("dossie-operacao-lca.csv")
+                    .save_file()
+            {
+                let csv = lifecycle_om_csv(&self.project);
+                self.message = match std::fs::write(&path, format!("\u{FEFF}{csv}")) {
+                    Ok(()) => format!("Dossiê 6D/7D exportado em {}", path.display()),
+                    Err(e) => format!("Erro ao exportar dossiê O&M: {e}"),
+                };
+            }
+        });
+        ui.separator();
+
+        let name_id = egui::Id::unique("trazo_lc_asset_name");
+        let serial_id = egui::Id::unique("trazo_lc_asset_serial");
+        let reno_id = egui::Id::unique("trazo_lc_reno_title");
+        let mut new_asset_name: String = ui.ctx().data(|d| d.get_temp(name_id)).unwrap_or_default();
+        let mut new_asset_serial: String =
+            ui.ctx().data(|d| d.get_temp(serial_id)).unwrap_or_default();
+        let mut new_reno_title: String = ui.ctx().data(|d| d.get_temp(reno_id)).unwrap_or_default();
+
+        egui::ScrollArea::vertical()
+            .id_salt("lifecycle_om_scroll")
+            .show(ui, |ui| {
+                // 1. 6D Embodied & Operational Carbon LCA
+                egui::Frame::group(ui.style())
+                    .fill(PANEL_ALT)
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new("1. Avaliação de Ciclo de Vida e Carbono (6D LCA)")
+                                .font(strong(12.5)),
+                        );
+                        ui.label(RichText::new(&lca.summary).size(11.5).color(TEXT_2));
+                        ui.add_space(4.0);
+                        egui::Grid::new("lca_breakdown_grid")
+                            .striped(true)
+                            .spacing([12.0, 4.0])
+                            .show(ui, |ui| {
+                                for h in ["Estágio", "Componente", "Quantidade", "Fator", "kg CO₂e"] {
+                                    ui.label(RichText::new(h).font(strong(11.0)).color(TEXT_2));
+                                }
+                                ui.end_row();
+                                for row in &lca.breakdown {
+                                    ui.label(RichText::new(&row.stage).size(11.0).color(MUTED));
+                                    ui.label(RichText::new(&row.label).size(11.0));
+                                    ui.label(format!("{:.1} {}", row.quantity, row.unit));
+                                    ui.label(format!("{:.2}", row.factor_kg_co2e));
+                                    ui.label(
+                                        RichText::new(format!("{:.0}", row.total_kg_co2e))
+                                            .font(strong(11.0)),
+                                    );
+                                    ui.end_row();
+                                }
+                            });
+                    });
+
+                ui.add_space(8.0);
+                // 2. As-Built Asset Register (linked to GUIDs)
+                egui::Frame::group(ui.style())
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "2. Registro de Ativos As-Built (7D · {} item(ns))",
+                                self.project.construction.lifecycle.assets.len()
+                            ))
+                            .font(strong(12.5)),
+                        );
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Novo ativo:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut new_asset_name)
+                                    .desired_width(180.0)
+                                    .hint_text("Ex.: Bomba de recalque / QDC"),
+                            );
+                            ui.label("Nº série:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut new_asset_serial)
+                                    .desired_width(120.0),
+                            );
+                            if secondary_button(ui, "+ Adicionar ativo").clicked()
+                                && !new_asset_name.trim().is_empty()
+                            {
+                                let before = self.project.clone();
+                                self.project.ensure_all_guids();
+                                let linked_guid = self
+                                    .selection
+                                    .and_then(|sel| self.project.guid_of(sel.id()))
+                                    .map(|g| g.to_string());
+                                let id = self.project.construction.lifecycle.next_asset_id();
+                                self.project.construction.lifecycle.assets.push(AssetRecord {
+                                    id,
+                                    element_guid: linked_guid,
+                                    name: new_asset_name.trim().to_owned(),
+                                    category: "Equipamento / Sistema".to_owned(),
+                                    serial_number: new_asset_serial.trim().to_owned(),
+                                    warranty_months: 24,
+                                    manual_ref: "Manual O&M".to_owned(),
+                                    install_date: "As-Built".to_owned(),
+                                    ..AssetRecord::default()
+                                });
+                                self.record_change(before);
+                                new_asset_name.clear();
+                                new_asset_serial.clear();
+                            }
+                        });
+                        ui.add_space(4.0);
+                        let mut remove_asset_id: Option<u64> = None;
+                        for asset in &self.project.construction.lifecycle.assets {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new(&asset.name).font(strong(11.5)));
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} · Garantia {}m · GUID: {}",
+                                        asset.category,
+                                        asset.warranty_months,
+                                        asset.element_guid.as_deref().unwrap_or("—")
+                                    ))
+                                    .size(11.0)
+                                    .color(MUTED),
+                                );
+                                if ui.small_button("×").clicked() {
+                                    remove_asset_id = Some(asset.id);
+                                }
+                            });
+                        }
+                        if let Some(rid) = remove_asset_id {
+                            let before = self.project.clone();
+                            self.project
+                                .construction
+                                .lifecycle
+                                .assets
+                                .retain(|a| a.id != rid);
+                            self.record_change(before);
+                        }
+                    });
+
+                ui.add_space(8.0);
+                // 3. NBR 5674 Preventive Maintenance Schedule
+                egui::Frame::group(ui.style())
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "3. Cronograma de Manutenção Preventiva (ABNT NBR 5674 · {} tarefa(s))",
+                                self.project.construction.lifecycle.maintenance_tasks.len()
+                            ))
+                            .font(strong(12.5)),
+                        );
+                        let mut toggled_idx: Option<usize> = None;
+                        for (idx, task) in self
+                            .project
+                            .construction
+                            .lifecycle
+                            .maintenance_tasks
+                            .iter()
+                            .enumerate()
+                        {
+                            ui.horizontal_wrapped(|ui| {
+                                let mut done = task.completed;
+                                if ui.checkbox(&mut done, "").changed() {
+                                    toggled_idx = Some(idx);
+                                }
+                                ui.label(
+                                    RichText::new(format!(
+                                        "[{}] {} — {}",
+                                        task.frequency.label(),
+                                        task.system,
+                                        task.title
+                                    ))
+                                    .size(11.5),
+                                );
+                                ui.label(
+                                    RichText::new(format!(
+                                        "({} · {})",
+                                        task.standard_ref, task.responsible
+                                    ))
+                                    .size(10.5)
+                                    .color(MUTED),
+                                );
+                            });
+                        }
+                        if let Some(idx) = toggled_idx {
+                            let before = self.project.clone();
+                            if let Some(t) = self
+                                .project
+                                .construction
+                                .lifecycle
+                                .maintenance_tasks
+                                .get_mut(idx)
+                            {
+                                t.completed = !t.completed;
+                            }
+                            self.record_change(before);
+                        }
+                    });
+
+                ui.add_space(8.0);
+                // 4. Renovation & Handover History
+                egui::Frame::group(ui.style())
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "4. Histórico de Reformas e Revisões As-Built ({} registro(s))",
+                                self.project.construction.lifecycle.renovations.len()
+                            ))
+                            .font(strong(12.5)),
+                        );
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut new_reno_title)
+                                    .desired_width(240.0)
+                                    .hint_text("Descrever reforma / retrofit…"),
+                            );
+                            if secondary_button(ui, "+ Registrar reforma").clicked()
+                                && !new_reno_title.trim().is_empty()
+                            {
+                                let before = self.project.clone();
+                                let id = self.project.construction.lifecycle.next_renovation_id();
+                                self.project
+                                    .construction
+                                    .lifecycle
+                                    .renovations
+                                    .push(RenovationEntry {
+                                        id,
+                                        date: "2026".to_owned(),
+                                        title: new_reno_title.trim().to_owned(),
+                                        scope: "As-Built".to_owned(),
+                                        contractor: String::new(),
+                                        cost_brl: 0.0,
+                                        as_built_revision: format!("Rev. {id:02}"),
+                                    });
+                                self.record_change(before);
+                                new_reno_title.clear();
+                            }
+                        });
+                        for reno in &self.project.construction.lifecycle.renovations {
+                            ui.label(
+                                RichText::new(format!(
+                                    "• [{} · {}] {}",
+                                    reno.date, reno.as_built_revision, reno.title
+                                ))
+                                .size(11.5)
+                                .color(TEXT_2),
+                            );
+                        }
+                    });
+            });
+
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(name_id, new_asset_name);
+            d.insert_temp(serial_id, new_asset_serial);
+            d.insert_temp(reno_id, new_reno_title);
+        });
+    }
 }

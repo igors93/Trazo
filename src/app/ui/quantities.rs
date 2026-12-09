@@ -19,6 +19,7 @@ enum ConstructionHubTab {
     Schedule,
     SafetyPermits,
     Progress,
+    Lifecycle,
 }
 
 impl FloorPlanApp {
@@ -88,6 +89,11 @@ impl FloorPlanApp {
                         &mut active_tab,
                         ConstructionHubTab::Progress,
                         "Diário de obra",
+                    );
+                    ui.selectable_value(
+                        &mut active_tab,
+                        ConstructionHubTab::Lifecycle,
+                        "Operação & LCA (6D/7D)",
                     );
                     ui.separator();
                     if secondary_button(ui, "Pacote de obra (PDF)").clicked() {
@@ -210,6 +216,9 @@ impl FloorPlanApp {
                     }
                     ConstructionHubTab::Progress => {
                         self.site_progress_tab(ui);
+                    }
+                    ConstructionHubTab::Lifecycle => {
+                        self.lifecycle_om_tab(ui);
                     }
                 }
             });

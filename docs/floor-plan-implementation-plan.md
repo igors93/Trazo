@@ -308,7 +308,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** **Sandboxed WASM plugin host** (ROADMAP T-51) for third-party generators/exporters/checkers and an **isolated Python add-in bridge** (T-52) running over the same transactional domain API.
   - **Preliminary plan:** Define a versioned plugin capability ABI in a new `crates/plugins/` crate (WASM sandbox + JSON-RPC Python worker), register plugin commands in `src/app/ui/command_palette.rs`, and enforce read/write permission prompts in `src/app/lifecycle.rs`.
 
-- [ ] **6.8 Building Lifecycle & Facility Management (6D / 7D)** — `Partial`
+- [x] **6.8 Building Lifecycle & Facility Management (6D / 7D)** — `Partial`
   - **Current state:** Construction-phase diary/progress tracking (`src/domain/construction/progress.rs`), phasing (`src/domain/phasing.rs`), and `AsBuilt` sheet status (`src/domain/sheet_set.rs`).
   - **Missing / to improve:** Post-handover **As-Built asset register** (warranties, O&M manuals, serial numbers linked to element GUIDs), **preventive maintenance schedules** (NBR 5674), embodied/operational **carbon & lifecycle assessment (LCA)**, and renovation history tracking.
   - **Preliminary plan:** Add `src/domain/lifecycle.rs` (`AssetRecord`, `MaintenanceTask`, `EmbodiedCarbonFactor`) persisted on `Project`, link maintenance reminders to `BuildingCodes` / schedules, and expose an Operation & Maintenance tab in `src/app/ui/construction_plan.rs`.
