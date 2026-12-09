@@ -3250,6 +3250,7 @@ dependencies = [
  "trazo-engineering",
  "trazo-geometry",
  "trazo-mcp",
+ "trazo-plugins",
  "winresource",
 ]
 
@@ -3278,6 +3279,14 @@ name = "trazo-mcp"
 version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
+ "serde_json",
+]
+
+[[package]]
+name = "trazo-plugins"
+version = "0.3.0"
+dependencies = [
+ "serde",
  "serde_json",
 ]
 

@@ -10,7 +10,7 @@ keywords = ["cad", "floor-plan", "architecture", "egui", "mcp"]
 categories = ["graphics", "gui"]
 
 [workspace]
-members = ["crates/documentation", "crates/engineering", "crates/geometry", "crates/mcp"]
+members = ["crates/documentation", "crates/engineering", "crates/geometry", "crates/mcp", "crates/plugins"]
 resolver = "3"
 
 [workspace.package]
@@ -23,6 +23,7 @@ trazo-documentation = { path = "crates/documentation" }
 trazo-engineering = { path = "crates/engineering" }
 trazo-geometry = { path = "crates/geometry" }
 trazo-mcp = { path = "crates/mcp" }
+trazo-plugins = { path = "crates/plugins" }
 
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "x11", "wayland"] }
 bytemuck = { version = "1", features = ["derive"] }

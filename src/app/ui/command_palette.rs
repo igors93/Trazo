@@ -52,6 +52,8 @@ enum PaletteAction {
     SetDiscipline(Discipline),
     SelectRoom(u64),
     SwitchFloor(u64),
+    RunPlugin(String, String),
+    ReloadPlugins,
 }
 
 struct PaletteItem {
@@ -816,6 +818,28 @@ impl FloorPlanApp {
             });
         }
 
+        // Registered WASM & Python plugin commands (Phase 6.7)
+        items.push(PaletteItem {
+            category: "Plugins",
+            label: "Recarregar plugins (pasta plugins/)".to_owned(),
+            shortcut: "",
+            keywords: "plugin wasm python extensao recarregar addin",
+            icon: Icon::Ai,
+            action: PaletteAction::ReloadPlugins,
+        });
+        for manifest in &self.plugins.manifests {
+            for cmd in &manifest.commands {
+                items.push(PaletteItem {
+                    category: "Plugin",
+                    label: format!("{} · {}", manifest.name, cmd.label),
+                    shortcut: "",
+                    keywords: "plugin wasm python extensao addin automacao",
+                    icon: Icon::Ai,
+                    action: PaletteAction::RunPlugin(manifest.id.clone(), cmd.id.clone()),
+                });
+            }
+        }
+
         items
     }
 
@@ -880,6 +904,18 @@ impl FloorPlanApp {
                 self.show_start_page = false;
                 let _ = self.project.switch_floor(id);
                 self.active_tab_floor_id = self.project.floors.active_floor_id;
+            }
+            PaletteAction::RunPlugin(plugin_id, command_id) => {
+                self.request_plugin_command(&plugin_id, &command_id);
+            }
+            PaletteAction::ReloadPlugins => {
+                let n = self
+                    .plugins
+                    .discover_in_dir(std::path::Path::new("plugins"));
+                self.message = format!(
+                    "{n} plugin(s) encontrado(s) em plugins/ ({} total registrado(s)).",
+                    self.plugins.manifests.len()
+                );
             }
         }
     }

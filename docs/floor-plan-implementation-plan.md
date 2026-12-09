@@ -303,7 +303,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** **Lightning protection (SPDA — NBR 5419, ROADMAP T-41)**, 3D facade/roof solar insolation heatmaps, natural cross-ventilation airflow indicators, and full 3D structural frame analysis.
   - **Preliminary plan:** Implement `src/domain/lightning/` for NBR 5419 risk & rolling-sphere protection, extend `src/domain/comfort/solar.rs` and `src/app/canvas/sim_overlay.rs` for 3D insolation heatmaps, and grow `src/domain/frame2d/` toward 3D frame stiffness assembly.
 
-- [ ] **6.7 API, Plugins & Automation Ecosystem** — `Partial`
+- [x] **6.7 API, Plugins & Automation Ecosystem** — `Partial`
   - **Current state:** Local MCP JSON-RPC protocol exposes project operations (`crates/mcp/`, `src/mcp/`), but no in-process or scripted plugin runtime exists.
   - **Missing / to improve:** **Sandboxed WASM plugin host** (ROADMAP T-51) for third-party generators/exporters/checkers and an **isolated Python add-in bridge** (T-52) running over the same transactional domain API.
   - **Preliminary plan:** Define a versioned plugin capability ABI in a new `crates/plugins/` crate (WASM sandbox + JSON-RPC Python worker), register plugin commands in `src/app/ui/command_palette.rs`, and enforce read/write permission prompts in `src/app/lifecycle.rs`.

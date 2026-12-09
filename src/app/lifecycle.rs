@@ -256,6 +256,12 @@ impl FloorPlanApp {
             show_assistant_dock: false,
             assistant: super::assistant::AssistantState::default(),
             collab: crate::collab::CollabSession::default(),
+            plugins: {
+                let mut reg = trazo_plugins::PluginRegistry::new();
+                reg.discover_in_dir(std::path::Path::new("plugins"));
+                reg
+            },
+            pending_plugin_prompt: None,
             mcp_feedback: None,
             tunnel: None,
             tunnel_token,
@@ -484,6 +490,127 @@ impl FloorPlanApp {
             }
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(120));
+    }
+
+    /// Runs a plugin command or prompts the user to approve its requested
+    /// read/write capabilities first (`ROADMAP T-51 / T-52`, Phase 6.7).
+    pub(super) fn request_plugin_command(&mut self, plugin_id: &str, command_id: &str) {
+        match self.plugins.permission_state(plugin_id) {
+            trazo_plugins::PermissionState::PromptRequired => {
+                self.pending_plugin_prompt = Some((plugin_id.to_owned(), command_id.to_owned()));
+            }
+            trazo_plugins::PermissionState::Denied => {
+                self.message = format!(
+                    "Plugin '{plugin_id}' bloqueado (permissões recusadas nesta sessão)."
+                );
+            }
+            trazo_plugins::PermissionState::Approved => {
+                self.execute_approved_plugin(plugin_id, command_id);
+            }
+        }
+    }
+
+    /// Executes an already-approved plugin command and dispatches any returned
+    /// transactional MCP tool calls with undo & domain validation.
+    pub(super) fn execute_approved_plugin(&mut self, plugin_id: &str, command_id: &str) {
+        let summary = self.plan_summary();
+        let wasm_args = [
+            self.project.rooms.len() as i32,
+            self.project.walls.len() as i32,
+        ];
+        match self
+            .plugins
+            .execute_command(plugin_id, command_id, summary, &wasm_args)
+        {
+            Ok(resp) => {
+                let mut applied = 0usize;
+                for call in &resp.tool_calls {
+                    let out = self.run_mcp_tool(&call.tool, &call.arguments);
+                    let is_err = out
+                        .to_result()
+                        .get("isError")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    if !is_err {
+                        applied += 1;
+                    }
+                }
+                if applied > 0 {
+                    self.message = format!(
+                        "Plugin '{plugin_id}': {} ({applied} ação(ões) aplicada(s)).",
+                        resp.message
+                    );
+                } else {
+                    self.message = format!("Plugin '{plugin_id}': {}", resp.message);
+                }
+            }
+            Err(err) => {
+                self.message = format!("Erro no plugin '{plugin_id}': {err}");
+            }
+        }
+    }
+
+    /// Renders the interactive read/write permission confirmation prompt when
+    /// a user invokes an unapproved WASM or Python plugin (Phase 6.7).
+    pub(super) fn plugin_permission_modal(&mut self, ctx: &egui::Context) {
+        let Some((plugin_id, command_id)) = self.pending_plugin_prompt.clone() else {
+            return;
+        };
+        let Some(manifest) = self.plugins.find(&plugin_id).cloned() else {
+            self.pending_plugin_prompt = None;
+            return;
+        };
+
+        let mut decision: Option<bool> = None;
+        egui::Window::new("Permissões do Plugin")
+            .id(egui::Id::unique("trazo_plugin_permission_modal"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{} v{} ({})",
+                        manifest.name,
+                        manifest.version,
+                        manifest.runtime.label()
+                    ))
+                    .strong(),
+                );
+                if !manifest.description.is_empty() {
+                    ui.label(&manifest.description);
+                }
+                ui.add_space(6.0);
+                ui.label("Permissões solicitadas:");
+                if manifest.permissions.is_empty() {
+                    ui.label("• Somente execução isolada sem acesso ao projeto");
+                } else {
+                    for perm in &manifest.permissions {
+                        ui.label(format!("• {}", perm.label()));
+                    }
+                }
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Aprovar e executar").clicked() {
+                        decision = Some(true);
+                    }
+                    if ui.button("Recusar").clicked() {
+                        decision = Some(false);
+                    }
+                });
+            });
+
+        if let Some(approved) = decision {
+            self.pending_plugin_prompt = None;
+            if approved {
+                self.plugins.approve(&plugin_id);
+                self.execute_approved_plugin(&plugin_id, &command_id);
+            } else {
+                self.plugins.deny(&plugin_id);
+                self.message = format!("Permissões recusadas para o plugin '{}'.", manifest.name);
+            }
+        }
     }
 
     pub(super) fn save_recovery_if_pending(&mut self) {

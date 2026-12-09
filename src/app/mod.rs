@@ -427,6 +427,8 @@ pub struct FloorPlanApp {
     show_assistant_dock: bool,
     assistant: assistant::AssistantState,
     collab: crate::collab::CollabSession,
+    plugins: trazo_plugins::PluginRegistry,
+    pending_plugin_prompt: Option<(String, String)>,
     /// The outcome of the last action in the "Conectar uma IA" window.
     mcp_feedback: Option<(bool, String)>,
     /// The public tunnel for cloud assistants, while it runs.
