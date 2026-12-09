@@ -1,6 +1,7 @@
 use eframe::egui::{self, RichText};
 
 use super::super::{DocDialog, FloorPlanApp, theme::*};
+use super::widgets::FixedWidth;
 use crate::domain::schedules::{active_schedules, schedules_csv};
 
 impl FloorPlanApp {
@@ -285,8 +286,9 @@ impl FloorPlanApp {
                                             other => other.display(),
                                         },
                                     };
+                                    // Fixed: the grid kept it as narrow as the column heading.
                                     let resp = ui.add(
-                                        egui::TextEdit::singleline(&mut text).desired_width(110.0),
+                                        egui::TextEdit::singleline(&mut text).fixed_width(110.0),
                                     );
                                     if resp.changed() {
                                         cell_draft =

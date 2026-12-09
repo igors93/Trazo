@@ -7,7 +7,7 @@
 use eframe::egui::{self, RichText, Ui};
 
 use super::super::{FloorPlanApp, theme::*};
-use super::widgets::{primary_button, secondary_button};
+use super::widgets::{FixedWidth, field_width_for, primary_button, secondary_button};
 use crate::domain::distribution::selectivity::BreakerCurve;
 use crate::domain::distribution::{PHASE_NAMES, section_label};
 use crate::domain::electrical::BREAKERS;
@@ -146,8 +146,10 @@ impl FloorPlanApp {
                 ui.horizontal_wrapped(|ui| {
                     ui.label("DRs:");
                     let mut remove_group = None;
+                    // Wide enough for "DR10"; 40 px already clipped "DR1".
+                    let name_width = field_width_for(ui, "DR10");
                     for (gi, g) in config.rcd_groups.iter_mut().enumerate() {
-                        ui.add(egui::TextEdit::singleline(&mut g.name).desired_width(40.0));
+                        ui.add(egui::TextEdit::singleline(&mut g.name).desired_width(name_width));
                         ui.add(egui::DragValue::new(&mut g.rating_a).range(10.0..=125.0).suffix(" A"));
                         ui.add(egui::DragValue::new(&mut g.sensitivity_ma).range(10.0..=1000.0).suffix(" mA"));
                         let mut text = circuits_text(&g.circuits);
@@ -188,9 +190,10 @@ impl FloorPlanApp {
                             let edit_index = design_circuit_index(&mut design.circuits, row.circuit);
                             let edit = &mut design.circuits[edit_index];
                             ui.label(format!("C{}", row.circuit));
+                            // Fixed: the grid kept it as narrow as the "Descrição" heading.
                             ui.add(
                                 egui::TextEdit::singleline(&mut edit.description)
-                                    .desired_width(150.0)
+                                    .fixed_width(150.0)
                                     .hint_text(row.description.as_str()),
                             );
                             ui.label(decimal(row.power_va, 0));

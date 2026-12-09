@@ -60,6 +60,10 @@ pub enum Icon {
     ChevronRight,
     Plan,
     Close,
+    /// An outlined star: a recent project that is not pinned.
+    Star,
+    /// A star filled in the accent colour: a pinned recent project.
+    StarFilled,
     Info,
     Check,
     Warning,
@@ -636,6 +640,35 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, ink: Color32, accent: Co
             pen.line(&[(6.5, 6.5), (17.5, 17.5)]);
             pen.line(&[(17.5, 6.5), (6.5, 17.5)]);
         }
+        Icon::Star | Icon::StarFilled => {
+            // Five points around (12, 12.6), the tips at radius 9.6 and the
+            // valleys at 4.1: optically centred, a little fuller than the
+            // classic star so it reads at small sizes.
+            let (cx, cy) = (12.0, 12.6);
+            let points: Vec<(f32, f32)> = (0..10)
+                .map(|i| {
+                    let radius = if i % 2 == 0 { 9.6 } else { 4.1 };
+                    let angle = -FRAC_PI_2 + i as f32 * PI / 5.0;
+                    (cx + radius * angle.cos(), cy + radius * angle.sin())
+                })
+                .collect();
+            if icon == Icon::StarFilled {
+                // A star is not convex: fill it as a fan from its centre,
+                // then the anti-aliased outline smooths the edges.
+                let mut mesh = eframe::egui::epaint::Mesh::default();
+                mesh.colored_vertex(pen.p(cx, cy), accent);
+                for &(x, y) in &points {
+                    mesh.colored_vertex(pen.p(x, y), accent);
+                }
+                for i in 0..10u32 {
+                    mesh.add_triangle(0, 1 + i, 1 + (i + 1) % 10);
+                }
+                painter.add(Shape::mesh(mesh));
+                pen.closed(&points, acc_s);
+            } else {
+                pen.closed(&points, ink_s);
+            }
+        }
         Icon::Settings => {
             // Eight teeth around a ring, the hub in the accent colour.
             for tooth in 0..8 {
@@ -991,6 +1024,8 @@ mod tests {
             Icon::ChevronRight,
             Icon::Plan,
             Icon::Close,
+            Icon::Star,
+            Icon::StarFilled,
             Icon::Info,
             Icon::Check,
             Icon::Warning,

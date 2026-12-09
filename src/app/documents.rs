@@ -211,8 +211,12 @@ impl FloorPlanApp {
                         self.project.walls.len(),
                         self.project.rooms.len(),
                     );
+                    // The Start Page may have cached "no preview" for it.
+                    self.thumbnail_cache
+                        .remove(&crate::io::templates::normalize_key(path));
                     if !cfg!(test) {
                         let _ = self.recent_files.save();
+                        crate::io::previews::store(path, &self.project);
                     }
                 }
                 self.show_start_page = false;
@@ -280,9 +284,12 @@ impl FloorPlanApp {
                     to_save.walls.len(),
                     to_save.rooms.len(),
                 );
-                self.thumbnail_cache.remove(&path);
+                // Keyed as the recent list keys it (absolute path).
+                self.thumbnail_cache
+                    .remove(&crate::io::templates::normalize_key(&path));
                 if !cfg!(test) {
                     let _ = self.recent_files.save();
+                    crate::io::previews::store(&path, &to_save);
                 }
                 self.file_path = Some(path);
                 self.dirty = false;

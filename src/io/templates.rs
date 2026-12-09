@@ -20,7 +20,7 @@ pub fn is_template_path(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("trazot"))
 }
 
-fn normalize_key(path: &Path) -> PathBuf {
+pub(crate) fn normalize_key(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 

@@ -49,6 +49,38 @@ pub fn truncated_galley(
     painter.layout_no_wrap(out, font, color)
 }
 
+/// The `desired_width` a single-line text field needs to show `sample`
+/// whole: the text in the body font, the field's inner margin on both sides
+/// and a little room for the cursor. `desired_width` counts that margin
+/// (18 px with the theme's button padding), so a width picked by eye leaves
+/// too little for wide letters and digits and the text is clipped.
+pub fn field_width_for(ui: &Ui, sample: &str) -> f32 {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let text = ui.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap(sample.to_owned(), font, Color32::PLACEHOLDER)
+            .size()
+            .x
+    });
+    text + 2.0 * ui.spacing().button_padding.x + 4.0
+}
+
+/// A width a text field keeps also inside an `egui::Grid`.
+pub trait FixedWidth {
+    /// Makes the field `width` wide wherever it is. `desired_width` alone is
+    /// not enough in a grid: in egui 0.37 a cell of a column that is not the
+    /// grid's last is only as wide as that column was in the previous frame
+    /// (34 px the first time), and a `TextEdit` never grows past the width
+    /// available, so it stays that narrow. `min_size` overrides the limit.
+    fn fixed_width(self, width: f32) -> Self;
+}
+
+impl FixedWidth for egui::TextEdit<'_> {
+    fn fixed_width(self, width: f32) -> Self {
+        self.desired_width(width).min_size(vec2(width, 0.0))
+    }
+}
+
 /// The tooltip shows whether or not the widget is enabled.
 pub fn tip(response: Response, text: &str) -> Response {
     let text_tr = crate::i18n::tr_text(text);

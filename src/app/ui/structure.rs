@@ -6,7 +6,7 @@ use eframe::egui::{self, Color32, RichText, Ui};
 
 use super::super::{DocDialog, FloorPlanApp, Selection, theme::*};
 use super::electrical::svg_preview;
-use super::widgets::{primary_button, secondary_button};
+use super::widgets::{FixedWidth, primary_button, secondary_button};
 use crate::domain::discipline::Discipline;
 use crate::domain::fixtures::FixtureKind;
 use crate::domain::layers::LayerCategory;
@@ -159,11 +159,11 @@ fn column_demand_editor(
                     }
                     ui.end_row();
                     for (index, row) in draft.rows.iter_mut().enumerate() {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut row.combination).desired_width(165.0),
-                        );
+                        // Fixed widths: the grid kept each field as narrow as its
+                        // heading ("N (kN)" left about 40 px).
+                        ui.add(egui::TextEdit::singleline(&mut row.combination).fixed_width(165.0));
                         for value in [&mut row.nsd, &mut row.mx, &mut row.my] {
-                            ui.add(egui::TextEdit::singleline(value).desired_width(75.0));
+                            ui.add(egui::TextEdit::singleline(value).fixed_width(75.0));
                         }
                         if ui.small_button("Remover").clicked() {
                             remove = Some(index);

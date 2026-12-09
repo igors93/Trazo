@@ -4,7 +4,7 @@ use eframe::egui::{self, RichText, Ui};
 
 use super::{SoilAction, decimal};
 use crate::app::theme::*;
-use crate::app::ui::widgets::{primary_button, secondary_button};
+use crate::app::ui::widgets::{FixedWidth, primary_button, secondary_button};
 use crate::domain::model::Project;
 use crate::domain::soil::{Borehole, SoilKind, SoilSurvey, SptReading};
 
@@ -99,7 +99,8 @@ pub(super) fn show(ui: &mut Ui, project: &Project) -> Option<SoilAction> {
         .show(ui, |ui| {
             ui.label("Furo");
             changed |= ui
-                .add(egui::TextEdit::singleline(&mut active.name).desired_width(110.0))
+                // Fixed: in this grid it would only get the width of the column's other widgets.
+                .add(egui::TextEdit::singleline(&mut active.name).fixed_width(110.0))
                 .changed();
             ui.end_row();
             ui.label("Base das sapatas");

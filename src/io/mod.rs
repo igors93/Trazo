@@ -15,6 +15,7 @@ pub mod office;
 pub mod pdfa;
 pub mod personal_library;
 pub mod pointcloud;
+pub mod previews;
 pub mod print;
 pub mod print_tiling;
 pub mod project_file;

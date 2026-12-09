@@ -1,6 +1,8 @@
 use super::super::{FloorPlanApp, Selection, Tool, theme::*};
 use super::icons::{self, Icon};
-use super::widgets::{danger_button, primary_button, secondary_button, tip, toggle_pill};
+use super::widgets::{
+    danger_button, field_width_for, primary_button, secondary_button, tip, toggle_pill,
+};
 use crate::domain::{geometry::format_meters, model::OpeningKind};
 use eframe::egui::{self, Key, Pos2, Rect, RichText, Sense, Stroke, Ui, vec2};
 
@@ -539,10 +541,13 @@ impl FloorPlanApp {
         if let Some(preset) = chosen {
             self.set_masonry(preset);
         }
+        // Wide enough for "11,5" and "100": the default plaster "1,5" was
+        // already clipped at 34 px.
+        let field_width = field_width_for(ui, "11,5");
         let field = |ui: &mut Ui, text: &mut String, hint: &str| {
             ui.add(
                 egui::TextEdit::singleline(text)
-                    .desired_width(34.0)
+                    .desired_width(field_width)
                     .align(egui::Align2::RIGHT_CENTER),
             )
             .on_hover_text(hint)

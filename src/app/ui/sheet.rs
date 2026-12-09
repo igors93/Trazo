@@ -5,7 +5,7 @@ use eframe::egui::{self, Margin, RichText, Stroke};
 
 use super::super::{DocDialog, FloorPlanApp, theme::*};
 use super::icons::Icon;
-use super::widgets::{primary_button, secondary_button, toggle_pill};
+use super::widgets::{FixedWidth, field_width_for, primary_button, secondary_button, toggle_pill};
 use crate::domain::{
     doc_style::{DimensionTick, DimensionUnit, DocStyle, DocStylePreset, NBR_6492_DISCLAIMER},
     sheet::{DrawingScale, Orientation, PaperSize, SheetMargins},
@@ -272,6 +272,11 @@ impl FloorPlanApp {
                         ui.add_space(6.0);
                         let tb = &mut self.project.sheet.title_block;
                         let mut changed = false;
+                        // The right column holds a CAU/CREA registration and a
+                        // date, which 80 px clipped ("A123456-7", "19/11/2026").
+                        // Fixed widths: the grid would keep the left column's
+                        // fields at 34 px.
+                        let right_width = field_width_for(ui, "CREA 5060123456");
                         egui::Grid::new("title_block_grid")
                             .num_columns(4)
                             .spacing([8.0, 6.0])
@@ -280,14 +285,14 @@ impl FloorPlanApp {
                                 changed |= ui
                                     .add(
                                         egui::TextEdit::singleline(&mut tb.drawing_title)
-                                            .desired_width(170.0),
+                                            .fixed_width(170.0),
                                     )
                                     .changed();
                                 ui.label(RichText::new("Prancha:").size(12.0).color(TEXT_2));
                                 changed |= ui
                                     .add(
                                         egui::TextEdit::singleline(&mut tb.sheet_number)
-                                            .desired_width(80.0)
+                                            .fixed_width(right_width)
                                             .hint_text("01/03"),
                                     )
                                     .changed();
@@ -297,14 +302,14 @@ impl FloorPlanApp {
                                 changed |= ui
                                     .add(
                                         egui::TextEdit::singleline(&mut tb.client)
-                                            .desired_width(170.0),
+                                            .fixed_width(170.0),
                                     )
                                     .changed();
                                 ui.label(RichText::new("Revisão:").size(12.0).color(TEXT_2));
                                 changed |= ui
                                     .add(
                                         egui::TextEdit::singleline(&mut tb.revision)
-                                            .desired_width(80.0)
+                                            .fixed_width(right_width)
                                             .hint_text("R00"),
                                     )
                                     .changed();
@@ -314,14 +319,14 @@ impl FloorPlanApp {
                                 changed |= ui
                                     .add(
                                         egui::TextEdit::singleline(&mut tb.author)
-                                            .desired_width(170.0),
+                                            .fixed_width(170.0),
                                     )
                                     .changed();
                                 ui.label(RichText::new("CAU/CREA:").size(12.0).color(TEXT_2));
                                 changed |= ui
                                     .add(
                                         egui::TextEdit::singleline(&mut tb.registration)
-                                            .desired_width(80.0),
+                                            .fixed_width(right_width),
                                     )
                                     .changed();
                                 ui.end_row();
@@ -330,14 +335,14 @@ impl FloorPlanApp {
                                 changed |= ui
                                     .add(
                                         egui::TextEdit::singleline(&mut tb.address)
-                                            .desired_width(170.0),
+                                            .fixed_width(170.0),
                                     )
                                     .changed();
                                 ui.label(RichText::new("Data:").size(12.0).color(TEXT_2));
                                 changed |= ui
                                     .add(
                                         egui::TextEdit::singleline(&mut tb.date)
-                                            .desired_width(80.0)
+                                            .fixed_width(right_width)
                                             .hint_text("19/11/2026"),
                                     )
                                     .changed();

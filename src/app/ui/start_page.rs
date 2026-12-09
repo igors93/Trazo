@@ -29,12 +29,13 @@ enum StartAction {
 }
 
 impl FloorPlanApp {
-    /// Loads and caches the embedded `thumbnail.png` of `path` as an `egui` texture.
+    /// Loads and caches the preview of `path` as an `egui` texture: embedded
+    /// in a `.trazo`, or kept in the data folder for a plain `.json`.
     fn thumbnail_texture(&mut self, ctx: &egui::Context, path: &Path) -> Option<egui::TextureId> {
         if let Some(cached) = self.thumbnail_cache.get(path) {
             return cached.as_ref().map(|t| t.id());
         }
-        let handle = crate::io::container::read_thumbnail(path).and_then(|png_bytes| {
+        let handle = crate::io::previews::load(path).and_then(|png_bytes| {
             let decoded = image::load_from_memory(&png_bytes).ok()?.to_rgba8();
             let (w, h) = decoded.dimensions();
             let color_image =
@@ -125,16 +126,27 @@ impl FloorPlanApp {
                     }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        let title_width = (inner_width - 54.0).max(0.0);
-                        let title = ui.add_sized(
-                            [title_width, 22.0],
-                            egui::Label::new(
-                                RichText::new(&filename).font(strong(13.0)).color(TEXT),
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        // Two 24 px buttons on the right; the name takes the
+                        // rest, left-aligned like the lines under it (a sized
+                        // label is centred).
+                        let title_width = (inner_width - 2.0 * (24.0 + 4.0)).max(0.0);
+                        let title = ui
+                            .allocate_ui_with_layout(
+                                vec2(title_width, 24.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.set_min_width(title_width);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&filename).font(strong(13.0)).color(TEXT),
+                                        )
+                                        .truncate()
+                                        .sense(Sense::click()),
+                                    )
+                                },
                             )
-                            .truncate()
-                            .sense(Sense::click()),
-                        );
+                            .inner;
                         if title
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text(&full_path)
@@ -147,23 +159,23 @@ impl FloorPlanApp {
                         } else {
                             format!("Fixar {filename} no topo dos recentes")
                         };
-                        let pin_btn = ui
-                            .add_sized(
-                                [20.0, 22.0],
-                                egui::Button::new(
-                                    RichText::new(if entry.pinned { "★" } else { "☆" })
-                                        .size(13.0)
-                                        .color(if entry.pinned { ACCENT } else { MUTED }),
-                                )
-                                .frame(false),
-                            )
-                            .on_hover_text(pin_tip);
+                        // A drawn star, the size of the close button beside it:
+                        // the ☆ glyph came from a fallback font and was tiny.
+                        let pin_icon = if entry.pinned {
+                            Icon::StarFilled
+                        } else {
+                            Icon::Star
+                        };
+                        let pin_btn = icon_button_sized(ui, pin_icon, &pin_tip, false, 24.0, 18.0);
+                        pin_btn.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &pin_tip)
+                        });
                         if pin_btn.clicked() {
                             action = Some(StartAction::TogglePinRecent(entry.path.clone()));
                         }
                         let remove_label = format!("Remover {filename} dos recentes");
                         let remove =
-                            icon_button_sized(ui, Icon::Close, &remove_label, false, 22.0, 12.0);
+                            icon_button_sized(ui, Icon::Close, &remove_label, false, 24.0, 16.0);
                         remove.widget_info(|| {
                             egui::WidgetInfo::labeled(
                                 egui::Role::Button,
@@ -445,6 +457,7 @@ impl FloorPlanApp {
                     self.thumbnail_cache.remove(&path);
                     if !cfg!(test) {
                         let _ = self.recent_files.save();
+                        crate::io::previews::remove(&path);
                     }
                 }
                 StartAction::RecoverDraft => self.recover_pending_draft(),

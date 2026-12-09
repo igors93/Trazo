@@ -7,7 +7,7 @@ use eframe::egui::{self, RichText};
 
 use super::super::{DocDialog, FloorPlanApp, theme::*};
 use super::icons::Icon;
-use super::widgets::{primary_button, secondary_button};
+use super::widgets::{FixedWidth, field_width_for, primary_button, secondary_button};
 use crate::i18n::{Language, tr};
 
 /// A section heading inside the settings dialog.
@@ -65,10 +65,18 @@ impl FloorPlanApp {
                 ui.add_space(6.0);
                 settings_heading(ui, "Atalhos de 2 letras");
                 ui.add_space(6.0);
-                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                // Sized for the widest two letters, so W and M are not clipped;
+                // a fixed width, since the grid's first column would keep it at 34 px.
+                let code_width = field_width_for(ui, "WW");
+                egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]).show(ui, |ui| {
                     egui::Grid::new("keymap_grid").striped(true).num_columns(2).show(ui, |ui| {
                         for (code, command) in &mut self.keymap {
-                            let response = ui.add(egui::TextEdit::singleline(code).desired_width(40.0).char_limit(2));
+                            let response = ui.add(
+                                egui::TextEdit::singleline(code)
+                                    .fixed_width(code_width)
+                                    .align(egui::Align2::CENTER_CENTER)
+                                    .char_limit(2),
+                            );
                             if response.changed() {
                                 *code = code.to_uppercase();
                             }

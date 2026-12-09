@@ -6,7 +6,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
 use super::super::{DocDialog, FloorPlanApp, theme::*};
 use super::icons::Icon;
-use super::widgets::{primary_button, secondary_button};
+use super::widgets::{field_width_for, primary_button, secondary_button};
 use crate::domain::families::{
     Axis, Detail, Evaluated, Family, FamilyCategory, FamilyParameter, FamilyType, PlaneConstraint,
     RefPlane, SketchPlane, Solid, SolidShape, SymbolLine, catalog, project as family_project,
@@ -1321,12 +1321,15 @@ impl FloorPlanApp {
                                                 });
                                         });
                                         ui.horizontal(|ui| {
+                                            // The far corner defaults to the parameter
+                                            // names; 68 px clipped "Profundidade".
+                                            let corner_width = field_width_for(ui, "Profundidade");
                                             ui.label(RichText::new("Perfil:").size(10.5));
                                             ui.add(egui::TextEdit::singleline(&mut state.new_solid_x0).desired_width(52.0));
                                             ui.add(egui::TextEdit::singleline(&mut state.new_solid_y0).desired_width(52.0));
                                             ui.label("→");
-                                            ui.add(egui::TextEdit::singleline(&mut state.new_solid_x1).desired_width(68.0));
-                                            ui.add(egui::TextEdit::singleline(&mut state.new_solid_y1).desired_width(68.0));
+                                            ui.add(egui::TextEdit::singleline(&mut state.new_solid_x1).desired_width(corner_width));
+                                            ui.add(egui::TextEdit::singleline(&mut state.new_solid_y1).desired_width(corner_width));
                                             ui.label(RichText::new("Extrusão:").size(10.5));
                                             ui.add(egui::TextEdit::singleline(&mut state.new_solid_start).desired_width(48.0));
                                             ui.label("..").on_hover_text("Início até fim");
@@ -1370,11 +1373,13 @@ impl FloorPlanApp {
                                                 .size(11.5),
                                         );
                                         ui.horizontal(|ui| {
+                                            // Same as the solid's far corner: "Profundidade" by default.
+                                            let corner_width = field_width_for(ui, "Profundidade");
                                             ui.add(egui::TextEdit::singleline(&mut state.new_sym_ax).desired_width(58.0));
                                             ui.add(egui::TextEdit::singleline(&mut state.new_sym_ay).desired_width(58.0));
                                             ui.label("→");
-                                            ui.add(egui::TextEdit::singleline(&mut state.new_sym_bx).desired_width(68.0));
-                                            ui.add(egui::TextEdit::singleline(&mut state.new_sym_by).desired_width(68.0));
+                                            ui.add(egui::TextEdit::singleline(&mut state.new_sym_bx).desired_width(corner_width));
+                                            ui.add(egui::TextEdit::singleline(&mut state.new_sym_by).desired_width(corner_width));
                                             egui::ComboBox::from_id_salt("new_sym_detail")
                                                 .selected_text(detail_label(state.new_sym_detail))
                                                 .width(120.0)
