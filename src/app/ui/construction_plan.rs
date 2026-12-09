@@ -549,6 +549,7 @@ impl FloorPlanApp {
 
         let report = self.project.cost_estimate();
 
+        let cost_cfg = self.project.construction.cost.clone();
         ui.label(
             RichText::new(&report.plain_summary)
                 .font(strong(12.5))
@@ -556,11 +557,14 @@ impl FloorPlanApp {
         );
         ui.label(
             RichText::new(format!(
-                "Materiais: {} · Mão de obra: {} · BDI ({:.0} %): {} · Base: {}",
-                format_brl(report.material_total_brl),
-                format_brl(report.labor_total_brl),
+                "Total ({}): {} ({}/m²) · Materiais: {} · Mão de obra: {} · BDI ({:.0} %): {} · Base: {}",
+                cost_cfg.currency.code(),
+                cost_cfg.format_money(report.grand_total_brl),
+                cost_cfg.format_money(report.cost_per_m2_brl),
+                cost_cfg.format_money(report.material_total_brl),
+                cost_cfg.format_money(report.labor_total_brl),
                 report.bdi_pct,
-                format_brl(report.bdi_total_brl),
+                cost_cfg.format_money(report.bdi_total_brl),
                 report.reference_label
             ))
             .size(11.5)
@@ -570,6 +574,8 @@ impl FloorPlanApp {
 
         let mut include_labor = self.project.construction.cost.include_labor;
         let mut bdi_pct = self.project.construction.cost.bdi_pct;
+        let mut currency = self.project.construction.cost.currency;
+        let mut exchange_rate = self.project.construction.cost.exchange_rate;
         let mut settings_changed = false;
         let mut do_import_sinapi = false;
         let mut do_reset_prices = false;
@@ -590,6 +596,32 @@ impl FloorPlanApp {
                         .suffix(" %"),
                 )
                 .changed();
+            ui.separator();
+            ui.label("Moeda:");
+            let prev_currency = currency;
+            egui::ComboBox::from_id_salt("cost_currency_combo")
+                .selected_text(currency.code())
+                .width(72.0)
+                .show_ui(ui, |ui| {
+                    for c in crate::domain::construction::cost::CurrencyCode::ALL {
+                        ui.selectable_value(&mut currency, c, c.label());
+                    }
+                });
+            if currency != prev_currency {
+                exchange_rate = currency.default_rate_from_brl();
+                settings_changed = true;
+            }
+            if currency != crate::domain::construction::cost::CurrencyCode::Brl {
+                ui.label("Câmbio:");
+                settings_changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut exchange_rate)
+                            .range(0.001..=100.0)
+                            .speed(0.005)
+                            .max_decimals(3),
+                    )
+                    .changed();
+            }
             ui.separator();
             if secondary_button(ui, "Importar SINAPI (CSV)...").clicked() {
                 do_import_sinapi = true;
@@ -740,6 +772,10 @@ impl FloorPlanApp {
             let before = self.project.clone();
             self.project.construction.cost.include_labor = include_labor;
             self.project.construction.cost.bdi_pct = bdi_pct;
+            self.project.construction.cost.currency = currency;
+            self.project.construction.cost.exchange_rate = exchange_rate;
+            self.project.construction.cost.region_label =
+                currency.default_region_label().to_owned();
             self.record_change(before);
         }
         if do_reset_prices {

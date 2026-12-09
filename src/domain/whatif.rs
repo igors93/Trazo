@@ -151,6 +151,9 @@ pub struct WhatIfResult {
     pub delta_utilisation_pct: f64,
     pub delta_steel_kg: f64,
     pub delta_concrete_m3: f64,
+    /// Live estimated construction cost delta vs baseline (BRL, Phase 5.6).
+    #[serde(default)]
+    pub delta_cost_brl: f64,
     pub safe_ranges: Vec<SafeRangeBand>,
     pub advice: String,
     pub elapsed_ms: f64,
@@ -648,11 +651,20 @@ pub fn evaluate_whatif(project: &Project, params: &WhatIfParams) -> WhatIfResult
         )
     };
 
+    let delta_steel_kg = simulated.steel_mass_kg - baseline.steel_mass_kg;
+    let delta_concrete_m3 = simulated.concrete_volume_m3 - baseline.concrete_volume_m3;
+    let delta_cost_brl = super::construction::cost::estimate_structural_delta_cost_brl(
+        &project.construction.cost,
+        delta_concrete_m3,
+        delta_steel_kg,
+    );
+
     WhatIfResult {
         params: params.clone(),
         delta_utilisation_pct: simulated.max_utilisation_pct - baseline.max_utilisation_pct,
-        delta_steel_kg: simulated.steel_mass_kg - baseline.steel_mass_kg,
-        delta_concrete_m3: simulated.concrete_volume_m3 - baseline.concrete_volume_m3,
+        delta_steel_kg,
+        delta_concrete_m3,
+        delta_cost_brl,
         baseline,
         simulated,
         safe_ranges,

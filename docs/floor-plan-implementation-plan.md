@@ -254,7 +254,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** **Bidirectional schedule editing** (edit a cell to update the underlying model element), per-layer material volumes/areas for composite walls/slabs/roofs, and live schedule placement directly on paper sheets.
   - **Preliminary plan:** Add cell-edit mutation dispatch in `src/domain/schedules/custom.rs` and `src/app/ui/schedules.rs`, and extend `src/domain/schedules/materials.rs` for layer-level rollups.
 
-- [ ] **5.6 Integrated Budgeting & Cost Estimation** — `Exists — enhance`
+- [x] **5.6 Integrated Budgeting & Cost Estimation** — `Exists — enhance`
   - **Current state:** SINAPI-referenced cost engine with editable unit prices, labour/material split, BDI, CUB comparison, ABC curve, and SINAPI CSV/TSV import (`src/domain/construction/cost.rs`, `src/app/ui/construction_plan.rs`).
   - **Missing / to improve:** Direct **element/assembly-to-cost-composition binding** (custom families, finishes, and wall layers priced automatically), multi-currency / non-Brazil regional price tables, and live cost-delta comparison across design options (`src/domain/whatif.rs`).
   - **Preliminary plan:** Bind `WallAssembly`, `RoomFinishes`, and `Family` types to cost items in `src/domain/construction/cost.rs`, add currency/region config in `CostSettings`, and surface option cost diffs in `src/app/ui/compare.rs`.

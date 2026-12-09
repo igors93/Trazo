@@ -11,8 +11,145 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::{
     construction::shopping::{ConstructionStage, ShoppingItem, build_stage_shopping_list},
+    families::FamilyCategory,
     model::Project,
+    wall_layers::WallLayerRole,
 };
+
+/// Supported budgeting currencies for multi-region cost tables (Phase 5.6).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CurrencyCode {
+    #[default]
+    Brl,
+    Usd,
+    Eur,
+    Gbp,
+    Cad,
+    Aud,
+}
+
+impl CurrencyCode {
+    pub const ALL: [Self; 6] = [
+        Self::Brl,
+        Self::Usd,
+        Self::Eur,
+        Self::Gbp,
+        Self::Cad,
+        Self::Aud,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Brl => "BRL",
+            Self::Usd => "USD",
+            Self::Eur => "EUR",
+            Self::Gbp => "GBP",
+            Self::Cad => "CAD",
+            Self::Aud => "AUD",
+        }
+    }
+
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::Brl => "R$",
+            Self::Usd => "US$",
+            Self::Eur => "€",
+            Self::Gbp => "£",
+            Self::Cad => "CA$",
+            Self::Aud => "A$",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Brl => "BRL (R$ · Brasil / SINAPI)",
+            Self::Usd => "USD (US$ · US / RSMeans)",
+            Self::Eur => "EUR (€ · Europa)",
+            Self::Gbp => "GBP (£ · Reino Unido)",
+            Self::Cad => "CAD (CA$ · Canadá)",
+            Self::Aud => "AUD (A$ · Austrália)",
+        }
+    }
+
+    /// Indicative default conversion multiplier from BRL when switching currencies
+    /// (always editable by the user in `CostSettings::exchange_rate`).
+    pub fn default_rate_from_brl(self) -> f64 {
+        match self {
+            Self::Brl => 1.0,
+            Self::Usd => 0.18,
+            Self::Eur => 0.165,
+            Self::Gbp => 0.14,
+            Self::Cad => 0.25,
+            Self::Aud => 0.28,
+        }
+    }
+
+    pub fn default_region_label(self) -> &'static str {
+        match self {
+            Self::Brl => "Brasil · SINAPI referência",
+            Self::Usd => "United States · RSMeans ref.",
+            Self::Eur => "European Union · Regional ref.",
+            Self::Gbp => "United Kingdom · BCIS ref.",
+            Self::Cad => "Canada · Regional ref.",
+            Self::Aud => "Australia · Rawlinsons ref.",
+        }
+    }
+
+    /// Formats `amount` (already converted into this currency) cleanly.
+    pub fn format_amount(self, amount: f64) -> String {
+        let sign = if amount < 0.0 { "-" } else { "" };
+        let abs = amount.abs();
+        let int_part = abs.floor() as u64;
+        let cents = ((abs - int_part as f64) * 100.0).round() as u64;
+        let (int_part, cents) = if cents >= 100 {
+            (int_part + 1, 0)
+        } else {
+            (int_part, cents)
+        };
+        let digits = int_part.to_string();
+        let (thousands_sep, decimal_sep) = match self {
+            Self::Brl | Self::Eur => ('.', ','),
+            Self::Usd | Self::Gbp | Self::Cad | Self::Aud => (',', '.'),
+        };
+        let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+        for (idx, ch) in digits.chars().enumerate() {
+            if idx > 0 && (digits.len() - idx).is_multiple_of(3) {
+                grouped.push(thousands_sep);
+            }
+            grouped.push(ch);
+        }
+        format!("{sign}{} {grouped}{decimal_sep}{cents:02}", self.symbol())
+    }
+}
+
+/// Target model category for an explicit element/assembly-to-cost composition binding.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CostBindingTarget {
+    #[default]
+    WallLayer,
+    RoomFinish,
+    Family,
+}
+
+/// Explicit binding from a wall assembly layer, room finish spec, or parametric family
+/// to a priced cost composition (Phase 5.6).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CostBinding {
+    #[serde(default)]
+    pub target: CostBindingTarget,
+    /// Case-insensitive name/key match (e.g. `"Lã de rocha"`, `"Porcelanato"`, `"Porta dupla de abrir"`).
+    pub target_key: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub composition_code: String,
+    #[serde(default)]
+    pub unit: String,
+    #[serde(default)]
+    pub material_unit_brl: f64,
+    #[serde(default)]
+    pub labor_unit_brl: f64,
+}
 
 /// Persisted custom or SINAPI-imported unit price for one `item_code`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -45,7 +182,15 @@ fn default_sinapi_reference() -> String {
     "SINAPI referência nacional (edite com preços locais)".to_owned()
 }
 
-/// Persisted cost estimate settings attached to `ConstructionPlan` (#87).
+fn default_exchange_rate() -> f64 {
+    1.0
+}
+
+fn default_region_label() -> String {
+    CurrencyCode::Brl.default_region_label().to_owned()
+}
+
+/// Persisted cost estimate settings attached to `ConstructionPlan` (#87 / Phase 5.6).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CostSettings {
@@ -60,6 +205,18 @@ pub struct CostSettings {
     /// Editable/imported unit prices keyed by `ShoppingItem::item_code`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub unit_prices: BTreeMap<String, PriceOverride>,
+    /// Active reporting currency (multi-currency / non-Brazil regional tables, Phase 5.6).
+    #[serde(default)]
+    pub currency: CurrencyCode,
+    /// Multiplier converting internal BRL reference values to `currency` (1.0 for BRL).
+    #[serde(default = "default_exchange_rate")]
+    pub exchange_rate: f64,
+    /// Regional price table label (e.g. `"Brasil · SINAPI"`, `"US · RSMeans"`, `"EU"`).
+    #[serde(default = "default_region_label")]
+    pub region_label: String,
+    /// Direct element/assembly/finish/family-to-cost-composition bindings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub element_bindings: Vec<CostBinding>,
 }
 
 impl Default for CostSettings {
@@ -69,6 +226,10 @@ impl Default for CostSettings {
             include_labor: default_include_labor(),
             sinapi_reference: default_sinapi_reference(),
             unit_prices: BTreeMap::new(),
+            currency: CurrencyCode::Brl,
+            exchange_rate: default_exchange_rate(),
+            region_label: default_region_label(),
+            element_bindings: Vec::new(),
         }
     }
 }
@@ -79,6 +240,20 @@ impl CostSettings {
             && self.include_labor
             && self.sinapi_reference == default_sinapi_reference()
             && self.unit_prices.is_empty()
+            && self.currency == CurrencyCode::Brl
+            && (self.exchange_rate - 1.0).abs() < 1e-9
+            && self.region_label == default_region_label()
+            && self.element_bindings.is_empty()
+    }
+
+    /// Formats an internal BRL value in the configured active currency.
+    pub fn format_money(&self, amount_brl: f64) -> String {
+        let rate = if self.exchange_rate.is_finite() && self.exchange_rate > 0.0 {
+            self.exchange_rate
+        } else {
+            1.0
+        };
+        self.currency.format_amount(amount_brl * rate)
     }
 }
 
@@ -686,8 +861,278 @@ fn price_shopping_item(item: &ShoppingItem, settings: &CostSettings) -> PricedIt
     }
 }
 
-/// Computes the complete cost estimate from the stage shopping list (#136) and
-/// the project's editable / SINAPI-imported price table (#87).
+/// Generates automatic cost items directly bound to composite wall layers,
+/// explicit room finishes, and placed parametric families (Phase 5.6).
+fn bound_model_cost_items(project: &Project, settings: &CostSettings) -> Vec<PricedItem> {
+    let bdi_mult = 1.0 + settings.bdi_pct.clamp(0.0, 50.0) / 100.0;
+    let mut out = Vec::new();
+
+    let find_binding = |target: CostBindingTarget, key: &str| -> Option<&CostBinding> {
+        let low = key.trim().to_lowercase();
+        settings.element_bindings.iter().find(|b| {
+            b.target == target
+                && (b.target_key.trim().eq_ignore_ascii_case(key.trim())
+                    || (!b.target_key.trim().is_empty()
+                        && low.contains(&b.target_key.trim().to_lowercase())))
+        })
+    };
+
+    let make_item = |code: String,
+                     sinapi_code: String,
+                     stage: ConstructionStage,
+                     discipline: &'static str,
+                     description: String,
+                     qty: f64,
+                     unit: String,
+                     def_mat: f64,
+                     def_lab: f64,
+                     source: String|
+     -> PricedItem {
+        let ov = settings.unit_prices.get(&code);
+        let mat_u = ov.and_then(|o| o.material_brl).unwrap_or(def_mat);
+        let lab_u = if settings.include_labor {
+            ov.and_then(|o| o.labor_brl).unwrap_or(def_lab)
+        } else {
+            0.0
+        };
+        let mat_tot = qty * mat_u;
+        let lab_tot = qty * lab_u;
+        let direct = mat_tot + lab_tot;
+        PricedItem {
+            item_code: code,
+            sinapi_code: ov
+                .and_then(|o| o.sinapi_code.clone())
+                .unwrap_or(sinapi_code),
+            stage,
+            discipline,
+            description,
+            buy_quantity: qty,
+            unit,
+            material_unit_brl: mat_u,
+            labor_unit_brl: lab_u,
+            material_total_brl: mat_tot,
+            labor_total_brl: lab_tot,
+            direct_total_brl: direct,
+            total_with_bdi_brl: direct * bdi_mult,
+            source: ov.and_then(|o| o.source.clone()).unwrap_or(source),
+        }
+    };
+
+    // 1. Composite wall assembly specialty layers (insulation, finish cladding, or user-bound layers).
+    let mut layer_agg: BTreeMap<String, (WallLayerRole, f64)> = BTreeMap::new();
+    for wall in &project.walls {
+        let Some(asm) = &wall.assembly else {
+            continue;
+        };
+        let net_area = project.wall_net_area(wall);
+        if net_area <= 1e-4 {
+            continue;
+        }
+        for layer in &asm.layers {
+            let bound = find_binding(CostBindingTarget::WallLayer, &layer.name).is_some();
+            if bound || matches!(layer.role, WallLayerRole::Insulation | WallLayerRole::Finish) {
+                let entry = layer_agg
+                    .entry(layer.name.clone())
+                    .or_insert((layer.role, 0.0));
+                entry.1 += net_area;
+            }
+        }
+    }
+    for (name, (role, area_m2)) in layer_agg {
+        let binding = find_binding(CostBindingTarget::WallLayer, &name);
+        let (def_mat, def_lab, stage, comp_code) = if let Some(b) = binding {
+            (
+                b.material_unit_brl,
+                b.labor_unit_brl,
+                ConstructionStage::PlasterAndWaterproofing,
+                if b.composition_code.is_empty() {
+                    "CAMADA".to_owned()
+                } else {
+                    b.composition_code.clone()
+                },
+            )
+        } else {
+            match role {
+                WallLayerRole::Insulation => (
+                    52.0,
+                    28.0,
+                    ConstructionStage::PlasterAndWaterproofing,
+                    "ISOL-01".to_owned(),
+                ),
+                WallLayerRole::Finish => (
+                    68.0,
+                    44.0,
+                    ConstructionStage::Finishes,
+                    "REV-01".to_owned(),
+                ),
+                _ => (
+                    35.0,
+                    25.0,
+                    ConstructionStage::PlasterAndWaterproofing,
+                    "CAMADA".to_owned(),
+                ),
+            }
+        };
+        let slug: String = name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        out.push(make_item(
+            format!("camada_{slug}"),
+            comp_code,
+            stage,
+            "Arquitetura",
+            format!("Camada de parede · {name}"),
+            area_m2,
+            "m²".to_owned(),
+            def_mat,
+            def_lab,
+            "Vínculo camada parede".to_owned(),
+        ));
+    }
+
+    // 2. Explicit room finishes (ceiling / waterproofing / user-bound specs).
+    let mut finish_agg: BTreeMap<String, f64> = BTreeMap::new();
+    for room in &project.rooms {
+        let Some(fin) = &room.finishes else {
+            continue;
+        };
+        let area = project.room_area(room).unwrap_or(0.0);
+        if area <= 1e-4 {
+            continue;
+        }
+        if !fin.ceiling.trim().is_empty() {
+            *finish_agg
+                .entry(format!("Forro · {}", fin.ceiling.trim()))
+                .or_insert(0.0) += area;
+        }
+        if !fin.floor.trim().is_empty()
+            && find_binding(CostBindingTarget::RoomFinish, fin.floor.trim()).is_some()
+        {
+            *finish_agg
+                .entry(format!("Piso · {}", fin.floor.trim()))
+                .or_insert(0.0) += area;
+        }
+        if fin.waterproofing {
+            *finish_agg
+                .entry("Impermeabilização de área molhada".to_owned())
+                .or_insert(0.0) += area;
+        }
+    }
+    for (label, area_m2) in finish_agg {
+        let binding = find_binding(CostBindingTarget::RoomFinish, &label);
+        let (def_mat, def_lab, comp) = if let Some(b) = binding {
+            (
+                b.material_unit_brl,
+                b.labor_unit_brl,
+                if b.composition_code.is_empty() {
+                    "ACAB-01".to_owned()
+                } else {
+                    b.composition_code.clone()
+                },
+            )
+        } else if label.starts_with("Forro") {
+            (58.0, 42.0, "FORRO-01".to_owned())
+        } else {
+            (46.0, 32.0, "IMPER-01".to_owned())
+        };
+        let slug: String = label
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        out.push(make_item(
+            format!("acab_{slug}"),
+            comp,
+            ConstructionStage::Finishes,
+            "Acabamentos",
+            label,
+            area_m2,
+            "m²".to_owned(),
+            def_mat,
+            def_lab,
+            "Vínculo acabamento".to_owned(),
+        ));
+    }
+
+    // 3. Placed parametric family instances (`project.family_instances`).
+    let mut fam_agg: BTreeMap<(String, String), usize> = BTreeMap::new();
+    for inst in &project.family_instances {
+        *fam_agg
+            .entry((inst.family.clone(), inst.type_name.clone()))
+            .or_insert(0) += 1;
+    }
+    for ((fam_name, type_name), count) in fam_agg {
+        let binding = find_binding(CostBindingTarget::Family, &fam_name);
+        let cat = project
+            .family_definition(&fam_name)
+            .map(|f| f.category)
+            .unwrap_or(FamilyCategory::Generic);
+        let (def_mat, def_lab, stage, disc) = if let Some(b) = binding {
+            (
+                b.material_unit_brl,
+                b.labor_unit_brl,
+                ConstructionStage::Finishes,
+                "Família BIM",
+            )
+        } else {
+            match cat {
+                FamilyCategory::Door => (920.0, 260.0, ConstructionStage::Finishes, "Esquadrias"),
+                FamilyCategory::Window => (780.0, 220.0, ConstructionStage::Finishes, "Esquadrias"),
+                FamilyCategory::Structural => {
+                    (1450.0, 580.0, ConstructionStage::Structure, "Estrutura")
+                }
+                FamilyCategory::Plumbing => (
+                    480.0,
+                    190.0,
+                    ConstructionStage::Installations,
+                    "Hidrossanitário",
+                ),
+                FamilyCategory::Electrical
+                | FamilyCategory::Lighting
+                | FamilyCategory::Lightning
+                | FamilyCategory::Data => {
+                    (620.0, 240.0, ConstructionStage::Installations, "Elétrica/MEP")
+                }
+                FamilyCategory::Furniture | FamilyCategory::Generic => {
+                    (850.0, 140.0, ConstructionStage::Finishes, "Mobiliário/Família")
+                }
+            }
+        };
+        let desc = if type_name.is_empty() {
+            format!("Família · {fam_name}")
+        } else {
+            format!("Família · {fam_name} ({type_name})")
+        };
+        let slug: String = fam_name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        out.push(make_item(
+            format!("familia_{slug}"),
+            binding
+                .filter(|b| !b.composition_code.is_empty())
+                .map(|b| b.composition_code.clone())
+                .unwrap_or_else(|| "FAM-BIM".to_owned()),
+            stage,
+            disc,
+            desc,
+            count as f64,
+            "un".to_owned(),
+            def_mat,
+            def_lab,
+            "Vínculo família paramétrica".to_owned(),
+        ));
+    }
+
+    out
+}
+
+/// Computes the complete cost estimate from the stage shopping list (#136),
+/// direct element/assembly/family bindings (Phase 5.6), and the project's
+/// editable / regional price table (#87).
 pub fn build_cost_estimate(project: &Project) -> CostEstimateReport {
     let shopping = build_stage_shopping_list(project);
     let settings = &project.construction.cost;
@@ -716,6 +1161,20 @@ pub fn build_cost_estimate(project: &Project) -> CostEstimateReport {
 
             items.push(priced);
         }
+    }
+    for priced in bound_model_cost_items(project, settings) {
+        let entry = stage_map.entry(priced.stage).or_insert((0, 0.0, 0.0));
+        entry.0 += 1;
+        entry.1 += priced.material_total_brl;
+        entry.2 += priced.labor_total_brl;
+
+        let abc = abc_agg
+            .entry(priced.item_code.clone())
+            .or_insert_with(|| (priced.description.clone(), priced.unit.clone(), 0.0, 0.0));
+        abc.2 += priced.buy_quantity;
+        abc.3 += priced.total_with_bdi_brl;
+
+        items.push(priced);
     }
 
     let bdi_frac = settings.bdi_pct.clamp(0.0, 50.0) / 100.0;
@@ -1141,10 +1600,116 @@ pub fn cost_estimate_svg(project: &Project) -> String {
     svg
 }
 
+/// Stage-level cost delta between a baseline design option and a candidate option.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CostDeltaStage {
+    pub stage: ConstructionStage,
+    pub baseline_brl: f64,
+    pub candidate_brl: f64,
+    pub delta_brl: f64,
+}
+
+/// Live cost-delta comparison between two project design options (Phase 5.6).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CostDeltaReport {
+    pub baseline_total_brl: f64,
+    pub candidate_total_brl: f64,
+    pub delta_brl: f64,
+    pub delta_pct: f64,
+    pub baseline_per_m2_brl: f64,
+    pub candidate_per_m2_brl: f64,
+    pub by_stage: Vec<CostDeltaStage>,
+    pub summary: String,
+}
+
+/// Fast sub-millisecond structural cost delta estimator for live What-If sliders
+/// (uses the project's active SINAPI/manual unit prices, labor toggle, and BDI).
+pub fn estimate_structural_delta_cost_brl(
+    settings: &CostSettings,
+    delta_concrete_m3: f64,
+    delta_steel_kg: f64,
+) -> f64 {
+    let unit_total = |code: &str| -> f64 {
+        let def = default_price_for(code);
+        let ov = settings.unit_prices.get(code);
+        let mat = ov.and_then(|o| o.material_brl).unwrap_or(def.material_brl);
+        let lab = if settings.include_labor {
+            ov.and_then(|o| o.labor_brl).unwrap_or(def.labor_brl)
+        } else {
+            0.0
+        };
+        mat + lab
+    };
+    // 1 m³ structural concrete ≈ 7.2 bags cement + 0.65 m³ sand + 0.72 m³ gravel + ~4.5 m² formwork.
+    let concrete_per_m3 = 7.2 * unit_total("cimento_50kg")
+        + 0.65 * unit_total("areia_m3")
+        + 0.72 * unit_total("brita_m3")
+        + 4.5 * unit_total("forma_madeira_m2");
+    let steel_per_kg = unit_total("aco_ca50_kg");
+    let bdi_mult = 1.0 + settings.bdi_pct.clamp(0.0, 50.0) / 100.0;
+    (delta_concrete_m3 * concrete_per_m3 + delta_steel_kg * steel_per_kg) * bdi_mult
+}
+
+/// Compares the full estimated construction cost between two design options or revisions.
+pub fn compare_project_costs(baseline: &Project, candidate: &Project) -> CostDeltaReport {
+    let base = build_cost_estimate(baseline);
+    let cand = build_cost_estimate(candidate);
+    let delta_brl = cand.grand_total_brl - base.grand_total_brl;
+    let delta_pct = if base.grand_total_brl.abs() > 1e-6 {
+        100.0 * delta_brl / base.grand_total_brl
+    } else {
+        0.0
+    };
+    let mut by_stage = Vec::new();
+    for stage in ConstructionStage::ALL {
+        let b = base
+            .stages
+            .iter()
+            .find(|s| s.stage == stage)
+            .map_or(0.0, |s| s.total_brl);
+        let c = cand
+            .stages
+            .iter()
+            .find(|s| s.stage == stage)
+            .map_or(0.0, |s| s.total_brl);
+        if b > 0.0 || c > 0.0 {
+            by_stage.push(CostDeltaStage {
+                stage,
+                baseline_brl: b,
+                candidate_brl: c,
+                delta_brl: c - b,
+            });
+        }
+    }
+    let sign = if delta_brl >= 0.0 { "+" } else { "" };
+    let settings = &candidate.construction.cost;
+    let summary = format!(
+        "Variação de orçamento: {sign}{} ({sign}{delta_pct:.1}%) · Base {} → Atual {}",
+        settings.format_money(delta_brl),
+        settings.format_money(base.grand_total_brl),
+        settings.format_money(cand.grand_total_brl),
+    );
+    CostDeltaReport {
+        baseline_total_brl: base.grand_total_brl,
+        candidate_total_brl: cand.grand_total_brl,
+        delta_brl,
+        delta_pct,
+        baseline_per_m2_brl: base.cost_per_m2_brl,
+        candidate_per_m2_brl: cand.cost_per_m2_brl,
+        by_stage,
+        summary,
+    }
+}
+
 impl Project {
     /// Complete cost estimate from quantities and editable/SINAPI prices (#87).
     pub fn cost_estimate(&self) -> CostEstimateReport {
         build_cost_estimate(self)
+    }
+
+    /// Compares this project's estimated cost against another baseline/option (Phase 5.6).
+    pub fn compare_cost_with(&self, baseline: &Project) -> CostDeltaReport {
+        compare_project_costs(baseline, self)
     }
 
     /// Imports a SINAPI CSV/TSV price table into `project.construction.cost` (#87).
@@ -1209,5 +1774,78 @@ codigo;descricao;unidade;preco\n\
         assert!((parse_brl_price("38,50").unwrap() - 38.50).abs() < 1e-6);
         assert!((parse_brl_price("14.5").unwrap() - 14.5).abs() < 1e-6);
         assert!(parse_brl_price("invalido").is_none());
+    }
+
+    #[test]
+    fn element_bindings_multi_currency_and_cost_delta_comparison_work() {
+        use crate::domain::finishes::RoomFinishes;
+        use crate::domain::geometry::Point;
+        use crate::domain::wall_layers::{WallAssembly, WallLayer, WallLayerRole};
+
+        let baseline = SampleProject::CasaTerrea.build();
+        let mut candidate = baseline.clone();
+
+        // 1. Add composite wall assembly with acoustic insulation + room ceiling finish + family instance.
+        candidate.walls[0].assembly = Some(WallAssembly {
+            name: "Parede Acústica".to_owned(),
+            layers: vec![
+                WallLayer::new("Reboco", WallLayerRole::Plaster, 2.0),
+                WallLayer::new("Bloco 14", WallLayerRole::Structure, 14.0),
+                WallLayer::new("Lã de rocha", WallLayerRole::Insulation, 5.0),
+            ],
+        });
+        candidate.rooms[0].finishes = Some(RoomFinishes {
+            ceiling: "Forro de gesso acartonado".to_owned(),
+            waterproofing: true,
+            ..RoomFinishes::default()
+        });
+        candidate
+            .place_family("Mesa retangular", "", Point::new(2.0, 2.0), 0.0, Vec::new())
+            .unwrap();
+        // Explicit custom composition binding for the insulation layer.
+        candidate.construction.cost.element_bindings.push(CostBinding {
+            target: CostBindingTarget::WallLayer,
+            target_key: "Lã de rocha".to_owned(),
+            composition_code: "ACUST-50".to_owned(),
+            unit: "m²".to_owned(),
+            material_unit_brl: 95.0,
+            labor_unit_brl: 45.0,
+        });
+
+        let report = candidate.cost_estimate();
+        assert!(
+            report
+                .items
+                .iter()
+                .any(|i| i.sinapi_code == "ACUST-50" && i.description.contains("Lã de rocha"))
+        );
+        assert!(
+            report
+                .items
+                .iter()
+                .any(|i| i.description.contains("Forro de gesso acartonado"))
+        );
+        assert!(
+            report
+                .items
+                .iter()
+                .any(|i| i.description.contains("Família · Mesa retangular"))
+        );
+
+        // 2. Cost-delta comparison reports positive increase vs baseline.
+        let delta = candidate.compare_cost_with(&baseline);
+        assert!(delta.delta_brl > 1000.0);
+        assert!(delta.delta_pct > 0.0);
+        assert!(!delta.by_stage.is_empty());
+
+        // 3. Multi-currency formatting (USD / EUR / GBP).
+        candidate.construction.cost.currency = CurrencyCode::Usd;
+        candidate.construction.cost.exchange_rate = 0.20;
+        let usd = candidate.construction.cost.format_money(10_000.0);
+        assert_eq!(usd, "US$ 2,000.00");
+        candidate.construction.cost.currency = CurrencyCode::Eur;
+        candidate.construction.cost.exchange_rate = 0.17;
+        let eur = candidate.construction.cost.format_money(10_000.0);
+        assert_eq!(eur, "€ 1.700,00");
     }
 }

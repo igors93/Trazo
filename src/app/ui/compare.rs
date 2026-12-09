@@ -477,6 +477,39 @@ impl FloorPlanApp {
                                 .color(SUCCESS),
                         );
                     }
+                    if let Some(ref baseline) = self.compare_state.baseline {
+                        let cost_delta = self.project.compare_cost_with(baseline);
+                        let cfg = &self.project.construction.cost;
+                        ui.add_space(8.0);
+                        egui::Frame::new()
+                            .fill(PANEL_ALT)
+                            .stroke(Stroke::new(1.0, BORDER))
+                            .corner_radius(8)
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                let delta_col = if cost_delta.delta_brl > 1.0 {
+                                    DANGER
+                                } else if cost_delta.delta_brl < -1.0 {
+                                    SUCCESS
+                                } else {
+                                    TEXT_2
+                                };
+                                ui.label(
+                                    RichText::new(&cost_delta.summary)
+                                        .font(strong(12.0))
+                                        .color(delta_col),
+                                );
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Custo/m²: {} → {}",
+                                        cfg.format_money(cost_delta.baseline_per_m2_brl),
+                                        cfg.format_money(cost_delta.candidate_per_m2_brl),
+                                    ))
+                                    .size(11.0)
+                                    .color(MUTED),
+                                );
+                            });
+                    }
                 } else {
                     egui::Frame::new()
                         .fill(PANEL_ALT)
