@@ -999,7 +999,7 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
-            name: "detectar_colisoes_3d",
+            name: "detectar_colisoes",
             title: "Detecção de colisões 3D (Clash)",
             description: "Executa detecção de interferências 3D interdisciplinares (Estrutura × Hidráulica × Elétrica × Arquitetura), identificando colisões rígidas e violações de folga mínima com coordenadas 3D exatas.",
             properties: json!({
