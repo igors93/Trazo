@@ -936,6 +936,96 @@ impl Scene3D {
         self.stats.build_ms = t0.elapsed().as_secs_f64() * 1000.0;
     }
 
+    /// Filters and highlights 3D fragments & instances by 4D construction
+    /// schedule week (`Phase 6.5`): hides stages starting after `active_week`
+    /// and highlights stages actively under construction in warm amber.
+    pub fn apply_4d_week_filter(&mut self, project: &Project, active_week: f64) {
+        use crate::domain::construction::{
+            schedule::{build_construction_schedule, stage_for_element, stage_week_window},
+            shopping::ConstructionStage,
+        };
+        let sched = build_construction_schedule(project);
+        let stage_for_key = |key: FragmentKey| -> ConstructionStage {
+            match key {
+                FragmentKey::Terrain | FragmentKey::Toposolid | FragmentKey::Mass(_) => {
+                    ConstructionStage::SiteAndSettingOut
+                }
+                FragmentKey::RoomSlab(0, _) => ConstructionStage::Foundations,
+                FragmentKey::RoomSlab(_, _)
+                | FragmentKey::Beam(..)
+                | FragmentKey::Framing
+                | FragmentKey::Rebars
+                | FragmentKey::Stair(..) => ConstructionStage::Structure,
+                FragmentKey::Wall(..) | FragmentKey::CurtainGlass(..) => ConstructionStage::Masonry,
+                FragmentKey::Roof(..) | FragmentKey::SkeletonRoof(..) => ConstructionStage::Roof,
+                FragmentKey::PlumbingNetwork | FragmentKey::Run(..) => {
+                    ConstructionStage::Installations
+                }
+                FragmentKey::Opening(..) | FragmentKey::Ceiling(..) | FragmentKey::Family(..) => {
+                    ConstructionStage::Finishes
+                }
+            }
+        };
+
+        let in_progress_tint = [0.95_f32, 0.64, 0.14, 1.0];
+        self.fragments.retain(|&key, frag| {
+            let stage = stage_for_key(key);
+            let (start_w, end_w) = stage_week_window(&sched, stage);
+            if active_week + 1e-4 < start_w {
+                return false;
+            }
+            if active_week < end_w {
+                for v in &mut frag.opaque_verts {
+                    v.color = in_progress_tint;
+                }
+            }
+            true
+        });
+
+        let mut kept_instances = Vec::with_capacity(self.instances.len());
+        let mut kept_meta = Vec::with_capacity(self.instance_meta.len());
+        for (mut inst, meta) in self
+            .instances
+            .drain(..)
+            .zip(self.instance_meta.drain(..))
+        {
+            let stage = if let Some(el) = meta.element {
+                stage_for_element(el)
+            } else if meta.bounds.min.z < 0.0 {
+                ConstructionStage::Foundations
+            } else {
+                ConstructionStage::Structure
+            };
+            let (start_w, end_w) = stage_week_window(&sched, stage);
+            if active_week + 1e-4 < start_w {
+                continue;
+            }
+            if active_week < end_w {
+                inst.color = in_progress_tint;
+            }
+            kept_instances.push(inst);
+            kept_meta.push(meta);
+        }
+        self.instances = kept_instances;
+        self.instance_meta = kept_meta;
+
+        self.recompute_bounds_and_bvh();
+        self.revision = self.revision.wrapping_add(1);
+        self.stats.fragments = self.fragments.len();
+        self.stats.instances = self.instances.len();
+        self.stats.opaque_triangles = self
+            .fragments
+            .values()
+            .map(|f| f.opaque_indices.len() / 3)
+            .sum::<usize>()
+            + self.instances.len() * 12;
+        self.stats.translucent_triangles = self
+            .fragments
+            .values()
+            .map(|f| f.translucent_indices.len() / 3)
+            .sum();
+    }
+
     fn recompute_bounds_and_bvh(&mut self) {
         let mut bounds = Aabb3::EMPTY;
         for frag in self.fragments.values() {
@@ -1449,5 +1539,28 @@ mod face_paint_tests {
         let scene_unrailed = Scene3D::build(&p, DisciplineFilter3D::Architecture);
         let st_unrailed = &scene_unrailed.fragments[&FragmentKey::Stair(0, 88)];
         assert!(st_railed.opaque_indices.len() > st_unrailed.opaque_indices.len());
+    }
+
+    #[test]
+    fn timeline_4d_week_filter_reveals_elements_progressively() {
+        let mut p = crate::domain::samples::SampleProject::CasaTerrea.build();
+        p.generate_structure();
+        let sched = p.construction_schedule();
+
+        let mut early = Scene3D::build(&p, DisciplineFilter3D::All);
+        let total_frags = early.fragments.len();
+        early.apply_4d_week_filter(&p, 0.0);
+        assert!(
+            early.fragments.len() < total_frags,
+            "week 0 must hide later stages (masonry/roof/finishes)"
+        );
+
+        let mut finished = Scene3D::build(&p, DisciplineFilter3D::All);
+        finished.apply_4d_week_filter(&p, f64::from(sched.total_weeks + 2));
+        assert_eq!(
+            finished.fragments.len(),
+            total_frags,
+            "after final week every fragment must be visible"
+        );
     }
 }

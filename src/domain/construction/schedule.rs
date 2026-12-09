@@ -926,10 +926,281 @@ pub fn construction_schedule_gantt_svg(project: &Project) -> String {
     svg
 }
 
+/// Explicit link between a model [`crate::domain::element::Element`] and its
+/// scheduled construction stage & CPM task window (4D BIM, Phase 6.5).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ElementTaskLink {
+    pub element: crate::domain::element::Element,
+    pub stage: ConstructionStage,
+    pub task_id: String,
+    pub task_title: String,
+    pub start_week: f64,
+    pub end_week: f64,
+}
+
+/// Maps a model element kind to its primary construction stage for 4D scheduling.
+pub fn stage_for_element(element: crate::domain::element::Element) -> ConstructionStage {
+    use crate::domain::element::Element;
+    match element {
+        Element::Terrain(_) | Element::Drawing(_) => ConstructionStage::SiteAndSettingOut,
+        Element::Room(_) => ConstructionStage::Structure,
+        Element::Wall(_) => ConstructionStage::Masonry,
+        Element::Run(_) => ConstructionStage::Installations,
+        Element::Opening(_) | Element::Fixture(_) => ConstructionStage::Finishes,
+    }
+}
+
+/// Returns `(start_week, end_week)` in 1-based continuous weeks for `stage`
+/// inside `report` (falling back to proportional stage ordering if no task exists).
+pub fn stage_week_window(
+    report: &ConstructionScheduleReport,
+    stage: ConstructionStage,
+) -> (f64, f64) {
+    let wpw = f64::from(report.settings.workdays_per_week.max(5));
+    let mut min_start: Option<u32> = None;
+    let mut max_end: Option<u32> = None;
+    for t in report.tasks.iter().filter(|t| t.stage == stage) {
+        min_start = Some(min_start.map_or(t.early_start, |v| v.min(t.early_start)));
+        max_end = Some(max_end.map_or(t.early_finish, |v| v.max(t.early_finish)));
+    }
+    if let (Some(s), Some(e)) = (min_start, max_end) {
+        return (f64::from(s) / wpw, (f64::from(e) / wpw).max(f64::from(s) / wpw + 0.25));
+    }
+    let total = f64::from(report.total_weeks.max(1));
+    let idx = f64::from(stage.number().saturating_sub(1));
+    let span = total / 8.0;
+    (idx * span, ((idx + 1.0) * span).min(total))
+}
+
+/// Builds explicit 4D element-to-task links for every element in `project`.
+pub fn build_element_task_links(
+    project: &Project,
+    report: &ConstructionScheduleReport,
+) -> Vec<ElementTaskLink> {
+    let mut out = Vec::new();
+    for element in project.elements() {
+        let stage = stage_for_element(element);
+        let (start_week, end_week) = stage_week_window(report, stage);
+        let (task_id, task_title) = report
+            .tasks
+            .iter()
+            .find(|t| t.stage == stage)
+            .map(|t| (t.id.clone(), t.title.clone()))
+            .unwrap_or_else(|| (format!("S{}", stage.number()), stage.label().to_owned()));
+        out.push(ElementTaskLink {
+            element,
+            stage,
+            task_id,
+            task_title,
+            start_week,
+            end_week,
+        });
+    }
+    out
+}
+
+/// Weekly point on the 5D Earned Value Management (EVM) cash-flow variance curves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EvmWeekPoint {
+    pub week: u32,
+    pub pv_brl: f64,
+    pub ev_brl: f64,
+    pub ac_brl: f64,
+    pub cv_brl: f64,
+    pub sv_brl: f64,
+}
+
+/// Complete 5D Earned Value Management (EVM) cost-control report (Phase 6.5).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct EvmReport {
+    pub current_week: f64,
+    pub total_weeks: u32,
+    pub bac_brl: f64,
+    pub pv_brl: f64,
+    pub ev_brl: f64,
+    pub ac_brl: f64,
+    pub cv_brl: f64,
+    pub sv_brl: f64,
+    pub cpi: f64,
+    pub spi: f64,
+    pub eac_brl: f64,
+    pub etc_brl: f64,
+    pub has_recorded_progress: bool,
+    pub series: Vec<EvmWeekPoint>,
+    pub summary: String,
+}
+
+/// Computes the 5D Earned Value Management (EVM) metrics and weekly cash-flow
+/// variance curves (`PV`, `EV`, `AC`, `CV`, `SV`, `CPI`, `SPI`, `EAC`) from
+/// the project's CPM schedule, SINAPI budget, and site progress diary.
+pub fn build_evm_report(project: &Project, at_week: Option<f64>) -> EvmReport {
+    let sched = build_construction_schedule(project);
+    let cost = build_cost_estimate(project);
+    let total_weeks = sched.total_weeks.max(1);
+    let bac_brl = cost.grand_total_brl.max(sched.total_cost_brl);
+    let current_week = at_week
+        .unwrap_or(f64::from(total_weeks))
+        .clamp(0.0, f64::from(total_weeks));
+
+    // Latest reported completion % and summed actual cost per stage from diary entries.
+    let mut stage_pct: HashMap<ConstructionStage, f64> = HashMap::new();
+    let mut actual_total_brl = 0.0_f64;
+    let has_recorded_progress = !project.construction.progress_log.is_empty();
+    for entry in &project.construction.progress_log {
+        let clamped = entry.reported_pct.clamp(0.0, 100.0);
+        stage_pct
+            .entry(entry.stage)
+            .and_modify(|p| *p = p.max(clamped))
+            .or_insert(clamped);
+        if let Some(spent) = entry.actual_cost_brl {
+            actual_total_brl += spent.max(0.0);
+        }
+    }
+
+    let mut earned_total_brl = 0.0_f64;
+    for st in &cost.stages {
+        let pct = stage_pct.get(&st.stage).copied().unwrap_or(0.0) / 100.0;
+        earned_total_brl += st.total_brl * pct;
+    }
+
+    // Interpolate Planned Value (PV) at `current_week`.
+    let pv_at_week = |w: f64| -> f64 {
+        if sched.periods.is_empty() || w <= 0.0 {
+            return 0.0;
+        }
+        let whole = w.floor() as usize;
+        let frac = (w - w.floor()).clamp(0.0, 1.0);
+        if whole >= sched.periods.len() {
+            return sched.periods.last().map_or(bac_brl, |p| p.cumulative_cost_brl);
+        }
+        let prev = if whole == 0 {
+            0.0
+        } else {
+            sched.periods[whole - 1].cumulative_cost_brl
+        };
+        let cur = sched.periods[whole].cumulative_cost_brl;
+        prev + (cur - prev) * frac
+    };
+
+    let pv_brl = pv_at_week(current_week);
+    let (ev_brl, ac_brl) = if has_recorded_progress {
+        let ac = if actual_total_brl > 0.01 {
+            actual_total_brl
+        } else {
+            earned_total_brl
+        };
+        (earned_total_brl, ac)
+    } else {
+        // Without site diary entries yet, show planned baseline curve (CPI=1, SPI=1).
+        (pv_brl, pv_brl)
+    };
+
+    let cv_brl = ev_brl - ac_brl;
+    let sv_brl = ev_brl - pv_brl;
+    let cpi = if ac_brl > 1e-3 {
+        ev_brl / ac_brl
+    } else {
+        1.0
+    };
+    let spi = if pv_brl > 1e-3 {
+        ev_brl / pv_brl
+    } else {
+        1.0
+    };
+    let eac_brl = if cpi > 0.05 {
+        bac_brl / cpi
+    } else {
+        ac_brl + (bac_brl - ev_brl).max(0.0)
+    };
+    let etc_brl = (eac_brl - ac_brl).max(0.0);
+
+    let mut series = Vec::with_capacity(sched.periods.len());
+    for p in &sched.periods {
+        let pv = p.cumulative_cost_brl;
+        let progress_ratio = if current_week > 1e-3 {
+            (f64::from(p.week) / current_week).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let (ev, ac) = if has_recorded_progress {
+            if f64::from(p.week) <= current_week + 0.5 {
+                (ev_brl * progress_ratio, ac_brl * progress_ratio)
+            } else {
+                (ev_brl, ac_brl)
+            }
+        } else {
+            (pv, pv)
+        };
+        series.push(EvmWeekPoint {
+            week: p.week,
+            pv_brl: pv,
+            ev_brl: ev,
+            ac_brl: ac,
+            cv_brl: ev - ac,
+            sv_brl: ev - pv,
+        });
+    }
+
+    let status_note = if !has_recorded_progress {
+        "Linha de base planejada (adicione medições no Diário de Obra para acompanhar desvios reais)."
+    } else if cpi >= 0.98 && spi >= 0.98 {
+        "Obra dentro do orçamento e do prazo (CPI e SPI saudáveis)."
+    } else if cpi < 0.98 && spi < 0.98 {
+        "Atenção: estouro de custo (CPI < 1) e atraso físico (SPI < 1)."
+    } else if cpi < 0.98 {
+        "Atenção: custo real acima do valor agregado (CPI < 1)."
+    } else {
+        "Atenção: avanço físico abaixo do cronograma planejado (SPI < 1)."
+    };
+
+    let summary = format!(
+        "Semana {:.1}/{}: BAC {} · PV {} · EV {} · AC {} · CPI {:.2} · SPI {:.2} · EAC {}. {}",
+        current_week,
+        total_weeks,
+        format_brl(bac_brl),
+        format_brl(pv_brl),
+        format_brl(ev_brl),
+        format_brl(ac_brl),
+        cpi,
+        spi,
+        format_brl(eac_brl),
+        status_note
+    );
+
+    EvmReport {
+        current_week,
+        total_weeks,
+        bac_brl,
+        pv_brl,
+        ev_brl,
+        ac_brl,
+        cv_brl,
+        sv_brl,
+        cpi,
+        spi,
+        eac_brl,
+        etc_brl,
+        has_recorded_progress,
+        series,
+        summary,
+    }
+}
+
 impl Project {
     /// Complete CPM construction schedule and physical-financial timeline (#137).
     pub fn construction_schedule(&self) -> ConstructionScheduleReport {
         build_construction_schedule(self)
+    }
+
+    /// Explicit 4D links mapping model elements to their scheduled construction tasks (Phase 6.5).
+    pub fn element_schedule_links(&self) -> Vec<ElementTaskLink> {
+        let sched = build_construction_schedule(self);
+        build_element_task_links(self, &sched)
+    }
+
+    /// 5D Earned Value Management (EVM) cost-control report at `at_week` (Phase 6.5).
+    pub fn evm_report(&self, at_week: Option<f64>) -> EvmReport {
+        build_evm_report(self, at_week)
     }
 }
 
@@ -980,5 +1251,40 @@ mod tests {
         let svg = construction_schedule_gantt_svg(&project);
         assert!(svg.contains("CRONOGRAMA FÍSICO-FINANCEIRO"));
         assert!(svg.contains("</svg>"));
+    }
+
+    #[test]
+    fn element_task_links_and_5d_evm_cost_control_compute_variances() {
+        let mut project = SampleProject::CasaTerrea.build();
+        project.generate_structure();
+
+        let links = project.element_schedule_links();
+        assert!(!links.is_empty());
+        assert!(links.iter().all(|l| l.end_week >= l.start_week));
+
+        // Baseline EVM (no site diary entries): CPI = 1.0, SPI = 1.0.
+        let baseline = project.evm_report(Some(4.0));
+        assert!(baseline.bac_brl > 1_000.0);
+        assert!(!baseline.has_recorded_progress);
+        assert!((baseline.cpi - 1.0).abs() < 1e-6);
+        assert!((baseline.spi - 1.0).abs() < 1e-6);
+
+        // Add actual site diary entry with cost overrun -> CPI < 1.0 and EAC > BAC.
+        let _ = crate::domain::construction::progress::add_progress_entry(
+            &mut project,
+            "2026-06-01".to_owned(),
+            ConstructionStage::Foundations,
+            50.0,
+            "Concretagem parcial".to_owned(),
+            Vec::new(),
+            Some(baseline.bac_brl * 0.40),
+        );
+        let actual = project.evm_report(Some(4.0));
+        assert!(actual.has_recorded_progress);
+        assert!(actual.ac_brl > actual.ev_brl);
+        assert!(actual.cpi < 1.0);
+        assert!(actual.cv_brl < 0.0);
+        assert!(actual.eac_brl > actual.bac_brl);
+        assert!(!actual.series.is_empty());
     }
 }

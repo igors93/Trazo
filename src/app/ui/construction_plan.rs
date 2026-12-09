@@ -903,14 +903,157 @@ impl FloorPlanApp {
             if secondary_button(ui, "Exportar CSV").clicked() {
                 export_kind = Some("csv");
             }
+            ui.separator();
+            if super::widgets::primary_button(ui, "Simular 4D na Vista 3D").clicked() {
+                self.view3d.open = true;
+                self.view3d.timeline_4d_enabled = true;
+                if self.view3d.timeline_4d_week <= 0.0 {
+                    self.view3d.timeline_4d_week = (report.total_weeks as f32 * 0.5).max(1.0);
+                }
+                self.view3d.invalidate_scene();
+            }
+            ui.checkbox(&mut self.view3d.timeline_4d_enabled, "Filtro 4D ativo");
+            if self.view3d.timeline_4d_enabled {
+                let max_w = (report.total_weeks.max(1)) as f32;
+                if ui
+                    .small_button(if self.view3d.timeline_4d_playing {
+                        "⏸"
+                    } else {
+                        "▶"
+                    })
+                    .clicked()
+                {
+                    self.view3d.timeline_4d_playing = !self.view3d.timeline_4d_playing;
+                }
+                ui.add(
+                    egui::Slider::new(&mut self.view3d.timeline_4d_week, 0.0..=max_w)
+                        .prefix("Sem. ")
+                        .max_decimals(1),
+                );
+            }
         });
         ui.separator();
 
         let total_days = f32::from(report.total_workdays.max(1) as u16);
+        let eval_week = if self.view3d.timeline_4d_enabled {
+            Some(f64::from(self.view3d.timeline_4d_week))
+        } else {
+            None
+        };
+        let evm = self.project.evm_report(eval_week);
+        let elem_links = self.project.element_schedule_links();
 
         egui::ScrollArea::both()
             .id_salt("construction_schedule_scroll")
             .show(ui, |ui| {
+                // 5D Earned Value Management (EVM) cash-flow variance panel (Phase 6.5)
+                egui::Frame::group(ui.style())
+                    .fill(PANEL_ALT)
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Controle 5D · Valor Agregado (EVM) · {} elemento(s) vinculado(s) a tarefas 4D",
+                                    elem_links.len()
+                                ))
+                                .font(strong(12.5))
+                                .color(TEXT),
+                            );
+                        });
+                        ui.label(RichText::new(&evm.summary).size(11.5).color(TEXT_2));
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            let cpi_col = if evm.cpi >= 0.98 { SUCCESS } else { DANGER };
+                            let spi_col = if evm.spi >= 0.98 { SUCCESS } else { WARNING };
+                            ui.label(RichText::new(format!("BAC: {}", format_brl(evm.bac_brl))).font(strong(11.5)));
+                            ui.separator();
+                            ui.label(RichText::new(format!("PV: {}", format_brl(evm.pv_brl))).color(egui::Color32::from_rgb(25, 118, 210)));
+                            ui.label(RichText::new(format!("EV: {}", format_brl(evm.ev_brl))).color(SUCCESS));
+                            ui.label(RichText::new(format!("AC: {}", format_brl(evm.ac_brl))).color(DANGER));
+                            ui.separator();
+                            ui.label(RichText::new(format!("CPI: {:.2}", evm.cpi)).font(strong(11.5)).color(cpi_col));
+                            ui.label(RichText::new(format!("SPI: {:.2}", evm.spi)).font(strong(11.5)).color(spi_col));
+                            ui.label(RichText::new(format!("EAC: {}", format_brl(evm.eac_brl))).font(strong(11.5)));
+                        });
+
+                        // Interactive PV / EV / AC cash-flow variance chart
+                        if !evm.series.is_empty() {
+                            let chart_h = 110.0_f32;
+                            let chart_w = ui.available_width().clamp(260.0, 620.0);
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2(chart_w, chart_h),
+                                egui::Sense::hover(),
+                            );
+                            let painter = ui.painter();
+                            painter.rect_filled(rect, 4.0, egui::Color32::WHITE);
+                            painter.rect_stroke(
+                                rect,
+                                4.0,
+                                egui::Stroke::new(1.0, BORDER),
+                                egui::StrokeKind::Inside,
+                            );
+                            let max_y = evm
+                                .series
+                                .iter()
+                                .fold(evm.bac_brl.max(1.0), |m, pt| {
+                                    m.max(pt.pv_brl).max(pt.ev_brl).max(pt.ac_brl)
+                                });
+                            let n = evm.series.len().max(1);
+                            let to_pos = |i: usize, val: f64| -> egui::Pos2 {
+                                let x_frac = if n <= 1 {
+                                    1.0
+                                } else {
+                                    i as f32 / (n - 1) as f32
+                                };
+                                let y_frac = (val / max_y).clamp(0.0, 1.0) as f32;
+                                egui::pos2(
+                                    rect.left() + 8.0 + x_frac * (rect.width() - 16.0),
+                                    rect.bottom() - 8.0 - y_frac * (rect.height() - 16.0),
+                                )
+                            };
+                            let pv_pts: Vec<egui::Pos2> = evm
+                                .series
+                                .iter()
+                                .enumerate()
+                                .map(|(i, p)| to_pos(i, p.pv_brl))
+                                .collect();
+                            let ev_pts: Vec<egui::Pos2> = evm
+                                .series
+                                .iter()
+                                .enumerate()
+                                .map(|(i, p)| to_pos(i, p.ev_brl))
+                                .collect();
+                            let ac_pts: Vec<egui::Pos2> = evm
+                                .series
+                                .iter()
+                                .enumerate()
+                                .map(|(i, p)| to_pos(i, p.ac_brl))
+                                .collect();
+                            if pv_pts.len() >= 2 {
+                                painter.add(egui::Shape::line(
+                                    pv_pts,
+                                    egui::Stroke::new(1.8, egui::Color32::from_rgb(25, 118, 210)),
+                                ));
+                                painter.add(egui::Shape::line(
+                                    ev_pts,
+                                    egui::Stroke::new(2.0, SUCCESS),
+                                ));
+                                painter.add(egui::Shape::line(
+                                    ac_pts,
+                                    egui::Stroke::new(1.8, DANGER),
+                                ));
+                            }
+                            painter.text(
+                                rect.left_top() + egui::vec2(8.0, 4.0),
+                                egui::Align2::LEFT_TOP,
+                                "Azul: PV (Planejado) · Verde: EV (Agregado) · Vermelho: AC (Real)",
+                                regular(10.0),
+                                MUTED,
+                            );
+                        }
+                    });
+                ui.add_space(8.0);
                 ui.label(
                     RichText::new(format!(
                         "1. Etapas, caminho crítico ({}) e tempos de cura/escoramento",

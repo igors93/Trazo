@@ -293,7 +293,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** **Peer-to-peer / LAN real-time multi-user editing** without a central cloud dependency (ROADMAP T-53): GUID-based operation sync, element checkout/locking, collaborator presence cursors, and conflict resolution.
   - **Preliminary plan:** Create `src/collab/` (session transport, operation log, element lock table, transactional merge into `Project`), display live cursors/locks in `src/app/canvas/overlay.rs`, and add session controls in `src/app/ui/connect.rs`.
 
-- [ ] **6.5 4D Schedule Simulation & 5D Cost Control** — `Partial`
+- [x] **6.5 4D Schedule Simulation & 5D Cost Control** — `Partial`
   - **Current state:** CPM construction schedule with Gantt SVG and physical-financial S-curve (`src/domain/construction/schedule.rs`), SINAPI cost engine (`cost.rs`), and site progress log (`progress.rs`).
   - **Missing / to improve:** **Interactive 4D timeline playback in the 3D viewport** (scrubbing week-by-week to visualize foundations, structure, masonry, roofing, and finishes), explicit element-to-task links, and **5D earned-value (EVM) cash-flow variance** charts.
   - **Preliminary plan:** Map `Element` IDs to `ConstructionStage` / `ScheduleTask` in `src/domain/construction/schedule.rs`, add a time-filter parameter to `Scene3D` in `src/domain/view3d/build.rs`, and add timeline scrub + EVM charts in `src/app/ui/construction_plan.rs`.

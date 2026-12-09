@@ -75,6 +75,11 @@ pub(crate) struct View3DState {
     gizmo: gizmo::Gizmo3DState,
     /// Read-only decimated point-cloud underlays (`PTS`, `XYZ`, `PLY`, `LAS`, `E57`) (4.8).
     pub point_clouds: Vec<crate::io::pointcloud::PointCloudUnderlay>,
+    /// Interactive 4D construction schedule playback (Phase 6.5).
+    pub timeline_4d_enabled: bool,
+    pub timeline_4d_week: f32,
+    pub timeline_4d_playing: bool,
+    last_timeline_4d_key: u64,
     /// Optional 3Dconnexion SpaceMouse HID controller (T-35).
     spacemouse: spacemouse::SpaceMouseHandle,
     /// Last rendered 2D plan canvas rect for Linked 3D plan-crop synchronization.
@@ -115,6 +120,10 @@ impl Default for View3DState {
             show_gizmos: true,
             gizmo: gizmo::Gizmo3DState::default(),
             point_clouds: Vec::new(),
+            timeline_4d_enabled: false,
+            timeline_4d_week: 0.0,
+            timeline_4d_playing: false,
+            last_timeline_4d_key: 0,
             spacemouse: spacemouse::SpaceMouseHandle::default(),
             last_plan_rect: None,
             gpu: None,
@@ -198,11 +207,26 @@ impl View3DState {
 impl FloorPlanApp {
     pub(crate) fn sync_3d_scene(&mut self) {
         let fp = Scene3D::project_fingerprint(&self.project, self.view3d.filter);
-        if fp != self.view3d.last_project_fp {
+        let timeline_key = if self.view3d.timeline_4d_enabled {
+            1_u64 | (((self.view3d.timeline_4d_week * 4.0).round() as u64) << 1)
+        } else {
+            0
+        };
+        if fp != self.view3d.last_project_fp || timeline_key != self.view3d.last_timeline_4d_key {
             self.view3d.last_project_fp = fp;
-            self.view3d
-                .scene
-                .update_incremental(&self.project, self.view3d.filter);
+            self.view3d.last_timeline_4d_key = timeline_key;
+            if self.view3d.timeline_4d_enabled {
+                // Rebuild fresh geometry before applying 4D week filter so earlier
+                // hidden/tinted fragments restore cleanly when scrubbing backwards.
+                self.view3d.scene = Scene3D::build(&self.project, self.view3d.filter);
+                self.view3d
+                    .scene
+                    .apply_4d_week_filter(&self.project, f64::from(self.view3d.timeline_4d_week));
+            } else {
+                self.view3d
+                    .scene
+                    .update_incremental(&self.project, self.view3d.filter);
+            }
             if !self.view3d.fitted_once {
                 self.view3d.fit_camera();
             }
@@ -324,6 +348,8 @@ impl FloorPlanApp {
             ui.checkbox(&mut self.view3d.ambient_shadows, "SSAO");
             ui.checkbox(&mut self.view3d.real_time_shadows, "Sombras")
                 .on_hover_text("Mapa de sombras solar em tempo real na GPU (PCF 3×3)");
+            ui.checkbox(&mut self.view3d.timeline_4d_enabled, "4D Obra")
+                .on_hover_text("Simulação 4D semana a semana do cronograma de obra no modelo 3D");
             egui::ComboBox::from_id_salt("view3d_tonemap")
                 .selected_text(self.view3d.tone_map.label())
                 .width(92.0)
@@ -645,6 +671,66 @@ impl FloorPlanApp {
                 );
             });
         });
+
+        // Interactive 4D construction schedule playback bar (Phase 6.5).
+        if self.view3d.timeline_4d_enabled {
+            let sched = self.project.construction_schedule();
+            let max_w = (sched.total_weeks.max(1)) as f32;
+            if self.view3d.timeline_4d_playing {
+                let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.25);
+                self.view3d.timeline_4d_week += dt * 1.25;
+                if self.view3d.timeline_4d_week >= max_w {
+                    self.view3d.timeline_4d_week = max_w;
+                    self.view3d.timeline_4d_playing = false;
+                }
+                ui.ctx().request_repaint();
+            }
+            self.view3d.timeline_4d_week = self.view3d.timeline_4d_week.clamp(0.0, max_w);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Linha do Tempo 4D:").font(strong(11.5)).color(ACCENT_TEXT));
+                if ui
+                    .small_button(if self.view3d.timeline_4d_playing {
+                        "⏸ Pausar"
+                    } else {
+                        "▶ Reproduzir"
+                    })
+                    .clicked()
+                {
+                    if !self.view3d.timeline_4d_playing
+                        && self.view3d.timeline_4d_week >= max_w - 0.05
+                    {
+                        self.view3d.timeline_4d_week = 0.0;
+                    }
+                    self.view3d.timeline_4d_playing = !self.view3d.timeline_4d_playing;
+                }
+                if ui.small_button("⏮ S0").clicked() {
+                    self.view3d.timeline_4d_playing = false;
+                    self.view3d.timeline_4d_week = 0.0;
+                }
+                ui.add(
+                    egui::Slider::new(&mut self.view3d.timeline_4d_week, 0.0..=max_w)
+                        .prefix("Semana ")
+                        .max_decimals(1),
+                );
+                let cur_w = f64::from(self.view3d.timeline_4d_week);
+                let active_stages: Vec<&str> =
+                    crate::domain::construction::shopping::ConstructionStage::ALL
+                        .iter()
+                        .filter(|&&st| {
+                            let (s, e) =
+                                crate::domain::construction::schedule::stage_week_window(&sched, st);
+                            cur_w >= s && cur_w <= e
+                        })
+                        .map(|st| st.label())
+                        .collect();
+                let stage_text = if active_stages.is_empty() {
+                    "Obra concluída".to_owned()
+                } else {
+                    format!("Em execução (âmbar): {}", active_stages.join(" · "))
+                };
+                ui.label(RichText::new(stage_text).size(11.0).color(WARNING));
+            });
+        }
 
         // Second bar (T-34): Perspective lens + Saved Cameras + Work Plane toggle.
         ui.horizontal_wrapped(|ui| {
