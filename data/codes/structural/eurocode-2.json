@@ -1,0 +1,83 @@
+{
+ "code": "eurocode-2",
+ "discipline": "structural",
+ "name": "EN 1992-1-1 Eurocode 2 (Concrete Structures)",
+ "edition": "2004",
+ "region": "União Europeia",
+ "references": [
+  "EN 1992-1-1:2004, Eurocode 2: Design of concrete structures — Clauses 4.4, 9.2, 9.3, 9.5"
+ ],
+ "note": "European structural concrete detailing limits (EN 1992-1-1) covering exposure classes XC1–XC4 nominal covers (c_nom = c_min + Δc_dev=10 mm) and beam/column/slab reinforcement bounds.",
+ "documents": {
+  "ec2": {
+   "title": "EN 1992-1-1 Eurocode 2",
+   "edition": "2004",
+   "publisher": "CEN"
+  }
+ },
+ "sections": {
+  "concrete": {
+   "standard": "EN 1992-1-1",
+   "classes": ["XC1", "XC2", "XC3", "XC4"],
+   "covers": {
+    "beam": [25.0, 35.0, 35.0, 40.0],
+    "column": [25.0, 35.0, 35.0, 40.0],
+    "floor": [20.0, 30.0, 35.0, 40.0],
+    "ground": [40.0, 45.0, 45.0, 50.0]
+   },
+   "beam": {
+    "ratio_max": 0.04,
+    "ratio_min": 0.0013,
+    "ratio_min_fck_max": 50.0,
+    "skin_from_depth": 1000.0,
+    "skin_ratio": 0.001,
+    "skin_spacing_max": 250.0,
+    "skin_spacing_d": 3.0,
+    "stirrup_dia_min": 6.0,
+    "stirrup_width_ratio": 10.0,
+    "stirrup_spacing_d": 0.75,
+    "stirrup_spacing_max": 300.0
+   },
+   "column": {
+    "bar_dia_min": 12.0,
+    "bar_side_ratio": 8.0,
+    "bars_min_rect": 4,
+    "bars_min_round": 4,
+    "ratio_min": 0.002,
+    "ratio_max": 0.04,
+    "bar_spacing_sides": 2.0,
+    "bar_spacing_max": 400.0,
+    "stirrup_dia_min": 6.0,
+    "stirrup_bar_ratio": 4.0,
+    "stirrup_spacing_max": 400.0,
+    "stirrup_spacing_bars": 20.0
+   },
+   "floor": {
+    "bar_thickness_ratio": 8.0,
+    "spacing_thickness": 3.0,
+    "spacing_max": 400.0
+   },
+   "items": {
+    "cover": "4.4.1",
+    "beam_ratio": "9.2.1.1",
+    "beam_skin": "9.2.4",
+    "beam_stirrup": "9.2.2",
+    "column_bars": "9.5.2",
+    "column_ratio": "9.5.2",
+    "column_spacing": "9.5.2",
+    "column_stirrup": "9.5.3",
+    "floor": "9.3.1.1"
+   }
+  }
+ },
+ "sources": {
+  "concrete.covers": {"doc": "ec2", "item": "Clause 4.4.1, Table 4.4N (S4, Δc_dev = 10 mm)"},
+  "concrete.classes": {"doc": "ec2", "item": "Clause 4.2, Table 4.1 (exposure classes XC1–XC4)"},
+  "concrete.beam": {"doc": "ec2", "item": "Clauses 9.2.1.1, 9.2.2 and 9.2.4"},
+  "concrete.column": {"doc": "ec2", "item": "Clauses 9.5.2 and 9.5.3"},
+  "concrete.floor": {"doc": "ec2", "item": "Clause 9.3.1.1"}
+ },
+ "kinds": {
+  "concrete": "requirement"
+ }
+}

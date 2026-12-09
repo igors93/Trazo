@@ -240,6 +240,8 @@ impl FloorPlanApp {
             show_ergonomics: false,
             discipline: Default::default(),
             ergonomics_min_passage: 0.70,
+            show_code_badges: true,
+            municipal_code_draft: None,
             browser_filter: String::new(),
             browser_hover: None,
             cursor_world: None,

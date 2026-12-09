@@ -283,7 +283,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Constraint-driven **generative floor-plan & structural grid explorer** producing multiple ranked options from lot boundaries, setbacks, room adjacency briefs, daylight/ventilation targets, and span limits — validated exclusively by Trazo's deterministic domain checks.
   - **Preliminary plan:** Create `src/domain/generative/mod.rs` (program spec, seeded layout/grid solver, multi-objective scoring via `verdict`, `areas`, `comfort`, and `cost`), with a gallery preview dialog in `src/app/ui/whatif.rs` and MCP entry point.
 
-- [ ] **6.3 Technical Rules & Code Compliance Engine** — `Exists — enhance`
+- [x] **6.3 Technical Rules & Code Compliance Engine** — `Exists — enhance`
   - **Current state:** Versioned layered building-code engine with Brazilian standards (`NBR 6118`, `5410`, `9050`, `9077`, `14565`, `15575`, municipal presets), assumption provenance, and traffic-light verdicts (`src/domain/codes/`, `src/domain/verdict/`, `data/codes/`).
   - **Missing / to improve:** Visual **custom rule-pack editor** for local municipal codes, international base rule packs (IBC, Eurocode, ISO), inline canvas violation badges with fix suggestions, and permit-ready compliance checklists.
   - **Preliminary plan:** Add international JSON packs under `data/codes/`, build a rule-override editor in `src/app/ui/codes.rs`, and paint interactive violation markers in `src/app/canvas/overlay.rs`.

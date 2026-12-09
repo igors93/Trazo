@@ -1,0 +1,86 @@
+{
+ "code": "iso-21542",
+ "discipline": "architectural",
+ "name": "ISO 21542:2021 (Accessibility & Usability)",
+ "edition": "2021",
+ "region": "Internacional / ISO",
+ "references": [
+  "ISO 21542:2021, Building construction — Accessibility and usability of the built environment, Clauses 8, 12, 13, 18"
+ ],
+ "note": "International universal-design baseline based on ISO 21542:2021: accessible stairs (150-180 mm riser, >= 300 mm going), gentle tiered ramps (5% to 8%), and >= 850 mm clear accessible doors.",
+ "documents": {
+  "iso21542": {
+   "title": "ISO 21542",
+   "edition": "2021",
+   "publisher": "ISO"
+  }
+ },
+ "sections": {
+  "stairs": {
+   "riser": 165,
+   "going": 300,
+   "riser_min": 150,
+   "riser_max": 180,
+   "going_min": 300,
+   "going_max": 340,
+   "step_min": 600,
+   "step_max": 660,
+   "width_min": 1200,
+   "headroom": 2100,
+   "flight_rise_max": 1800,
+   "flight_risers_max": 16,
+   "landing_rule": "fixed",
+   "landing_length": 1500,
+   "winders": false,
+   "walk_line": "centre",
+   "walk_line_offset": 300,
+   "winder_going_min": 300,
+   "winder_narrow_min": 150,
+   "nosing_min": 0,
+   "nosing_max": 20,
+   "open_risers": false,
+   "uniformity": 2.0,
+   "handrail_min": 850,
+   "handrail_max": 1000,
+   "guard_min": 1100
+  },
+  "ramps": {
+   "slope": 5.0,
+   "width": 1500.0,
+   "slope_max": 8.0,
+   "slope_by_rise": [
+    [160.0, 8.0],
+    [500.0, 6.0],
+    [750.0, 5.0]
+   ],
+   "run_rise_max": 750.0,
+   "width_min": 1200.0,
+   "landing_length_min": 1500.0
+  },
+  "doors": {
+   "clear_width_min": 850.0,
+   "clear_height_min": 2100.0,
+   "leaf_width_max": 1200.0,
+   "frame_allowance": 40.0,
+   "exempt": ["shaft", "deposito", "closet"]
+  }
+ },
+ "sources": {
+  "stairs.riser_min": {"doc": "iso21542", "item": "Clause 13.3"},
+  "stairs.riser_max": {"doc": "iso21542", "item": "Clause 13.3"},
+  "stairs.going_min": {"doc": "iso21542", "item": "Clause 13.3"},
+  "stairs.width_min": {"doc": "iso21542", "item": "Clause 13.2 (1200 mm min clear width)"},
+  "stairs.flight_rise_max": {"doc": "iso21542", "item": "Clause 13.5 (1800 mm max rise between landings)"},
+  "stairs.landing_length": {"doc": "iso21542", "item": "Clause 13.6 (1500 mm landing)"},
+  "stairs.open_risers": {"doc": "iso21542", "item": "Clause 13.3 (closed risers required)"},
+  "ramps.slope_by_rise": {"doc": "iso21542", "item": "Clause 8.2, Table 1 (5% to 8% by rise)"},
+  "ramps.width_min": {"doc": "iso21542", "item": "Clause 8.3 (1200 mm min clear width)"},
+  "ramps.landing_length_min": {"doc": "iso21542", "item": "Clause 8.4 (1500 mm landing)"},
+  "doors.clear_width_min": {"doc": "iso21542", "item": "Clause 18.2 (850 mm accessible clear width)"},
+  "doors.clear_height_min": {"doc": "iso21542", "item": "Clause 18.2 (2100 mm clear height)"}
+ },
+ "kinds": {
+  "doors.frame_allowance": "assumption",
+  "ramps.slope": "recommendation"
+ }
+}

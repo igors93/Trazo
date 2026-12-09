@@ -40,5 +40,27 @@
    "cbpmesp-it22"
   ],
   "mechanical": "generic"
+ },
+ {
+  "id": "us-ibc",
+  "name": "EUA / Internacional (IBC 2024)",
+  "region": "EUA / Internacional",
+  "note": "ICC International Building Code 2024 para escadas, rampas, portas e habitabilidade.",
+  "architectural": "ibc-2024",
+  "structural": "generic",
+  "electrical": "generic",
+  "plumbing": "generic",
+  "mechanical": "generic"
+ },
+ {
+  "id": "eu-eurocode-iso",
+  "name": "União Europeia (Eurocode 2 + ISO 21542)",
+  "region": "União Europeia",
+  "note": "ISO 21542:2021 (acessibilidade e circulação) + EN 1992-1-1 Eurocode 2 (estruturas de concreto).",
+  "architectural": "iso-21542",
+  "structural": "eurocode-2",
+  "electrical": "generic",
+  "plumbing": "generic",
+  "mechanical": "generic"
  }
 ]

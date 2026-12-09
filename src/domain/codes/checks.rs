@@ -103,6 +103,312 @@ pub struct CodeCheckReport {
     pub findings: Vec<CodeFinding>,
 }
 
+impl CodeFinding {
+    /// Resolve the 2D plan position of the element that triggered this finding,
+    /// so inline canvas violation badges can be placed directly over it.
+    pub fn world_position(&self, project: &Project) -> Option<Point> {
+        match self.element_kind.as_str() {
+            "escada" | "rampa" => project
+                .circulations
+                .iter()
+                .find(|c| c.id == self.element_id)
+                .map(|c| c.origin),
+            "porta" => {
+                let opening = project.openings.iter().find(|o| o.id == self.element_id)?;
+                let wall = project.walls.iter().find(|w| w.id == opening.wall_id)?;
+                Some(wall.point_at(opening.t))
+            }
+            "comodo" => {
+                let room = project.rooms.iter().find(|r| r.id == self.element_id)?;
+                let poly = project
+                    .room_usable_polygon(room)
+                    .or_else(|| project.room_polygon(room))?;
+                if poly.is_empty() {
+                    return None;
+                }
+                let n = poly.len() as f64;
+                let (sx, sy) = poly
+                    .iter()
+                    .fold((0.0, 0.0), |(ax, ay), p| (ax + p.x, ay + p.y));
+                Some(Point::new(sx / n, sy / n))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Compliance status of a single item in a permit-ready checklist.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermitStatus {
+    Pass,
+    Advisory,
+    Fail,
+}
+
+impl PermitStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Pass => "CONFORME",
+            Self::Advisory => "RECOMENDAÇÃO",
+            Self::Fail => "PENDÊNCIA OBRIGATÓRIA",
+        }
+    }
+}
+
+/// One row of a permit-ready compliance checklist ready for municipal review.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PermitChecklistRow {
+    pub category: String,
+    pub code_ref: String,
+    pub inspected_count: usize,
+    pub requirement_issues: usize,
+    pub advisory_issues: usize,
+    pub status: PermitStatus,
+    pub summary: String,
+}
+
+/// Editable municipal rule-pack draft used by the visual custom rule-pack editor.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MunicipalRulePackDraft {
+    pub code: String,
+    pub name: String,
+    pub region: String,
+    pub edition: String,
+    pub amends: String,
+    pub stair_riser_max_mm: f64,
+    pub stair_going_min_mm: f64,
+    pub stair_width_min_mm: f64,
+    pub stair_headroom_mm: f64,
+    pub ramp_slope_max_pct: f64,
+    pub ramp_width_min_mm: f64,
+    pub ramp_landing_min_mm: f64,
+    pub door_clear_width_min_mm: f64,
+    pub door_clear_height_min_mm: f64,
+    pub door_frame_allowance_mm: f64,
+    pub habitable_area_min_m2: f64,
+    pub habitable_side_min_mm: f64,
+    pub habitable_height_min_mm: f64,
+    pub habitable_light_min_pct: f64,
+    pub habitable_vent_min_pct: f64,
+}
+
+impl Default for MunicipalRulePackDraft {
+    fn default() -> Self {
+        Self {
+            code: "codigo-municipal-local".to_owned(),
+            name: "Código de Obras Municipal Personalizado".to_owned(),
+            region: "Município".to_owned(),
+            edition: "2026".to_owned(),
+            amends: String::new(),
+            stair_riser_max_mm: 0.0,
+            stair_going_min_mm: 0.0,
+            stair_width_min_mm: 0.0,
+            stair_headroom_mm: 0.0,
+            ramp_slope_max_pct: 0.0,
+            ramp_width_min_mm: 0.0,
+            ramp_landing_min_mm: 0.0,
+            door_clear_width_min_mm: 0.0,
+            door_clear_height_min_mm: 0.0,
+            door_frame_allowance_mm: 0.0,
+            habitable_area_min_m2: 0.0,
+            habitable_side_min_mm: 0.0,
+            habitable_height_min_mm: 0.0,
+            habitable_light_min_pct: 0.0,
+            habitable_vent_min_pct: 0.0,
+        }
+    }
+}
+
+impl MunicipalRulePackDraft {
+    /// Seed a draft from the project's currently active resolved architectural rules
+    /// so zero normative defaults are hardcoded in Rust.
+    pub fn from_project(project: &Project) -> Self {
+        let base_key = project.codes.active_base_key(CodeDiscipline::Architectural);
+        let stair_res = project
+            .codes
+            .resolve_section(CodeDiscipline::Architectural, "stairs");
+        let stairs = serde_json::from_value::<super::stairs::StairRules>(stair_res.value)
+            .unwrap_or_default();
+        let (ramps, _) = resolve_ramp_rules(project);
+        let (doors, _) = resolve_door_rules(project);
+        let (rooms, _) = resolve_room_rules(project);
+        let first_room = rooms.kinds.first().cloned().unwrap_or_default();
+        Self {
+            code: "codigo-municipal-local".to_owned(),
+            name: format!("Código Municipal ({})", project.name),
+            region: project
+                .codes
+                .site
+                .location_label()
+                .unwrap_or_else(|| "Município".to_owned()),
+            edition: "2026".to_owned(),
+            amends: base_key,
+            stair_riser_max_mm: stairs.riser_max,
+            stair_going_min_mm: stairs.going_min,
+            stair_width_min_mm: stairs.width_min,
+            stair_headroom_mm: stairs.headroom,
+            ramp_slope_max_pct: ramps.slope_max,
+            ramp_width_min_mm: ramps.width_min,
+            ramp_landing_min_mm: ramps.landing_length_min,
+            door_clear_width_min_mm: doors.clear_width_min,
+            door_clear_height_min_mm: doors.clear_height_min,
+            door_frame_allowance_mm: doors.frame_allowance,
+            habitable_area_min_m2: first_room.area_min,
+            habitable_side_min_mm: first_room.side_min,
+            habitable_height_min_mm: first_room.height_min,
+            habitable_light_min_pct: first_room.light_min * PERCENT_SCALE,
+            habitable_vent_min_pct: first_room.vent_min * PERCENT_SCALE,
+        }
+    }
+
+    /// Build a valid [`super::BuildingCode`] pack ready for `project.codes.install_own_code`.
+    pub fn to_building_code(&self) -> super::BuildingCode {
+        let code_key = self
+            .code
+            .trim()
+            .to_ascii_lowercase()
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect::<String>();
+        let mut sections = BTreeMap::new();
+        let mut stairs_map = serde_json::Map::new();
+        if self.stair_riser_max_mm > EPS {
+            stairs_map.insert(
+                "riser_max".to_owned(),
+                serde_json::json!(self.stair_riser_max_mm),
+            );
+        }
+        if self.stair_going_min_mm > EPS {
+            stairs_map.insert(
+                "going_min".to_owned(),
+                serde_json::json!(self.stair_going_min_mm),
+            );
+        }
+        if self.stair_width_min_mm > EPS {
+            stairs_map.insert(
+                "width_min".to_owned(),
+                serde_json::json!(self.stair_width_min_mm),
+            );
+        }
+        if self.stair_headroom_mm > EPS {
+            stairs_map.insert(
+                "headroom".to_owned(),
+                serde_json::json!(self.stair_headroom_mm),
+            );
+        }
+        if !stairs_map.is_empty() {
+            sections.insert("stairs".to_owned(), serde_json::Value::Object(stairs_map));
+        }
+
+        let mut ramps_map = serde_json::Map::new();
+        if self.ramp_slope_max_pct > EPS {
+            ramps_map.insert(
+                "slope_max".to_owned(),
+                serde_json::json!(self.ramp_slope_max_pct),
+            );
+        }
+        if self.ramp_width_min_mm > EPS {
+            ramps_map.insert(
+                "width_min".to_owned(),
+                serde_json::json!(self.ramp_width_min_mm),
+            );
+        }
+        if self.ramp_landing_min_mm > EPS {
+            ramps_map.insert(
+                "landing_length_min".to_owned(),
+                serde_json::json!(self.ramp_landing_min_mm),
+            );
+        }
+        if !ramps_map.is_empty() {
+            sections.insert("ramps".to_owned(), serde_json::Value::Object(ramps_map));
+        }
+
+        let mut doors_map = serde_json::Map::new();
+        if self.door_clear_width_min_mm > EPS {
+            doors_map.insert(
+                "clear_width_min".to_owned(),
+                serde_json::json!(self.door_clear_width_min_mm),
+            );
+        }
+        if self.door_clear_height_min_mm > EPS {
+            doors_map.insert(
+                "clear_height_min".to_owned(),
+                serde_json::json!(self.door_clear_height_min_mm),
+            );
+        }
+        if self.door_frame_allowance_mm >= 0.0 {
+            doors_map.insert(
+                "frame_allowance".to_owned(),
+                serde_json::json!(self.door_frame_allowance_mm),
+            );
+        }
+        if !doors_map.is_empty() {
+            sections.insert("doors".to_owned(), serde_json::Value::Object(doors_map));
+        }
+
+        if self.habitable_area_min_m2 > EPS
+            || self.habitable_side_min_mm > EPS
+            || self.habitable_height_min_mm > EPS
+            || self.habitable_light_min_pct > EPS
+            || self.habitable_vent_min_pct > EPS
+        {
+            let rooms_val = serde_json::json!({
+                "kinds": [
+                    {
+                        "kind": "permanencia_prolongada",
+                        "names": ["sala", "quarto", "dormitório", "dormitorio", "suíte", "suite", "escritório", "escritorio", "living", "bedroom"],
+                        "area_min": self.habitable_area_min_m2,
+                        "side_min": self.habitable_side_min_mm,
+                        "height_min": self.habitable_height_min_mm,
+                        "light_min": self.habitable_light_min_pct / PERCENT_SCALE,
+                        "vent_min": self.habitable_vent_min_pct / PERCENT_SCALE
+                    }
+                ]
+            });
+            sections.insert("rooms".to_owned(), rooms_val);
+        }
+
+        let mut sources = BTreeMap::new();
+        let src = super::RuleSource::Text(format!(
+            "{} ({})",
+            self.name.trim(),
+            self.edition.trim()
+        ));
+        for sec in sections.keys() {
+            sources.insert(sec.clone(), src.clone());
+        }
+
+        super::BuildingCode {
+            code: if code_key.is_empty() {
+                "codigo-municipal-local".to_owned()
+            } else {
+                code_key
+            },
+            discipline: CodeDiscipline::Architectural,
+            name: if self.name.trim().is_empty() {
+                "Código Municipal".to_owned()
+            } else {
+                self.name.trim().to_owned()
+            },
+            region: self.region.trim().to_owned(),
+            edition: self.edition.trim().to_owned(),
+            amends: self.amends.trim().to_owned(),
+            note: "Pacote municipal editado visualmente no Trazo.".to_owned(),
+            sections,
+            sources,
+            ..Default::default()
+        }
+    }
+}
+
 impl CodeCheckReport {
     pub fn requirement_count(&self) -> usize {
         self.findings
@@ -113,6 +419,196 @@ impl CodeCheckReport {
 
     pub fn advisory_count(&self) -> usize {
         self.findings.len().saturating_sub(self.requirement_count())
+    }
+
+    /// Build a permit-ready compliance checklist summarizing pass/fail status by
+    /// regulatory category with active code references.
+    pub fn permit_checklist(&self, project: &Project) -> Vec<PermitChecklistRow> {
+        let arch_ref = if self.active_amendments.is_empty() {
+            self.active_code.clone()
+        } else {
+            format!("{} + {}", self.active_code, self.active_amendments.join(" + "))
+        };
+
+        let make_row = |category: &str, section: &str, inspected: usize| -> PermitChecklistRow {
+            let matching: Vec<&CodeFinding> = self
+                .findings
+                .iter()
+                .filter(|f| f.section == section)
+                .collect();
+            let reqs = matching
+                .iter()
+                .filter(|f| f.kind == RuleKind::Requirement)
+                .count();
+            let advs = matching.len().saturating_sub(reqs);
+            let status = if reqs > 0 {
+                PermitStatus::Fail
+            } else if advs > 0 {
+                PermitStatus::Advisory
+            } else {
+                PermitStatus::Pass
+            };
+            let summary = if matching.is_empty() {
+                format!("{inspected} elemento(s) verificado(s) sem desvios.")
+            } else {
+                matching
+                    .iter()
+                    .take(3)
+                    .map(|f| format!("{}: {} ({})", f.element_name, f.message, f.suggestion))
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            };
+            PermitChecklistRow {
+                category: category.to_owned(),
+                code_ref: arch_ref.clone(),
+                inspected_count: inspected,
+                requirement_issues: reqs,
+                advisory_issues: advs,
+                status,
+                summary,
+            }
+        };
+
+        let stairs_n = project
+            .circulations
+            .iter()
+            .filter(|c| matches!(c.kind, CirculationKind::Stair { .. }))
+            .count();
+        let ramps_n = project
+            .circulations
+            .iter()
+            .filter(|c| matches!(c.kind, CirculationKind::Ramp { .. }))
+            .count();
+        let doors_n = project
+            .openings
+            .iter()
+            .filter(|o| matches!(o.kind, OpeningKind::Door | OpeningKind::SaloonDoor))
+            .count();
+        let rooms_n = project.rooms.len();
+
+        let struct_code = project.codes.active_base_key(CodeDiscipline::Structural);
+        let elec_code = project.codes.active_base_key(CodeDiscipline::Electrical);
+        let plumb_code = project.codes.active_base_key(CodeDiscipline::Plumbing);
+        let site_ok = project.codes.site.location_label().is_some();
+
+        vec![
+            make_row("Escadas e Circulação Vertical", "stairs", stairs_n),
+            make_row("Rampas e Acessibilidade", "ramps", ramps_n),
+            make_row("Portas e Vãos Livres", "doors", doors_n),
+            make_row("Cômodos, Iluminação e Ventilação", "rooms", rooms_n),
+            PermitChecklistRow {
+                category: "Sítio, Clima e Parâmetros Locais".to_owned(),
+                code_ref: project
+                    .codes
+                    .site
+                    .location_label()
+                    .unwrap_or_else(|| "Não definido".to_owned()),
+                inspected_count: usize::from(site_ok),
+                requirement_issues: 0,
+                advisory_issues: usize::from(!site_ok),
+                status: if site_ok {
+                    PermitStatus::Pass
+                } else {
+                    PermitStatus::Advisory
+                },
+                summary: if site_ok {
+                    format!(
+                        "Sítio configurado ({}, ZB{}, V0={:.0} m/s).",
+                        project.codes.site.location_label().unwrap_or_default(),
+                        project.codes.site.bioclimatic_zone.unwrap_or(0),
+                        project
+                            .codes
+                            .site
+                            .wind_v0_ms
+                            .unwrap_or(project.structure.wind.v0_ms)
+                    )
+                } else {
+                    "Selecione um preset de cidade/sítio na aba Local e clima para vincular vento, chuva e zona bioclimática.".to_owned()
+                },
+            },
+            PermitChecklistRow {
+                category: "Enquadramento Normativo Multidisciplinar".to_owned(),
+                code_ref: format!(
+                    "Arq: {arch_ref} | Est: {struct_code} | Ele: {elec_code} | Hid: {plumb_code}"
+                ),
+                inspected_count: 4,
+                requirement_issues: 0,
+                advisory_issues: usize::from(self.active_code == "generic"),
+                status: if self.active_code == "generic" {
+                    PermitStatus::Advisory
+                } else {
+                    PermitStatus::Pass
+                },
+                summary: if self.active_code == "generic" {
+                    "Norma arquitetural em modo genérico; ative o preset regional (Brasil, IBC ou Eurocode/ISO) para protocolo de prefeitura.".to_owned()
+                } else {
+                    "Normas base e emendas fixadas com edição pinada para aprovação.".to_owned()
+                },
+            },
+        ]
+    }
+
+    /// Export a permit-ready compliance checklist as semicolon-delimited CSV (UTF-8).
+    pub fn permit_checklist_csv(&self, project: &Project) -> String {
+        let mut out = String::from(
+            "Categoria;Norma Ativa;Itens Verificados;Pendencias Obrigatorias;Recomendacoes;Status;Resumo e Sugestoes\n",
+        );
+        for row in self.permit_checklist(project) {
+            let esc = |s: &str| s.replace(';', ",").replace(['\n', '\r'], " ");
+            out.push_str(&format!(
+                "{};{};{};{};{};{};{}\n",
+                esc(&row.category),
+                esc(&row.code_ref),
+                row.inspected_count,
+                row.requirement_issues,
+                row.advisory_issues,
+                row.status.label(),
+                esc(&row.summary)
+            ));
+        }
+        out
+    }
+
+    /// Export a permit-ready compliance checklist as structured Markdown for municipal dossiers.
+    pub fn permit_checklist_markdown(&self, project: &Project) -> String {
+        let mut out = format!(
+            "# Checklist de Conformidade Normativa (Prefeitura)\n\n- **Projeto:** {}\n- **Norma arquitetural:** {}{}\n- **Pendências obrigatórias:** {}\n- **Recomendações:** {}\n\n| Categoria | Norma | Itens | Status | Observações / Correções |\n|---|---|---:|---|---|\n",
+            project.name,
+            self.active_code,
+            if self.active_amendments.is_empty() {
+                String::new()
+            } else {
+                format!(" + {}", self.active_amendments.join(" + "))
+            },
+            self.requirement_count(),
+            self.advisory_count(),
+        );
+        for row in self.permit_checklist(project) {
+            let clean = row.summary.replace('|', "/");
+            out.push_str(&format!(
+                "| {} | {} | {} | **{}** | {} |\n",
+                row.category,
+                row.code_ref,
+                row.inspected_count,
+                row.status.label(),
+                clean
+            ));
+        }
+        if !self.findings.is_empty() {
+            out.push_str("\n## Detalhamento de Desvios\n\n");
+            for f in &self.findings {
+                out.push_str(&format!(
+                    "- **{}** (`{}.{}` — {}): {} *Sugestão:* {}\n",
+                    f.element_name,
+                    f.section,
+                    f.rule,
+                    f.kind.label(),
+                    f.message,
+                    f.suggestion
+                ));
+            }
+        }
+        out
     }
 }
 
@@ -762,5 +1258,83 @@ mod regression_tests {
                 .any(|f| f.rule == "slope_by_rise" && (f.limit - 5.0).abs() < 0.01),
             "expected slope_by_rise finding with 5.0% limit, got {rf:?}"
         );
+    }
+
+    #[test]
+    fn international_presets_municipal_editor_world_positions_and_permit_checklist_work() {
+        // 1. Apply IBC 2024 preset and check room + door findings + world positions.
+        let mut project = Project::default();
+        project.codes.apply_preset("us-ibc").unwrap();
+        assert_eq!(
+            project.codes.active_base_key(CodeDiscipline::Architectural),
+            "ibc-2024"
+        );
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(2.0, 2.0), "Bedroom")
+            .unwrap();
+        let wall_id = project.walls[0].id;
+        let door_id = project
+            .add_opening(wall_id, OpeningKind::Door, 0.5)
+            .unwrap();
+        if let Some(door) = project.openings.iter_mut().find(|o| o.id == door_id) {
+            door.width = Some(0.70);
+        }
+
+        let report = check_project_codes(&project);
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.section == "doors" && f.rule == "clear_width_min"),
+            "IBC 2024 must flag 700mm door below 813mm clear width"
+        );
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.section == "rooms" && f.rule == "area_min"),
+            "IBC 2024 must flag 4 m² bedroom below 6.5 m²"
+        );
+        for f in &report.findings {
+            assert!(
+                f.world_position(&project).is_some(),
+                "finding {} must resolve a 2D world position",
+                f.rule
+            );
+        }
+
+        // 2. Permit checklist CSV and Markdown export.
+        let csv = report.permit_checklist_csv(&project);
+        assert!(csv.contains("PENDÊNCIA OBRIGATÓRIA"));
+        assert!(csv.contains("ibc-2024"));
+        let md = report.permit_checklist_markdown(&project);
+        assert!(md.contains("# Checklist de Conformidade Normativa"));
+        assert!(md.contains("Detalhamento de Desvios"));
+
+        // 3. EU Eurocode 2 + ISO 21542 preset.
+        project.codes.apply_preset("eu-eurocode-iso").unwrap();
+        assert_eq!(
+            project.codes.active_base_key(CodeDiscipline::Architectural),
+            "iso-21542"
+        );
+        assert_eq!(
+            project.codes.active_base_key(CodeDiscipline::Structural),
+            "eurocode-2"
+        );
+
+        // 4. Visual custom municipal rule-pack editor roundtrip.
+        let mut draft = MunicipalRulePackDraft::from_project(&project);
+        draft.code = "prefeitura-teste".to_owned();
+        draft.name = "Código Municipal Teste".to_owned();
+        draft.door_clear_width_min_mm = 900.0;
+        let pack = draft.to_building_code();
+        let pack_key = pack.code.clone();
+        project.codes.install_own_code(pack).unwrap();
+        project
+            .codes
+            .add_amendment(CodeDiscipline::Architectural, &pack_key)
+            .unwrap();
+        let (doors, _) = resolve_door_rules(&project);
+        assert!((doors.clear_width_min - 900.0).abs() < 1e-6);
     }
 }

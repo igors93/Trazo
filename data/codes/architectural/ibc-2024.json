@@ -1,0 +1,126 @@
+{
+ "code": "ibc-2024",
+ "discipline": "architectural",
+ "name": "ICC IBC 2024 (International Building Code)",
+ "edition": "2024",
+ "region": "EUA / Internacional",
+ "references": [
+  "ICC International Building Code (IBC) 2024, Sections 1010 (Doors), 1011 (Stairways), 1012 (Ramps), 1207 (Interior Space Dimensions)"
+ ],
+ "note": "Base international architectural pack following IBC 2024 (converted to mm/m): 7\" max riser (178 mm), 11\" min tread (279 mm), 1:12 max ramp slope (8.333%), 32\" min clear door width (813 mm), and habitable room dimensions.",
+ "documents": {
+  "ibc2024": {
+   "title": "ICC International Building Code",
+   "edition": "2024",
+   "publisher": "International Code Council"
+  }
+ },
+ "sections": {
+  "stairs": {
+   "riser": 175,
+   "going": 280,
+   "riser_min": 102,
+   "riser_max": 178,
+   "going_min": 279,
+   "going_max": 356,
+   "step_min": 600,
+   "step_max": 660,
+   "width_min": 1118,
+   "headroom": 2032,
+   "flight_rise_max": 3658,
+   "flight_risers_max": 21,
+   "landing_rule": "width",
+   "landing_length": 1219,
+   "winders": true,
+   "walk_line": "narrow_side",
+   "walk_line_offset": 305,
+   "winder_going_min": 279,
+   "winder_narrow_min": 152,
+   "nosing_min": 19,
+   "nosing_max": 32,
+   "open_risers": false,
+   "uniformity": 9.5,
+   "handrail_min": 864,
+   "handrail_max": 965,
+   "guard_min": 1067
+  },
+  "ramps": {
+   "slope": 8.333333333333334,
+   "width": 1219.0,
+   "slope_max": 8.333333333333334,
+   "slope_by_rise": [],
+   "run_rise_max": 762.0,
+   "width_min": 914.0,
+   "landing_length_min": 1524.0
+  },
+  "doors": {
+   "clear_width_min": 813.0,
+   "clear_height_min": 2032.0,
+   "leaf_width_max": 1219.0,
+   "frame_allowance": 50.0,
+   "exempt": ["closet", "armario", "deposito", "shaft"]
+  },
+  "rooms": {
+   "kinds": [
+    {
+     "kind": "habitable",
+     "names": ["sala", "living", "quarto", "dormitorio", "suite", "bedroom", "escritorio", "office"],
+     "area_min": 6.5,
+     "side_min": 2134.0,
+     "height_min": 2286.0,
+     "light_min": 0.08,
+     "vent_min": 0.04
+    },
+    {
+     "kind": "kitchen",
+     "names": ["cozinha", "kitchen"],
+     "area_min": 4.6,
+     "side_min": 1500.0,
+     "height_min": 2134.0,
+     "light_min": 0.08,
+     "vent_min": 0.04
+    },
+    {
+     "kind": "bathroom",
+     "names": ["banheiro", "bwc", "lavabo", "bath", "wc"],
+     "area_min": 2.0,
+     "side_min": 1000.0,
+     "height_min": 2134.0,
+     "light_min": 0.0,
+     "vent_min": 0.04
+    }
+   ],
+   "window_vent_factors": {
+    "sliding": 0.5,
+    "casement": 0.9,
+    "awning": 0.7,
+    "tilt_turn": 0.85,
+    "fixed": 0.0
+   }
+  }
+ },
+ "sources": {
+  "stairs.riser_min": {"doc": "ibc2024", "item": "Section 1011.5.2 (4 in min riser)"},
+  "stairs.riser_max": {"doc": "ibc2024", "item": "Section 1011.5.2 (7 in max riser)"},
+  "stairs.going_min": {"doc": "ibc2024", "item": "Section 1011.5.2 (11 in min tread)"},
+  "stairs.width_min": {"doc": "ibc2024", "item": "Section 1011.2 (44 in min width)"},
+  "stairs.headroom": {"doc": "ibc2024", "item": "Section 1011.3 (80 in min headroom)"},
+  "stairs.flight_rise_max": {"doc": "ibc2024", "item": "Section 1011.8 (12 ft max vertical rise)"},
+  "stairs.handrail_min": {"doc": "ibc2024", "item": "Section 1014.2 (34 in min height)"},
+  "stairs.handrail_max": {"doc": "ibc2024", "item": "Section 1014.2 (38 in max height)"},
+  "stairs.guard_min": {"doc": "ibc2024", "item": "Section 1015.3 (42 in guard height)"},
+  "ramps.slope_max": {"doc": "ibc2024", "item": "Section 1012.2 (1:12 max slope)"},
+  "ramps.run_rise_max": {"doc": "ibc2024", "item": "Section 1012.4 (30 in max rise per run)"},
+  "ramps.width_min": {"doc": "ibc2024", "item": "Section 1012.5.1 (36 in min clear width)"},
+  "ramps.landing_length_min": {"doc": "ibc2024", "item": "Section 1012.6.3 (60 in min landing)"},
+  "doors.clear_width_min": {"doc": "ibc2024", "item": "Section 1010.1.1 (32 in min clear width)"},
+  "doors.clear_height_min": {"doc": "ibc2024", "item": "Section 1010.1.1 (80 in min clear height)"},
+  "doors.leaf_width_max": {"doc": "ibc2024", "item": "Section 1010.1.1 (48 in max swinging leaf)"},
+  "rooms.kinds": {"doc": "ibc2024", "item": "Sections 1205, 1207.2, 1207.3 (habitable room minimums)"}
+ },
+ "kinds": {
+  "stairs.step_min": "practice",
+  "stairs.step_max": "practice",
+  "doors.frame_allowance": "assumption"
+ }
+}

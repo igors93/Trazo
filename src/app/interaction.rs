@@ -784,6 +784,7 @@ impl FloorPlanApp {
         }
         self.paint_view_aids(&painter, view);
         self.paint_dependency_review_badges(ui, &painter, view);
+        self.paint_code_violation_badges(ui, &painter, view);
         if self.show_ergonomics {
             canvas::paint_ergonomics_overlay(
                 &painter,
@@ -1967,6 +1968,115 @@ impl FloorPlanApp {
                                 ui.label(
                                     egui::RichText::new(format!("Sugestão: {}", item.suggestion))
                                         .color(egui::Color32::from_rgb(90, 102, 118))
+                                        .size(11.5),
+                                );
+                            }
+                        });
+                });
+        }
+    }
+
+    /// Paints inline building-code compliance badges (`§`) directly over
+    /// offending stairs, ramps, doors, and rooms with hover fix suggestions.
+    fn paint_code_violation_badges(
+        &self,
+        ui: &egui::Ui,
+        painter: &egui::Painter,
+        view: ViewTransform,
+    ) {
+        if !self.show_code_badges {
+            return;
+        }
+        let report = crate::domain::codes::check_project_codes(&self.project);
+        if report.findings.is_empty() {
+            return;
+        }
+        let hover_pos = ui.ctx().pointer_hover_pos();
+        let mut hovered: Option<(egui::Pos2, &crate::domain::codes::checks::CodeFinding)> = None;
+
+        for (idx, finding) in report.findings.iter().enumerate() {
+            let Some(world_pos) = finding.world_position(&self.project) else {
+                continue;
+            };
+            let screen = view.to_screen(world_pos);
+            if !view.rect.contains(screen) {
+                continue;
+            }
+            // Stagger slightly when multiple findings share an element.
+            let offset_x = ((idx % 3) as f32 - 1.0) * 14.0;
+            let badge_center = screen + egui::vec2(-10.0 + offset_x, -12.0);
+            let is_hovered = hover_pos.is_some_and(|p| p.distance(badge_center) <= 11.0);
+            let is_req = finding.kind == crate::domain::codes::RuleKind::Requirement;
+            let fill = if is_req {
+                egui::Color32::from_rgb(190, 38, 48)
+            } else {
+                egui::Color32::from_rgb(208, 128, 18)
+            };
+            let radius = if is_hovered { 9.0 } else { 7.5 };
+            painter.circle_filled(badge_center, radius, fill);
+            painter.circle_stroke(
+                badge_center,
+                radius,
+                egui::Stroke::new(1.4, egui::Color32::WHITE),
+            );
+            painter.text(
+                badge_center,
+                egui::Align2::CENTER_CENTER,
+                "§",
+                egui::FontId::proportional(if is_hovered { 11.5 } else { 10.0 }),
+                egui::Color32::WHITE,
+            );
+            if is_hovered && hovered.is_none() {
+                hovered = Some((badge_center, finding));
+            }
+        }
+
+        if let Some((badge_center, finding)) = hovered {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Help);
+            let accent = if finding.kind == crate::domain::codes::RuleKind::Requirement {
+                egui::Color32::from_rgb(190, 38, 48)
+            } else {
+                egui::Color32::from_rgb(208, 128, 18)
+            };
+            egui::Area::new(egui::Id::unique("code_violation_badge_tooltip"))
+                .order(egui::Order::Tooltip)
+                .fixed_pos(badge_center + egui::vec2(14.0, -12.0))
+                .interactable(false)
+                .show(ui.ctx(), |ui| {
+                    egui::Frame::popup(ui.style())
+                        .fill(egui::Color32::WHITE)
+                        .stroke(egui::Stroke::new(1.2, accent))
+                        .corner_radius(6.0)
+                        .inner_margin(egui::Margin::symmetric(10, 8))
+                        .show(ui, |ui| {
+                            ui.set_max_width(320.0);
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} · {}.{}",
+                                    finding.element_name, finding.section, finding.rule
+                                ))
+                                .strong()
+                                .color(accent)
+                                .size(12.0),
+                            );
+                            if let Some(src) = &finding.source {
+                                ui.label(
+                                    egui::RichText::new(src)
+                                        .color(egui::Color32::from_rgb(110, 120, 134))
+                                        .size(10.5),
+                                );
+                            }
+                            ui.add_space(3.0);
+                            ui.label(
+                                egui::RichText::new(&finding.message)
+                                    .color(egui::Color32::from_rgb(30, 38, 48))
+                                    .size(12.0),
+                            );
+                            if !finding.suggestion.is_empty() {
+                                ui.add_space(3.0);
+                                ui.label(
+                                    egui::RichText::new(format!("Sugestão: {}", finding.suggestion))
+                                        .color(egui::Color32::from_rgb(28, 100, 165))
                                         .size(11.5),
                                 );
                             }

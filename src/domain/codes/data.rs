@@ -26,6 +26,14 @@ const CODE_FILES: &[(&str, &str)] = &[
         "architectural/codigo-obras-br.json",
         include_str!("../../../data/codes/architectural/codigo-obras-br.json"),
     ),
+    (
+        "architectural/ibc-2024.json",
+        include_str!("../../../data/codes/architectural/ibc-2024.json"),
+    ),
+    (
+        "architectural/iso-21542.json",
+        include_str!("../../../data/codes/architectural/iso-21542.json"),
+    ),
     // Structural
     (
         "structural/generic.json",
@@ -34,6 +42,10 @@ const CODE_FILES: &[(&str, &str)] = &[
     (
         "structural/nbr-6118.json",
         include_str!("../../../data/codes/structural/nbr-6118.json"),
+    ),
+    (
+        "structural/eurocode-2.json",
+        include_str!("../../../data/codes/structural/eurocode-2.json"),
     ),
     // Electrical (base + 9 Brazilian utilities)
     (

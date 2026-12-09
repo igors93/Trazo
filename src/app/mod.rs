@@ -405,6 +405,8 @@ pub struct FloorPlanApp {
     block_insert_target: Option<crate::domain::blocks::BlockDefinition>,
     show_ergonomics: bool,
     ergonomics_min_passage: f64,
+    show_code_badges: bool,
+    municipal_code_draft: Option<crate::domain::codes::checks::MunicipalRulePackDraft>,
     /// The discipline shown on the plan: everything, or one of them with
     /// the architecture faded behind it (#96).
     discipline: crate::domain::discipline::Discipline,

@@ -12,10 +12,17 @@ use super::super::{DocDialog, FloorPlanApp, theme::*};
 use super::widgets::{primary_button, secondary_button, toggle_pill};
 use crate::domain::codes::{
     CodeDiscipline, KeraunicLevel, RuleKind, SiteClimate, builtin_presets, builtin_site_presets,
-    check_project_codes, is_whole_section, xml,
+    check_project_codes,
+    checks::{MunicipalRulePackDraft, PermitStatus},
+    is_whole_section, xml,
 };
 
-const TAB_NAMES: [&str; 3] = ["Normas em camadas", "Local e clima", "Códigos de obra"];
+const TAB_NAMES: [&str; 4] = [
+    "Normas em camadas",
+    "Local e clima",
+    "Códigos de obra",
+    "Editor municipal",
+];
 
 impl FloorPlanApp {
     pub(super) fn codes_dialog(&mut self, ctx: &egui::Context) {
@@ -62,7 +69,8 @@ impl FloorPlanApp {
                 match active_tab {
                     0 => self.codes_layers_tab(ui, &mut active_disc_idx, &mut active_sec),
                     1 => self.codes_site_climate_tab(ui),
-                    _ => self.codes_check_report_tab(ui, &mut open_dialog),
+                    2 => self.codes_check_report_tab(ui, &mut open_dialog),
+                    _ => self.codes_municipal_editor_tab(ui),
                 }
             });
 
@@ -713,6 +721,48 @@ impl FloorPlanApp {
                 }
             }
         });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.checkbox(&mut self.show_code_badges, "Selos de violação na planta (§)");
+            ui.separator();
+            if secondary_button(ui, "Checklist Prefeitura (CSV)").clicked() {
+                self.export_permit_checklist(&report, true);
+            }
+            if secondary_button(ui, "Checklist Prefeitura (Markdown)").clicked() {
+                self.export_permit_checklist(&report, false);
+            }
+        });
+        ui.separator();
+
+        // Compact permit-ready checklist table
+        let checklist = report.permit_checklist(&self.project);
+        egui::CollapsingHeader::new("Checklist de Aprovação (Prefeitura)")
+            .default_open(true)
+            .show(ui, |ui| {
+                egui::Grid::new("permit_checklist_grid")
+                    .num_columns(4)
+                    .striped(true)
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("Categoria").font(strong(11.0)));
+                        ui.label(RichText::new("Norma").font(strong(11.0)));
+                        ui.label(RichText::new("Status").font(strong(11.0)));
+                        ui.label(RichText::new("Resumo").font(strong(11.0)));
+                        ui.end_row();
+                        for row in &checklist {
+                            let color = match row.status {
+                                PermitStatus::Pass => SUCCESS,
+                                PermitStatus::Advisory => WARNING,
+                                PermitStatus::Fail => DANGER,
+                            };
+                            ui.label(RichText::new(&row.category).size(11.0));
+                            ui.label(RichText::new(&row.code_ref).size(10.5).color(MUTED));
+                            ui.label(RichText::new(row.status.label()).font(strong(10.5)).color(color));
+                            ui.label(RichText::new(&row.summary).size(10.5).color(TEXT_2));
+                            ui.end_row();
+                        }
+                    });
+            });
         ui.separator();
 
         if report.findings.is_empty() {
@@ -795,6 +845,317 @@ impl FloorPlanApp {
         }) {
             Ok(()) => self.message = format!("Pacote de normas exportado em {}.", path.display()),
             Err(err) => self.message = err,
+        }
+    }
+
+    fn codes_municipal_editor_tab(&mut self, ui: &mut Ui) {
+        ui.label(
+            RichText::new(
+                "Crie ou edite um pacote de regras do Código de Obras do seu município. Ao salvar, ele é embutido no projeto e pode ser ativado como emenda sobre a norma base (NBR 9050, IBC 2024 ou ISO 21542).",
+            )
+            .size(12.0)
+            .color(TEXT_2),
+        );
+        ui.add_space(6.0);
+
+        if self.municipal_code_draft.is_none() {
+            self.municipal_code_draft = Some(MunicipalRulePackDraft::from_project(&self.project));
+        }
+
+        let own_arch: Vec<(String, String)> = self
+            .project
+            .codes
+            .own
+            .iter()
+            .filter(|c| c.discipline == CodeDiscipline::Architectural)
+            .map(|c| (c.code.clone(), c.name.clone()))
+            .collect();
+
+        ui.horizontal_wrapped(|ui| {
+            if secondary_button(ui, "Recarregar da norma ativa").clicked() {
+                self.municipal_code_draft =
+                    Some(MunicipalRulePackDraft::from_project(&self.project));
+            }
+            if !own_arch.is_empty() {
+                let mut remove_code: Option<String> = None;
+                ui.label(RichText::new("Pacotes próprios:").font(strong(11.5)));
+                for (code, name) in &own_arch {
+                    ui.group(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(format!("{name} ({code})")).size(11.0));
+                            if ui
+                                .small_button("×")
+                                .on_hover_text("Remover pacote próprio")
+                                .clicked()
+                            {
+                                remove_code = Some(code.clone());
+                            }
+                        });
+                    });
+                }
+                if let Some(code) = remove_code {
+                    let previous = self.project.clone();
+                    self.project
+                        .codes
+                        .remove_amendment(CodeDiscipline::Architectural, &code);
+                    self.project
+                        .codes
+                        .own
+                        .retain(|c| !(c.discipline == CodeDiscipline::Architectural && c.code == code));
+                    self.record_change(previous);
+                    self.message = format!("Pacote municipal '{code}' removido.");
+                }
+            }
+        });
+        ui.separator();
+
+        let mut save_and_activate = false;
+        if let Some(draft) = &mut self.municipal_code_draft {
+            egui::ScrollArea::vertical()
+                .id_salt("municipal_rule_pack_editor_scroll")
+                .show(ui, |ui| {
+                    egui::Grid::new("municipal_pack_meta_grid")
+                        .num_columns(2)
+                        .spacing([14.0, 6.0])
+                        .show(ui, |ui| {
+                            ui.label("Identificador (slug):");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut draft.code).desired_width(240.0),
+                            );
+                            ui.end_row();
+
+                            ui.label("Nome do pacote municipal:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut draft.name).desired_width(320.0),
+                            );
+                            ui.end_row();
+
+                            ui.label("Município / Região:");
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut draft.region)
+                                        .desired_width(200.0),
+                                );
+                                ui.label("Edição:");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut draft.edition)
+                                        .desired_width(80.0),
+                                );
+                            });
+                            ui.end_row();
+
+                            ui.label("Emenda sobre a norma base:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut draft.amends)
+                                    .desired_width(240.0)
+                                    .hint_text("vazio = aplica sobre qualquer base"),
+                            );
+                            ui.end_row();
+                        });
+
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Escadas (mm)").font(strong(12.0)));
+                    egui::Grid::new("municipal_stairs_grid")
+                        .num_columns(4)
+                        .spacing([12.0, 4.0])
+                        .show(ui, |ui| {
+                            ui.label("Espelho máx.:");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.stair_riser_max_mm)
+                                    .range(0.0..=250.0)
+                                    .suffix(" mm"),
+                            );
+                            ui.label("Piso mín.:");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.stair_going_min_mm)
+                                    .range(0.0..=400.0)
+                                    .suffix(" mm"),
+                            );
+                            ui.end_row();
+
+                            ui.label("Largura mín.:");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.stair_width_min_mm)
+                                    .range(0.0..=2400.0)
+                                    .suffix(" mm"),
+                            );
+                            ui.label("Altura livre:");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.stair_headroom_mm)
+                                    .range(0.0..=3000.0)
+                                    .suffix(" mm"),
+                            );
+                            ui.end_row();
+                        });
+
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Rampas e Portas").font(strong(12.0)));
+                    egui::Grid::new("municipal_ramps_doors_grid")
+                        .num_columns(4)
+                        .spacing([12.0, 4.0])
+                        .show(ui, |ui| {
+                            ui.label("Rampa inclinação máx.:");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.ramp_slope_max_pct)
+                                    .range(0.0..=20.0)
+                                    .speed(0.1)
+                                    .suffix(" %"),
+                            );
+                            ui.label("Rampa largura mín.:");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.ramp_width_min_mm)
+                                    .range(0.0..=2400.0)
+                                    .suffix(" mm"),
+                            );
+                            ui.end_row();
+
+                            ui.label("Patamar rampa mín.:");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.ramp_landing_min_mm)
+                                    .range(0.0..=2400.0)
+                                    .suffix(" mm"),
+                            );
+                            ui.label("Porta vão livre mín.:");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.door_clear_width_min_mm)
+                                    .range(0.0..=1600.0)
+                                    .suffix(" mm"),
+                            );
+                            ui.end_row();
+
+                            ui.label("Porta altura livre mín.:");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.door_clear_height_min_mm)
+                                    .range(0.0..=2600.0)
+                                    .suffix(" mm"),
+                            );
+                            ui.label("Desconto de batente:");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.door_frame_allowance_mm)
+                                    .range(0.0..=150.0)
+                                    .suffix(" mm"),
+                            );
+                            ui.end_row();
+                        });
+
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("Cômodos de Permanência Prolongada (Salas / Quartos)")
+                            .font(strong(12.0)),
+                    );
+                    egui::Grid::new("municipal_rooms_grid")
+                        .num_columns(4)
+                        .spacing([12.0, 4.0])
+                        .show(ui, |ui| {
+                            ui.label("Área mín.:");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.habitable_area_min_m2)
+                                    .range(0.0..=30.0)
+                                    .speed(0.1)
+                                    .suffix(" m²"),
+                            );
+                            ui.label("Menor lado mín.:");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.habitable_side_min_mm)
+                                    .range(0.0..=4000.0)
+                                    .suffix(" mm"),
+                            );
+                            ui.end_row();
+
+                            ui.label("Pé-direito mín.:");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.habitable_height_min_mm)
+                                    .range(0.0..=4000.0)
+                                    .suffix(" mm"),
+                            );
+                            ui.label("Iluminação / Vent. mín.:");
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::DragValue::new(&mut draft.habitable_light_min_pct)
+                                        .range(0.0..=50.0)
+                                        .speed(0.5)
+                                        .suffix("%"),
+                                );
+                                ui.add(
+                                    egui::DragValue::new(&mut draft.habitable_vent_min_pct)
+                                        .range(0.0..=50.0)
+                                        .speed(0.5)
+                                        .suffix("%"),
+                                );
+                            });
+                            ui.end_row();
+                        });
+
+                    ui.add_space(10.0);
+                    if primary_button(ui, "Salvar pacote municipal e ativar como emenda").clicked()
+                    {
+                        save_and_activate = true;
+                    }
+                });
+        }
+
+        if save_and_activate && let Some(draft) = self.municipal_code_draft.clone() {
+            let pack = draft.to_building_code();
+            let code_key = pack.code.clone();
+            let previous = self.project.clone();
+            match self.project.codes.install_own_code(pack) {
+                Ok(()) => {
+                    let amend_res = self
+                        .project
+                        .codes
+                        .add_amendment(CodeDiscipline::Architectural, &code_key);
+                    self.record_change(previous);
+                    match amend_res {
+                        Ok(()) => {
+                            self.message = format!(
+                                "Pacote municipal '{code_key}' salvo e ativado como emenda."
+                            );
+                        }
+                        Err(err) => {
+                            self.message = format!(
+                                "Pacote municipal '{code_key}' salvo (não ativado automaticamente: {err})."
+                            );
+                        }
+                    }
+                }
+                Err(err) => self.message = err,
+            }
+        }
+    }
+
+    fn export_permit_checklist(
+        &mut self,
+        report: &crate::domain::codes::checks::CodeCheckReport,
+        as_csv: bool,
+    ) {
+        let (ext, desc, default_name) = if as_csv {
+            ("csv", "Checklist de Prefeitura (CSV)", "checklist-prefeitura.csv")
+        } else {
+            (
+                "md",
+                "Checklist de Prefeitura (Markdown)",
+                "checklist-prefeitura.md",
+            )
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(desc, &[ext])
+            .set_file_name(default_name)
+            .save_file()
+        else {
+            return;
+        };
+        let content = if as_csv {
+            report.permit_checklist_csv(&self.project)
+        } else {
+            report.permit_checklist_markdown(&self.project)
+        };
+        match std::fs::write(&path, content) {
+            Ok(()) => {
+                self.message = format!("Checklist de prefeitura exportado em {}.", path.display());
+            }
+            Err(err) => {
+                self.message = format!("Falha ao gravar checklist: {err}");
+            }
         }
     }
 
