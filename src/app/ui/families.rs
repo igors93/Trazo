@@ -454,13 +454,19 @@ fn paint_2d_sketch(
     let axis_stroke = Stroke::new(0.6, Color32::from_rgb(215, 222, 232));
     if rect.contains(Pos2::new(origin.x, rect.center().y)) {
         painter.line_segment(
-            [Pos2::new(origin.x, rect.top() + 18.0), Pos2::new(origin.x, rect.bottom() - 18.0)],
+            [
+                Pos2::new(origin.x, rect.top() + 18.0),
+                Pos2::new(origin.x, rect.bottom() - 18.0),
+            ],
             axis_stroke,
         );
     }
     if rect.contains(Pos2::new(rect.center().x, origin.y)) {
         painter.line_segment(
-            [Pos2::new(rect.left() + 8.0, origin.y), Pos2::new(rect.right() - 8.0, origin.y)],
+            [
+                Pos2::new(rect.left() + 8.0, origin.y),
+                Pos2::new(rect.right() - 8.0, origin.y),
+            ],
             axis_stroke,
         );
     }
@@ -526,9 +532,15 @@ fn paint_2d_sketch(
                         Stroke::new(1.0, c_color),
                     );
                     let mid = (x0 + x1) * 0.5;
-                    let badge = Rect::from_center_size(Pos2::new(mid, y_bar), Vec2::new(22.0, 13.0));
+                    let badge =
+                        Rect::from_center_size(Pos2::new(mid, y_bar), Vec2::new(22.0, 13.0));
                     painter.rect_filled(badge, 3.0, Color32::from_rgb(254, 243, 199));
-                    painter.rect_stroke(badge, 3.0, Stroke::new(0.8, c_color), egui::StrokeKind::Inside);
+                    painter.rect_stroke(
+                        badge,
+                        3.0,
+                        Stroke::new(0.8, c_color),
+                        egui::StrokeKind::Inside,
+                    );
                     painter.text(
                         badge.center(),
                         egui::Align2::CENTER_CENTER,
@@ -1445,8 +1457,7 @@ impl FloorPlanApp {
                 .retain(|f| !f.name.eq_ignore_ascii_case(&family.name));
             self.project.families.push(family);
             self.record_change(previous);
-            self.message =
-                "Família copiada para o projeto — edição visual liberada.".to_owned();
+            self.message = "Família copiada para o projeto — edição visual liberada.".to_owned();
         }
         if let Some((updated, msg)) = updated_project_family {
             let previous = self.project.clone();

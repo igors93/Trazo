@@ -892,7 +892,11 @@ fn double_door() -> Family {
         solid(
             "Batente esquerdo",
             "Madeira",
-            front(rect("0", "0", "Batente", "Altura"), "-Parede / 2", "Parede / 2"),
+            front(
+                rect("0", "0", "Batente", "Altura"),
+                "-Parede / 2",
+                "Parede / 2",
+            ),
         ),
         solid(
             "Batente direito",
@@ -933,8 +937,20 @@ fn double_door() -> Family {
     ];
     f.symbol = vec![
         line("0", "-Parede / 2", "0", "Parede / 2", Detail::Coarse),
-        line("Largura", "-Parede / 2", "Largura", "Parede / 2", Detail::Coarse),
-        line("Batente", "0", "Batente", "[Largura da folha]", Detail::Coarse),
+        line(
+            "Largura",
+            "-Parede / 2",
+            "Largura",
+            "Parede / 2",
+            Detail::Coarse,
+        ),
+        line(
+            "Batente",
+            "0",
+            "Batente",
+            "[Largura da folha]",
+            Detail::Coarse,
+        ),
         line(
             "Largura - Batente",
             "0",
@@ -942,7 +958,13 @@ fn double_door() -> Family {
             "[Largura da folha]",
             Detail::Coarse,
         ),
-        line("Batente", "[Largura da folha]", "Centro", "0", Detail::Medium),
+        line(
+            "Batente",
+            "[Largura da folha]",
+            "Centro",
+            "0",
+            Detail::Medium,
+        ),
         line(
             "Largura - Batente",
             "[Largura da folha]",
@@ -1031,7 +1053,12 @@ fn curtain_mullion_window() -> Family {
         Solid {
             name: s("Vão interno"),
             shape: front(
-                rect("Caixilho", "Caixilho", "Largura - Caixilho", "Altura - Caixilho"),
+                rect(
+                    "Caixilho",
+                    "Caixilho",
+                    "Largura - Caixilho",
+                    "Altura - Caixilho",
+                ),
                 "-Profundidade",
                 "Profundidade",
             ),
@@ -1057,7 +1084,12 @@ fn curtain_mullion_window() -> Family {
             "Vidro",
             "Vidro",
             front(
-                rect("Caixilho", "Caixilho", "Largura - Caixilho", "Altura - Caixilho"),
+                rect(
+                    "Caixilho",
+                    "Caixilho",
+                    "Largura - Caixilho",
+                    "Altura - Caixilho",
+                ),
                 "-4",
                 "4",
             ),
@@ -1127,7 +1159,11 @@ fn wardrobe() -> Family {
         solid(
             "Corpo",
             "MDF",
-            plan(rect("0", "0", "Largura", "Profundidade"), "Rodapé", "Altura"),
+            plan(
+                rect("0", "0", "Largura", "Profundidade"),
+                "Rodapé",
+                "Altura",
+            ),
         ),
         solid(
             "Rodapé",
@@ -1156,7 +1192,13 @@ fn wardrobe() -> Family {
     f.symbol = vec![
         line("0", "0", "Largura", "0", Detail::Coarse),
         line("Largura", "0", "Largura", "Profundidade", Detail::Coarse),
-        line("Largura", "Profundidade", "0", "Profundidade", Detail::Coarse),
+        line(
+            "Largura",
+            "Profundidade",
+            "0",
+            "Profundidade",
+            Detail::Coarse,
+        ),
         line("0", "Profundidade", "0", "0", Detail::Coarse),
         line("0", "0", "Largura", "Profundidade", Detail::Medium),
         line("Largura", "0", "0", "Profundidade", Detail::Medium),
@@ -1194,13 +1236,22 @@ fn l_sofa() -> Family {
         solid(
             "Assento principal",
             "Tecido",
-            plan(rect("0", "0", "Largura", "Profundidade"), "80", "[Altura assento]"),
+            plan(
+                rect("0", "0", "Largura", "Profundidade"),
+                "80",
+                "[Altura assento]",
+            ),
         ),
         solid(
             "Chaise",
             "Tecido",
             plan(
-                rect("Largura - [Largura chaise]", "Profundidade", "Largura", "Chaise"),
+                rect(
+                    "Largura - [Largura chaise]",
+                    "Profundidade",
+                    "Largura",
+                    "Chaise",
+                ),
                 "80",
                 "[Altura assento]",
             ),
@@ -1236,7 +1287,13 @@ fn l_sofa() -> Family {
     f.symbol = vec![
         line("0", "0", "Largura", "0", Detail::Coarse),
         line("Largura", "0", "Largura", "Chaise", Detail::Coarse),
-        line("Largura", "Chaise", "Largura - [Largura chaise]", "Chaise", Detail::Coarse),
+        line(
+            "Largura",
+            "Chaise",
+            "Largura - [Largura chaise]",
+            "Chaise",
+            Detail::Coarse,
+        ),
         line(
             "Largura - [Largura chaise]",
             "Chaise",
@@ -1244,11 +1301,23 @@ fn l_sofa() -> Family {
             "Profundidade",
             Detail::Coarse,
         ),
-        line("Largura - [Largura chaise]", "Profundidade", "0", "Profundidade", Detail::Coarse),
+        line(
+            "Largura - [Largura chaise]",
+            "Profundidade",
+            "0",
+            "Profundidade",
+            Detail::Coarse,
+        ),
         line("0", "Profundidade", "0", "0", Detail::Coarse),
         line("Braço", "220", "Largura - Braço", "220", Detail::Medium),
         line("Braço", "220", "Braço", "Profundidade", Detail::Medium),
-        line("Largura - Braço", "220", "Largura - Braço", "Profundidade", Detail::Medium),
+        line(
+            "Largura - Braço",
+            "220",
+            "Largura - Braço",
+            "Profundidade",
+            Detail::Medium,
+        ),
         line(
             "(Largura - [Largura chaise]) / 2",
             "220",
@@ -1446,7 +1515,13 @@ fn concrete_column_footing() -> Family {
     f.connectors = vec![
         Connector {
             classification: s("Nó estrutural base"),
-            ..connector("Base", ConnectorKind::Structural, ["0", "0", "0"], [0.0, 0.0, -1.0], None)
+            ..connector(
+                "Base",
+                ConnectorKind::Structural,
+                ["0", "0", "0"],
+                [0.0, 0.0, -1.0],
+                None,
+            )
         },
         Connector {
             classification: s("Nó estrutural topo"),
@@ -1501,7 +1576,12 @@ fn steel_i_column() -> Family {
             "Placa de base",
             "Aço",
             plan(
-                rect("-[Placa base] / 2", "-[Placa base] / 2", "[Placa base] / 2", "[Placa base] / 2"),
+                rect(
+                    "-[Placa base] / 2",
+                    "-[Placa base] / 2",
+                    "[Placa base] / 2",
+                    "[Placa base] / 2",
+                ),
                 "0",
                 "16",
             ),
@@ -1550,24 +1630,90 @@ fn steel_i_column() -> Family {
         ),
     ];
     f.symbol = vec![
-        line("-[Largura mesa] / 2", "-[Altura perfil] / 2", "[Largura mesa] / 2", "-[Altura perfil] / 2", Detail::Coarse),
-        line("-[Largura mesa] / 2", "[Altura perfil] / 2", "[Largura mesa] / 2", "[Altura perfil] / 2", Detail::Coarse),
-        line("0", "-[Altura perfil] / 2", "0", "[Altura perfil] / 2", Detail::Coarse),
-        line("-[Placa base] / 2", "-[Placa base] / 2", "[Placa base] / 2", "-[Placa base] / 2", Detail::Medium),
-        line("[Placa base] / 2", "-[Placa base] / 2", "[Placa base] / 2", "[Placa base] / 2", Detail::Medium),
-        line("[Placa base] / 2", "[Placa base] / 2", "-[Placa base] / 2", "[Placa base] / 2", Detail::Medium),
-        line("-[Placa base] / 2", "[Placa base] / 2", "-[Placa base] / 2", "-[Placa base] / 2", Detail::Medium),
-        line("-[Espessura alma] / 2", "-[Altura perfil] / 2", "-[Espessura alma] / 2", "[Altura perfil] / 2", Detail::Fine),
-        line("[Espessura alma] / 2", "-[Altura perfil] / 2", "[Espessura alma] / 2", "[Altura perfil] / 2", Detail::Fine),
+        line(
+            "-[Largura mesa] / 2",
+            "-[Altura perfil] / 2",
+            "[Largura mesa] / 2",
+            "-[Altura perfil] / 2",
+            Detail::Coarse,
+        ),
+        line(
+            "-[Largura mesa] / 2",
+            "[Altura perfil] / 2",
+            "[Largura mesa] / 2",
+            "[Altura perfil] / 2",
+            Detail::Coarse,
+        ),
+        line(
+            "0",
+            "-[Altura perfil] / 2",
+            "0",
+            "[Altura perfil] / 2",
+            Detail::Coarse,
+        ),
+        line(
+            "-[Placa base] / 2",
+            "-[Placa base] / 2",
+            "[Placa base] / 2",
+            "-[Placa base] / 2",
+            Detail::Medium,
+        ),
+        line(
+            "[Placa base] / 2",
+            "-[Placa base] / 2",
+            "[Placa base] / 2",
+            "[Placa base] / 2",
+            Detail::Medium,
+        ),
+        line(
+            "[Placa base] / 2",
+            "[Placa base] / 2",
+            "-[Placa base] / 2",
+            "[Placa base] / 2",
+            Detail::Medium,
+        ),
+        line(
+            "-[Placa base] / 2",
+            "[Placa base] / 2",
+            "-[Placa base] / 2",
+            "-[Placa base] / 2",
+            Detail::Medium,
+        ),
+        line(
+            "-[Espessura alma] / 2",
+            "-[Altura perfil] / 2",
+            "-[Espessura alma] / 2",
+            "[Altura perfil] / 2",
+            Detail::Fine,
+        ),
+        line(
+            "[Espessura alma] / 2",
+            "-[Altura perfil] / 2",
+            "[Espessura alma] / 2",
+            "[Altura perfil] / 2",
+            Detail::Fine,
+        ),
     ];
     f.connectors = vec![
         Connector {
             classification: s("Pilar metálico base"),
-            ..connector("Base", ConnectorKind::Structural, ["0", "0", "0"], [0.0, 0.0, -1.0], None)
+            ..connector(
+                "Base",
+                ConnectorKind::Structural,
+                ["0", "0", "0"],
+                [0.0, 0.0, -1.0],
+                None,
+            )
         },
         Connector {
             classification: s("Pilar metálico topo"),
-            ..connector("Topo", ConnectorKind::Structural, ["0", "0", "Comprimento"], [0.0, 0.0, 1.0], None)
+            ..connector(
+                "Topo",
+                ConnectorKind::Structural,
+                ["0", "0", "Comprimento"],
+                [0.0, 0.0, 1.0],
+                None,
+            )
         },
     ];
     f
@@ -1610,7 +1756,12 @@ fn split_hvac_unit() -> Family {
             "Aleta",
             "Metal",
             plan(
-                rect("40", "Profundidade - 25", "Largura - 40", "Profundidade + 8"),
+                rect(
+                    "40",
+                    "Profundidade - 25",
+                    "Largura - 40",
+                    "Profundidade + 8",
+                ),
                 "[Altura de instalação] + 25",
                 "[Altura de instalação] + 75",
             ),
@@ -1619,11 +1770,35 @@ fn split_hvac_unit() -> Family {
     f.symbol = vec![
         line("0", "0", "Largura", "0", Detail::Coarse),
         line("Largura", "0", "Largura", "Profundidade", Detail::Coarse),
-        line("Largura", "Profundidade", "0", "Profundidade", Detail::Coarse),
+        line(
+            "Largura",
+            "Profundidade",
+            "0",
+            "Profundidade",
+            Detail::Coarse,
+        ),
         line("0", "Profundidade", "0", "0", Detail::Coarse),
-        line("40", "Profundidade", "Largura - 40", "Profundidade + 80", Detail::Medium),
-        line("Largura - 40", "Profundidade", "40", "Profundidade + 80", Detail::Medium),
-        line("40", "Profundidade - 30", "Largura - 40", "Profundidade - 30", Detail::Fine),
+        line(
+            "40",
+            "Profundidade",
+            "Largura - 40",
+            "Profundidade + 80",
+            Detail::Medium,
+        ),
+        line(
+            "Largura - 40",
+            "Profundidade",
+            "40",
+            "Profundidade + 80",
+            Detail::Medium,
+        ),
+        line(
+            "40",
+            "Profundidade - 30",
+            "Largura - 40",
+            "Profundidade - 30",
+            Detail::Fine,
+        ),
     ];
     f.connectors = vec![
         Connector {
@@ -1715,14 +1890,62 @@ fn water_tank() -> Family {
         ),
     ];
     f.symbol = vec![
-        line("-[Diâmetro topo] / 2", "0", "[Diâmetro topo] / 2", "0", Detail::Coarse),
-        line("0", "-[Diâmetro topo] / 2", "0", "[Diâmetro topo] / 2", Detail::Coarse),
-        line("-[Diâmetro base] / 2", "-[Diâmetro base] / 2", "[Diâmetro base] / 2", "-[Diâmetro base] / 2", Detail::Medium),
-        line("[Diâmetro base] / 2", "-[Diâmetro base] / 2", "[Diâmetro base] / 2", "[Diâmetro base] / 2", Detail::Medium),
-        line("[Diâmetro base] / 2", "[Diâmetro base] / 2", "-[Diâmetro base] / 2", "[Diâmetro base] / 2", Detail::Medium),
-        line("-[Diâmetro base] / 2", "[Diâmetro base] / 2", "-[Diâmetro base] / 2", "-[Diâmetro base] / 2", Detail::Medium),
-        line("-[Diâmetro topo] / 2", "-[Diâmetro topo] / 2", "[Diâmetro topo] / 2", "[Diâmetro topo] / 2", Detail::Fine),
-        line("[Diâmetro topo] / 2", "-[Diâmetro topo] / 2", "-[Diâmetro topo] / 2", "[Diâmetro topo] / 2", Detail::Fine),
+        line(
+            "-[Diâmetro topo] / 2",
+            "0",
+            "[Diâmetro topo] / 2",
+            "0",
+            Detail::Coarse,
+        ),
+        line(
+            "0",
+            "-[Diâmetro topo] / 2",
+            "0",
+            "[Diâmetro topo] / 2",
+            Detail::Coarse,
+        ),
+        line(
+            "-[Diâmetro base] / 2",
+            "-[Diâmetro base] / 2",
+            "[Diâmetro base] / 2",
+            "-[Diâmetro base] / 2",
+            Detail::Medium,
+        ),
+        line(
+            "[Diâmetro base] / 2",
+            "-[Diâmetro base] / 2",
+            "[Diâmetro base] / 2",
+            "[Diâmetro base] / 2",
+            Detail::Medium,
+        ),
+        line(
+            "[Diâmetro base] / 2",
+            "[Diâmetro base] / 2",
+            "-[Diâmetro base] / 2",
+            "[Diâmetro base] / 2",
+            Detail::Medium,
+        ),
+        line(
+            "-[Diâmetro base] / 2",
+            "[Diâmetro base] / 2",
+            "-[Diâmetro base] / 2",
+            "-[Diâmetro base] / 2",
+            Detail::Medium,
+        ),
+        line(
+            "-[Diâmetro topo] / 2",
+            "-[Diâmetro topo] / 2",
+            "[Diâmetro topo] / 2",
+            "[Diâmetro topo] / 2",
+            Detail::Fine,
+        ),
+        line(
+            "[Diâmetro topo] / 2",
+            "-[Diâmetro topo] / 2",
+            "-[Diâmetro topo] / 2",
+            "[Diâmetro topo] / 2",
+            Detail::Fine,
+        ),
     ];
     f.connectors = vec![
         Connector {

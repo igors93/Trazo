@@ -2398,10 +2398,7 @@ pub fn import_document(
                 OpeningKind::Door
             };
 
-            let type_ent = ctx
-                .element_type
-                .get(&ent.id)
-                .and_then(|tid| doc.get(*tid));
+            let type_ent = ctx.element_type.get(&ent.id).and_then(|tid| doc.get(*tid));
             let (door_type, flip_hinge) = if is_window {
                 (None, false)
             } else {
@@ -3380,9 +3377,9 @@ fn decode_door_typology(
         Some("SINGLE_SWING_RIGHT") => (Some(DoorType::Swing), true),
         Some("SINGLE_SWING_LEFT") => (Some(DoorType::Swing), false),
         Some("DOUBLE_DOOR_SINGLE_SWING") => (Some(DoorType::DoubleSwing), false),
-        Some("DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT" | "DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_RIGHT") => {
-            (Some(DoorType::OpposingSwing), false)
-        }
+        Some(
+            "DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT" | "DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_RIGHT",
+        ) => (Some(DoorType::OpposingSwing), false),
         Some("SLIDING_TO_LEFT" | "SLIDING_TO_RIGHT") => (Some(DoorType::Sliding), false),
         Some("DOUBLE_DOOR_SLIDING") => (Some(DoorType::DoubleSliding), false),
         Some("FOLDING_TO_LEFT" | "FOLDING_TO_RIGHT") => (Some(DoorType::Bifold), false),
@@ -3393,10 +3390,7 @@ fn decode_door_typology(
 }
 
 /// Decodes expanded Trazo `WindowType` from `IfcWindow` / `IfcWindowType`.
-fn decode_window_typology(
-    ent: &StepEntity,
-    type_ent: Option<&StepEntity>,
-) -> Option<WindowType> {
+fn decode_window_typology(ent: &StepEntity, type_ent: Option<&StepEntity>) -> Option<WindowType> {
     let tag_candidates = [
         ent.arg_str(4),
         type_ent.and_then(|t| t.arg_str(8)),

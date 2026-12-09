@@ -135,7 +135,8 @@ impl Project {
         };
         let kind = XrefKind::from_path(&path);
         let low = clean_name.to_lowercase();
-        let discipline = if low.contains("estrut") || low.contains("eberick") || low.contains("tqs") {
+        let discipline = if low.contains("estrut") || low.contains("eberick") || low.contains("tqs")
+        {
             Discipline::Structure
         } else if low.contains("hidr") || low.contains("esgot") || low.contains("plumb") {
             Discipline::Plumbing
@@ -172,6 +173,7 @@ impl Project {
     }
 
     /// Updates discipline approval status, reviewer, and notes on a linked reference.
+    #[allow(dead_code)]
     pub fn set_xref_approval(
         &mut self,
         id: u64,

@@ -930,7 +930,12 @@ fn bound_model_cost_items(project: &Project, settings: &CostSettings) -> Vec<Pri
         }
         for layer in &asm.layers {
             let bound = find_binding(CostBindingTarget::WallLayer, &layer.name).is_some();
-            if bound || matches!(layer.role, WallLayerRole::Insulation | WallLayerRole::Finish) {
+            if bound
+                || matches!(
+                    layer.role,
+                    WallLayerRole::Insulation | WallLayerRole::Finish
+                )
+            {
                 let entry = layer_agg
                     .entry(layer.name.clone())
                     .or_insert((layer.role, 0.0));
@@ -959,12 +964,9 @@ fn bound_model_cost_items(project: &Project, settings: &CostSettings) -> Vec<Pri
                     ConstructionStage::PlasterAndWaterproofing,
                     "ISOL-01".to_owned(),
                 ),
-                WallLayerRole::Finish => (
-                    68.0,
-                    44.0,
-                    ConstructionStage::Finishes,
-                    "REV-01".to_owned(),
-                ),
+                WallLayerRole::Finish => {
+                    (68.0, 44.0, ConstructionStage::Finishes, "REV-01".to_owned())
+                }
                 _ => (
                     35.0,
                     25.0,
@@ -1092,12 +1094,18 @@ fn bound_model_cost_items(project: &Project, settings: &CostSettings) -> Vec<Pri
                 FamilyCategory::Electrical
                 | FamilyCategory::Lighting
                 | FamilyCategory::Lightning
-                | FamilyCategory::Data => {
-                    (620.0, 240.0, ConstructionStage::Installations, "Elétrica/MEP")
-                }
-                FamilyCategory::Furniture | FamilyCategory::Generic => {
-                    (850.0, 140.0, ConstructionStage::Finishes, "Mobiliário/Família")
-                }
+                | FamilyCategory::Data => (
+                    620.0,
+                    240.0,
+                    ConstructionStage::Installations,
+                    "Elétrica/MEP",
+                ),
+                FamilyCategory::Furniture | FamilyCategory::Generic => (
+                    850.0,
+                    140.0,
+                    ConstructionStage::Finishes,
+                    "Mobiliário/Família",
+                ),
             }
         };
         let desc = if type_name.is_empty() {
@@ -1803,14 +1811,18 @@ codigo;descricao;unidade;preco\n\
             .place_family("Mesa retangular", "", Point::new(2.0, 2.0), 0.0, Vec::new())
             .unwrap();
         // Explicit custom composition binding for the insulation layer.
-        candidate.construction.cost.element_bindings.push(CostBinding {
-            target: CostBindingTarget::WallLayer,
-            target_key: "Lã de rocha".to_owned(),
-            composition_code: "ACUST-50".to_owned(),
-            unit: "m²".to_owned(),
-            material_unit_brl: 95.0,
-            labor_unit_brl: 45.0,
-        });
+        candidate
+            .construction
+            .cost
+            .element_bindings
+            .push(CostBinding {
+                target: CostBindingTarget::WallLayer,
+                target_key: "Lã de rocha".to_owned(),
+                composition_code: "ACUST-50".to_owned(),
+                unit: "m²".to_owned(),
+                material_unit_brl: 95.0,
+                labor_unit_brl: 45.0,
+            });
 
         let report = candidate.cost_estimate();
         assert!(

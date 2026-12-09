@@ -195,7 +195,13 @@ pub fn compute_layer_material_takeoff(project: &Project) -> Vec<LayerMaterialTak
                     net_area * 2.0,
                 );
             }
-            add("Parede", &m.name, "Alvenaria / Núcleo", m.block_width, net_area);
+            add(
+                "Parede",
+                &m.name,
+                "Alvenaria / Núcleo",
+                m.block_width,
+                net_area,
+            );
         }
     }
 

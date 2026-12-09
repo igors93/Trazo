@@ -34,121 +34,129 @@ impl FloorPlanApp {
             .unwrap_or_default();
         let mut edited_perf: Option<PerformanceSpec> = None;
 
-        section(ui, "bim_classification", "Classificação & Desempenho BIM", |ui| {
-            if all.is_empty() {
+        section(
+            ui,
+            "bim_classification",
+            "Classificação & Desempenho BIM",
+            |ui| {
+                if all.is_empty() {
+                    ui.label(
+                        RichText::new(format!("Sem código em {}", active.label()))
+                            .size(11.5)
+                            .color(MUTED),
+                    );
+                } else {
+                    egui::Grid::new("inspector_cls_grid")
+                        .num_columns(2)
+                        .spacing([8.0, 4.0])
+                        .show(ui, |ui| {
+                            for a in &all {
+                                property_label(ui, a.system.label());
+                                let scope_badge = match &a.target {
+                                    ClassificationTarget::Type { .. } => "tipo",
+                                    ClassificationTarget::Element { .. } => "inst.",
+                                };
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} · {} ({scope_badge})",
+                                        a.code, a.title
+                                    ))
+                                    .size(11.5),
+                                );
+                                ui.end_row();
+                            }
+                        });
+                }
+
+                let catalog = self.project.classification.catalog_entries(active);
+                if !catalog.is_empty() {
+                    let current_code = self
+                        .project
+                        .element_classification(selected, active)
+                        .map(|a| format!("{} — {}", a.code, a.title))
+                        .unwrap_or_else(|| format!("Escolher código ({})", active.label()));
+                    ui.add_space(4.0);
+                    egui::ComboBox::from_id_salt(("insp_cls_pick", selected.id(), active.key()))
+                        .width(210.0)
+                        .selected_text(current_code)
+                        .show_ui(ui, |ui| {
+                            for entry in catalog.iter().take(60) {
+                                let label = format!("{} — {}", entry.code, entry.title);
+                                if ui.selectable_label(false, label).clicked() {
+                                    assign_code = Some((active, entry.code.clone()));
+                                }
+                            }
+                        });
+                }
+
+                // Constructive performance tags (Fire / Thermal U / Acoustic dB — Phase 5.3)
+                ui.add_space(6.0);
                 ui.label(
-                    RichText::new(format!("Sem código em {}", active.label()))
-                        .size(11.5)
-                        .color(MUTED),
+                    RichText::new("Desempenho construtivo (NBR 15575)")
+                        .font(strong(11.0))
+                        .color(TEXT_2),
                 );
-            } else {
-                egui::Grid::new("inspector_cls_grid")
+                let mut draft = existing_perf.clone();
+                let mut perf_changed = false;
+                egui::Grid::new(("insp_perf_grid", selected.id()))
                     .num_columns(2)
                     .spacing([8.0, 4.0])
                     .show(ui, |ui| {
-                        for a in &all {
-                            property_label(ui, a.system.label());
-                            let scope_badge = match &a.target {
-                                ClassificationTarget::Type { .. } => "tipo",
-                                ClassificationTarget::Element { .. } => "inst.",
-                            };
-                            ui.label(
-                                RichText::new(format!("{} · {} ({scope_badge})", a.code, a.title))
-                                    .size(11.5),
-                            );
-                            ui.end_row();
+                        property_label(ui, "Fogo (TRRF)");
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut draft.fire_rating)
+                                    .hint_text("ex: TRRF 60 min")
+                                    .desired_width(120.0),
+                            )
+                            .changed()
+                        {
+                            perf_changed = true;
                         }
-                    });
-            }
+                        ui.end_row();
 
-            let catalog = self.project.classification.catalog_entries(active);
-            if !catalog.is_empty() {
-                let current_code = self
-                    .project
-                    .element_classification(selected, active)
-                    .map(|a| format!("{} — {}", a.code, a.title))
-                    .unwrap_or_else(|| format!("Escolher código ({})", active.label()));
+                        property_label(ui, "Térmico U");
+                        let mut u_val = draft.thermal_u_w_m2k.unwrap_or(0.0);
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut u_val)
+                                    .speed(0.05)
+                                    .range(0.0..=15.0)
+                                    .suffix(" W/m²K"),
+                            )
+                            .changed()
+                        {
+                            draft.thermal_u_w_m2k = (u_val > 0.0).then_some(u_val);
+                            perf_changed = true;
+                        }
+                        ui.end_row();
+
+                        property_label(ui, "Acústico");
+                        let mut db_val = draft.acoustic_db.unwrap_or(0.0);
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut db_val)
+                                    .speed(1.0)
+                                    .range(0.0..=90.0)
+                                    .suffix(" dB"),
+                            )
+                            .changed()
+                        {
+                            draft.acoustic_db = (db_val > 0.0).then_some(db_val);
+                            perf_changed = true;
+                        }
+                        ui.end_row();
+                    });
+                if perf_changed {
+                    edited_perf = Some(draft);
+                }
+
                 ui.add_space(4.0);
-                egui::ComboBox::from_id_salt(("insp_cls_pick", selected.id(), active.key()))
-                    .width(210.0)
-                    .selected_text(current_code)
-                    .show_ui(ui, |ui| {
-                        for entry in catalog.iter().take(60) {
-                            let label = format!("{} — {}", entry.code, entry.title);
-                            if ui.selectable_label(false, label).clicked() {
-                                assign_code = Some((active, entry.code.clone()));
-                            }
-                        }
-                    });
-            }
-
-            // Constructive performance tags (Fire / Thermal U / Acoustic dB — Phase 5.3)
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new("Desempenho construtivo (NBR 15575)")
-                    .font(strong(11.0))
-                    .color(TEXT_2),
-            );
-            let mut draft = existing_perf.clone();
-            let mut perf_changed = false;
-            egui::Grid::new(("insp_perf_grid", selected.id()))
-                .num_columns(2)
-                .spacing([8.0, 4.0])
-                .show(ui, |ui| {
-                    property_label(ui, "Fogo (TRRF)");
-                    if ui
-                        .add(
-                            egui::TextEdit::singleline(&mut draft.fire_rating)
-                                .hint_text("ex: TRRF 60 min")
-                                .desired_width(120.0),
-                        )
-                        .changed()
-                    {
-                        perf_changed = true;
-                    }
-                    ui.end_row();
-
-                    property_label(ui, "Térmico U");
-                    let mut u_val = draft.thermal_u_w_m2k.unwrap_or(0.0);
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut u_val)
-                                .speed(0.05)
-                                .range(0.0..=15.0)
-                                .suffix(" W/m²K"),
-                        )
-                        .changed()
-                    {
-                        draft.thermal_u_w_m2k = (u_val > 0.0).then_some(u_val);
-                        perf_changed = true;
-                    }
-                    ui.end_row();
-
-                    property_label(ui, "Acústico");
-                    let mut db_val = draft.acoustic_db.unwrap_or(0.0);
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut db_val)
-                                .speed(1.0)
-                                .range(0.0..=90.0)
-                                .suffix(" dB"),
-                        )
-                        .changed()
-                    {
-                        draft.acoustic_db = (db_val > 0.0).then_some(db_val);
-                        perf_changed = true;
-                    }
-                    ui.end_row();
-                });
-            if perf_changed {
-                edited_perf = Some(draft);
-            }
-
-            ui.add_space(4.0);
-            if secondary_button(ui, "Gerenciar classificações e IDS...").clicked() {
-                open_dialog = true;
-            }
-        });
+                if secondary_button(ui, "Gerenciar classificações e IDS...").clicked() {
+                    open_dialog = true;
+                }
+            },
+        );
 
         if let Some(spec) = edited_perf {
             let previous = self.project.clone();
@@ -246,9 +254,14 @@ impl FloorPlanApp {
         let ids_new_name_id = egui::Id::unique("trazo_ids_new_name");
         let ids_new_param_id = egui::Id::unique("trazo_ids_new_param");
         let ids_only_failed_id = egui::Id::unique("trazo_ids_only_failed");
-        let mut ids_new_name: String = ctx.data(|d| d.get_temp(ids_new_name_id)).unwrap_or_default();
-        let mut ids_new_param: String = ctx.data(|d| d.get_temp(ids_new_param_id)).unwrap_or_default();
-        let mut ids_only_failed: bool = ctx.data(|d| d.get_temp(ids_only_failed_id)).unwrap_or(true);
+        let mut ids_new_name: String = ctx
+            .data(|d| d.get_temp(ids_new_name_id))
+            .unwrap_or_default();
+        let mut ids_new_param: String = ctx
+            .data(|d| d.get_temp(ids_new_param_id))
+            .unwrap_or_default();
+        let mut ids_only_failed: bool =
+            ctx.data(|d| d.get_temp(ids_only_failed_id)).unwrap_or(true);
 
         egui::Window::new("Classificação BIM · NBR 15965, Uniclass, OmniClass, COBie e SINAPI")
             .open(&mut open)

@@ -2485,11 +2485,7 @@ fn door_type_ifc_mapping(
             None,
         ),
         DoorType::DoubleSwing => (".DOUBLE_DOOR_SINGLE_SWING.", "trazo:double_swing", None),
-        DoorType::UnevenSwing => (
-            ".DOUBLE_DOOR_SINGLE_SWING.",
-            "trazo:uneven_swing",
-            None,
-        ),
+        DoorType::UnevenSwing => (".DOUBLE_DOOR_SINGLE_SWING.", "trazo:uneven_swing", None),
         DoorType::OpposingSwing => (
             ".DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT.",
             "trazo:opposing_swing",

@@ -29,6 +29,7 @@ const MAX_BCF_INFLATED: u64 = 32 << 20;
 pub enum BcfVersion {
     #[default]
     V2_1,
+    #[allow(dead_code)]
     V3_0,
 }
 
@@ -168,12 +169,12 @@ fn camera_for_markup(project: &Project, markup: &Markup) -> ([f64; 3], [f64; 3],
     }
 
     let span = (hi.x - lo.x).hypot(hi.y - lo.y).clamp(1.5, 12.0);
-    let eye = [target[0] + span * 1.4, target[1] - span * 1.4, target[2] + span * 0.9 + 1.2];
-    let dir = normalize3([
-        target[0] - eye[0],
-        target[1] - eye[1],
-        target[2] - eye[2],
-    ]);
+    let eye = [
+        target[0] + span * 1.4,
+        target[1] - span * 1.4,
+        target[2] + span * 0.9 + 1.2,
+    ];
+    let dir = normalize3([target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]]);
     (eye, dir, 60.0)
 }
 
@@ -221,7 +222,10 @@ pub fn export_markups_to_bcf(
             synthetic_markups.push(Markup {
                 id: cam.id,
                 kind: MarkupKind::Rectangle,
-                points: vec![Point::new(p.x - 0.5, p.y - 0.5), Point::new(p.x + 0.5, p.y + 0.5)],
+                points: vec![
+                    Point::new(p.x - 0.5, p.y - 0.5),
+                    Point::new(p.x + 0.5, p.y + 0.5),
+                ],
                 color: [38, 112, 216],
                 comment: format!("Vista 3D · {}", cam.name),
                 resolved: false,
@@ -241,7 +245,12 @@ pub fn export_markups_to_bcf(
         let title = if m.comment.trim().is_empty() {
             format!("Marcação {}", m.label())
         } else {
-            m.comment.lines().next().unwrap_or("Revisão").trim().to_owned()
+            m.comment
+                .lines()
+                .next()
+                .unwrap_or("Revisão")
+                .trim()
+                .to_owned()
         };
         let status = if m.resolved { "Closed" } else { "Open" };
 
@@ -253,7 +262,11 @@ pub fn export_markups_to_bcf(
             "  <Topic Guid=\"{t_guid}\" TopicType=\"Issue\" TopicStatus=\"{status}\">"
         );
         let _ = writeln!(markup_xml, "    <Title>{}</Title>", xml_escape(&title));
-        let _ = writeln!(markup_xml, "    <CreationAuthor>{}</CreationAuthor>", xml_escape(author));
+        let _ = writeln!(
+            markup_xml,
+            "    <CreationAuthor>{}</CreationAuthor>",
+            xml_escape(author)
+        );
         let _ = writeln!(
             markup_xml,
             "    <Description>{}</Description>",
@@ -354,7 +367,9 @@ pub fn import_bcf_bytes(project: &mut Project, bytes: &[u8]) -> Result<BcfImport
 
     let markup_paths: Vec<String> = files
         .keys()
-        .filter(|k| k.to_ascii_lowercase().ends_with("/markup.bcf") || k.eq_ignore_ascii_case("markup.bcf"))
+        .filter(|k| {
+            k.to_ascii_lowercase().ends_with("/markup.bcf") || k.eq_ignore_ascii_case("markup.bcf")
+        })
         .cloned()
         .collect();
 
@@ -370,7 +385,8 @@ pub fn import_bcf_bytes(project: &mut Project, bytes: &[u8]) -> Result<BcfImport
         let title = xml_tag_text(mxml, "Title").unwrap_or_else(|| "Tópico BCF".to_owned());
         let desc = xml_tag_text(mxml, "Description").unwrap_or_default();
         let status = xml_tag_attr(mxml, "Topic", "TopicStatus").unwrap_or_default();
-        let resolved = status.eq_ignore_ascii_case("closed") || status.eq_ignore_ascii_case("resolved");
+        let resolved =
+            status.eq_ignore_ascii_case("closed") || status.eq_ignore_ascii_case("resolved");
 
         let vp_file = xml_tag_text(mxml, "Viewpoint")
             .filter(|s| !s.is_empty())
@@ -401,7 +417,11 @@ pub fn import_bcf_bytes(project: &mut Project, bytes: &[u8]) -> Result<BcfImport
             ) {
                 let d = normalize3(dir);
                 let dist = 4.0;
-                let tgt = [eye[0] + d[0] * dist, eye[1] + d[1] * dist, eye[2] + d[2] * dist];
+                let tgt = [
+                    eye[0] + d[0] * dist,
+                    eye[1] + d[1] * dist,
+                    eye[2] + d[2] * dist,
+                ];
                 target_plan = Point::new(tgt[0], -tgt[1]);
 
                 let fov_deg = xml_tag_text(vxml, "FieldOfView")

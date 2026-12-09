@@ -3487,21 +3487,21 @@ impl Project {
                             }
                         }
                         IdsRequirement::HasFireRating => {
-                            let fr = perf
-                                .map(|p| p.fire_rating.trim())
-                                .filter(|s| !s.is_empty());
+                            let fr = perf.map(|p| p.fire_rating.trim()).filter(|s| !s.is_empty());
                             if let Some(rating) = fr {
                                 (true, format!("Resistência ao fogo: {rating}"))
                             } else {
-                                (false, "Tag de resistência ao fogo (TRRF / EI) ausente.".to_owned())
+                                (
+                                    false,
+                                    "Tag de resistência ao fogo (TRRF / EI) ausente.".to_owned(),
+                                )
                             }
                         }
                         IdsRequirement::MaxThermalU { max_u_w_m2k } => {
                             match perf.and_then(|p| p.thermal_u_w_m2k) {
-                                Some(u) if u <= *max_u_w_m2k + 1e-9 => (
-                                    true,
-                                    format!("U = {u:.2} W/m²K (≤ {max_u_w_m2k:.2})"),
-                                ),
+                                Some(u) if u <= *max_u_w_m2k + 1e-9 => {
+                                    (true, format!("U = {u:.2} W/m²K (≤ {max_u_w_m2k:.2})"))
+                                }
                                 Some(u) => (
                                     false,
                                     format!(
@@ -3518,10 +3518,9 @@ impl Project {
                         }
                         IdsRequirement::MinAcousticDb { min_db } => {
                             match perf.and_then(|p| p.acoustic_db) {
-                                Some(db) if db + 1e-9 >= *min_db => (
-                                    true,
-                                    format!("Acústica = {db:.0} dB (≥ {min_db:.0} dB)"),
-                                ),
+                                Some(db) if db + 1e-9 >= *min_db => {
+                                    (true, format!("Acústica = {db:.0} dB (≥ {min_db:.0} dB)"))
+                                }
                                 Some(db) => (
                                     false,
                                     format!(
@@ -3795,7 +3794,16 @@ mod tests {
         }
 
         let after = p.run_ids_audit(&rules);
-        assert_eq!(after.failed_checks, 0, "remaining failures: {:?}", after.findings.iter().filter(|f| !f.passed).collect::<Vec<_>>());
+        assert_eq!(
+            after.failed_checks,
+            0,
+            "remaining failures: {:?}",
+            after
+                .findings
+                .iter()
+                .filter(|f| !f.passed)
+                .collect::<Vec<_>>()
+        );
         assert_eq!(after.light, Light::Green);
         assert!(after.to_csv().contains("APROVADO"));
     }

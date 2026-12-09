@@ -288,7 +288,11 @@ impl Obb3 {
             ((max[1] - min[1]) * 0.5).max(0.002),
             ((max[2] - min[2]) * 0.5).max(0.002),
         ];
-        Self::from_center_axes_half(center, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], half)
+        Self::from_center_axes_half(
+            center,
+            [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            half,
+        )
     }
 
     fn yaw_box(center: [f64; 3], yaw_rad: f64, half_x: f64, half_y: f64, half_z: f64) -> Self {
@@ -322,7 +326,11 @@ impl Obb3 {
         Some(Self::from_center_axes_half(
             center,
             [u, side, ortho_up],
-            [len * 0.5, (width * 0.5).max(0.004), (depth * 0.5).max(0.004)],
+            [
+                len * 0.5,
+                (width * 0.5).max(0.004),
+                (depth * 0.5).max(0.004),
+            ],
         ))
     }
 
@@ -409,7 +417,8 @@ fn collect_clash_solids(project: &Project) -> Vec<ClashSolid> {
         match fix.kind {
             FixtureKind::Column | FixtureKind::TimberPost => {
                 col_centers.insert(fix.id, fix.center);
-                let yaw = fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
+                let yaw =
+                    fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
                 solids.push(ClashSolid {
                     discipline: ClashDiscipline::Structure,
                     element: Some(Element::Fixture(fix.id)),
@@ -424,7 +433,8 @@ fn collect_clash_solids(project: &Project) -> Vec<ClashSolid> {
                 });
             }
             FixtureKind::Footing | FixtureKind::PileCap => {
-                let yaw = fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
+                let yaw =
+                    fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
                 solids.push(ClashSolid {
                     discipline: ClashDiscipline::Structure,
                     element: Some(Element::Fixture(fix.id)),
@@ -439,7 +449,8 @@ fn collect_clash_solids(project: &Project) -> Vec<ClashSolid> {
                 });
             }
             FixtureKind::Panel | FixtureKind::TelecomRack => {
-                let yaw = fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
+                let yaw =
+                    fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
                 solids.push(ClashSolid {
                     discipline: ClashDiscipline::Electrical,
                     element: Some(Element::Fixture(fix.id)),
@@ -454,7 +465,8 @@ fn collect_clash_solids(project: &Project) -> Vec<ClashSolid> {
                 });
             }
             k if k.is_plumbing() => {
-                let yaw = fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
+                let yaw =
+                    fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
                 solids.push(ClashSolid {
                     discipline: ClashDiscipline::Plumbing,
                     element: Some(Element::Fixture(fix.id)),
@@ -508,10 +520,7 @@ fn collect_clash_solids(project: &Project) -> Vec<ClashSolid> {
                 discipline: ClashDiscipline::Structure,
                 element: Some(Element::Room(room.id)),
                 label: format!("Laje {}", room.display_name()),
-                obb: Obb3::axis_aligned(
-                    [min_x, min_y, -slab_h],
-                    [max_x, max_y, 0.0],
-                ),
+                obb: Obb3::axis_aligned([min_x, min_y, -slab_h], [max_x, max_y, 0.0]),
             });
         }
     }
@@ -549,12 +558,17 @@ fn collect_clash_solids(project: &Project) -> Vec<ClashSolid> {
         if len < 0.05 {
             continue;
         }
-        let dir = Point::new((wall.end.x - wall.start.x) / len, (wall.end.y - wall.start.y) / len);
+        let dir = Point::new(
+            (wall.end.x - wall.start.x) / len,
+            (wall.end.y - wall.start.y) / len,
+        );
         let yaw = dir.y.atan2(dir.x);
         let cx = wall.start.x + dir.x * (op.t * len);
         let cy = wall.start.y + dir.y * (op.t * len);
         let op_w = op.width();
-        let op_h = op.height().unwrap_or(if op.kind.is_door() { 2.10 } else { 1.00 });
+        let op_h = op
+            .height()
+            .unwrap_or(if op.kind.is_door() { 2.10 } else { 1.00 });
         let sill = op.sill();
         let kind_lbl = match op.kind {
             OpeningKind::Door | OpeningKind::SaloonDoor => "Porta",
@@ -624,8 +638,7 @@ pub fn detect_clashes_3d(project: &Project, rules: &[ClashRule]) -> ClashReport 
 
     for (i, sa) in solids.iter().enumerate() {
         for sb in &solids[i + 1..] {
-            if sa.discipline == sb.discipline
-                || (sa.element.is_some() && sa.element == sb.element)
+            if sa.discipline == sb.discipline || (sa.element.is_some() && sa.element == sb.element)
             {
                 continue;
             }
@@ -815,7 +828,10 @@ mod tests {
             .unwrap();
 
         let report = p.detect_clashes_3d();
-        assert!(report.hard_count >= 1, "expected hard beam×pipe collision: {report:?}");
+        assert!(
+            report.hard_count >= 1,
+            "expected hard beam×pipe collision: {report:?}"
+        );
         assert!(
             report.clashes.iter().any(|c| {
                 c.severity == ClashSeverity::HardCollision
@@ -843,12 +859,9 @@ mod tests {
         assert!(csv.contains("Colisão rígida"));
         let markups = report.to_markups();
         assert_eq!(markups.len(), report.clashes.len());
-        let bcf = crate::io::bcf::export_markups_to_bcf(
-            &p,
-            &markups,
-            crate::io::bcf::BcfVersion::V2_1,
-        )
-        .unwrap();
+        let bcf =
+            crate::io::bcf::export_markups_to_bcf(&p, &markups, crate::io::bcf::BcfVersion::V2_1)
+                .unwrap();
         assert!(bcf.len() > 200);
     }
 
@@ -890,6 +903,11 @@ mod tests {
             .unwrap();
 
         let report = p.detect_clashes_3d();
-        assert_eq!(report.clashes.len(), 0, "unexpected clashes: {:?}", report.clashes);
+        assert_eq!(
+            report.clashes.len(),
+            0,
+            "unexpected clashes: {:?}",
+            report.clashes
+        );
     }
 }

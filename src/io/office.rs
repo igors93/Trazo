@@ -474,7 +474,8 @@ pub fn multi_sheet_xlsx(sheets: &[(&str, Vec<Vec<String>>)]) -> Result<Vec<u8>, 
                     continue;
                 }
                 let cell_ref = format!("{}{row_no}", column_letter(c));
-                if r > 0 && let Ok(num) = val.parse::<f64>()
+                if r > 0
+                    && let Ok(num) = val.parse::<f64>()
                     && num.is_finite()
                 {
                     let _ = write!(sheet_xml, "<c r=\"{cell_ref}\"><v>{num}</v></c>");
@@ -489,7 +490,10 @@ pub fn multi_sheet_xlsx(sheets: &[(&str, Vec<Vec<String>>)]) -> Result<Vec<u8>, 
             sheet_xml.push_str("</row>");
         }
         sheet_xml.push_str("</sheetData></worksheet>");
-        owned_entries.push((format!("xl/worksheets/sheet{sheet_no}.xml"), sheet_xml.into_bytes()));
+        owned_entries.push((
+            format!("xl/worksheets/sheet{sheet_no}.xml"),
+            sheet_xml.into_bytes(),
+        ));
     }
 
     let styles_rid = format!("rId{}", sheets.len() + 1);
@@ -542,9 +546,7 @@ pub fn cobie_xlsx(project: &crate::domain::model::Project) -> Result<Vec<u8>, St
     } else {
         project.name.trim()
     };
-    let active_floor_name = project
-        .active_floor()
-        .map_or("Térreo", |f| f.name.as_str());
+    let active_floor_name = project.active_floor().map_or("Térreo", |f| f.name.as_str());
 
     // 1. Facility
     let facility_rows = vec![
@@ -975,8 +977,18 @@ mod tests {
                 .clone(),
         )
         .unwrap();
-        for name in ["Facility", "Floor", "Space", "Type", "Component", "Attribute"] {
-            assert!(wb.contains(&format!("name=\"{name}\"")), "missing sheet {name}");
+        for name in [
+            "Facility",
+            "Floor",
+            "Space",
+            "Type",
+            "Component",
+            "Attribute",
+        ] {
+            assert!(
+                wb.contains(&format!("name=\"{name}\"")),
+                "missing sheet {name}"
+            );
         }
         let attr_sheet = String::from_utf8(
             entries

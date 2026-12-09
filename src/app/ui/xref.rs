@@ -34,10 +34,7 @@ impl FloorPlanApp {
     pub(in crate::app) fn attach_xref_dialog(&mut self) {
         let Some(path) = rfd::FileDialog::new()
             .set_title("Anexar referência externa (XREF) ou IFC federado")
-            .add_filter(
-                "Trazo, DXF e OpenBIM IFC",
-                &["trazo", "json", "dxf", "ifc"],
-            )
+            .add_filter("Trazo, DXF e OpenBIM IFC", &["trazo", "json", "dxf", "ifc"])
             .add_filter("OpenBIM IFC Federado (somente leitura)", &["ifc"])
             .add_filter("Projeto Trazo", &["trazo", "json"])
             .add_filter("AutoCAD DXF", &["dxf"])

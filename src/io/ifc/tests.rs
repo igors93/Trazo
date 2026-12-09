@@ -626,10 +626,18 @@ fn ifc_grid_expanded_typologies_and_rich_qto_round_trip() {
     use crate::domain::openings::{DoorType, WindowType};
 
     let mut project = SampleProject::CasaTerrea.build();
-    project.add_structural_axis("1", Point::new(0.0, 0.0), Point::new(0.0, 8.0)).unwrap();
-    project.add_structural_axis("2", Point::new(4.0, 0.0), Point::new(4.0, 8.0)).unwrap();
-    project.add_structural_axis("A", Point::new(-1.0, 0.0), Point::new(5.0, 0.0)).unwrap();
-    project.add_structural_axis("B", Point::new(-1.0, 4.0), Point::new(5.0, 4.0)).unwrap();
+    project
+        .add_structural_axis("1", Point::new(0.0, 0.0), Point::new(0.0, 8.0))
+        .unwrap();
+    project
+        .add_structural_axis("2", Point::new(4.0, 0.0), Point::new(4.0, 8.0))
+        .unwrap();
+    project
+        .add_structural_axis("A", Point::new(-1.0, 0.0), Point::new(5.0, 0.0))
+        .unwrap();
+    project
+        .add_structural_axis("B", Point::new(-1.0, 4.0), Point::new(5.0, 4.0))
+        .unwrap();
 
     // Assign expanded DoorType and WindowType variants.
     let mut door_set = false;
@@ -714,7 +722,12 @@ fn ifc_grid_expanded_typologies_and_rich_qto_round_trip() {
             .iter()
             .map(|a| a.label.as_str())
             .collect();
-        assert!(labels.contains("1") && labels.contains("2") && labels.contains("A") && labels.contains("B"));
+        assert!(
+            labels.contains("1")
+                && labels.contains("2")
+                && labels.contains("A")
+                && labels.contains("B")
+        );
         assert!(
             imported
                 .openings
@@ -813,8 +826,16 @@ END-ISO-10303-21;"#;
     .unwrap();
     assert_eq!(rep.length_unit_label, "cm");
     assert_eq!(proj.structural_axes.len(), 2);
-    assert!(proj.openings.iter().any(|o| o.door_type == Some(DoorType::Revolving)));
-    assert!(proj.openings.iter().any(|o| o.window_type == Some(WindowType::Casement)));
+    assert!(
+        proj.openings
+            .iter()
+            .any(|o| o.door_type == Some(DoorType::Revolving))
+    );
+    assert!(
+        proj.openings
+            .iter()
+            .any(|o| o.window_type == Some(WindowType::Casement))
+    );
     assert!(proj.fixtures.iter().any(|f| f.kind == FixtureKind::Column));
 
     // Re-export through Trazo and verify Pset_Eberick_Pilar, IfcGrid, and Qto_ColumnBaseQuantities survive!
