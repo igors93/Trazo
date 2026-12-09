@@ -117,6 +117,7 @@ fn assert_valid_ifc_express(step_text: &str, expected_schema: IfcSchema) -> Step
                     | "IFCAPPLICATION"
                     | "IFCCLASSIFICATION"
                     | "IFCCLASSIFICATIONREFERENCE"
+                    | "IFCGRIDAXIS"
                     | "IFCPROPERTYSINGLEVALUE"
             )
         {
@@ -180,9 +181,17 @@ fn assert_valid_ifc_express(step_text: &str, expected_schema: IfcSchema) -> Step
             }),
             "IFCMAPCONVERSION" => Some(8),
             "IFCPROJECTEDCRS" => Some(7),
+            "IFCGRID" => Some(if expected_schema == IfcSchema::Ifc2x3 {
+                10
+            } else {
+                11
+            }),
+            "IFCGRIDAXIS" => Some(3),
+            "IFCDOORTYPE" | "IFCWINDOWTYPE" => Some(13),
             "IFCRELCONTAINEDINSPATIALSTRUCTURE"
             | "IFCRELAGGREGATES"
             | "IFCRELDEFINESBYPROPERTIES"
+            | "IFCRELDEFINESBYTYPE"
             | "IFCRELASSOCIATESMATERIAL"
             | "IFCRELASSOCIATESCLASSIFICATION"
             | "IFCRELVOIDSELEMENT"
@@ -610,4 +619,208 @@ fn hostile_step_nesting_bomb_and_memory_budget_abort_cleanly() {
         err.to_lowercase().contains("profund") || err.to_lowercase().contains("aninh"),
         "unexpected error: {err}"
     );
+}
+
+#[test]
+fn ifc_grid_expanded_typologies_and_rich_qto_round_trip() {
+    use crate::domain::openings::{DoorType, WindowType};
+
+    let mut project = SampleProject::CasaTerrea.build();
+    project.add_structural_axis("1", Point::new(0.0, 0.0), Point::new(0.0, 8.0)).unwrap();
+    project.add_structural_axis("2", Point::new(4.0, 0.0), Point::new(4.0, 8.0)).unwrap();
+    project.add_structural_axis("A", Point::new(-1.0, 0.0), Point::new(5.0, 0.0)).unwrap();
+    project.add_structural_axis("B", Point::new(-1.0, 4.0), Point::new(5.0, 4.0)).unwrap();
+
+    // Assign expanded DoorType and WindowType variants.
+    let mut door_set = false;
+    let mut win_set = false;
+    for op in &mut project.openings {
+        if op.kind.is_door() && !door_set {
+            op.door_type = Some(DoorType::DoubleSliding);
+            door_set = true;
+        } else if !op.kind.is_door() && !win_set {
+            op.window_type = Some(WindowType::MaximAr);
+            win_set = true;
+        }
+    }
+    assert!(door_set && win_set);
+
+    // Add a structural column and a structural beam run to exercise Qto_ColumnBaseQuantities & Qto_BeamBaseQuantities.
+    let col_id = project.id();
+    project.fixtures.push(crate::domain::fixtures::Fixture {
+        id: col_id,
+        kind: FixtureKind::Column,
+        center: Point::new(4.0, 4.0),
+        width: 0.30,
+        depth: 0.30,
+        quarter_turns: 0,
+        angle_rad: 0.0,
+        electrical: None,
+        structural_load_kn: Some(120.0),
+        pile: None,
+    });
+    let beam_id = project.id();
+    project.runs.push(Run {
+        id: beam_id,
+        kind: RunKind::Beam,
+        start: Point::new(0.0, 4.0),
+        end: Point::new(4.0, 4.0),
+        type_name: "Viga 20x40".to_owned(),
+        offset_m: 2.6,
+        end_offset_m: None,
+        justify: Justify::Centre,
+        join: true,
+        system: "Estrutura".to_owned(),
+        layer_id: None,
+        params: Default::default(),
+    });
+
+    for schema in IfcSchema::ALL {
+        let opts = IfcExportOptions {
+            schema,
+            ..IfcExportOptions::default()
+        };
+        let (step, _rep) = export_ifc_string(&project, &opts).unwrap();
+        let doc = assert_valid_ifc_express(&step, schema);
+
+        // Must emit IfcGrid + 4 IfcGridAxis across all schemas.
+        assert_eq!(doc.ids_of("IFCGRID").len(), 1);
+        assert_eq!(doc.ids_of("IFCGRIDAXIS").len(), 4);
+
+        // Must emit richer Qto_* quantities.
+        assert!(step.contains("Qto_WallBaseQuantities"));
+        assert!(step.contains("GrossVolume"));
+        assert!(step.contains("Qto_SlabBaseQuantities"));
+        assert!(step.contains("GrossArea"));
+        assert!(step.contains("Qto_ColumnBaseQuantities"));
+        assert!(step.contains("Qto_BeamBaseQuantities"));
+
+        if schema != IfcSchema::Ifc2x3 {
+            assert!(!doc.ids_of("IFCDOORTYPE").is_empty());
+            assert!(!doc.ids_of("IFCWINDOWTYPE").is_empty());
+            assert!(!doc.ids_of("IFCRELDEFINESBYTYPE").is_empty());
+        }
+
+        // Round-trip import verifies axes and expanded door/window typologies survive!
+        let (imported, _imp_rep) = import_ifc_bytes(
+            step.as_bytes(),
+            &IfcImportOptions::default(),
+            &MemoryBudget::none(),
+        )
+        .unwrap();
+        assert_eq!(imported.structural_axes.len(), 4, "schema={schema:?}");
+        let labels: BTreeSet<&str> = imported
+            .structural_axes
+            .iter()
+            .map(|a| a.label.as_str())
+            .collect();
+        assert!(labels.contains("1") && labels.contains("2") && labels.contains("A") && labels.contains("B"));
+        assert!(
+            imported
+                .openings
+                .iter()
+                .any(|o| o.door_type == Some(DoorType::DoubleSliding)),
+            "DoubleSliding door type must round-trip in {schema:?}"
+        );
+        assert!(
+            imported
+                .openings
+                .iter()
+                .any(|o| o.window_type == Some(WindowType::MaximAr)),
+            "MaximAr window type must round-trip in {schema:?}"
+        );
+    }
+}
+
+#[test]
+fn external_tool_fixtures_archicad_eberick_and_revit_grid_round_trip() {
+    use crate::domain::openings::{DoorType, WindowType};
+
+    // Fixture combining ArchiCAD revolving/folding openings, Revit IfcGrid + IfcWindowType,
+    // and Eberick structural Pset in centimetre units.
+    let ifc = r#"ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [CoordinationView_V2.0]'),'2;1');
+FILE_NAME('eberick_archicad_fixture.ifc','2026-04-01T10:00:00',('Eng.'),('AltoQi / ArchiCAD'),'IFC4','AltoQi Eberick / ArchiCAD','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCSIUNIT(*,.LENGTHUNIT.,.CENTI.,.METRE.);
+#2=IFCUNITASSIGNMENT((#1));
+#3=IFCCARTESIANPOINT((0.,0.,0.));
+#4=IFCDIRECTION((0.,0.,1.));
+#5=IFCDIRECTION((1.,0.,0.));
+#6=IFCAXIS2PLACEMENT3D(#3,#4,#5);
+#7=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#6,$);
+#8=IFCPROJECT('0A1B2C3D4E5F6G7H8I9J0K',$,'Projeto Integrado',$,$,$,$,(#7),#2);
+#9=IFCLOCALPLACEMENT($,#6);
+#10=IFCBUILDINGSTOREY('1A1B2C3D4E5F6G7H8I9J0K',$,'Terreo',$,$,#9,$,$,.ELEMENT.,0.);
+#11=IFCRELAGGREGATES('2A1B2C3D4E5F6G7H8I9J0K',$,$,$,#8,(#10));
+#20=IFCCARTESIANPOINT((0.,0.));
+#21=IFCCARTESIANPOINT((0.,600.));
+#22=IFCPOLYLINE((#20,#21));
+#23=IFCGRIDAXIS('E1',#22,.T.);
+#24=IFCCARTESIANPOINT((0.,0.));
+#25=IFCCARTESIANPOINT((800.,0.));
+#26=IFCPOLYLINE((#24,#25));
+#27=IFCGRIDAXIS('EA',#26,.T.);
+#28=IFCGRID('3A1B2C3D4E5F6G7H8I9J0K',$,'Eixos Eberick',$,$,#9,$,(#23),(#27),$,.RECTANGULAR.);
+#30=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,600.,15.);
+#31=IFCEXTRUDEDAREASOLID(#30,#6,#4,300.);
+#32=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#31));
+#33=IFCPRODUCTDEFINITIONSHAPE($,$,(#32));
+#34=IFCCARTESIANPOINT((300.,0.,0.));
+#35=IFCAXIS2PLACEMENT3D(#34,#4,#5);
+#36=IFCLOCALPLACEMENT(#9,#35);
+#37=IFCWALLSTANDARDCASE('4A1B2C3D4E5F6G7H8I9J0K',$,'Parede ArchiCAD',$,$,#36,#33,'W1',.SOLIDWALL.);
+#40=IFCCARTESIANPOINT((150.,0.,0.));
+#41=IFCAXIS2PLACEMENT3D(#40,#4,#5);
+#42=IFCLOCALPLACEMENT(#9,#41);
+#43=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,180.,20.);
+#44=IFCEXTRUDEDAREASOLID(#43,#6,#4,210.);
+#45=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#44));
+#46=IFCPRODUCTDEFINITIONSHAPE($,$,(#45));
+#47=IFCDOOR('5A1B2C3D4E5F6G7H8I9J0K',$,'Porta Giratoria',$,$,#42,#46,'P1',210.,180.,.DOOR.,.REVOLVING.,$);
+#48=IFCDOORTYPE('5B1B2C3D4E5F6G7H8I9J0K',$,'Revolving Entrance',$,$,$,$,$,$,.DOOR.,.REVOLVING.,.F.,$);
+#49=IFCRELDEFINESBYTYPE('5C1B2C3D4E5F6G7H8I9J0K',$,$,$,(#47),#48);
+#50=IFCCARTESIANPOINT((450.,0.,110.));
+#51=IFCAXIS2PLACEMENT3D(#50,#4,#5);
+#52=IFCLOCALPLACEMENT(#9,#51);
+#53=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,120.,15.);
+#54=IFCEXTRUDEDAREASOLID(#53,#6,#4,100.);
+#55=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#54));
+#56=IFCPRODUCTDEFINITIONSHAPE($,$,(#55));
+#57=IFCWINDOW('6A1B2C3D4E5F6G7H8I9J0K',$,'Janela Casement',$,$,#52,#56,'J1',100.,120.,.WINDOW.,.DOUBLE_PANEL_VERTICAL.,$);
+#58=IFCWINDOWTYPE('6B1B2C3D4E5F6G7H8I9J0K',$,'Casement 2F',$,$,$,$,$,$,.WINDOW.,.DOUBLE_PANEL_VERTICAL.,.F.,$);
+#59=IFCRELDEFINESBYTYPE('6C1B2C3D4E5F6G7H8I9J0K',$,$,$,(#57),#58);
+#60=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,25.,40.);
+#61=IFCEXTRUDEDAREASOLID(#60,#6,#4,300.);
+#62=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#61));
+#63=IFCPRODUCTDEFINITIONSHAPE($,$,(#62));
+#64=IFCCOLUMN('7A1B2C3D4E5F6G7H8I9J0K',$,'P1 Eberick',$,$,#9,#63,'P1',.COLUMN.);
+#65=IFCPROPERTYSINGLEVALUE('fck_MPa',$,IFCLABEL('30'),$);
+#66=IFCPROPERTYSET('8A1B2C3D4E5F6G7H8I9J0K',$,'Pset_Eberick_Pilar',$,(#65));
+#67=IFCRELDEFINESBYPROPERTIES('9A1B2C3D4E5F6G7H8I9J0K',$,$,$,(#64),#66);
+#70=IFCRELCONTAINEDINSPATIALSTRUCTURE('AA1B2C3D4E5F6G7H8I9J0K',$,$,$,(#28,#37,#47,#57,#64),#10);
+ENDSEC;
+END-ISO-10303-21;"#;
+
+    let (proj, rep) = import_ifc_bytes(
+        ifc.as_bytes(),
+        &IfcImportOptions::default(),
+        &MemoryBudget::none(),
+    )
+    .unwrap();
+    assert_eq!(rep.length_unit_label, "cm");
+    assert_eq!(proj.structural_axes.len(), 2);
+    assert!(proj.openings.iter().any(|o| o.door_type == Some(DoorType::Revolving)));
+    assert!(proj.openings.iter().any(|o| o.window_type == Some(WindowType::Casement)));
+    assert!(proj.fixtures.iter().any(|f| f.kind == FixtureKind::Column));
+
+    // Re-export through Trazo and verify Pset_Eberick_Pilar, IfcGrid, and Qto_ColumnBaseQuantities survive!
+    let (reexported, _) = export_ifc_string(&proj, &IfcExportOptions::default()).unwrap();
+    let _doc = assert_valid_ifc_express(&reexported, IfcSchema::Ifc4);
+    assert!(reexported.contains("Pset_Eberick_Pilar"));
+    assert!(reexported.contains("IFCGRID("));
+    assert!(reexported.contains("Qto_ColumnBaseQuantities"));
 }

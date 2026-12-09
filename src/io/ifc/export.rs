@@ -14,6 +14,7 @@ use crate::domain::fixtures::{Fixture, FixtureKind};
 use crate::domain::geometry::{Point, polygon_area};
 use crate::domain::guid::{Guid, fnv1a_seed};
 use crate::domain::model::{Opening, OpeningKind, Project, Room, Wall};
+use crate::domain::openings::{DoorType, WindowType};
 use crate::domain::phasing::PhaseStatus;
 use crate::domain::reinforcement::model3d::RebarRole;
 use crate::domain::roof::{Roof, RoofStyle};
@@ -51,6 +52,9 @@ struct IfcWriter {
     system_members: BTreeMap<String, Vec<u64>>,
     /// Cached surface style IDs by RGB triple.
     styles: BTreeMap<[u8; 3], u64>,
+    /// Cached `IfcDoorType` / `IfcWindowType` IDs and their member product IDs (IFC4/4.3).
+    type_entities: BTreeMap<String, u64>,
+    type_members: BTreeMap<u64, Vec<u64>>,
     /// Counter for deterministic fallback GUIDs.
     guid_seq: u64,
 }
@@ -78,6 +82,8 @@ impl IfcWriter {
             classification_members: BTreeMap::new(),
             system_members: BTreeMap::new(),
             styles: BTreeMap::new(),
+            type_entities: BTreeMap::new(),
+            type_members: BTreeMap::new(),
             guid_seq: 1,
         }
     }
@@ -1135,8 +1141,10 @@ pub fn export_project(
                     ("IFCQUANTITYLENGTH", "Length", len),
                     ("IFCQUANTITYLENGTH", "Width", thick),
                     ("IFCQUANTITYLENGTH", "Height", h),
+                    ("IFCQUANTITYAREA", "GrossFootprintArea", len * thick),
                     ("IFCQUANTITYAREA", "GrossSideArea", gross_area),
                     ("IFCQUANTITYAREA", "NetSideArea", net_area),
+                    ("IFCQUANTITYVOLUME", "GrossVolume", gross_area * thick),
                     ("IFCQUANTITYVOLUME", "NetVolume", net_area * thick),
                 ],
             );
@@ -1210,42 +1218,97 @@ pub fn export_project(
             let fill_tag = format!("{}{}", if op.kind.is_door() { "P" } else { "J" }, op.id);
 
             let (ifc_fill, pset_name) = if op.kind.is_door() {
-                let extra = if schema == IfcSchema::Ifc2x3 {
-                    ""
+                let dt = op.door_type.unwrap_or_default();
+                let (op_enum, obj_tag, user_op) = door_type_ifc_mapping(dt, op.flip_hinge);
+                let pred = if op.kind == OpeningKind::Gate {
+                    ".GATE."
                 } else {
-                    ",.DOOR.,.SINGLE_SWING_LEFT.,$"
+                    ".DOOR."
+                };
+                let extra = if schema == IfcSchema::Ifc2x3 {
+                    String::new()
+                } else {
+                    format!(",{pred},{op_enum},{}", encode_opt_string(user_op))
                 };
                 let id = w.emit_product(
                     "IFCDOOR",
                     &format!(
-                        "{},#{oh},{},$,$,#{fill_lp},#{fill_shape},{},{},{}{extra}",
+                        "{},#{oh},{},$,{},#{fill_lp},#{fill_shape},{},{},{}{extra}",
                         encode_step_string(&fill_guid),
                         encode_step_string(&fill_name),
+                        encode_step_string(obj_tag),
                         encode_step_string(&fill_tag),
                         encode_real(op_h),
                         encode_real(op_w),
                         oh = w.owner_history
                     ),
                 );
+                if schema != IfcSchema::Ifc2x3 {
+                    let type_key = format!("DOOR:{obj_tag}:{pred}:{op_enum}");
+                    let type_id = if let Some(&cached) = w.type_entities.get(&type_key) {
+                        cached
+                    } else {
+                        let tguid = w.unique_guid(None, &format!("doortype-{type_key}"));
+                        let tid = w.emit(
+                            "IFCDOORTYPE",
+                            &format!(
+                                "{},#{oh},{},$,$,$,$,$,{},{pred},{op_enum},.F.,{}",
+                                encode_step_string(&tguid),
+                                encode_step_string(dt.label()),
+                                encode_step_string(obj_tag),
+                                encode_opt_string(user_op),
+                                oh = w.owner_history
+                            ),
+                        );
+                        w.type_entities.insert(type_key, tid);
+                        tid
+                    };
+                    w.type_members.entry(type_id).or_default().push(id);
+                }
                 (id, "Pset_DoorCommon")
             } else {
+                let wt = op.window_type.unwrap_or_default();
+                let (part_enum, obj_tag, user_part) = window_type_ifc_mapping(wt);
                 let extra = if schema == IfcSchema::Ifc2x3 {
-                    ""
+                    String::new()
                 } else {
-                    ",.WINDOW.,.SINGLE_PANEL.,$"
+                    format!(",.WINDOW.,{part_enum},{}", encode_opt_string(user_part))
                 };
                 let id = w.emit_product(
                     "IFCWINDOW",
                     &format!(
-                        "{},#{oh},{},$,$,#{fill_lp},#{fill_shape},{},{},{}{extra}",
+                        "{},#{oh},{},$,{},#{fill_lp},#{fill_shape},{},{},{}{extra}",
                         encode_step_string(&fill_guid),
                         encode_step_string(&fill_name),
+                        encode_step_string(obj_tag),
                         encode_step_string(&fill_tag),
                         encode_real(op_h),
                         encode_real(op_w),
                         oh = w.owner_history
                     ),
                 );
+                if schema != IfcSchema::Ifc2x3 {
+                    let type_key = format!("WIN:{obj_tag}:{part_enum}");
+                    let type_id = if let Some(&cached) = w.type_entities.get(&type_key) {
+                        cached
+                    } else {
+                        let tguid = w.unique_guid(None, &format!("wintype-{type_key}"));
+                        let tid = w.emit(
+                            "IFCWINDOWTYPE",
+                            &format!(
+                                "{},#{oh},{},$,$,$,$,$,{},.WINDOW.,{part_enum},.F.,{}",
+                                encode_step_string(&tguid),
+                                encode_step_string(wt.label()),
+                                encode_step_string(obj_tag),
+                                encode_opt_string(user_part),
+                                oh = w.owner_history
+                            ),
+                        );
+                        w.type_entities.insert(type_key, tid);
+                        tid
+                    };
+                    w.type_members.entry(type_id).or_default().push(id);
+                }
                 (id, "Pset_WindowCommon")
             };
             contained_products.push(ifc_fill);
@@ -1361,7 +1424,10 @@ pub fn export_project(
                     "Qto_SlabBaseQuantities",
                     &[
                         ("IFCQUANTITYLENGTH", "Width", storey.slab_h),
+                        ("IFCQUANTITYLENGTH", "Perimeter", perimeter),
+                        ("IFCQUANTITYAREA", "GrossArea", area),
                         ("IFCQUANTITYAREA", "NetArea", area),
+                        ("IFCQUANTITYVOLUME", "GrossVolume", area * storey.slab_h),
                         ("IFCQUANTITYVOLUME", "NetVolume", area * storey.slab_h),
                     ],
                 );
@@ -1420,6 +1486,20 @@ pub fn export_project(
                         ("LoadBearing", "IFCBOOLEAN(.T.)".to_owned()),
                         ("Span", format!("IFCLENGTHMEASURE({})", encode_real(len))),
                         ("Status", "IFCLABEL('NEW')".to_owned()),
+                    ],
+                );
+                let cross_area = bw * bh;
+                let outer_area = 2.0 * (bw + bh) * len;
+                let vol = cross_area * len;
+                w.attach_quantities(
+                    ifc_beam,
+                    "Qto_BeamBaseQuantities",
+                    &[
+                        ("IFCQUANTITYLENGTH", "Length", len),
+                        ("IFCQUANTITYAREA", "CrossSectionArea", cross_area),
+                        ("IFCQUANTITYAREA", "OuterSurfaceArea", outer_area),
+                        ("IFCQUANTITYVOLUME", "GrossVolume", vol),
+                        ("IFCQUANTITYVOLUME", "NetVolume", vol),
                     ],
                 );
             }
@@ -1810,6 +1890,20 @@ pub fn export_project(
                     ));
                 }
                 w.attach_pset(ifc_fix, "Pset_ColumnCommon", &col_props);
+                let col_area = fix.width.max(0.05) * fix.depth.max(0.05);
+                let col_outer = 2.0 * (fix.width.max(0.05) + fix.depth.max(0.05)) * h;
+                let col_vol = col_area * h;
+                w.attach_quantities(
+                    ifc_fix,
+                    "Qto_ColumnBaseQuantities",
+                    &[
+                        ("IFCQUANTITYLENGTH", "Length", h),
+                        ("IFCQUANTITYAREA", "CrossSectionArea", col_area),
+                        ("IFCQUANTITYAREA", "OuterSurfaceArea", col_outer),
+                        ("IFCQUANTITYVOLUME", "GrossVolume", col_vol),
+                        ("IFCQUANTITYVOLUME", "NetVolume", col_vol),
+                    ],
+                );
             } else if matches!(fix.kind, FixtureKind::Footing | FixtureKind::PileCap) {
                 w.attach_pset(
                     ifc_fix,
@@ -1902,6 +1996,22 @@ pub fn export_project(
                         ),
                     ],
                 );
+                if run.kind == RunKind::Beam {
+                    let cross_area = geom.width_m * geom.depth_m;
+                    let outer_area = 2.0 * (geom.width_m + geom.depth_m) * seg_len;
+                    let vol = cross_area * seg_len;
+                    w.attach_quantities(
+                        ifc_run,
+                        "Qto_BeamBaseQuantities",
+                        &[
+                            ("IFCQUANTITYLENGTH", "Length", seg_len),
+                            ("IFCQUANTITYAREA", "CrossSectionArea", cross_area),
+                            ("IFCQUANTITYAREA", "OuterSurfaceArea", outer_area),
+                            ("IFCQUANTITYVOLUME", "GrossVolume", vol),
+                            ("IFCQUANTITYVOLUME", "NetVolume", vol),
+                        ],
+                    );
+                }
             } else {
                 let default_sys = match run.kind {
                     RunKind::Pipe | RunKind::Duct => "Hidrossanitário",
@@ -2056,6 +2166,116 @@ pub fn export_project(
             "IFCRELAGGREGATES",
             &format!(
                 "{},#{oh},$,$,#{ifc_building},({slist})",
+                encode_step_string(&rel_guid),
+                oh = w.owner_history
+            ),
+        );
+    }
+
+    // 3j. Structural Axes -> `IfcGrid` + `IfcGridAxis` (contained in `IfcBuilding`, Phase 5.4).
+    if options.include_structure && !proj.structural_axes.is_empty() {
+        let mut u_axes: Vec<u64> = Vec::new();
+        let mut v_axes: Vec<u64> = Vec::new();
+        let mut w_axes: Vec<u64> = Vec::new();
+        let mut has_oblique = false;
+        let mut axis_curves: Vec<u64> = Vec::new();
+
+        for axis in &proj.structural_axes {
+            let (sx, sy) = to_ifc_xy(axis.start);
+            let (ex, ey) = to_ifc_xy(axis.end);
+            let p0 = w.pt2(sx, sy);
+            let p1 = w.pt2(ex, ey);
+            let poly = w.emit("IFCPOLYLINE", &format!("(#{p0},#{p1})"));
+            axis_curves.push(poly);
+            let ga_id = w.emit(
+                "IFCGRIDAXIS",
+                &format!("{},#{poly},.T.", encode_step_string(&axis.label)),
+            );
+            if axis.is_vertical() {
+                u_axes.push(ga_id);
+            } else if axis.is_horizontal() {
+                v_axes.push(ga_id);
+            } else {
+                has_oblique = true;
+                w_axes.push(ga_id);
+            }
+        }
+        // IFC EXPRESS mandates LIST[1:?] for both UAxes and VAxes.
+        if u_axes.is_empty() && !w_axes.is_empty() {
+            u_axes.push(w_axes.remove(0));
+        }
+        if v_axes.is_empty() && !w_axes.is_empty() {
+            v_axes.push(w_axes.remove(0));
+        }
+        if u_axes.is_empty() && v_axes.len() >= 2 {
+            let split = v_axes.len() / 2;
+            u_axes = v_axes.split_off(split);
+        } else if v_axes.is_empty() && u_axes.len() >= 2 {
+            let split = u_axes.len() / 2;
+            v_axes = u_axes.split_off(split);
+        }
+        if !u_axes.is_empty() && !v_axes.is_empty() {
+            let grid_lp = w.local_placement(Some(bldg_lp), 0.0, 0.0, 0.0, 0.0);
+            let curve_list = id_list(&axis_curves);
+            let foot_rep = w.emit(
+                "IFCSHAPEREPRESENTATION",
+                &format!(
+                    "#{ctx},'FootPrint','GeometricCurveSet',({curve_list})",
+                    ctx = w.axis_subctx
+                ),
+            );
+            let grid_shape = w.emit("IFCPRODUCTDEFINITIONSHAPE", &format!("$,$,(#{foot_rep})"));
+            let grid_guid = w.unique_guid(None, "structural-grid");
+            let u_list = id_list(&u_axes);
+            let v_list = id_list(&v_axes);
+            let w_attr = if w_axes.is_empty() {
+                "$".to_owned()
+            } else {
+                format!("({})", id_list(&w_axes))
+            };
+            let grid_pred = if schema == IfcSchema::Ifc2x3 {
+                ""
+            } else if has_oblique {
+                ",.IRREGULAR."
+            } else {
+                ",.RECTANGULAR."
+            };
+            let ifc_grid = w.emit_product(
+                "IFCGRID",
+                &format!(
+                    "{},#{oh},'Eixos estruturais',$,$,#{grid_lp},#{grid_shape},({u_list}),({v_list}),{w_attr}{grid_pred}",
+                    encode_step_string(&grid_guid),
+                    oh = w.owner_history
+                ),
+            );
+            let rel_grid_guid = w.unique_guid(None, "relcontain-grid");
+            w.emit(
+                "IFCRELCONTAINEDINSPATIALSTRUCTURE",
+                &format!(
+                    "{},#{oh},$,$,(#{ifc_grid}),#{ifc_building}",
+                    encode_step_string(&rel_grid_guid),
+                    oh = w.owner_history
+                ),
+            );
+        }
+    }
+
+    // 3k. Emit `IfcRelDefinesByType` for `IfcDoorType` / `IfcWindowType` (IFC4/4.3).
+    let type_entries: Vec<(u64, Vec<u64>)> = w
+        .type_members
+        .iter()
+        .map(|(&k, v)| (k, v.clone()))
+        .collect();
+    for (type_id, members) in type_entries {
+        if members.is_empty() {
+            continue;
+        }
+        let rel_guid = w.unique_guid(None, &format!("reltype-{type_id}"));
+        let mlist = id_list(&members);
+        w.emit(
+            "IFCRELDEFINESBYTYPE",
+            &format!(
+                "{},#{oh},$,$,({mlist}),#{type_id}",
                 encode_step_string(&rel_guid),
                 oh = w.owner_history
             ),
@@ -2248,4 +2468,60 @@ fn room_polygon_for_storey(project: &Project, room: &Room, walls: &[Wall]) -> Op
         }
     }
     (ring.len() >= 3).then_some(ring)
+}
+
+fn door_type_ifc_mapping(
+    dt: DoorType,
+    flip_hinge: bool,
+) -> (&'static str, &'static str, Option<&'static str>) {
+    match dt {
+        DoorType::Swing => (
+            if flip_hinge {
+                ".SINGLE_SWING_RIGHT."
+            } else {
+                ".SINGLE_SWING_LEFT."
+            },
+            "trazo:swing",
+            None,
+        ),
+        DoorType::DoubleSwing => (".DOUBLE_DOOR_SINGLE_SWING.", "trazo:double_swing", None),
+        DoorType::UnevenSwing => (
+            ".DOUBLE_DOOR_SINGLE_SWING.",
+            "trazo:uneven_swing",
+            None,
+        ),
+        DoorType::OpposingSwing => (
+            ".DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT.",
+            "trazo:opposing_swing",
+            None,
+        ),
+        DoorType::Sliding => (".SLIDING_TO_LEFT.", "trazo:sliding", None),
+        DoorType::DoubleSliding => (".DOUBLE_DOOR_SLIDING.", "trazo:double_sliding", None),
+        DoorType::BypassSliding => (".DOUBLE_DOOR_SLIDING.", "trazo:bypass_sliding", None),
+        DoorType::PocketSliding => (".SLIDING_TO_RIGHT.", "trazo:pocket_sliding", None),
+        DoorType::Pivot => (".USERDEFINED.", "trazo:pivot", Some("PIVOT")),
+        DoorType::Bifold => (".FOLDING_TO_LEFT.", "trazo:bifold", None),
+        DoorType::DoubleBifold => (".DOUBLE_DOOR_FOLDING.", "trazo:double_bifold", None),
+        DoorType::SlidingGlass => (".DOUBLE_DOOR_SLIDING.", "trazo:sliding_glass", None),
+        DoorType::OverheadGarage => (
+            ".USERDEFINED.",
+            "trazo:overhead_garage",
+            Some("OVERHEAD_GARAGE"),
+        ),
+        DoorType::Revolving => (".REVOLVING.", "trazo:revolving", None),
+    }
+}
+
+fn window_type_ifc_mapping(wt: WindowType) -> (&'static str, &'static str, Option<&'static str>) {
+    match wt {
+        WindowType::Sliding => (".DOUBLE_PANEL_HORIZONTAL.", "trazo:sliding", None),
+        WindowType::Basculante => (".SINGLE_PANEL.", "trazo:basculante", None),
+        WindowType::MaximAr => (".SINGLE_PANEL.", "trazo:maxim_ar", None),
+        WindowType::Casement => (".DOUBLE_PANEL_VERTICAL.", "trazo:casement", None),
+        WindowType::TiltTurn => (".SINGLE_PANEL.", "trazo:tilt_turn", None),
+        WindowType::Fixed => (".SINGLE_PANEL.", "trazo:fixed", None),
+        WindowType::BayWindow => (".TRIPLE_PANEL_VERTICAL.", "trazo:bay_window", None),
+        WindowType::GardenWindow => (".TRIPLE_PANEL_VERTICAL.", "trazo:garden_window", None),
+        WindowType::WindowWall => (".TRIPLE_PANEL_HORIZONTAL.", "trazo:window_wall", None),
+    }
 }

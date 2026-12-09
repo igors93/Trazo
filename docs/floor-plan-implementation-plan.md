@@ -244,7 +244,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Fire-rating/thermal/acoustic assembly tags on all elements, **COBie spreadsheet export**, and customizable **IDS (Information Delivery Specification)** audit checks before issue.
   - **Preliminary plan:** Add COBie tabular exporter in `src/io/office.rs` and IDS rule validation in `src/domain/classification.rs` and `src/app/ui/classification.rs`.
 
-- [ ] **5.4 IFC Import & Export (OpenBIM)** — `Exists — enhance`
+- [x] **5.4 IFC Import & Export (OpenBIM)** — `Exists — enhance`
   - **Current state:** Pure-Rust STEP parser and IFC2x3 / IFC4 / IFC4.3 importer/exporter with real geometry, `Qto_SpaceBaseQuantities`, reinforcement, MEP systems, and external Pset preservation (`src/io/ifc/`, `scripts/validate_ifc.py`).
   - **Missing / to improve:** Export/import of new **Structural Axes (`IfcGrid`)**, full expanded door/window typologies (`IfcDoorType`/`IfcWindowType`), richer `Qto_*` base quantities on walls/slabs/beams/columns, and automated external-tool round-trip fixtures (Revit, ArchiCAD, Eberick, TQS).
   - **Preliminary plan:** Add `IfcGrid` and expanded opening/Qto writers/readers in `src/io/ifc/export.rs` and `src/io/ifc/import.rs`, verified by `src/io/ifc/tests.rs` and `scripts/validate_ifc.py`.

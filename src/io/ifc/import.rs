@@ -21,6 +21,7 @@ use crate::domain::geometry::Point;
 use crate::domain::georef::{Crs, GeoSite};
 use crate::domain::guid::Guid;
 use crate::domain::model::{Opening, OpeningKind, Project, Room, Wall};
+use crate::domain::openings::{DoorType, WindowType};
 use crate::domain::parameters::ExternalPropertySet;
 use crate::domain::roof::{Roof, RoofSide, RoofStyle};
 use crate::domain::runs::{Justify, Run, RunKind, RunProfile, RunType, SectionShapeKind};
@@ -232,6 +233,8 @@ struct IfcContext<'a> {
     element_storey: BTreeMap<u64, u64>,
     /// `storey_id -> elevation_m`
     storey_elevations: BTreeMap<u64, f64>,
+    /// `element_id -> type_entity_id` (from `IFCRELDEFINESBYTYPE`, e.g. `IfcDoorType`, `IfcWindowType`)
+    element_type: BTreeMap<u64, u64>,
 }
 
 impl<'a> IfcContext<'a> {
@@ -249,6 +252,7 @@ impl<'a> IfcContext<'a> {
             filling_opening: BTreeMap::new(),
             element_storey: BTreeMap::new(),
             storey_elevations: BTreeMap::new(),
+            element_type: BTreeMap::new(),
         };
         ctx.index_relationships();
         ctx
@@ -323,6 +327,16 @@ impl<'a> IfcContext<'a> {
         for rel in self.doc.entities_of("IFCRELFILLSELEMENT") {
             if let (Some(opening_id), Some(filling_id)) = (rel.arg_ref(4), rel.arg_ref(5)) {
                 self.filling_opening.insert(filling_id, opening_id);
+            }
+        }
+        // Type definitions (`IFCRELDEFINESBYTYPE` -> `IfcDoorType`, `IfcWindowType`, etc.).
+        for rel in self.doc.entities_of("IFCRELDEFINESBYTYPE") {
+            if let (Some(objs), Some(type_id)) = (rel.arg_list(4), rel.arg_ref(5)) {
+                for o in objs {
+                    if let Some(oid) = o.as_ref() {
+                        self.element_type.insert(oid, type_id);
+                    }
+                }
             }
         }
 
@@ -2384,6 +2398,21 @@ pub fn import_document(
                 OpeningKind::Door
             };
 
+            let type_ent = ctx
+                .element_type
+                .get(&ent.id)
+                .and_then(|tid| doc.get(*tid));
+            let (door_type, flip_hinge) = if is_window {
+                (None, false)
+            } else {
+                decode_door_typology(ent, type_ent)
+            };
+            let window_type = if is_window {
+                decode_window_typology(ent, type_ent)
+            } else {
+                None
+            };
+
             let op_id = project.id();
             storeys[st_idx].data.openings.push(Opening {
                 id: op_id,
@@ -2392,11 +2421,11 @@ pub fn import_document(
                 t,
                 width: Some(clamped_w),
                 flip_side: false,
-                flip_hinge: false,
+                flip_hinge,
                 height,
                 sill,
-                door_type: None,
-                window_type: None,
+                door_type,
+                window_type,
                 window_open_graphic: false,
             });
             register_element(
@@ -2945,12 +2974,16 @@ pub fn import_document(
         }
     }
 
+    // Pass 7: Structural Axes (`IfcGrid` + `IfcGridAxis`, Phase 5.4).
+    import_structural_grids(&ctx, &mut project);
+
     // Track any other IFC product classes that were present in the file but not mapped.
     let handled_products: BTreeSet<&str> = [
         "IFCPROJECT",
         "IFCSITE",
         "IFCBUILDING",
         "IFCBUILDINGSTOREY",
+        "IFCGRID",
         "IFCSPACE",
         "IFCWALL",
         "IFCWALLSTANDARDCASE",
@@ -3276,5 +3309,190 @@ fn compute_all_storeys_bounds(project: &Project) -> Option<(Point, Point)> {
         Some((Point::new(min_x, min_y), Point::new(max_x, max_y)))
     } else {
         None
+    }
+}
+
+/// Decodes expanded Trazo `DoorType` + hinge flip from `IfcDoor` / `IfcDoorType`.
+fn decode_door_typology(
+    ent: &StepEntity,
+    type_ent: Option<&StepEntity>,
+) -> (Option<DoorType>, bool) {
+    let tag_candidates = [
+        ent.arg_str(4),
+        type_ent.and_then(|t| t.arg_str(8)),
+        ent.arg_str(12),
+        type_ent.and_then(|t| t.arg_str(12)),
+        type_ent.and_then(|t| t.arg_str(2)),
+        ent.arg_str(2),
+    ];
+    for raw in tag_candidates.into_iter().flatten() {
+        let low = raw.trim().to_ascii_lowercase();
+        if low.contains("trazo:double_swing") {
+            return (Some(DoorType::DoubleSwing), false);
+        }
+        if low.contains("trazo:uneven_swing") {
+            return (Some(DoorType::UnevenSwing), false);
+        }
+        if low.contains("trazo:opposing_swing") {
+            return (Some(DoorType::OpposingSwing), false);
+        }
+        if low.contains("trazo:double_sliding") {
+            return (Some(DoorType::DoubleSliding), false);
+        }
+        if low.contains("trazo:bypass_sliding") {
+            return (Some(DoorType::BypassSliding), false);
+        }
+        if low.contains("trazo:pocket_sliding") {
+            return (Some(DoorType::PocketSliding), false);
+        }
+        if low.contains("trazo:sliding_glass") {
+            return (Some(DoorType::SlidingGlass), false);
+        }
+        if low.contains("trazo:sliding") {
+            return (Some(DoorType::Sliding), false);
+        }
+        if low.contains("trazo:pivot") || low == "pivot" {
+            return (Some(DoorType::Pivot), false);
+        }
+        if low.contains("trazo:double_bifold") {
+            return (Some(DoorType::DoubleBifold), false);
+        }
+        if low.contains("trazo:bifold") {
+            return (Some(DoorType::Bifold), false);
+        }
+        if low.contains("trazo:overhead_garage") || low.contains("overhead_garage") {
+            return (Some(DoorType::OverheadGarage), false);
+        }
+        if low.contains("trazo:revolving") {
+            return (Some(DoorType::Revolving), false);
+        }
+        if low.contains("trazo:swing") {
+            let flip = ent.arg_enum(11) == Some("SINGLE_SWING_RIGHT")
+                || type_ent.and_then(|t| t.arg_enum(10)) == Some("SINGLE_SWING_RIGHT");
+            return (Some(DoorType::Swing), flip);
+        }
+    }
+    let op_enum = ent
+        .arg_enum(11)
+        .or_else(|| type_ent.and_then(|t| t.arg_enum(10)))
+        .or_else(|| type_ent.and_then(|t| t.arg_enum(8)));
+    match op_enum {
+        Some("SINGLE_SWING_RIGHT") => (Some(DoorType::Swing), true),
+        Some("SINGLE_SWING_LEFT") => (Some(DoorType::Swing), false),
+        Some("DOUBLE_DOOR_SINGLE_SWING") => (Some(DoorType::DoubleSwing), false),
+        Some("DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT" | "DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_RIGHT") => {
+            (Some(DoorType::OpposingSwing), false)
+        }
+        Some("SLIDING_TO_LEFT" | "SLIDING_TO_RIGHT") => (Some(DoorType::Sliding), false),
+        Some("DOUBLE_DOOR_SLIDING") => (Some(DoorType::DoubleSliding), false),
+        Some("FOLDING_TO_LEFT" | "FOLDING_TO_RIGHT") => (Some(DoorType::Bifold), false),
+        Some("DOUBLE_DOOR_FOLDING") => (Some(DoorType::DoubleBifold), false),
+        Some("REVOLVING") => (Some(DoorType::Revolving), false),
+        _ => (None, false),
+    }
+}
+
+/// Decodes expanded Trazo `WindowType` from `IfcWindow` / `IfcWindowType`.
+fn decode_window_typology(
+    ent: &StepEntity,
+    type_ent: Option<&StepEntity>,
+) -> Option<WindowType> {
+    let tag_candidates = [
+        ent.arg_str(4),
+        type_ent.and_then(|t| t.arg_str(8)),
+        ent.arg_str(12),
+        type_ent.and_then(|t| t.arg_str(12)),
+        type_ent.and_then(|t| t.arg_str(2)),
+        ent.arg_str(2),
+    ];
+    for raw in tag_candidates.into_iter().flatten() {
+        let low = raw.trim().to_ascii_lowercase();
+        if low.contains("trazo:basculante") || low.contains("basculante") {
+            return Some(WindowType::Basculante);
+        }
+        if low.contains("trazo:maxim_ar") || low.contains("maxim") {
+            return Some(WindowType::MaximAr);
+        }
+        if low.contains("trazo:casement") {
+            return Some(WindowType::Casement);
+        }
+        if low.contains("trazo:tilt_turn") {
+            return Some(WindowType::TiltTurn);
+        }
+        if low.contains("trazo:fixed") {
+            return Some(WindowType::Fixed);
+        }
+        if low.contains("trazo:bay_window") || low.contains("bay window") {
+            return Some(WindowType::BayWindow);
+        }
+        if low.contains("trazo:garden_window") || low.contains("garden window") {
+            return Some(WindowType::GardenWindow);
+        }
+        if low.contains("trazo:window_wall") || low.contains("window wall") {
+            return Some(WindowType::WindowWall);
+        }
+        if low.contains("trazo:sliding") {
+            return Some(WindowType::Sliding);
+        }
+    }
+    let part_enum = ent
+        .arg_enum(11)
+        .or_else(|| type_ent.and_then(|t| t.arg_enum(10)));
+    match part_enum {
+        Some("DOUBLE_PANEL_HORIZONTAL") => Some(WindowType::Sliding),
+        Some("DOUBLE_PANEL_VERTICAL") => Some(WindowType::Casement),
+        Some("TRIPLE_PANEL_VERTICAL") => Some(WindowType::BayWindow),
+        Some("TRIPLE_PANEL_HORIZONTAL") => Some(WindowType::WindowWall),
+        Some("SINGLE_PANEL") => Some(WindowType::Fixed),
+        _ => None,
+    }
+}
+
+/// Imports `IfcGrid` + `IfcGridAxis` into persistent `Project::structural_axes` (Phase 5.4).
+fn import_structural_grids(ctx: &IfcContext<'_>, project: &mut Project) {
+    let mut seq = 1usize;
+    for grid in ctx.doc.entities_of("IFCGRID") {
+        let placement = grid
+            .arg_ref(5)
+            .map(|pid| ctx.eval_placement(pid, 0))
+            .unwrap_or_default();
+        for list_idx in [7usize, 8, 9] {
+            let Some(axis_refs) = grid.arg_list(list_idx) else {
+                continue;
+            };
+            for item in axis_refs {
+                let Some(aid) = item.as_ref() else {
+                    continue;
+                };
+                let Some(axis_ent) = ctx.doc.get(aid) else {
+                    continue;
+                };
+                if axis_ent.kind != "IFCGRIDAXIS" {
+                    continue;
+                }
+                let Some(curve_id) = axis_ent.arg_ref(1) else {
+                    continue;
+                };
+                let pts = ctx.extract_curve_points(curve_id, 0);
+                if pts.len() < 2 {
+                    continue;
+                }
+                let p0 = placement.point(pts[0]);
+                let p1 = placement.point(pts[pts.len() - 1]);
+                let start = ifc_xy_to_trazo(p0[0], p0[1]);
+                let end = ifc_xy_to_trazo(p1[0], p1[1]);
+                let label = axis_ent
+                    .arg_str(0)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        let s = seq.to_string();
+                        seq += 1;
+                        s
+                    });
+                let _ = project.add_structural_axis(&label, start, end);
+            }
+        }
     }
 }
