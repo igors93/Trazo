@@ -48,7 +48,7 @@ impl XrefManager {
         !self.entries.is_empty()
     }
 
-    /// Loads a `.trazo`, `.json`, or `.dxf` file into a `Project` snapshot.
+    /// Loads a `.trazo`, `.json`, `.dxf`, or read-only federated `.ifc` file into a `Project` snapshot.
     pub fn load_external_project(path: &Path) -> Result<Project, String> {
         let ext = path
             .extension()
@@ -58,6 +58,16 @@ impl XrefManager {
         if ext == "dxf" {
             let mut project = Project::default();
             dxf::import_file(&mut project, path)?;
+            return Ok(project);
+        }
+        if ext == "ifc" {
+            let budget = crate::io::memory::MemoryBudget::for_file(path, 16, 256 << 20)?;
+            let bytes = fs::read(path).map_err(|e| format!("Erro ao ler IFC federado: {e}"))?;
+            let (project, _report) = crate::io::ifc::import_ifc_bytes(
+                &bytes,
+                &crate::io::ifc::IfcImportOptions::default(),
+                &budget,
+            )?;
             return Ok(project);
         }
         project_file::load(path).map(|(project, _)| project)
@@ -266,6 +276,38 @@ mod tests {
         assert!(mgr.get(id).unwrap().error.is_some());
         assert!(mgr.get(id).unwrap().project.walls.is_empty());
 
+        let _ = fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn federated_ifc_xref_loads_read_only_without_merging_into_host() {
+        use crate::domain::samples::SampleProject;
+        use crate::io::ifc::{IfcExportOptions, export_ifc_string};
+
+        let dir = std::env::temp_dir().join(format!("trazo-xref-ifc-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let ifc_path = dir.join("estrutura_federada.ifc");
+
+        let external_model = SampleProject::CasaTerrea.build();
+        let (step, _) = export_ifc_string(&external_model, &IfcExportOptions::default()).unwrap();
+        fs::write(&ifc_path, step).unwrap();
+
+        let mut host = Project::default();
+        let id = host.add_xref(
+            "Estrutura Federada".to_owned(),
+            ifc_path.to_string_lossy().into_owned(),
+            Point::ORIGIN,
+        );
+        assert!(host.xrefs[0].is_federated_ifc());
+        let mut mgr = XrefManager::default();
+        mgr.sync_live(&host.xrefs, true);
+        let loaded = mgr.get(id).expect("loaded federated IFC");
+        assert!(loaded.error.is_none(), "error: {:?}", loaded.error);
+        assert!(!loaded.project.walls.is_empty());
+        // Host project remains completely unmodified (read-only federation).
+        assert!(host.walls.is_empty());
+
+        let _ = fs::remove_file(&ifc_path);
         let _ = fs::remove_dir(&dir);
     }
 }

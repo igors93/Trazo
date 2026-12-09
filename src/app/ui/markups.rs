@@ -164,6 +164,8 @@ impl FloorPlanApp {
         let mut save = false;
         let mut delete = None;
         let mut focus = None;
+        let mut export_bcf = false;
+        let mut import_bcf = false;
         let response=egui::Modal::new(egui::Id::unique("markups_dialog"))
             .frame(super::dialogs::dialog_frame()).backdrop_color(super::dialogs::backdrop())
             .show(ctx,|ui| {
@@ -211,8 +213,62 @@ impl FloorPlanApp {
                 }
                 ui.separator();
                 ui.horizontal(|ui| { ui.label("Comentário das próximas marcações:"); ui.add(egui::TextEdit::singleline(&mut self.markup_state.comment).char_limit(4000).desired_width(250.0)); });
-                if secondary_button(ui,"Fechar").clicked() { close=true; }
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    if secondary_button(ui, "Exportar BCF (.bcfzip)...").clicked() {
+                        export_bcf = true;
+                    }
+                    if secondary_button(ui, "Importar BCF (.bcfzip)...").clicked() {
+                        import_bcf = true;
+                    }
+                    if secondary_button(ui, "Fechar").clicked() {
+                        close = true;
+                    }
+                });
             });
+        if export_bcf
+            && let Some(path) = rfd::FileDialog::new()
+                .set_title("Exportar pacote BCF (BIM Collaboration Format)")
+                .add_filter("BCF 2.1 / 3.0 (.bcfzip / .bcf)", &["bcfzip", "bcf"])
+                .set_file_name("revisoes.bcfzip")
+                .save_file()
+        {
+            self.project.ensure_all_guids();
+            self.message = match crate::io::bcf::export_bcf_bytes(
+                &self.project,
+                crate::io::bcf::BcfVersion::V2_1,
+            )
+            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
+            {
+                Ok(()) => format!("Pacote BCF exportado em {}.", path.display()),
+                Err(e) => format!("Erro ao exportar BCF: {e}"),
+            };
+        }
+        if import_bcf
+            && let Some(path) = rfd::FileDialog::new()
+                .set_title("Importar pacote BCF (.bcfzip / .bcf)")
+                .add_filter("BCF 2.1 / 3.0 (.bcfzip / .bcf)", &["bcfzip", "bcf"])
+                .pick_file()
+        {
+            let before = self.project.clone();
+            self.project.ensure_all_guids();
+            match std::fs::read(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| crate::io::bcf::import_bcf_bytes(&mut self.project, &bytes))
+            {
+                Ok(rep) => {
+                    self.record_change(before);
+                    self.message = format!(
+                        "BCF {} importado: {} tópico(s), {} marcação(ões) e {} câmera(s) 3D sincronizadas.",
+                        rep.version, rep.topics_imported, rep.markups_added, rep.cameras_added
+                    );
+                }
+                Err(e) => {
+                    self.project = before;
+                    self.message = format!("Erro ao importar BCF: {e}");
+                }
+            }
+        }
         if save && let Some(edit) = self.markup_state.edit.clone() {
             let before = self.project.clone();
             match self.project.update_markup(edit) {

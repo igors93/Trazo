@@ -5,7 +5,10 @@ use eframe::egui::{self, Color32, Margin, RichText, Shape, Stroke, vec2};
 use super::super::{DocDialog, FloorPlanApp, canvas::ViewTransform, theme::*};
 use super::icons::Icon;
 use super::widgets::{primary_button, secondary_button};
-use crate::domain::{element::Element, geometry::Point, transform::Transform};
+use crate::domain::{
+    discipline::Discipline, element::Element, geometry::Point, transform::Transform,
+    xref::ApprovalStatus,
+};
 
 impl FloorPlanApp {
     /// Polls attached external references for live on-disk modifications and
@@ -30,8 +33,12 @@ impl FloorPlanApp {
 
     pub(in crate::app) fn attach_xref_dialog(&mut self) {
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Anexar referência externa (XREF)")
-            .add_filter("Projetos Trazo e DXF", &["trazo", "json", "dxf"])
+            .set_title("Anexar referência externa (XREF) ou IFC federado")
+            .add_filter(
+                "Trazo, DXF e OpenBIM IFC",
+                &["trazo", "json", "dxf", "ifc"],
+            )
+            .add_filter("OpenBIM IFC Federado (somente leitura)", &["ifc"])
             .add_filter("Projeto Trazo", &["trazo", "json"])
             .add_filter("AutoCAD DXF", &["dxf"])
             .pick_file()
@@ -133,12 +140,16 @@ impl FloorPlanApp {
                 }
             }
 
-            // 2D drawings.
+            // 2D drawings & federated MEP/structural linear runs (pipes, conduits, beams).
             for drawing in &loaded.project.drawings {
                 let pts: Vec<_> = drawing.shape.outline().into_iter().map(&shift).collect();
                 if pts.len() >= 2 {
                     painter.add(Shape::line(pts, detail));
                 }
+            }
+            let run_stroke = Stroke::new(1.5, ink);
+            for run in &loaded.project.runs {
+                painter.line_segment([shift(run.start), shift(run.end)], run_stroke);
             }
         }
     }
@@ -161,12 +172,30 @@ impl FloorPlanApp {
                 super::dialogs::dialog_title(
                     ui,
                     Icon::Layers,
-                    "Referências externas (XREF)",
-                    "Vincule outros projetos (.trazo / .json) ou desenhos AutoCAD (.dxf) sobre a planta com atualização automática ao vivo.",
+                    "Coordenação Multidisciplinar · XREFs e IFC Federado",
+                    "Vincule modelos .trazo, .dxf ou arquivos OpenBIM .ifc federados (somente leitura) para sobreposição estrutural/MEP e aprove cada disciplina.",
                 );
 
+                let coord = self.project.coordination_summary();
+                if coord.total_links > 0 {
+                    ui.label(
+                        RichText::new(format!(
+                            "Coordenação: {} vínculo(s) ({} IFC federado) · {} aprovado(s) · {} em revisão · {} pendente(s) · {} reprovado(s)",
+                            coord.total_links,
+                            coord.federated_ifc_links,
+                            coord.approved,
+                            coord.in_review,
+                            coord.pending,
+                            coord.rejected,
+                        ))
+                        .size(11.5)
+                        .color(TEXT_2),
+                    );
+                    ui.add_space(4.0);
+                }
+
                 ui.horizontal(|ui| {
-                    if primary_button(ui, "Anexar desenho (.trazo / .dxf)...").clicked() {
+                    if primary_button(ui, "Anexar XREF / IFC federado...").clicked() {
                         attach_clicked = true;
                     }
                     if !self.project.xrefs.is_empty()
@@ -246,12 +275,13 @@ impl FloorPlanApp {
                                                     if ui.small_button("Desanexar").clicked() {
                                                         remove_id = Some(xref.id);
                                                     }
-                                                    if ui
-                                                        .small_button("Vincular (Bind)")
-                                                        .on_hover_text(
-                                                            "Incorpora a geometria da referência como elementos editáveis neste projeto",
-                                                        )
-                                                        .clicked()
+                                                    if !xref.is_federated_ifc()
+                                                        && ui
+                                                            .small_button("Vincular (Bind)")
+                                                            .on_hover_text(
+                                                                "Incorpora a geometria da referência como elementos editáveis neste projeto",
+                                                            )
+                                                            .clicked()
                                                     {
                                                         bind_id = Some(xref.id);
                                                     }
@@ -310,6 +340,71 @@ impl FloorPlanApp {
                                                     egui::DragValue::new(&mut xref.offset.y)
                                                         .speed(0.25)
                                                         .suffix(" m"),
+                                                )
+                                                .changed()
+                                            {
+                                                edited = true;
+                                            }
+                                        });
+                                        ui.add_space(4.0);
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.label(
+                                                RichText::new(xref.kind.label())
+                                                    .size(10.5)
+                                                    .color(ACCENT_TEXT),
+                                            );
+                                            ui.separator();
+                                            egui::ComboBox::from_id_salt(("xref_disc", xref.id))
+                                                .selected_text(xref.discipline.label())
+                                                .width(105.0)
+                                                .show_ui(ui, |ui| {
+                                                    for d in Discipline::ALL {
+                                                        if ui
+                                                            .selectable_value(
+                                                                &mut xref.discipline,
+                                                                d,
+                                                                d.label(),
+                                                            )
+                                                            .changed()
+                                                        {
+                                                            edited = true;
+                                                        }
+                                                    }
+                                                });
+                                            egui::ComboBox::from_id_salt(("xref_appr", xref.id))
+                                                .selected_text(xref.approval.label())
+                                                .width(105.0)
+                                                .show_ui(ui, |ui| {
+                                                    for st in ApprovalStatus::ALL {
+                                                        if ui
+                                                            .selectable_value(
+                                                                &mut xref.approval,
+                                                                st,
+                                                                st.label(),
+                                                            )
+                                                            .changed()
+                                                        {
+                                                            edited = true;
+                                                        }
+                                                    }
+                                                });
+                                            if ui
+                                                .add(
+                                                    egui::TextEdit::singleline(&mut xref.reviewer)
+                                                        .hint_text("Revisor")
+                                                        .desired_width(110.0),
+                                                )
+                                                .changed()
+                                            {
+                                                edited = true;
+                                            }
+                                            if ui
+                                                .add(
+                                                    egui::TextEdit::singleline(
+                                                        &mut xref.approval_notes,
+                                                    )
+                                                    .hint_text("Notas de coordenação")
+                                                    .desired_width(155.0),
                                                 )
                                                 .changed()
                                             {

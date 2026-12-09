@@ -259,7 +259,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Direct **element/assembly-to-cost-composition binding** (custom families, finishes, and wall layers priced automatically), multi-currency / non-Brazil regional price tables, and live cost-delta comparison across design options (`src/domain/whatif.rs`).
   - **Preliminary plan:** Bind `WallAssembly`, `RoomFinishes`, and `Family` types to cost items in `src/domain/construction/cost.rs`, add currency/region config in `CostSettings`, and surface option cost diffs in `src/app/ui/compare.rs`.
 
-- [ ] **5.7 Multi-Discipline Project Coordination** — `Partial`
+- [x] **5.7 Multi-Discipline Project Coordination** — `Partial`
   - **Current state:** Linked discipline views, `.trazo`/`.dxf` XRefs, revision compare, and review markups (`src/domain/discipline.rs`, `src/domain/xref.rs`, `src/domain/compare.rs`, `src/domain/markups.rs`).
   - **Missing / to improve:** **BCF (BIM Collaboration Format) import/export** with 3D camera viewpoints and markup sync (ROADMAP T-48), read-only **federated IFC model links** (overlay external structural/MEP IFC files without merging), and discipline approval workflows.
   - **Preliminary plan:** Add `src/io/bcf.rs` mapping `Markup` + `Camera3DView` to BCF 2.1/3.0 ZIP packages, extend `src/domain/xref.rs` to host linked IFC scenes, and expose in `src/app/ui/xref.rs` and `src/app/ui/markups.rs`.
