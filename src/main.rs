@@ -5,6 +5,7 @@
 mod app;
 mod bench;
 mod domain;
+mod headless;
 mod i18n;
 mod io;
 mod mcp;
@@ -25,6 +26,16 @@ fn main() -> eframe::Result {
     let cli_args: Vec<String> = std::env::args().skip(1).collect();
     if cli_args.iter().any(|argument| argument == "--mcp-stdio") {
         mcp::bridge::run(mcp::port());
+        return Ok(());
+    }
+
+    // `trazo --headless <file|sample:casa> [--check] [--clashes] [--ids] [--cost] [--export-...]`:
+    // non-GUI deterministic CLI runner (Phase 6.1).
+    if cli_args.iter().any(|argument| argument == "--headless") {
+        if let Err(err) = headless::run_cli(&cli_args) {
+            eprintln!("Erro no modo headless: {err}");
+            std::process::exit(1);
+        }
         return Ok(());
     }
 

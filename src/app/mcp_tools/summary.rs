@@ -9,7 +9,7 @@ use crate::domain::{fixtures::FixtureKind, geometry::Point, model::OpeningKind};
 
 impl FloorPlanApp {
     /// The plan as the assistant sees it, in its own coordinates.
-    pub(super) fn plan_summary(&self) -> Value {
+    pub(in crate::app) fn plan_summary(&self) -> Value {
         let project = &self.project;
         let terrain = project.terrain.as_ref().map(|terrain| {
             let (x, y) = from_model(Point::new(terrain.min.x, terrain.max.y));

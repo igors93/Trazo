@@ -76,7 +76,7 @@ mod view_graphics;
 pub(in crate::app) use view_graphics::ViewsDraft;
 mod views;
 mod whatif;
-mod widgets;
+pub(in crate::app) mod widgets;
 mod xref;
 
 use super::{FloorPlanApp, theme};
@@ -177,6 +177,7 @@ impl FloorPlanApp {
         self.updates_dialog(&context);
         self.repeat_dialog(&context);
         self.connect_dialog(&context);
+        self.assistant_dock_panel(&context);
         self.layers_dialog(&context);
         self.dimensions_dialog(&context);
         self.graphics_dialog(&context);

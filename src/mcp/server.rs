@@ -324,8 +324,28 @@ fn respond(
                     )
                 } else {
                     let body = decode_body(bytes);
-                    let mut run =
-                        |name: &str, arguments: &Value| run_in_app(calls, wake, name, arguments);
+                    let header_mode = super::McpAccessMode::parse_header(&request_header(
+                        &request,
+                        "X-Trazo-Mode",
+                    ));
+                    let mut run = |name: &str, arguments: &Value| {
+                        if header_mode == Some(super::McpAccessMode::ReadOnly)
+                            && !protocol::is_read_only(name)
+                        {
+                            return ToolOutput::error(format!(
+                                "Modo somente leitura ativo (X-Trazo-Mode: read-only): a ferramenta de edição '{name}' foi bloqueada."
+                            ))
+                            .to_result();
+                        }
+                        if header_mode == Some(super::McpAccessMode::DryRun) {
+                            let mut patched = arguments.clone();
+                            if let Some(map) = patched.as_object_mut() {
+                                map.insert("dry_run".to_owned(), Value::Bool(true));
+                            }
+                            return run_in_app(calls, wake, name, &patched);
+                        }
+                        run_in_app(calls, wake, name, arguments)
+                    };
                     match protocol::handle_text(&body, &mut run) {
                         Some(answer) if wants_event_stream(&accept) => text_response(
                             200,

@@ -1,5 +1,6 @@
 mod ai_activity;
 pub mod app_icon;
+mod assistant;
 mod canvas;
 mod creation;
 mod documents;
@@ -419,7 +420,10 @@ pub struct FloorPlanApp {
     /// Tool calls from the MCP server, run on the UI thread.
     mcp_calls: Option<mpsc::Receiver<ToolCall>>,
     mcp_status: McpStatus,
+    mcp_mode: mcp::McpAccessMode,
     show_mcp_dialog: bool,
+    show_assistant_dock: bool,
+    assistant: assistant::AssistantState,
     /// The outcome of the last action in the "Conectar uma IA" window.
     mcp_feedback: Option<(bool, String)>,
     /// The public tunnel for cloud assistants, while it runs.

@@ -273,7 +273,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
 
 ## Phase 6 — Advanced Platform (Level 6)
 
-- [ ] **6.1 Artificial Intelligence (MCP & Embedded Assistant)** — `Partial`
+- [x] **6.1 Artificial Intelligence (MCP & Embedded Assistant)** — `Partial`
   - **Current state:** Local Streamable HTTP/stdio MCP server with transactional edits, live AI activity highlights, and domain validation (`src/mcp/`, `src/app/mcp_tools/`, `src/app/ai_activity.rs`).
   - **Missing / to improve:** **Embedded in-app assistant chat panel** with user-provided API credentials (ROADMAP T-49), **MCP read-only and dry-run preview modes** (T-50), and headless CLI execution (`trazo --headless`).
   - **Preliminary plan:** Add dry-run/read-only guards in `src/mcp/server.rs` and `src/app/mcp_tools.rs`, build an optional assistant dock in `src/app/ui/connect.rs`, and add headless CLI dispatch in `src/main.rs`.

@@ -248,6 +248,29 @@ impl FloorPlanApp {
                 if code_block(ui, &url) {
                     self.copy(ui, &url, "Endereço");
                 }
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Modo de acesso MCP:").font(strong(11.5)).color(TEXT_2));
+                    for mode in mcp::McpAccessMode::ALL {
+                        ui.selectable_value(&mut self.mcp_mode, mode, mode.label());
+                    }
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let lbl = if self.show_assistant_dock {
+                        "Fechar Assistente Integrado (Chat)"
+                    } else {
+                        "Abrir Assistente Integrado (Chat)"
+                    };
+                    if primary_button(ui, lbl).clicked() {
+                        self.show_assistant_dock = !self.show_assistant_dock;
+                    }
+                    ui.label(
+                        RichText::new("Chat nativo com comandos MCP locais ou sua própria chave API (OpenAI / Ollama / Anthropic).")
+                            .size(11.0)
+                            .color(MUTED),
+                    );
+                });
                 if port.is_none() {
                     ui.add_space(4.0);
                     hint(
