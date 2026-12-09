@@ -413,12 +413,165 @@ impl FloorPlanApp {
                 }
             });
         ui.add_space(14.0);
+        self.lan_collab_section(ui);
+        ui.add_space(14.0);
         hint(
             ui,
             Icon::Info,
             "Deixe o Trazo aberto enquanto usa a IA. Tudo o que ela faz aparece ao vivo na planta e pode ser desfeito com Ctrl+Z.",
             ACCENT,
         );
+    }
+
+    /// Peer-to-peer / LAN real-time collaboration controls (Phase 6.4).
+    fn lan_collab_section(&mut self, ui: &mut Ui) {
+        egui::Frame::group(ui.style())
+            .fill(PANEL_ALT)
+            .inner_margin(Margin::same(10))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new("Colaboração em Tempo Real (LAN / P2P)")
+                            .font(strong(13.5))
+                            .color(TEXT),
+                    );
+                    let status_color = if self.collab.is_active() {
+                        SUCCESS
+                    } else {
+                        MUTED
+                    };
+                    ui.label(
+                        RichText::new(format!("· {}", self.collab.status_note))
+                            .size(11.5)
+                            .color(status_color),
+                    );
+                });
+                ui.label(
+                    RichText::new(
+                        "Edição simultânea na rede local sem nuvem: cursores ao vivo, checkout/bloqueio por GUID e resolução determinística de conflitos.",
+                    )
+                    .size(11.5)
+                    .color(TEXT_2),
+                );
+                ui.add_space(6.0);
+
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Seu nome:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.collab.display_name)
+                            .desired_width(130.0),
+                    );
+                    if !self.collab.is_active() {
+                        ui.label("Porta host:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.collab.host_port_input)
+                                .desired_width(60.0),
+                        );
+                        if primary_button(ui, "Hospedar LAN").clicked() {
+                            let port = self.collab.host_port_input.trim().parse::<u16>().unwrap_or(7890);
+                            match self.collab.start_host(port) {
+                                Ok(p) => {
+                                    self.mcp_feedback = Some((
+                                        true,
+                                        format!("Sessão LAN hospedada na porta {p}."),
+                                    ));
+                                }
+                                Err(err) => {
+                                    self.mcp_feedback = Some((false, err));
+                                }
+                            }
+                        }
+                    } else if secondary_button(ui, "Encerrar sessão LAN").clicked() {
+                        self.collab.disconnect();
+                        self.mcp_feedback =
+                            Some((true, "Sessão de colaboração LAN encerrada.".to_owned()));
+                    }
+                });
+
+                if !self.collab.is_active() {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Conectar a peer (ip:porta):");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.collab.join_addr_input)
+                                .desired_width(170.0),
+                        );
+                        if secondary_button(ui, "Entrar na sessão").clicked() {
+                            let addr = self.collab.join_addr_input.clone();
+                            match self.collab.join_peer(&addr) {
+                                Ok(()) => {
+                                    self.mcp_feedback =
+                                        Some((true, format!("Conectado ao peer {addr}.")));
+                                }
+                                Err(err) => {
+                                    self.mcp_feedback = Some((false, err));
+                                }
+                            }
+                        }
+                    });
+                } else {
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(sel) = self.selection {
+                            if secondary_button(ui, "Bloquear selecionado (Checkout)").clicked() {
+                                self.project.ensure_all_guids();
+                                if let Some(guid) = self.project.guid_of(sel.id()) {
+                                    let pos = self
+                                        .project
+                                        .elements_bounds(&[sel])
+                                        .map(|(a, b)| a.midpoint(b));
+                                    match self.collab.try_acquire_lock(&guid.to_string(), pos) {
+                                        Ok(()) => {
+                                            self.mcp_feedback = Some((
+                                                true,
+                                                format!("Checkout adquirido em {guid}."),
+                                            ));
+                                        }
+                                        Err(err) => self.mcp_feedback = Some((false, err)),
+                                    }
+                                }
+                            }
+                        }
+                        if secondary_button(ui, "Liberar meus bloqueios").clicked() {
+                            self.collab.release_all_local_locks();
+                        }
+                        if secondary_button(ui, "Enviar estado atual").clicked() {
+                            self.collab
+                                .broadcast_project_sync(&self.project, None, "Sincronização manual");
+                        }
+                    });
+
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "Peers conectados: {} · Bloqueios ativos: {} · Revisão P2P: {} · Conflitos resolvidos: {}",
+                            self.collab.peers.len(),
+                            self.collab.locks.len(),
+                            self.collab.revision,
+                            self.collab.conflicts.len()
+                        ))
+                        .size(11.5)
+                        .color(TEXT_2),
+                    );
+                    for peer in self.collab.peers.values() {
+                        ui.label(
+                            RichText::new(format!("• {} ({})", peer.name, peer.id))
+                                .size(11.0)
+                                .color(ACCENT_TEXT),
+                        );
+                    }
+                    for lock in self.collab.locks.values() {
+                        ui.label(
+                            RichText::new(format!(
+                                "🔒 {} → {}",
+                                lock.element_guid, lock.owner_name
+                            ))
+                            .size(11.0)
+                            .color(WARNING),
+                        );
+                    }
+                }
+            });
     }
 }
 

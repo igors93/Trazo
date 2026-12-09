@@ -146,11 +146,20 @@ impl FloorPlanApp {
         self.sync_report = sync;
         self.note_plan_change(&previous, false);
         // An AI batch records itself as one step when it ends.
+        let change_label = crate::domain::history::describe_change(&previous, &self.project);
         if self.batch_depth == 0 {
-            let label = crate::domain::history::describe_change(&previous, &self.project);
-            self.history.record_labeled(previous, label);
+            self.history.record_labeled(previous, change_label.clone());
         }
         self.mark_edited_outside_history();
+        if self.collab.is_active() {
+            self.project.ensure_all_guids();
+            let target_guid = self
+                .selection
+                .and_then(|sel| self.project.guid_of(sel.id()))
+                .map(|g| g.to_string());
+            self.collab
+                .broadcast_project_sync(&self.project, target_guid, change_label);
+        }
         true
     }
 

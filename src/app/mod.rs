@@ -426,6 +426,7 @@ pub struct FloorPlanApp {
     show_mcp_dialog: bool,
     show_assistant_dock: bool,
     assistant: assistant::AssistantState,
+    collab: crate::collab::CollabSession,
     /// The outcome of the last action in the "Conectar uma IA" window.
     mcp_feedback: Option<(bool, String)>,
     /// The public tunnel for cloud assistants, while it runs.
@@ -578,6 +579,7 @@ impl eframe::App for FloorPlanApp {
             self.background_wake_ready = true;
         }
         self.process_mcp_calls();
+        self.process_collab_events(context);
         self.poll_update_check();
         self.publish_plan_changes();
         self.schedule_background_analysis();
@@ -588,6 +590,7 @@ impl eframe::App for FloorPlanApp {
         // Closes the public tunnel and revokes its secret token with the app.
         self.tunnel = None;
         self.tunnel_token.clear();
+        self.collab.disconnect();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

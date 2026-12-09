@@ -288,7 +288,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Visual **custom rule-pack editor** for local municipal codes, international base rule packs (IBC, Eurocode, ISO), inline canvas violation badges with fix suggestions, and permit-ready compliance checklists.
   - **Preliminary plan:** Add international JSON packs under `data/codes/`, build a rule-override editor in `src/app/ui/codes.rs`, and paint interactive violation markers in `src/app/canvas/overlay.rs`.
 
-- [ ] **6.4 Real-Time Collaboration** — `Missing`
+- [x] **6.4 Real-Time Collaboration** — `Missing`
   - **Current state:** Stable element GUIDs (`src/domain/guid.rs`), chunked storage (`src/domain/storage.rs`), and revision `ChangeSet`s (`src/domain/model/changes.rs`) provide the data-model prerequisites.
   - **Missing / to improve:** **Peer-to-peer / LAN real-time multi-user editing** without a central cloud dependency (ROADMAP T-53): GUID-based operation sync, element checkout/locking, collaborator presence cursors, and conflict resolution.
   - **Preliminary plan:** Create `src/collab/` (session transport, operation log, element lock table, transactional merge into `Project`), display live cursors/locks in `src/app/canvas/overlay.rs`, and add session controls in `src/app/ui/connect.rs`.

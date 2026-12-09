@@ -812,6 +812,43 @@ pub fn paint_selection_box(painter: &Painter, start: Pos2, end: Pos2, crossing: 
     painter.galley(badge.min + vec2(5.0, 2.0), galley, color);
 }
 
+/// Paints a live collaborator presence cursor (pointer arrow + name pill) on the plan.
+pub fn paint_peer_cursor(painter: &Painter, position: Pos2, name: &str, rgb: [u8; 3]) {
+    let color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+    let tip = position;
+    let arrow = vec![
+        tip,
+        tip + vec2(0.0, 15.0),
+        tip + vec2(4.5, 11.5),
+        tip + vec2(11.0, 11.0),
+    ];
+    painter.add(Shape::convex_polygon(
+        arrow,
+        color,
+        Stroke::new(1.2, Color32::WHITE),
+    ));
+    let galley = painter.layout_no_wrap(name.to_owned(), theme::strong(10.5), Color32::WHITE);
+    let pill = Rect::from_min_size(tip + vec2(12.0, 10.0), galley.size() + vec2(10.0, 4.0));
+    painter.rect(pill, 4.0, color, Stroke::new(1.0, Color32::WHITE), StrokeKind::Inside);
+    painter.galley(pill.min + vec2(5.0, 2.0), galley, Color32::WHITE);
+}
+
+/// Paints a checkout lock badge (`🔒 Owner`) above an element currently locked by a collaborator.
+pub fn paint_element_lock_badge(painter: &Painter, position: Pos2, owner_name: &str, rgb: [u8; 3]) {
+    let color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+    let label = format!("🔒 {owner_name}");
+    let galley = painter.layout_no_wrap(label, theme::strong(10.5), color);
+    let badge = Rect::from_center_size(position + vec2(0.0, -24.0), galley.size() + vec2(10.0, 4.0));
+    painter.rect(
+        badge,
+        6.0,
+        Color32::from_rgba_unmultiplied(255, 255, 255, 238),
+        Stroke::new(1.2, color),
+        StrokeKind::Inside,
+    );
+    painter.galley(badge.min + vec2(5.0, 2.0), galley, color);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

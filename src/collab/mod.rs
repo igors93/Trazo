@@ -1,0 +1,800 @@
+//! Peer-to-peer / LAN real-time collaboration without a central cloud server
+//! (`ROADMAP T-53`, Phase 6.4):
+//! - Pure-Rust TCP JSON-lines transport (`Host` hub or `Client` peer on LAN)
+//! - GUID-based element checkout / locking table
+//! - Live collaborator presence cursors
+//! - Monotonic operation log and deterministic lock-precedence conflict resolution.
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use crate::domain::{geometry::Point, model::Project};
+
+/// Role of the local Trazo instance in a LAN collaboration session.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum CollabRole {
+    #[default]
+    Offline,
+    Host {
+        port: u16,
+    },
+    Client {
+        addr: String,
+    },
+}
+
+/// Live presence state of a connected collaborator.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PeerInfo {
+    pub id: String,
+    pub name: String,
+    pub color: [u8; 3],
+    pub cursor: Option<Point>,
+    pub selected_guid: Option<String>,
+    pub last_seen_ms: u64,
+}
+
+/// Active checkout lock held on a single element GUID.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ElementLock {
+    pub element_guid: String,
+    pub owner_id: String,
+    pub owner_name: String,
+    pub owner_color: [u8; 3],
+    pub acquired_ms: u64,
+    pub world_pos: Option<Point>,
+}
+
+/// Kind of replicated collaboration operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CollabOpKind {
+    Hello,
+    CursorMove,
+    AcquireLock,
+    ReleaseLock,
+    ProjectSync,
+    ConflictNotice,
+    Bye,
+}
+
+/// One replicated JSON-line operation exchanged between peers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CollabOp {
+    pub seq: u64,
+    pub author_id: String,
+    pub author_name: String,
+    pub author_color: [u8; 3],
+    pub base_revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub element_guid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<Point>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_json: Option<String>,
+    pub kind: CollabOpKind,
+}
+
+/// Recorded conflict resolved deterministically by lock-owner precedence.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConflictRecord {
+    pub at_ms: u64,
+    pub element_guid: String,
+    pub local_owner: String,
+    pub remote_author: String,
+    pub resolution: String,
+}
+
+/// High-level event surfaced to the UI thread when polling incoming peer messages.
+#[derive(Clone, Debug)]
+pub enum CollabEvent {
+    PeerJoined(PeerInfo),
+    PeerLeft {
+        name: String,
+    },
+    CursorUpdated,
+    LockChanged {
+        element_guid: String,
+        owner: Option<String>,
+    },
+    ProjectUpdated {
+        author: String,
+        summary: String,
+        project: Box<Project>,
+    },
+    ConflictDetected(ConflictRecord),
+}
+
+/// Active peer-to-peer / LAN collaboration session controller.
+pub struct CollabSession {
+    pub local_id: String,
+    pub display_name: String,
+    pub local_color: [u8; 3],
+    pub role: CollabRole,
+    pub revision: u64,
+    pub next_seq: u64,
+    pub peers: BTreeMap<String, PeerInfo>,
+    pub locks: BTreeMap<String, ElementLock>,
+    pub op_log: Vec<CollabOp>,
+    pub conflicts: Vec<ConflictRecord>,
+    pub host_port_input: String,
+    pub join_addr_input: String,
+    pub status_note: String,
+    incoming_rx: Option<mpsc::Receiver<CollabOp>>,
+    outgoing_writers: Arc<Mutex<Vec<TcpStream>>>,
+    running: Arc<AtomicBool>,
+    last_cursor_sent: Option<Point>,
+}
+
+impl Default for CollabSession {
+    fn default() -> Self {
+        let now = now_ms();
+        let id = format!("peer-{:x}", now & 0xFFFF_FFFF);
+        let color = palette_color_for(&id);
+        Self {
+            local_id: id,
+            display_name: "Arquiteto".to_owned(),
+            local_color: color,
+            role: CollabRole::Offline,
+            revision: 0,
+            next_seq: 1,
+            peers: BTreeMap::new(),
+            locks: BTreeMap::new(),
+            op_log: Vec::new(),
+            conflicts: Vec::new(),
+            host_port_input: "7890".to_owned(),
+            join_addr_input: "127.0.0.1:7890".to_owned(),
+            status_note: "Desconectado (modo local).".to_owned(),
+            incoming_rx: None,
+            outgoing_writers: Arc::new(Mutex::new(Vec::new())),
+            running: Arc::new(AtomicBool::new(false)),
+            last_cursor_sent: None,
+        }
+    }
+}
+
+impl CollabSession {
+    pub fn is_active(&self) -> bool {
+        !matches!(self.role, CollabRole::Offline)
+    }
+
+    /// Start hosting a LAN collaboration session on `0.0.0.0:<port>` (pass `0`
+    /// to let the OS choose an ephemeral port).
+    pub fn start_host(&mut self, port: u16) -> Result<u16, String> {
+        self.disconnect();
+        let listener = TcpListener::bind(("0.0.0.0", port))
+            .map_err(|e| format!("Não foi possível abrir porta LAN {port}: {e}"))?;
+        let bound_port = listener
+            .local_addr()
+            .map(|a| a.port())
+            .map_err(|e| format!("Falha ao consultar porta local: {e}"))?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|e| format!("Falha ao configurar socket não-bloqueante: {e}"))?;
+
+        let (tx, rx) = mpsc::channel::<CollabOp>();
+        let writers: Arc<Mutex<Vec<TcpStream>>> = Arc::new(Mutex::new(Vec::new()));
+        let running = Arc::new(AtomicBool::new(true));
+
+        let accept_writers = Arc::clone(&writers);
+        let accept_running = Arc::clone(&running);
+        let local_hello = self.make_op(CollabOpKind::Hello, None, None, "Host conectado", None);
+        thread::spawn(move || {
+            while accept_running.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((stream, _addr)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_nodelay(true);
+                        if let Ok(mut w) = stream.try_clone() {
+                            let _ = write_op_line(&mut w, &local_hello);
+                            if let Ok(mut list) = accept_writers.lock() {
+                                list.push(w);
+                            }
+                        }
+                        spawn_reader_thread(
+                            stream,
+                            tx.clone(),
+                            Arc::clone(&accept_writers),
+                            Arc::clone(&accept_running),
+                            true,
+                        );
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(25));
+                    }
+                    Err(_) => {
+                        thread::sleep(Duration::from_millis(50));
+                    }
+                }
+            }
+        });
+
+        self.role = CollabRole::Host { port: bound_port };
+        self.incoming_rx = Some(rx);
+        self.outgoing_writers = writers;
+        self.running = running;
+        self.status_note = format!("Hospedando sessão LAN na porta {bound_port}.");
+        Ok(bound_port)
+    }
+
+    /// Connect as a peer to an existing Trazo host at `host:port`.
+    pub fn join_peer(&mut self, addr: &str) -> Result<(), String> {
+        self.disconnect();
+        let trimmed = addr.trim();
+        let stream = TcpStream::connect(trimmed)
+            .map_err(|e| format!("Não foi possível conectar ao peer '{trimmed}': {e}"))?;
+        let _ = stream.set_nodelay(true);
+        let writer = stream
+            .try_clone()
+            .map_err(|e| format!("Falha ao duplicar conexão TCP: {e}"))?;
+
+        let (tx, rx) = mpsc::channel::<CollabOp>();
+        let writers = Arc::new(Mutex::new(vec![writer]));
+        let running = Arc::new(AtomicBool::new(true));
+
+        spawn_reader_thread(
+            stream,
+            tx,
+            Arc::clone(&writers),
+            Arc::clone(&running),
+            false,
+        );
+
+        self.role = CollabRole::Client {
+            addr: trimmed.to_owned(),
+        };
+        self.incoming_rx = Some(rx);
+        self.outgoing_writers = writers;
+        self.running = running;
+        self.status_note = format!("Conectado ao peer {trimmed}.");
+
+        let hello = self.make_op(CollabOpKind::Hello, None, None, "Peer conectado", None);
+        self.broadcast_op(hello);
+        Ok(())
+    }
+
+    /// Cleanly terminate the collaboration session and release all local locks.
+    pub fn disconnect(&mut self) {
+        if self.is_active() {
+            let bye = self.make_op(CollabOpKind::Bye, None, None, "Desconectado", None);
+            self.broadcast_op(bye);
+        }
+        self.running.store(false, Ordering::Relaxed);
+        if let Ok(mut list) = self.outgoing_writers.lock() {
+            list.clear();
+        }
+        self.incoming_rx = None;
+        self.role = CollabRole::Offline;
+        self.peers.clear();
+        self.locks.clear();
+        self.last_cursor_sent = None;
+        self.status_note = "Desconectado (modo local).".to_owned();
+    }
+
+    /// Check whether an element GUID is currently checked out by another peer.
+    pub fn is_locked_by_other(&self, element_guid: &str) -> Option<&ElementLock> {
+        self.locks
+            .get(element_guid)
+            .filter(|lock| lock.owner_id != self.local_id)
+    }
+
+    /// Acquire a checkout lock on an element GUID before editing it.
+    pub fn try_acquire_lock(
+        &mut self,
+        element_guid: &str,
+        world_pos: Option<Point>,
+    ) -> Result<(), String> {
+        if let Some(existing) = self.locks.get(element_guid) {
+            if existing.owner_id == self.local_id {
+                return Ok(());
+            }
+            return Err(format!(
+                "Elemento bloqueado por {} (checkout ativo).",
+                existing.owner_name
+            ));
+        }
+        let lock = ElementLock {
+            element_guid: element_guid.to_owned(),
+            owner_id: self.local_id.clone(),
+            owner_name: self.display_name.clone(),
+            owner_color: self.local_color,
+            acquired_ms: now_ms(),
+            world_pos,
+        };
+        self.locks.insert(element_guid.to_owned(), lock);
+        if self.is_active() {
+            let op = self.make_op(
+                CollabOpKind::AcquireLock,
+                Some(element_guid.to_owned()),
+                world_pos,
+                format!("Checkout em {element_guid}"),
+                None,
+            );
+            self.broadcast_op(op);
+        }
+        Ok(())
+    }
+
+    /// Release a checkout lock held by the local peer.
+    pub fn release_lock(&mut self, element_guid: &str) {
+        let owned = self
+            .locks
+            .get(element_guid)
+            .is_some_and(|l| l.owner_id == self.local_id);
+        if !owned {
+            return;
+        }
+        self.locks.remove(element_guid);
+        if self.is_active() {
+            let op = self.make_op(
+                CollabOpKind::ReleaseLock,
+                Some(element_guid.to_owned()),
+                None,
+                format!("Liberado {element_guid}"),
+                None,
+            );
+            self.broadcast_op(op);
+        }
+    }
+
+    /// Release every lock currently owned by the local peer (e.g. when clearing selection).
+    pub fn release_all_local_locks(&mut self) {
+        let mine: Vec<String> = self
+            .locks
+            .iter()
+            .filter(|(_, l)| l.owner_id == self.local_id)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for guid in mine {
+            self.release_lock(&guid);
+        }
+    }
+
+    /// Broadcast live cursor presence when the pointer moves significantly (> 2 cm).
+    pub fn broadcast_cursor(&mut self, cursor: Point, selected_guid: Option<String>) {
+        if !self.is_active() {
+            return;
+        }
+        if let Some(prev) = self.last_cursor_sent
+            && prev.distance(cursor) < 0.02
+        {
+            return;
+        }
+        self.last_cursor_sent = Some(cursor);
+        let op = self.make_op(
+            CollabOpKind::CursorMove,
+            selected_guid,
+            Some(cursor),
+            String::new(),
+            None,
+        );
+        self.broadcast_op(op);
+    }
+
+    /// Broadcast a transactional project edit to all connected LAN peers.
+    pub fn broadcast_project_sync(
+        &mut self,
+        project: &Project,
+        element_guid: Option<String>,
+        summary: impl Into<String>,
+    ) {
+        if !self.is_active() {
+            return;
+        }
+        let Ok(json) = serde_json::to_string(project) else {
+            return;
+        };
+        self.revision = self.revision.saturating_add(1);
+        let op = self.make_op(
+            CollabOpKind::ProjectSync,
+            element_guid,
+            None,
+            summary,
+            Some(json),
+        );
+        self.push_log(op.clone());
+        self.broadcast_op(op);
+    }
+
+    /// Drain all queued incoming peer operations without blocking the UI thread.
+    pub fn poll_incoming(&mut self) -> Vec<CollabEvent> {
+        let mut ops = Vec::new();
+        if let Some(rx) = &self.incoming_rx {
+            while let Ok(op) = rx.try_recv() {
+                ops.push(op);
+            }
+        }
+        let mut events = Vec::new();
+        for op in ops {
+            if let Some(ev) = self.apply_incoming_op(op) {
+                events.push(ev);
+            }
+        }
+        events
+    }
+
+    /// Apply one received operation with deterministic lock-owner conflict resolution.
+    pub fn apply_incoming_op(&mut self, op: CollabOp) -> Option<CollabEvent> {
+        if op.author_id == self.local_id {
+            return None;
+        }
+        let now = now_ms();
+        match op.kind {
+            CollabOpKind::Hello => {
+                let info = PeerInfo {
+                    id: op.author_id.clone(),
+                    name: op.author_name.clone(),
+                    color: op.author_color,
+                    cursor: op.cursor,
+                    selected_guid: op.element_guid.clone(),
+                    last_seen_ms: now,
+                };
+                self.peers.insert(op.author_id.clone(), info.clone());
+                Some(CollabEvent::PeerJoined(info))
+            }
+            CollabOpKind::Bye => {
+                self.peers.remove(&op.author_id);
+                self.locks.retain(|_, l| l.owner_id != op.author_id);
+                Some(CollabEvent::PeerLeft {
+                    name: op.author_name,
+                })
+            }
+            CollabOpKind::CursorMove => {
+                let entry = self
+                    .peers
+                    .entry(op.author_id.clone())
+                    .or_insert_with(|| PeerInfo {
+                        id: op.author_id.clone(),
+                        name: op.author_name.clone(),
+                        color: op.author_color,
+                        cursor: None,
+                        selected_guid: None,
+                        last_seen_ms: now,
+                    });
+                entry.name = op.author_name;
+                entry.color = op.author_color;
+                entry.cursor = op.cursor;
+                entry.selected_guid = op.element_guid;
+                entry.last_seen_ms = now;
+                Some(CollabEvent::CursorUpdated)
+            }
+            CollabOpKind::AcquireLock => {
+                let guid = op.element_guid.clone()?;
+                if let Some(existing) = self.locks.get(&guid)
+                    && existing.owner_id == self.local_id
+                {
+                    let conflict = ConflictRecord {
+                        at_ms: now,
+                        element_guid: guid.clone(),
+                        local_owner: self.display_name.clone(),
+                        remote_author: op.author_name.clone(),
+                        resolution:
+                            "Checkout local preservado (precedência do detentor do bloqueio)."
+                                .to_owned(),
+                    };
+                    self.conflicts.push(conflict.clone());
+                    let notice = self.make_op(
+                        CollabOpKind::ConflictNotice,
+                        Some(guid),
+                        None,
+                        conflict.resolution.clone(),
+                        None,
+                    );
+                    self.broadcast_op(notice);
+                    return Some(CollabEvent::ConflictDetected(conflict));
+                }
+                self.locks.insert(
+                    guid.clone(),
+                    ElementLock {
+                        element_guid: guid.clone(),
+                        owner_id: op.author_id,
+                        owner_name: op.author_name.clone(),
+                        owner_color: op.author_color,
+                        acquired_ms: now,
+                        world_pos: op.cursor,
+                    },
+                );
+                Some(CollabEvent::LockChanged {
+                    element_guid: guid,
+                    owner: Some(op.author_name),
+                })
+            }
+            CollabOpKind::ReleaseLock => {
+                let guid = op.element_guid?;
+                if self
+                    .locks
+                    .get(&guid)
+                    .is_some_and(|l| l.owner_id == op.author_id)
+                {
+                    self.locks.remove(&guid);
+                    return Some(CollabEvent::LockChanged {
+                        element_guid: guid,
+                        owner: None,
+                    });
+                }
+                None
+            }
+            CollabOpKind::ProjectSync => {
+                if let Some(guid) = &op.element_guid
+                    && self
+                        .locks
+                        .get(guid)
+                        .is_some_and(|l| l.owner_id == self.local_id)
+                {
+                    let conflict = ConflictRecord {
+                        at_ms: now,
+                        element_guid: guid.clone(),
+                        local_owner: self.display_name.clone(),
+                        remote_author: op.author_name.clone(),
+                        resolution:
+                            "Alteração remota rejeitada: elemento bloqueado localmente (checkout ativo)."
+                                .to_owned(),
+                    };
+                    self.conflicts.push(conflict.clone());
+                    let notice = self.make_op(
+                        CollabOpKind::ConflictNotice,
+                        Some(guid.clone()),
+                        None,
+                        conflict.resolution.clone(),
+                        None,
+                    );
+                    self.broadcast_op(notice);
+                    return Some(CollabEvent::ConflictDetected(conflict));
+                }
+                let raw = op.snapshot_json.as_deref()?;
+                let parsed = serde_json::from_str::<Project>(raw).ok()?;
+                self.revision = self.revision.max(op.base_revision).saturating_add(1);
+                let author = op.author_name.clone();
+                let summary = if op.summary.is_empty() {
+                    "Sincronização recebida".to_owned()
+                } else {
+                    op.summary.clone()
+                };
+                self.push_log(op);
+                Some(CollabEvent::ProjectUpdated {
+                    author,
+                    summary,
+                    project: Box::new(parsed),
+                })
+            }
+            CollabOpKind::ConflictNotice => {
+                let conflict = ConflictRecord {
+                    at_ms: now,
+                    element_guid: op.element_guid.unwrap_or_else(|| "projeto".to_owned()),
+                    local_owner: op.author_name,
+                    remote_author: self.display_name.clone(),
+                    resolution: op.summary,
+                };
+                self.conflicts.push(conflict.clone());
+                Some(CollabEvent::ConflictDetected(conflict))
+            }
+        }
+    }
+
+    fn make_op(
+        &mut self,
+        kind: CollabOpKind,
+        element_guid: Option<String>,
+        cursor: Option<Point>,
+        summary: impl Into<String>,
+        snapshot_json: Option<String>,
+    ) -> CollabOp {
+        let seq = self.next_seq;
+        self.next_seq = self.next_seq.saturating_add(1);
+        CollabOp {
+            seq,
+            author_id: self.local_id.clone(),
+            author_name: self.display_name.clone(),
+            author_color: self.local_color,
+            base_revision: self.revision,
+            element_guid,
+            cursor,
+            summary: summary.into(),
+            snapshot_json,
+            kind,
+        }
+    }
+
+    fn push_log(&mut self, op: CollabOp) {
+        self.op_log.push(op);
+        if self.op_log.len() > 100 {
+            let excess = self.op_log.len() - 100;
+            self.op_log.drain(0..excess);
+        }
+    }
+
+    fn broadcast_op(&self, op: CollabOp) {
+        broadcast_to_writers(&self.outgoing_writers, &op);
+    }
+}
+
+impl Drop for CollabSession {
+    fn drop(&mut self) {
+        self.running.store(false, Ordering::Relaxed);
+    }
+}
+
+fn spawn_reader_thread(
+    stream: TcpStream,
+    tx: mpsc::Sender<CollabOp>,
+    writers: Arc<Mutex<Vec<TcpStream>>>,
+    running: Arc<AtomicBool>,
+    relay_to_others: bool,
+) {
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(120)));
+    thread::spawn(move || {
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        while running.load(Ordering::Relaxed) {
+            line.clear();
+            match reader.read_line(&mut line) {
+                Ok(0) => break, // EOF
+                Ok(_) => {
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if let Ok(op) = serde_json::from_str::<CollabOp>(trimmed) {
+                        if relay_to_others {
+                            broadcast_to_writers(&writers, &op);
+                        }
+                        if tx.send(op).is_err() {
+                            break;
+                        }
+                    }
+                }
+                Err(ref e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) => {}
+                Err(_) => break,
+            }
+        }
+    });
+}
+
+fn write_op_line(stream: &mut TcpStream, op: &CollabOp) -> std::io::Result<()> {
+    let json = serde_json::to_string(op)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    stream.write_all(json.as_bytes())?;
+    stream.write_all(b"\n")?;
+    stream.flush()
+}
+
+fn broadcast_to_writers(writers: &Arc<Mutex<Vec<TcpStream>>>, op: &CollabOp) {
+    let Ok(mut list) = writers.lock() else {
+        return;
+    };
+    list.retain_mut(|stream| write_op_line(stream, op).is_ok());
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn palette_color_for(id: &str) -> [u8; 3] {
+    const PALETTE: [[u8; 3]; 6] = [
+        [37, 99, 235],  // blue
+        [16, 163, 127], // emerald
+        [217, 119, 6],  // amber
+        [147, 51, 234], // purple
+        [225, 29, 72],  // rose
+        [8, 145, 178],  // cyan
+    ];
+    let hash = id
+        .bytes()
+        .fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
+    PALETTE[hash % PALETTE.len()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wait_until<F: FnMut() -> bool>(mut pred: F) -> bool {
+        for _ in 0..80 {
+            if pred() {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
+    #[test]
+    fn host_and_client_sync_cursors_locks_projects_and_resolve_conflicts_over_loopback_tcp() {
+        let mut host = CollabSession::default();
+        host.local_id = "peer-host".to_owned();
+        host.display_name = "Ana (Host)".to_owned();
+        host.local_color = [37, 99, 235];
+        let port = host.start_host(0).expect("host must bind ephemeral port");
+
+        let mut client = CollabSession::default();
+        client.local_id = "peer-client".to_owned();
+        client.display_name = "Bruno (Peer)".to_owned();
+        client.local_color = [16, 163, 127];
+        client
+            .join_peer(&format!("127.0.0.1:{port}"))
+            .expect("client must connect to local host");
+
+        // 1. Both peers discover each other via Hello.
+        assert!(wait_until(|| {
+            host.poll_incoming();
+            client.poll_incoming();
+            host.peers.contains_key("peer-client") && client.peers.contains_key("peer-host")
+        }));
+
+        // 2. Cursor presence broadcasts from client -> host.
+        client.broadcast_cursor(Point::new(3.5, 4.2), Some("guid-room-1".to_owned()));
+        assert!(wait_until(|| {
+            host.poll_incoming();
+            host.peers
+                .get("peer-client")
+                .and_then(|p| p.cursor)
+                .is_some_and(|c| (c.x - 3.5).abs() < 1e-6 && (c.y - 4.2).abs() < 1e-6)
+        }));
+
+        // 3. Element checkout / locking and conflict resolution with lock-owner precedence.
+        host.try_acquire_lock("guid-wall-1", Some(Point::new(1.0, 2.0)))
+            .unwrap();
+        assert!(wait_until(|| {
+            client.poll_incoming();
+            client.is_locked_by_other("guid-wall-1").is_some()
+        }));
+        assert!(
+            client
+                .try_acquire_lock("guid-wall-1", None)
+                .is_err(),
+            "client must not steal active lock held by host"
+        );
+
+        // Simulate a stale/racing remote ProjectSync targeting host's locked element.
+        let mut edited = Project::default();
+        edited
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Sala P2P")
+            .unwrap();
+        client.broadcast_project_sync(&edited, Some("guid-wall-1".to_owned()), "Edição concorrente");
+        assert!(wait_until(|| {
+            host.poll_incoming();
+            !host.conflicts.is_empty()
+        }));
+
+        // 4. After host releases lock, client acquires lock and syncs Project cleanly to host.
+        host.release_lock("guid-wall-1");
+        assert!(wait_until(|| {
+            client.poll_incoming();
+            client.is_locked_by_other("guid-wall-1").is_none()
+        }));
+        client
+            .try_acquire_lock("guid-wall-1", Some(Point::new(1.0, 2.0)))
+            .unwrap();
+        client.broadcast_project_sync(&edited, Some("guid-wall-1".to_owned()), "Sala P2P criada");
+
+        let mut synced_project: Option<Project> = None;
+        assert!(wait_until(|| {
+            for ev in host.poll_incoming() {
+                if let CollabEvent::ProjectUpdated { project, .. } = ev {
+                    synced_project = Some(*project);
+                }
+            }
+            synced_project.is_some()
+        }));
+        assert_eq!(synced_project.unwrap().rooms.len(), 1);
+
+        client.disconnect();
+        host.disconnect();
+    }
+}

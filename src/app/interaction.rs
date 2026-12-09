@@ -785,6 +785,7 @@ impl FloorPlanApp {
         self.paint_view_aids(&painter, view);
         self.paint_dependency_review_badges(ui, &painter, view);
         self.paint_code_violation_badges(ui, &painter, view);
+        self.paint_collab_presence(&painter, view);
         if self.show_ergonomics {
             canvas::paint_ergonomics_overlay(
                 &painter,
@@ -2082,6 +2083,42 @@ impl FloorPlanApp {
                             }
                         });
                 });
+        }
+    }
+
+    /// Broadcasts local pointer position and paints remote peer cursors +
+    /// active GUID element checkout locks on the 2D canvas (Phase 6.4).
+    fn paint_collab_presence(&mut self, painter: &egui::Painter, view: ViewTransform) {
+        if !self.collab.is_active() {
+            return;
+        }
+        if let Some(cursor) = self.cursor_world {
+            let selected_guid = self
+                .selection
+                .and_then(|sel| self.project.guid_of(sel.id()))
+                .map(|g| g.to_string());
+            self.collab.broadcast_cursor(cursor, selected_guid);
+        }
+        for peer in self.collab.peers.values() {
+            if let Some(pos) = peer.cursor {
+                let screen = view.to_screen(pos);
+                if view.rect.contains(screen) {
+                    overlay::paint_peer_cursor(painter, screen, &peer.name, peer.color);
+                }
+            }
+        }
+        for lock in self.collab.locks.values() {
+            if let Some(pos) = lock.world_pos {
+                let screen = view.to_screen(pos);
+                if view.rect.contains(screen) {
+                    overlay::paint_element_lock_badge(
+                        painter,
+                        screen,
+                        &lock.owner_name,
+                        lock.owner_color,
+                    );
+                }
+            }
         }
     }
 }

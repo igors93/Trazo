@@ -4,6 +4,7 @@
 
 mod app;
 mod bench;
+mod collab;
 mod domain;
 mod headless;
 mod i18n;

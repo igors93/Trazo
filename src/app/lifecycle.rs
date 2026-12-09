@@ -255,6 +255,7 @@ impl FloorPlanApp {
             show_mcp_dialog: false,
             show_assistant_dock: false,
             assistant: super::assistant::AssistantState::default(),
+            collab: crate::collab::CollabSession::default(),
             mcp_feedback: None,
             tunnel: None,
             tunnel_token,
@@ -437,6 +438,52 @@ impl FloorPlanApp {
             let result = self.run_mcp_tool(&call.name, &call.arguments).to_result();
             let _ = call.reply.send(result);
         }
+    }
+
+    /// Drains incoming peer-to-peer LAN collaboration operations (Phase 6.4).
+    pub(super) fn process_collab_events(&mut self, ctx: &egui::Context) {
+        if !self.collab.is_active() {
+            return;
+        }
+        let events = self.collab.poll_incoming();
+        for ev in events {
+            match ev {
+                crate::collab::CollabEvent::PeerJoined(peer) => {
+                    self.message = format!("Colaborador conectado na LAN: {}.", peer.name);
+                }
+                crate::collab::CollabEvent::PeerLeft { name } => {
+                    self.message = format!("Colaborador desconectado: {name}.");
+                }
+                crate::collab::CollabEvent::CursorUpdated => {}
+                crate::collab::CollabEvent::LockChanged {
+                    element_guid,
+                    owner,
+                } => {
+                    self.message = match owner {
+                        Some(who) => format!("Elemento {element_guid} bloqueado por {who}."),
+                        None => format!("Bloqueio liberado em {element_guid}."),
+                    };
+                }
+                crate::collab::CollabEvent::ProjectUpdated {
+                    author,
+                    summary,
+                    project,
+                } => {
+                    let previous = self.project.clone();
+                    self.project = *project;
+                    self.note_plan_change(&previous, false);
+                    self.mark_edited_outside_history();
+                    self.message = format!("Sincronizado de {author}: {summary}");
+                }
+                crate::collab::CollabEvent::ConflictDetected(conflict) => {
+                    self.message = format!(
+                        "Conflito P2P em {}: {}",
+                        conflict.element_guid, conflict.resolution
+                    );
+                }
+            }
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(120));
     }
 
     pub(super) fn save_recovery_if_pending(&mut self) {
