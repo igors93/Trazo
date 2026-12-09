@@ -98,6 +98,20 @@ impl FloorPlanApp {
             self.edit_notice = Some(self.message.clone());
             return false;
         }
+        // Reject edits targeting an element currently checked out by another LAN peer (Phase 6.4).
+        if self.collab.is_active()
+            && let Some(sel) = self.selection
+            && let Some(guid) = self.project.guid_of(sel.id())
+            && let Some(lock) = self.collab.is_locked_by_other(&guid.to_string())
+        {
+            self.project = previous;
+            self.message = format!(
+                "Edição recusada: elemento bloqueado por {} (checkout LAN ativo).",
+                lock.owner_name
+            );
+            self.edit_notice = Some(self.message.clone());
+            return false;
+        }
         self.project.prune_pinned();
         // What is drawn while the current phase is not the last one (the
         // survey of the existing house) is created in that phase (T-16).

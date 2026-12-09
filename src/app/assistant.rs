@@ -17,8 +17,8 @@ use std::time::Duration;
 use eframe::egui::{self, Color32, Margin, RichText, Stroke};
 use serde_json::{Value, json};
 
-use super::{FloorPlanApp, theme::*};
 use super::ui::widgets::{primary_button, secondary_button};
+use super::{FloorPlanApp, theme::*};
 
 /// Backend provider for the embedded chat panel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -142,7 +142,11 @@ pub fn resolve_local_command(prompt: &str) -> Option<(String, Value)> {
         Some(("verificar_normas".to_owned(), json!({})))
     } else if low.contains("orcament") || low.contains("orçament") || low.contains("custo") {
         Some(("plano_obra".to_owned(), json!({ "acao": "orcamento" })))
-    } else if low.contains("resumo") || low.contains("planta") || low.contains("area") || low.contains("área") {
+    } else if low.contains("resumo")
+        || low.contains("planta")
+        || low.contains("area")
+        || low.contains("área")
+    {
         Some(("obter_planta".to_owned(), json!({})))
     } else {
         None
@@ -189,13 +193,14 @@ fn call_remote_llm(
         return Err("A URL do endpoint deve começar com http:// ou https://.".to_owned());
     };
 
-    let parsed: Value = serde_json::from_str(&raw_response)
-        .map_err(|e| format!("Resposta inválida da API ({e}): {}", raw_response.chars().take(240).collect::<String>()))?;
+    let parsed: Value = serde_json::from_str(&raw_response).map_err(|e| {
+        format!(
+            "Resposta inválida da API ({e}): {}",
+            raw_response.chars().take(240).collect::<String>()
+        )
+    })?;
 
-    if let Some(err_msg) = parsed
-        .pointer("/error/message")
-        .and_then(Value::as_str)
-    {
+    if let Some(err_msg) = parsed.pointer("/error/message").and_then(Value::as_str) {
         return Err(format!("Erro da API: {err_msg}"));
     }
     // OpenAI-compatible format
@@ -206,10 +211,7 @@ fn call_remote_llm(
         return Ok(text.trim().to_owned());
     }
     // Anthropic format
-    if let Some(text) = parsed
-        .pointer("/content/0/text")
-        .and_then(Value::as_str)
-    {
+    if let Some(text) = parsed.pointer("/content/0/text").and_then(Value::as_str) {
         return Ok(text.trim().to_owned());
     }
     Err("A API respondeu sem conteúdo textual reconhecível.".to_owned())
@@ -230,8 +232,8 @@ fn post_plain_http(
     } else {
         format!("{host_port}:80")
     };
-    let mut stream = TcpStream::connect(&addr)
-        .map_err(|e| format!("Falha ao conectar em {addr}: {e}"))?;
+    let mut stream =
+        TcpStream::connect(&addr).map_err(|e| format!("Falha ao conectar em {addr}: {e}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(45)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
 
@@ -242,7 +244,10 @@ fn post_plain_http(
     if !api_key.trim().is_empty() {
         match provider {
             AssistantProvider::Anthropic => {
-                req.push_str(&format!("x-api-key: {}\r\nanthropic-version: 2023-06-01\r\n", api_key.trim()));
+                req.push_str(&format!(
+                    "x-api-key: {}\r\nanthropic-version: 2023-06-01\r\n",
+                    api_key.trim()
+                ));
             }
             _ => {
                 req.push_str(&format!("Authorization: Bearer {}\r\n", api_key.trim()));
@@ -340,7 +345,9 @@ impl FloorPlanApp {
         });
 
         // Explicit `/tool ...` always runs locally through Trazo's deterministic MCP runner!
-        if trimmed.starts_with("/tool ") || self.assistant.provider == AssistantProvider::LocalDeterministic {
+        if trimmed.starts_with("/tool ")
+            || self.assistant.provider == AssistantProvider::LocalDeterministic
+        {
             if let Some((tool_name, args)) = resolve_local_command(&trimmed) {
                 let out = self.run_mcp_tool(&tool_name, &args);
                 let prefix = if out.is_error { "[Erro] " } else { "" };
@@ -370,7 +377,8 @@ impl FloorPlanApp {
         let (tx, rx) = mpsc::channel();
         self.assistant.pending = Some(rx);
         std::thread::spawn(move || {
-            let reply = call_remote_llm(provider, &endpoint, &model, &api_key, &system_ctx, &trimmed);
+            let reply =
+                call_remote_llm(provider, &endpoint, &model, &api_key, &system_ctx, &trimmed);
             let _ = tx.send(reply);
         });
     }
@@ -584,7 +592,10 @@ mod tests {
         );
         assert!(!dry.is_error, "dry-run failed: {}", dry.text);
         assert!(dry.text.contains("DRY-RUN"));
-        assert!(app.project.rooms.is_empty(), "dry-run must not mutate project");
+        assert!(
+            app.project.rooms.is_empty(),
+            "dry-run must not mutate project"
+        );
 
         // 3. Embedded assistant local deterministic submit works cleanly.
         app.submit_assistant_prompt("resumo da planta".to_owned());

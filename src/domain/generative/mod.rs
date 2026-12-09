@@ -308,7 +308,12 @@ fn synthesize_rects(
     }
 
     let jitter = 0.90 + 0.20 * rng.unit_f64();
-    let pack_band = |rooms: &[RoomBrief], x_start: f64, band_w: f64, y_start: f64, max_d: f64| -> (Vec<PlacedRect>, f64) {
+    let pack_band = |rooms: &[RoomBrief],
+                     x_start: f64,
+                     band_w: f64,
+                     y_start: f64,
+                     max_d: f64|
+     -> (Vec<PlacedRect>, f64) {
         if rooms.is_empty() {
             return (Vec::new(), y_start);
         }
@@ -432,7 +437,11 @@ fn build_and_score_option(
     let mut ys: Vec<f64> = Vec::new();
 
     for r in rects {
-        let _ = project.add_room(Point::new(r.x0, r.y0), Point::new(r.x1, r.y1), &r.brief.name);
+        let _ = project.add_room(
+            Point::new(r.x0, r.y0),
+            Point::new(r.x1, r.y1),
+            &r.brief.name,
+        );
         room_centers.insert(r.brief.name.to_lowercase(), r.center());
         xs.push(r.x0);
         xs.push(r.x1);
@@ -451,7 +460,13 @@ fn build_and_score_option(
     let wall_snapshot: Vec<(u64, f64, usize)> = project
         .walls
         .iter()
-        .map(|w| (w.id, w.length(), wall_room_counts.get(&w.id).copied().unwrap_or(0)))
+        .map(|w| {
+            (
+                w.id,
+                w.length(),
+                wall_room_counts.get(&w.id).copied().unwrap_or(0),
+            )
+        })
         .collect();
     for (wid, len, rcount) in wall_snapshot {
         if len < 1.20 {
@@ -665,14 +680,16 @@ mod tests {
             assert!(!opt.project.structure.beams.is_empty());
             assert!(opt.metrics.built_area_m2 > 20.0);
             assert!(opt.metrics.estimated_cost_brl > 5_000.0);
-            assert!(opt.metrics.setbacks_ok, "setbacks violated in {}", opt.strategy_label);
+            assert!(
+                opt.metrics.setbacks_ok,
+                "setbacks violated in {}",
+                opt.strategy_label
+            );
         }
 
         // Deterministic reproducibility for identical seed.
         let repeat = generate_options(&brief);
         assert_eq!(options[0].strategy_label, repeat[0].strategy_label);
-        assert!(
-            (options[0].metrics.overall_score - repeat[0].metrics.overall_score).abs() < 1e-9
-        );
+        assert!((options[0].metrics.overall_score - repeat[0].metrics.overall_score).abs() < 1e-9);
     }
 }

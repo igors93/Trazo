@@ -377,11 +377,8 @@ impl MunicipalRulePackDraft {
         }
 
         let mut sources = BTreeMap::new();
-        let src = super::RuleSource::Text(format!(
-            "{} ({})",
-            self.name.trim(),
-            self.edition.trim()
-        ));
+        let src =
+            super::RuleSource::Text(format!("{} ({})", self.name.trim(), self.edition.trim()));
         for sec in sections.keys() {
             sources.insert(sec.clone(), src.clone());
         }
@@ -427,7 +424,11 @@ impl CodeCheckReport {
         let arch_ref = if self.active_amendments.is_empty() {
             self.active_code.clone()
         } else {
-            format!("{} + {}", self.active_code, self.active_amendments.join(" + "))
+            format!(
+                "{} + {}",
+                self.active_code,
+                self.active_amendments.join(" + ")
+            )
         };
 
         let make_row = |category: &str, section: &str, inspected: usize| -> PermitChecklistRow {

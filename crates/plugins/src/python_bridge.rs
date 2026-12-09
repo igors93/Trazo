@@ -13,18 +13,14 @@ use crate::{PluginRequest, PluginResponse};
 
 /// Locate an available Python 3 interpreter on the host.
 pub fn find_python() -> Option<&'static str> {
-    for candidate in ["python3", "python", "py"] {
-        if Command::new(candidate)
+    ["python3", "python", "py"].into_iter().find(|&candidate| {
+        Command::new(candidate)
             .arg("--version")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
             .is_ok_and(|s| s.success())
-        {
-            return Some(candidate);
-        }
-    }
-    None
+    })
 }
 
 /// Executes an isolated Python add-in script (`python -I <script>`), feeding

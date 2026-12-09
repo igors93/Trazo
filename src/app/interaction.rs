@@ -2076,9 +2076,12 @@ impl FloorPlanApp {
                             if !finding.suggestion.is_empty() {
                                 ui.add_space(3.0);
                                 ui.label(
-                                    egui::RichText::new(format!("Sugestão: {}", finding.suggestion))
-                                        .color(egui::Color32::from_rgb(28, 100, 165))
-                                        .size(11.5),
+                                    egui::RichText::new(format!(
+                                        "Sugestão: {}",
+                                        finding.suggestion
+                                    ))
+                                    .color(egui::Color32::from_rgb(28, 100, 165))
+                                    .size(11.5),
                                 );
                             }
                         });

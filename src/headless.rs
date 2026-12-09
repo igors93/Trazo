@@ -12,10 +12,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::domain::{
-    clash3d::ClashRule,
-    model::Project,
-    samples::SampleProject,
-    verdict::safety_summary,
+    clash3d::ClashRule, model::Project, samples::SampleProject, verdict::safety_summary,
 };
 use crate::io::{
     bcf::{BcfVersion, export_bcf_bytes},

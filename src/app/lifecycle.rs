@@ -500,9 +500,8 @@ impl FloorPlanApp {
                 self.pending_plugin_prompt = Some((plugin_id.to_owned(), command_id.to_owned()));
             }
             trazo_plugins::PermissionState::Denied => {
-                self.message = format!(
-                    "Plugin '{plugin_id}' bloqueado (permissões recusadas nesta sessão)."
-                );
+                self.message =
+                    format!("Plugin '{plugin_id}' bloqueado (permissões recusadas nesta sessão).");
             }
             trazo_plugins::PermissionState::Approved => {
                 self.execute_approved_plugin(plugin_id, command_id);

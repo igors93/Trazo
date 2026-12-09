@@ -829,7 +829,13 @@ pub fn paint_peer_cursor(painter: &Painter, position: Pos2, name: &str, rgb: [u8
     ));
     let galley = painter.layout_no_wrap(name.to_owned(), theme::strong(10.5), Color32::WHITE);
     let pill = Rect::from_min_size(tip + vec2(12.0, 10.0), galley.size() + vec2(10.0, 4.0));
-    painter.rect(pill, 4.0, color, Stroke::new(1.0, Color32::WHITE), StrokeKind::Inside);
+    painter.rect(
+        pill,
+        4.0,
+        color,
+        Stroke::new(1.0, Color32::WHITE),
+        StrokeKind::Inside,
+    );
     painter.galley(pill.min + vec2(5.0, 2.0), galley, Color32::WHITE);
 }
 
@@ -838,7 +844,8 @@ pub fn paint_element_lock_badge(painter: &Painter, position: Pos2, owner_name: &
     let color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
     let label = format!("🔒 {owner_name}");
     let galley = painter.layout_no_wrap(label, theme::strong(10.5), color);
-    let badge = Rect::from_center_size(position + vec2(0.0, -24.0), galley.size() + vec2(10.0, 4.0));
+    let badge =
+        Rect::from_center_size(position + vec2(0.0, -24.0), galley.size() + vec2(10.0, 4.0));
     painter.rect(
         badge,
         6.0,

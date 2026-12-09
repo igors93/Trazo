@@ -512,23 +512,23 @@ impl FloorPlanApp {
                 } else {
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
-                        if let Some(sel) = self.selection {
-                            if secondary_button(ui, "Bloquear selecionado (Checkout)").clicked() {
-                                self.project.ensure_all_guids();
-                                if let Some(guid) = self.project.guid_of(sel.id()) {
-                                    let pos = self
-                                        .project
-                                        .elements_bounds(&[sel])
-                                        .map(|(a, b)| a.midpoint(b));
-                                    match self.collab.try_acquire_lock(&guid.to_string(), pos) {
-                                        Ok(()) => {
-                                            self.mcp_feedback = Some((
-                                                true,
-                                                format!("Checkout adquirido em {guid}."),
-                                            ));
-                                        }
-                                        Err(err) => self.mcp_feedback = Some((false, err)),
+                        if let Some(sel) = self.selection
+                            && secondary_button(ui, "Bloquear selecionado (Checkout)").clicked()
+                        {
+                            self.project.ensure_all_guids();
+                            if let Some(guid) = self.project.guid_of(sel.id()) {
+                                let pos = self
+                                    .project
+                                    .elements_bounds(&[sel])
+                                    .map(|(a, b)| a.midpoint(b));
+                                match self.collab.try_acquire_lock(&guid.to_string(), pos) {
+                                    Ok(()) => {
+                                        self.mcp_feedback = Some((
+                                            true,
+                                            format!("Checkout adquirido em {guid}."),
+                                        ));
                                     }
+                                    Err(err) => self.mcp_feedback = Some((false, err)),
                                 }
                             }
                         }

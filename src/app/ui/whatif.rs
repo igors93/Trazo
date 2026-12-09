@@ -498,16 +498,15 @@ pub(super) fn generative_gallery_section(ui: &mut Ui) -> Option<Project> {
                         ui.set_width(220.0);
                         ui.horizontal(|ui| {
                             ui.label(
-                                RichText::new(format!("#{} · Nota {:.0}/100", opt.rank, opt.metrics.overall_score))
-                                    .font(strong(12.0))
-                                    .color(ACCENT_TEXT),
+                                RichText::new(format!(
+                                    "#{} · Nota {:.0}/100",
+                                    opt.rank, opt.metrics.overall_score
+                                ))
+                                .font(strong(12.0))
+                                .color(ACCENT_TEXT),
                             );
                         });
-                        ui.label(
-                            RichText::new(&opt.strategy_label)
-                                .size(11.0)
-                                .color(TEXT),
-                        );
+                        ui.label(RichText::new(&opt.strategy_label).size(11.0).color(TEXT));
                         paint_option_thumbnail(ui, opt);
                         ui.label(
                             RichText::new(format!(
@@ -541,7 +540,6 @@ pub(super) fn generative_gallery_section(ui: &mut Ui) -> Option<Project> {
         });
     }
 
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(cache_id, cache));
+    ui.ctx().data_mut(|d| d.insert_temp(cache_id, cache));
     applied
 }

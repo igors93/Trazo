@@ -48,7 +48,9 @@ impl WasmModule {
         }
         let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
         if version != 1 {
-            return Err(format!("Versão WASM não suportada: {version} (esperado 1)."));
+            return Err(format!(
+                "Versão WASM não suportada: {version} (esperado 1)."
+            ));
         }
 
         let mut cursor = 8usize;
@@ -190,10 +192,10 @@ impl WasmModule {
                                 return Err("Falta `end` no segmento Data WASM.".to_owned());
                             }
                             let data_len = read_leb_u32(slice, &mut sc)? as usize;
-                            let data_end = sc
-                                .checked_add(data_len)
-                                .filter(|&e| e <= slice.len())
-                                .ok_or_else(|| "Segmento Data WASM truncado.".to_owned())?;
+                            let data_end =
+                                sc.checked_add(data_len)
+                                    .filter(|&e| e <= slice.len())
+                                    .ok_or_else(|| "Segmento Data WASM truncado.".to_owned())?;
                             data_segments.push((offset, slice[sc..data_end].to_vec()));
                             sc = data_end;
                         }
@@ -240,7 +242,9 @@ impl WasmModule {
             .iter()
             .find(|(name, kind, _)| name == export_name && *kind == 0)
             .map(|(_, _, idx)| *idx as usize)
-            .ok_or_else(|| format!("Função exportada '{export_name}' não encontrada no módulo WASM."))?;
+            .ok_or_else(|| {
+                format!("Função exportada '{export_name}' não encontrada no módulo WASM.")
+            })?;
 
         let type_idx = *self
             .func_type_indices

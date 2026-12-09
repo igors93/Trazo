@@ -694,9 +694,9 @@ fn palette_color_for(id: &str) -> [u8; 3] {
         [225, 29, 72],  // rose
         [8, 145, 178],  // cyan
     ];
-    let hash = id
-        .bytes()
-        .fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
+    let hash = id.bytes().fold(0usize, |acc, b| {
+        acc.wrapping_mul(31).wrapping_add(b as usize)
+    });
     PALETTE[hash % PALETTE.len()]
 }
 
@@ -755,9 +755,7 @@ mod tests {
             client.is_locked_by_other("guid-wall-1").is_some()
         }));
         assert!(
-            client
-                .try_acquire_lock("guid-wall-1", None)
-                .is_err(),
+            client.try_acquire_lock("guid-wall-1", None).is_err(),
             "client must not steal active lock held by host"
         );
 
@@ -766,7 +764,11 @@ mod tests {
         edited
             .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Sala P2P")
             .unwrap();
-        client.broadcast_project_sync(&edited, Some("guid-wall-1".to_owned()), "Edição concorrente");
+        client.broadcast_project_sync(
+            &edited,
+            Some("guid-wall-1".to_owned()),
+            "Edição concorrente",
+        );
         assert!(wait_until(|| {
             host.poll_incoming();
             !host.conflicts.is_empty()

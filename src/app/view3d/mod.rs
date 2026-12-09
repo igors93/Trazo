@@ -687,7 +687,11 @@ impl FloorPlanApp {
             }
             self.view3d.timeline_4d_week = self.view3d.timeline_4d_week.clamp(0.0, max_w);
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Linha do Tempo 4D:").font(strong(11.5)).color(ACCENT_TEXT));
+                ui.label(
+                    RichText::new("Linha do Tempo 4D:")
+                        .font(strong(11.5))
+                        .color(ACCENT_TEXT),
+                );
                 if ui
                     .small_button(if self.view3d.timeline_4d_playing {
                         "⏸ Pausar"
@@ -717,8 +721,9 @@ impl FloorPlanApp {
                     crate::domain::construction::shopping::ConstructionStage::ALL
                         .iter()
                         .filter(|&&st| {
-                            let (s, e) =
-                                crate::domain::construction::schedule::stage_week_window(&sched, st);
+                            let (s, e) = crate::domain::construction::schedule::stage_week_window(
+                                &sched, st,
+                            );
                             cur_w >= s && cur_w <= e
                         })
                         .map(|st| st.label())

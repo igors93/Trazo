@@ -110,7 +110,11 @@ pub struct SpdaReport {
 /// Computes the horizontal protection radius `r_p` of a Franklin mast of total
 /// height `h` above ground protecting a roof plane at height `h0` under
 /// rolling-sphere radius `R` (NBR 5419-3).
-pub fn rolling_sphere_protection_radius(mast_top_m: f64, protected_plane_m: f64, sphere_r_m: f64) -> f64 {
+pub fn rolling_sphere_protection_radius(
+    mast_top_m: f64,
+    protected_plane_m: f64,
+    sphere_r_m: f64,
+) -> f64 {
     if sphere_r_m <= 0.0 || mast_top_m <= protected_plane_m {
         return 0.0;
     }
@@ -162,7 +166,12 @@ pub fn analyze_spda(project: &Project) -> SpdaReport {
     let perimeter_m = 2.0 * (length_m + width_m);
 
     // 2. Ground flash density Ng (flashes/km²/year) from SiteClimate keraunic level.
-    let flash_density_ng = match project.codes.site.thunderstorms.unwrap_or(KeraunicLevel::Aq3) {
+    let flash_density_ng = match project
+        .codes
+        .site
+        .thunderstorms
+        .unwrap_or(KeraunicLevel::Aq3)
+    {
         KeraunicLevel::Aq1 => 2.0,
         KeraunicLevel::Aq2 => 5.0,
         KeraunicLevel::Aq3 => 10.0,

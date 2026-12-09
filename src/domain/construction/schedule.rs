@@ -964,7 +964,10 @@ pub fn stage_week_window(
         max_end = Some(max_end.map_or(t.early_finish, |v| v.max(t.early_finish)));
     }
     if let (Some(s), Some(e)) = (min_start, max_end) {
-        return (f64::from(s) / wpw, (f64::from(e) / wpw).max(f64::from(s) / wpw + 0.25));
+        return (
+            f64::from(s) / wpw,
+            (f64::from(e) / wpw).max(f64::from(s) / wpw + 0.25),
+        );
     }
     let total = f64::from(report.total_weeks.max(1));
     let idx = f64::from(stage.number().saturating_sub(1));
@@ -1071,7 +1074,10 @@ pub fn build_evm_report(project: &Project, at_week: Option<f64>) -> EvmReport {
         let whole = w.floor() as usize;
         let frac = (w - w.floor()).clamp(0.0, 1.0);
         if whole >= sched.periods.len() {
-            return sched.periods.last().map_or(bac_brl, |p| p.cumulative_cost_brl);
+            return sched
+                .periods
+                .last()
+                .map_or(bac_brl, |p| p.cumulative_cost_brl);
         }
         let prev = if whole == 0 {
             0.0
@@ -1097,16 +1103,8 @@ pub fn build_evm_report(project: &Project, at_week: Option<f64>) -> EvmReport {
 
     let cv_brl = ev_brl - ac_brl;
     let sv_brl = ev_brl - pv_brl;
-    let cpi = if ac_brl > 1e-3 {
-        ev_brl / ac_brl
-    } else {
-        1.0
-    };
-    let spi = if pv_brl > 1e-3 {
-        ev_brl / pv_brl
-    } else {
-        1.0
-    };
+    let cpi = if ac_brl > 1e-3 { ev_brl / ac_brl } else { 1.0 };
+    let spi = if pv_brl > 1e-3 { ev_brl / pv_brl } else { 1.0 };
     let eac_brl = if cpi > 0.05 {
         bac_brl / cpi
     } else {

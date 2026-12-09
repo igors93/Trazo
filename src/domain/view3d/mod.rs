@@ -984,11 +984,7 @@ impl Scene3D {
 
         let mut kept_instances = Vec::with_capacity(self.instances.len());
         let mut kept_meta = Vec::with_capacity(self.instance_meta.len());
-        for (mut inst, meta) in self
-            .instances
-            .drain(..)
-            .zip(self.instance_meta.drain(..))
-        {
+        for (mut inst, meta) in self.instances.drain(..).zip(self.instance_meta.drain(..)) {
             let stage = if let Some(el) = meta.element {
                 stage_for_element(el)
             } else if meta.bounds.min.z < 0.0 {

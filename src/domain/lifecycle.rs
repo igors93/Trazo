@@ -8,8 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{
-    comfort::energy::energy_report,
-    construction::shopping::build_stage_shopping_list,
+    comfort::energy::energy_report, construction::shopping::build_stage_shopping_list,
     model::Project,
 };
 
@@ -231,7 +230,10 @@ pub fn default_embodied_carbon_factors() -> Vec<EmbodiedCarbonFactor> {
 /// the project's real quantities, structure, finishes, and energy simulation.
 pub fn build_lca_report(project: &Project) -> LcaReport {
     let lc = &project.construction.lifecycle;
-    let service_life = lc.service_life_years.unwrap_or(DEFAULT_SERVICE_LIFE_YEARS).max(1);
+    let service_life = lc
+        .service_life_years
+        .unwrap_or(DEFAULT_SERVICE_LIFE_YEARS)
+        .max(1);
     let grid_factor = lc
         .grid_kg_co2_per_kwh
         .unwrap_or(DEFAULT_GRID_KG_CO2_PER_KWH)
@@ -294,11 +296,35 @@ pub fn build_lca_report(project: &Project) -> LcaReport {
         });
     };
 
-    add_emb("concrete", "Concreto estrutural e magro", concrete_m3, "m³", 320.0);
+    add_emb(
+        "concrete",
+        "Concreto estrutural e magro",
+        concrete_m3,
+        "m³",
+        320.0,
+    );
     add_emb("steel", "Armadura aço CA-50 / CA-60", steel_kg, "kg", 1.99);
-    add_emb("masonry", "Alvenaria de vedação/estrutural", wall_area_m2, "m²", 28.0);
-    add_emb("mortar", "Argamassa de assentamento e reboco", mortar_m3, "m³", 195.0);
-    add_emb("finishes", "Pisos, revestimentos e pintura", floor_area_m2, "m²", 14.5);
+    add_emb(
+        "masonry",
+        "Alvenaria de vedação/estrutural",
+        wall_area_m2,
+        "m²",
+        28.0,
+    );
+    add_emb(
+        "mortar",
+        "Argamassa de assentamento e reboco",
+        mortar_m3,
+        "m³",
+        195.0,
+    );
+    add_emb(
+        "finishes",
+        "Pisos, revestimentos e pintura",
+        floor_area_m2,
+        "m²",
+        14.5,
+    );
     add_emb("roofing", "Cobertura e telhado", roof_area_m2, "m²", 22.0);
 
     let embodied_kg_co2e: f64 = breakdown.iter().map(|r| r.total_kg_co2e).sum();
@@ -372,7 +398,8 @@ pub fn default_nbr5674_maintenance_plan(project: &Project) -> Vec<MaintenanceTas
         MaintenanceTask {
             id: 3,
             system: "Hidrossanitário".to_owned(),
-            title: "Limpeza e desinfecção do reservatório de água potável e caixa de gordura".to_owned(),
+            title: "Limpeza e desinfecção do reservatório de água potável e caixa de gordura"
+                .to_owned(),
             frequency: MaintenanceFrequency::SemiAnnual,
             standard_ref: "NBR 5674 / NBR 5626".to_owned(),
             responsible: "Empresa especializada".to_owned(),
@@ -382,7 +409,8 @@ pub fn default_nbr5674_maintenance_plan(project: &Project) -> Vec<MaintenanceTas
         MaintenanceTask {
             id: 4,
             system: "Impermeabilização".to_owned(),
-            title: "Verificação de rejuntes em áreas molhadas, lajes e selantes de esquadrias".to_owned(),
+            title: "Verificação de rejuntes em áreas molhadas, lajes e selantes de esquadrias"
+                .to_owned(),
             frequency: MaintenanceFrequency::Annual,
             standard_ref: "NBR 5674 / NBR 9575".to_owned(),
             responsible: "Equipe de manutenção predial".to_owned(),
@@ -412,7 +440,8 @@ pub fn default_nbr5674_maintenance_plan(project: &Project) -> Vec<MaintenanceTas
         MaintenanceTask {
             id: 7,
             system: "Estrutura".to_owned(),
-            title: "Vistoria estrutural de pilares, vigas, lajes e sinais de carbonatação/corrosão".to_owned(),
+            title: "Vistoria estrutural de pilares, vigas, lajes e sinais de carbonatação/corrosão"
+                .to_owned(),
             frequency: MaintenanceFrequency::Quinquennial,
             standard_ref: "NBR 5674 / NBR 6118".to_owned(),
             responsible: "Engenheiro civil (ART)".to_owned(),
@@ -496,7 +525,9 @@ pub fn populate_default_assets(project: &mut Project) -> usize {
 pub fn lifecycle_om_csv(project: &Project) -> String {
     let lc = &project.construction.lifecycle;
     let lca = build_lca_report(project);
-    let mut out = String::from("Secao;ID;Nome/Titulo;Categoria/Sistema;Referencia/GUID;Detalhe;Valor/Status\n");
+    let mut out = String::from(
+        "Secao;ID;Nome/Titulo;Categoria/Sistema;Referencia/GUID;Detalhe;Valor/Status\n",
+    );
     let esc = |s: &str| s.replace(';', ",").replace(['\n', '\r'], " ");
 
     for a in &lc.assets {
@@ -519,7 +550,11 @@ pub fn lifecycle_om_csv(project: &Project) -> String {
             esc(&t.system),
             esc(&t.standard_ref),
             t.frequency.label(),
-            if t.completed { "Concluida" } else { &t.next_due_date }
+            if t.completed {
+                "Concluida"
+            } else {
+                &t.next_due_date
+            }
         ));
     }
     for r in &lc.renovations {

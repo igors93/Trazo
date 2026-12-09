@@ -901,7 +901,10 @@ pub struct ConstructionPlan {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub progress_log: Vec<super::progress::ProgressEntry>,
     /// Post-handover 6D/7D asset register, NBR 5674 maintenance, LCA & renovations (Phase 6.8).
-    #[serde(default, skip_serializing_if = "crate::domain::lifecycle::BuildingLifecycle::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::domain::lifecycle::BuildingLifecycle::is_empty"
+    )]
     pub lifecycle: crate::domain::lifecycle::BuildingLifecycle,
 }
 

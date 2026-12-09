@@ -289,14 +289,19 @@ impl FloorPlanApp {
             .map(|r| r as usize);
         let mut applied_msg = String::new();
         if let Some(rank) = applied_rank {
-            let chosen = options
-                .iter()
-                .find(|o| o.rank == rank)
-                .ok_or_else(|| format!("Opção #{rank} não encontrada (disponíveis: 1..={}).", options.len()))?;
+            let chosen = options.iter().find(|o| o.rank == rank).ok_or_else(|| {
+                format!(
+                    "Opção #{rank} não encontrada (disponíveis: 1..={}).",
+                    options.len()
+                )
+            })?;
             let previous = self.project.clone();
             self.project = chosen.project.clone();
             self.record_change(previous);
-            applied_msg = format!(" Opção #{rank} ({}) aplicada ao projeto.", chosen.strategy_label);
+            applied_msg = format!(
+                " Opção #{rank} ({}) aplicada ao projeto.",
+                chosen.strategy_label
+            );
         }
 
         let list_json: Vec<Value> = options

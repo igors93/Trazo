@@ -723,7 +723,10 @@ impl FloorPlanApp {
         });
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut self.show_code_badges, "Selos de violação na planta (§)");
+            ui.checkbox(
+                &mut self.show_code_badges,
+                "Selos de violação na planta (§)",
+            );
             ui.separator();
             if secondary_button(ui, "Checklist Prefeitura (CSV)").clicked() {
                 self.export_permit_checklist(&report, true);
@@ -757,7 +760,11 @@ impl FloorPlanApp {
                             };
                             ui.label(RichText::new(&row.category).size(11.0));
                             ui.label(RichText::new(&row.code_ref).size(10.5).color(MUTED));
-                            ui.label(RichText::new(row.status.label()).font(strong(10.5)).color(color));
+                            ui.label(
+                                RichText::new(row.status.label())
+                                    .font(strong(10.5))
+                                    .color(color),
+                            );
                             ui.label(RichText::new(&row.summary).size(10.5).color(TEXT_2));
                             ui.end_row();
                         }
@@ -898,10 +905,9 @@ impl FloorPlanApp {
                     self.project
                         .codes
                         .remove_amendment(CodeDiscipline::Architectural, &code);
-                    self.project
-                        .codes
-                        .own
-                        .retain(|c| !(c.discipline == CodeDiscipline::Architectural && c.code == code));
+                    self.project.codes.own.retain(|c| {
+                        !(c.discipline == CodeDiscipline::Architectural && c.code == code)
+                    });
                     self.record_change(previous);
                     self.message = format!("Pacote municipal '{code}' removido.");
                 }
@@ -1129,7 +1135,11 @@ impl FloorPlanApp {
         as_csv: bool,
     ) {
         let (ext, desc, default_name) = if as_csv {
-            ("csv", "Checklist de Prefeitura (CSV)", "checklist-prefeitura.csv")
+            (
+                "csv",
+                "Checklist de Prefeitura (CSV)",
+                "checklist-prefeitura.csv",
+            )
         } else {
             (
                 "md",

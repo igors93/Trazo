@@ -374,11 +374,7 @@ pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, Stri
         for level in 0..=n_storeys {
             let id = nodes.len();
             let z = level as f64 * storey_h;
-            let fixed = if level == 0 {
-                [true; 6]
-            } else {
-                [false; 6]
-            };
+            let fixed = if level == 0 { [true; 6] } else { [false; 6] };
             let fx = if level > 0 { wind_per_col_kn } else { 0.0 };
             let fz = if level > 0 { -18.0 } else { 0.0 };
             nodes.push(Node3D {
@@ -431,12 +427,14 @@ pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, Stri
                 let iz = b * h.powi(3) / 12.0;
                 let iy = h * b.powi(3) / 12.0;
                 let j = 0.22 * b.powi(3) * h;
-                for level in 1..=n_storeys {
+                for (level, (&start_node, &end_node)) in
+                    col_nodes[ia].iter().zip(&col_nodes[ib]).enumerate().skip(1)
+                {
                     members.push(Member3D {
                         id: members.len() + 1,
                         label: format!("V{}-L{}", beam.id, level),
-                        start_node: col_nodes[ia][level],
-                        end_node: col_nodes[ib][level],
+                        start_node,
+                        end_node,
                         e_kn_m2,
                         g_kn_m2,
                         area_m2: area,
@@ -465,12 +463,17 @@ pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, Stri
                 let d = ca.distance(cb);
                 let aligned = (ca.x - cb.x).abs() < 0.35 || (ca.y - cb.y).abs() < 0.35;
                 if aligned && d > 0.5 && d <= 8.0 {
-                    for level in 1..=n_storeys {
+                    for (level, (&start_node, &end_node)) in col_nodes[i]
+                        .iter()
+                        .zip(&col_nodes[j_idx])
+                        .enumerate()
+                        .skip(1)
+                    {
                         members.push(Member3D {
                             id: members.len() + 1,
                             label: format!("V{}_{}-L{}", i + 1, j_idx + 1, level),
-                            start_node: col_nodes[i][level],
-                            end_node: col_nodes[j_idx][level],
+                            start_node,
+                            end_node,
                             e_kn_m2,
                             g_kn_m2,
                             area_m2: area,
@@ -616,9 +619,8 @@ fn apply_rotation_vec(rot: &[[f64; 3]; 3], u_glob: &[f64; 12]) -> [f64; 12] {
     for block in 0..4 {
         let off = block * 3;
         for r in 0..3 {
-            out[off + r] = rot[r][0] * u_glob[off]
-                + rot[r][1] * u_glob[off + 1]
-                + rot[r][2] * u_glob[off + 2];
+            out[off + r] =
+                rot[r][0] * u_glob[off] + rot[r][1] * u_glob[off + 1] + rot[r][2] * u_glob[off + 2];
         }
     }
     out
@@ -636,7 +638,9 @@ fn solve_linear_system(n: usize, a: &mut [f64], b: &mut [f64]) -> Result<Vec<f64
             }
         }
         if pivot_val < 1e-12 {
-            return Err("Matriz de rigidez 3D singular (estrutura hipostática ou mecanismo).".to_owned());
+            return Err(
+                "Matriz de rigidez 3D singular (estrutura hipostática ou mecanismo).".to_owned(),
+            );
         }
         if pivot_row != k {
             for c in k..n {

@@ -1339,7 +1339,8 @@ pub fn build_insolation_heatmap(project: &Project) -> InsolationHeatmapReport {
         let sy = alt.cos() * az.cos(); // North
         let sz = alt.sin(); // Up
         // Meinel clear-sky direct normal irradiance + diffuse sky fraction.
-        let air_mass = (1.0 / (sz + 0.15 * (pos.altitude_deg + 3.885).powf(-1.253))).clamp(1.0, 12.0);
+        let air_mass =
+            (1.0 / (sz + 0.15 * (pos.altitude_deg + 3.885).powf(-1.253))).clamp(1.0, 12.0);
         let dni = 1361.0 * 0.7_f64.powf(air_mass.powf(0.678));
         let dhi = 0.12 * dni * sz;
         sun_samples.push(([sx, sy, sz], dni, dhi));
@@ -1470,10 +1471,7 @@ pub fn build_insolation_heatmap(project: &Project) -> InsolationHeatmapReport {
         });
     }
 
-    let max_daily = cells
-        .iter()
-        .map(|c| c.daily_kwh_m2)
-        .fold(0.0_f64, f64::max);
+    let max_daily = cells.iter().map(|c| c.daily_kwh_m2).fold(0.0_f64, f64::max);
     for c in &mut cells {
         c.heat_norm = if max_daily > 1e-4 {
             (c.daily_kwh_m2 / max_daily).clamp(0.0, 1.0) as f32
