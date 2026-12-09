@@ -31,6 +31,47 @@ fn default_interval() -> f64 {
 fn default_major() -> usize {
     5
 }
+fn default_retaining_thickness() -> f64 {
+    0.25
+}
+
+/// A leveled building pad (*platô de terraplenagem*) cut or filled into the
+/// surveyed [`Toposolid`], optionally bounded by perimeter retaining walls (4.4).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BuildingPad {
+    pub id: u64,
+    pub name: String,
+    pub outline: Vec<Point>,
+    /// Finished pad level in the same datum as `SpotElevation.z`, metres.
+    pub elevation_m: f64,
+    /// Generate retaining walls (*muros de arrimo*) where natural ground differs from `elevation_m`.
+    #[serde(default)]
+    pub retaining_wall: bool,
+    /// Retaining wall thickness, metres.
+    #[serde(default = "default_retaining_thickness")]
+    pub retaining_thickness_m: f64,
+}
+
+/// Earthwork volume balance (*corte e aterro*) computed across all building pads (4.4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct EarthworkReport {
+    /// Total excavated soil volume (*corte*), m³.
+    pub cut_m3: f64,
+    /// Total compacted fill volume (*aterro*), m³.
+    pub fill_m3: f64,
+    /// Net volume (`cut_m3 - fill_m3`): positive = soil export (*bota-fora*), negative = import.
+    pub net_m3: f64,
+    /// Total graded pad footprint area, m².
+    pub pad_area_m2: f64,
+    /// Maximum vertical cut depth across all pads, metres.
+    pub max_cut_m: f64,
+    /// Maximum vertical fill height across all pads, metres.
+    pub max_fill_m: f64,
+    /// Total length of retaining walls where level difference exceeds 0.12 m, metres.
+    pub retaining_wall_length_m: f64,
+    /// Exposed vertical retaining wall face area, m².
+    pub retaining_wall_area_m2: f64,
+}
 
 /// The terrain solid.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -45,6 +86,9 @@ pub struct Toposolid {
     /// Site level of the project's ±0,00.
     #[serde(default)]
     pub reference_m: f64,
+    /// Leveled building pads (*platôs*) with cut/fill and retaining walls (4.4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pads: Vec<BuildingPad>,
 }
 
 /// The triangulated surface.
@@ -217,6 +261,227 @@ impl Toposolid {
                 Self::height_at(mesh, a.lerp(b, i as f64 / steps as f64)).map(|z| (d, z))
             })
             .collect()
+    }
+
+    /// Inserts a new spot elevation or updates an existing point within `merge_tol` metres.
+    pub fn upsert_spot(&mut self, at: Point, z: f64, merge_tol: f64) -> usize {
+        if let Some((idx, spot)) = self
+            .points
+            .iter_mut()
+            .enumerate()
+            .find(|(_, p)| p.at.distance(at) <= merge_tol)
+        {
+            spot.at = at;
+            spot.z = z;
+            return idx;
+        }
+        self.points.push(SpotElevation { at, z });
+        self.points.len() - 1
+    }
+
+    /// Updates the elevation of spot index `idx`, returning `true` if found.
+    #[allow(dead_code)]
+    pub fn edit_spot_elevation(&mut self, idx: usize, z: f64) -> bool {
+        if !z.is_finite() {
+            return false;
+        }
+        if let Some(spot) = self.points.get_mut(idx) {
+            spot.z = z;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Removes spot index `idx` (preserving at least 3 survey points).
+    #[allow(dead_code)]
+    pub fn remove_spot(&mut self, idx: usize) -> bool {
+        if self.points.len() <= 3 || idx >= self.points.len() {
+            return false;
+        }
+        self.points.remove(idx);
+        true
+    }
+
+    /// Adds or replaces a building pad (*platô*) by id.
+    pub fn add_pad(&mut self, mut pad: BuildingPad) -> Result<u64, String> {
+        if pad.outline.len() < 3 || polygon_area(&pad.outline) < 0.05 {
+            return Err(
+                "O platô precisa de um polígono com pelo menos 3 vértices e área válida."
+                    .to_owned(),
+            );
+        }
+        if !pad.elevation_m.is_finite() {
+            return Err("Cota do platô inválida.".to_owned());
+        }
+        if pad.id == 0 {
+            pad.id = self.pads.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+        }
+        let id = pad.id;
+        if let Some(existing) = self.pads.iter_mut().find(|p| p.id == id) {
+            *existing = pad;
+        } else {
+            self.pads.push(pad);
+        }
+        Ok(id)
+    }
+
+    /// Builds the graded terrain surface incorporating all [`BuildingPad`]s:
+    /// vertices inside any pad are flattened to `pad.elevation_m` (4.4).
+    pub fn graded_mesh(&self) -> Result<TerrainMesh, String> {
+        if self.pads.is_empty() {
+            return self.mesh();
+        }
+        let natural = self.mesh()?;
+        let mut combined_points = self.points.clone();
+        for pad in &self.pads {
+            if pad.outline.len() < 3 {
+                continue;
+            }
+            for &v in &pad.outline {
+                if !combined_points.iter().any(|p| p.at.distance(v) < 0.02) {
+                    combined_points.push(SpotElevation {
+                        at: v,
+                        z: pad.elevation_m,
+                    });
+                }
+            }
+        }
+        // Flatten any survey point lying inside a building pad.
+        for pt in &mut combined_points {
+            if let Some(pad) = self.pads.iter().rev().find(|pad| {
+                pad.outline.len() >= 3
+                    && super::geometry::polygon_contains_point(&pad.outline, pt.at)
+            }) {
+                pt.z = pad.elevation_m;
+            }
+        }
+        let plan: Vec<Point> = combined_points.iter().map(|p| p.at).collect();
+        let outline = hull(&plan);
+        if outline.len() < 3 || polygon_area(&outline) < 1e-6 {
+            return Ok(natural);
+        }
+        let mesh = cdt::triangulate(&outline, &[], &plan, &[])?;
+        let z_of = |q: Point| -> f64 {
+            if let Some(pad) = self.pads.iter().rev().find(|pad| {
+                pad.outline.len() >= 3 && super::geometry::polygon_contains_point(&pad.outline, q)
+            }) {
+                return pad.elevation_m;
+            }
+            combined_points
+                .iter()
+                .min_by(|a, b| a.at.distance(q).total_cmp(&b.at.distance(q)))
+                .map_or(0.0, |p| p.z)
+        };
+        let mut out = TerrainMesh {
+            lowest_m: f64::INFINITY,
+            highest_m: f64::NEG_INFINITY,
+            ..TerrainMesh::default()
+        };
+        for t in &mesh.triangles {
+            let corners = [
+                (mesh.points[t[0]], z_of(mesh.points[t[0]])),
+                (mesh.points[t[1]], z_of(mesh.points[t[1]])),
+                (mesh.points[t[2]], z_of(mesh.points[t[2]])),
+            ];
+            for (_, h) in corners {
+                out.lowest_m = out.lowest_m.min(h);
+                out.highest_m = out.highest_m.max(h);
+            }
+            let (a, b, c) = (corners[0].0, corners[1].0, corners[2].0);
+            out.area_m2 += (b.minus(a).cross(c.minus(a)) * 0.5).abs();
+            out.triangles.push(corners);
+        }
+        Ok(out)
+    }
+
+    /// Computes cut & fill earthwork volumes (*corte e aterro*) and retaining
+    /// wall quantities across all [`BuildingPad`]s against natural ground (4.4).
+    pub fn earthworks(&self) -> Result<EarthworkReport, String> {
+        let natural = self.mesh()?;
+        let mut report = EarthworkReport::default();
+        for pad in &self.pads {
+            if pad.outline.len() < 3 {
+                continue;
+            }
+            let area = polygon_area(&pad.outline);
+            if area < 1e-4 {
+                continue;
+            }
+            report.pad_area_m2 += area;
+
+            let min_x = pad
+                .outline
+                .iter()
+                .map(|p| p.x)
+                .fold(f64::INFINITY, f64::min);
+            let max_x = pad
+                .outline
+                .iter()
+                .map(|p| p.x)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let min_y = pad
+                .outline
+                .iter()
+                .map(|p| p.y)
+                .fold(f64::INFINITY, f64::min);
+            let max_y = pad
+                .outline
+                .iter()
+                .map(|p| p.y)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let span_x = (max_x - min_x).max(0.1);
+            let span_y = (max_y - min_y).max(0.1);
+            // Adaptive cell size: ~0.25 m for normal sites, bounded to <= 80x80 grid per pad.
+            let nx = ((span_x / 0.25).ceil() as usize).clamp(4, 80);
+            let ny = ((span_y / 0.25).ceil() as usize).clamp(4, 80);
+            let dx = span_x / nx as f64;
+            let dy = span_y / ny as f64;
+            let cell_area = dx * dy;
+            for ix in 0..nx {
+                for iy in 0..ny {
+                    let pt = Point::new(
+                        min_x + (ix as f64 + 0.5) * dx,
+                        min_y + (iy as f64 + 0.5) * dy,
+                    );
+                    if !super::geometry::polygon_contains_point(&pad.outline, pt) {
+                        continue;
+                    }
+                    let Some(nat_z) = Self::height_at(&natural, pt) else {
+                        continue;
+                    };
+                    let diff = nat_z - pad.elevation_m;
+                    if diff > 0.0 {
+                        report.cut_m3 += diff * cell_area;
+                        report.max_cut_m = report.max_cut_m.max(diff);
+                    } else if diff < 0.0 {
+                        let fill = -diff;
+                        report.fill_m3 += fill * cell_area;
+                        report.max_fill_m = report.max_fill_m.max(fill);
+                    }
+                }
+            }
+
+            if pad.retaining_wall {
+                for i in 0..pad.outline.len() {
+                    let a = pad.outline[i];
+                    let b = pad.outline[(i + 1) % pad.outline.len()];
+                    let seg_len = a.distance(b);
+                    if seg_len < 0.05 {
+                        continue;
+                    }
+                    let za = Self::height_at(&natural, a).unwrap_or(pad.elevation_m);
+                    let zb = Self::height_at(&natural, b).unwrap_or(pad.elevation_m);
+                    let avg_h = ((za - pad.elevation_m).abs() + (zb - pad.elevation_m).abs()) * 0.5;
+                    if avg_h > 0.12 {
+                        report.retaining_wall_length_m += seg_len;
+                        report.retaining_wall_area_m2 += seg_len * avg_h;
+                    }
+                }
+            }
+        }
+        report.net_m3 = report.cut_m3 - report.fill_m3;
+        Ok(report)
     }
 }
 
@@ -543,6 +808,7 @@ mod tests {
             interval_m: 0.5,
             major_every: 2,
             reference_m: 100.0,
+            pads: Vec::new(),
         }
     }
 
@@ -618,5 +884,53 @@ mod tests {
         )
         .unwrap();
         assert!((open.closure_error_m - 0.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn building_pad_computes_cut_fill_retaining_walls_and_graded_mesh() {
+        // Plane rises from z=100.0 at x=0 to z=102.0 at x=20 (slope 0.10 m/m).
+        let mut topo = slope();
+        // 10×10 m pad centered on x∈[5,15], y∈[5,15] at mid-elevation z=101.0:
+        // Left half x∈[5,10] has ground [100.5..101.0] -> avg fill 0.25 m over 50 m² = 12.5 m³.
+        // Right half x∈[10,15] has ground [101.0..101.5] -> avg cut 0.25 m over 50 m² = 12.5 m³.
+        let pad_id = topo
+            .add_pad(BuildingPad {
+                id: 0,
+                name: "Platô Casa".to_owned(),
+                outline: vec![
+                    Point::new(5.0, 5.0),
+                    Point::new(15.0, 5.0),
+                    Point::new(15.0, 15.0),
+                    Point::new(5.0, 15.0),
+                ],
+                elevation_m: 101.0,
+                retaining_wall: true,
+                retaining_thickness_m: 0.25,
+            })
+            .unwrap();
+        assert_eq!(pad_id, 1);
+
+        let ew = topo.earthworks().unwrap();
+        assert!((ew.pad_area_m2 - 100.0).abs() < 1e-3);
+        assert!((ew.cut_m3 - 12.5).abs() < 0.6, "cut_m3 = {}", ew.cut_m3);
+        assert!((ew.fill_m3 - 12.5).abs() < 0.6, "fill_m3 = {}", ew.fill_m3);
+        assert!(
+            ew.net_m3.abs() < 0.5,
+            "balanced cut/fill net = {}",
+            ew.net_m3
+        );
+        assert!(ew.retaining_wall_length_m >= 39.0);
+        assert!(ew.retaining_wall_area_m2 > 10.0);
+
+        // Graded mesh flattens the interior of the pad to 101.0 m.
+        let graded = topo.graded_mesh().unwrap();
+        let center_z = Toposolid::height_at(&graded, Point::new(10.0, 10.0)).unwrap();
+        assert!((center_z - 101.0).abs() < 1e-6);
+
+        // Spot elevation editing & upsert work cleanly.
+        let idx = topo.upsert_spot(Point::new(10.0, 10.0), 103.5, 0.2);
+        assert!(topo.edit_spot_elevation(idx, 104.0));
+        assert!((topo.points[idx].z - 104.0).abs() < 1e-9);
+        assert!(topo.remove_spot(idx));
     }
 }

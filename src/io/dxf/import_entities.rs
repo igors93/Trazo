@@ -71,6 +71,13 @@ pub(super) fn import_lwpolyline(
         .and_then(|p| p.value.trim().parse::<i32>().ok())
         .is_some_and(|f| (f & 1) != 0);
 
+    let elevation = slice
+        .iter()
+        .find(|p| p.code == 38)
+        .and_then(|p| p.value.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map(|v| v * scale);
+
     let mut pts = Vec::new();
     let mut pending_x: Option<f64> = None;
     for pair in slice {
@@ -96,6 +103,30 @@ pub(super) fn import_lwpolyline(
                 }
             }
             _ => {}
+        }
+    }
+    // Extract elevated DXF contour polylines directly into the 3D Toposolid (4.4).
+    let upper_layer = layer_name.to_uppercase();
+    let is_topo_layer = upper_layer.contains("TOPO")
+        || upper_layer.contains("CURVA")
+        || upper_layer.contains("CONTOUR");
+    if let Some(elev) = elevation
+        && (elev.abs() > 1e-4 || is_topo_layer)
+        && pts.len() >= 2
+    {
+        let topo = project
+            .toposolid
+            .get_or_insert(crate::domain::toposolid::Toposolid {
+                points: Vec::new(),
+                interval_m: 0.5,
+                major_every: 5,
+                reference_m: 0.0,
+                pads: Vec::new(),
+            });
+        for &p in &pts {
+            if topo.points.len() < 5000 {
+                topo.upsert_spot(p, elev, 0.05);
+            }
         }
     }
     import_polyline_points(project, layer_name, pts, closed, layer_ids, report);

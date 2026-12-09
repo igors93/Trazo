@@ -11,9 +11,12 @@ use eframe::egui::{
 use super::icons::{self, Icon};
 use crate::app::theme::{self, *};
 
+pub use super::ribbon::{
+    RIBBON_PANEL_HEIGHT, adaptive_ribbon, ribbon_button, ribbon_check, ribbon_panel, ribbon_row,
+    ribbon_small, ribbon_stack, vertical_divider,
+};
+
 pub const MENU_WIDTH: f32 = 286.0;
-pub const RIBBON_ROW: f32 = 66.0;
-pub const RIBBON_PANEL_HEIGHT: f32 = RIBBON_ROW + 16.0;
 
 /// Lays out `text` on a single line, truncating cleanly with `…` when wider than `max_width`.
 pub fn truncated_galley(
@@ -54,7 +57,7 @@ pub fn tip(response: Response, text: &str) -> Response {
 }
 
 /// Ink and accent tones of an icon for a control's state.
-fn tones(enabled: bool, active: bool) -> (Color32, Color32) {
+pub(super) fn tones(enabled: bool, active: bool) -> (Color32, Color32) {
     if !enabled {
         (FAINT, FAINT)
     } else if active {
@@ -64,7 +67,7 @@ fn tones(enabled: bool, active: bool) -> (Color32, Color32) {
     }
 }
 
-fn paint_control_background(
+pub(super) fn paint_control_background(
     painter: &Painter,
     rect: Rect,
     radius: u8,
@@ -134,174 +137,6 @@ pub fn icon_button_sized(
     } else {
         response
     }
-}
-
-/// A large ribbon button: icon above, label below.
-pub fn ribbon_button(
-    ui: &mut Ui,
-    icon: Icon,
-    label: &str,
-    selected: bool,
-    draggable: bool,
-) -> Response {
-    let label_tr = crate::i18n::tr_text(label);
-    let label: &str = &label_tr;
-    let enabled = ui.is_enabled();
-    let color = if !enabled {
-        FAINT
-    } else if selected {
-        ACCENT_TEXT
-    } else {
-        TEXT_2
-    };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), regular(12.0), color);
-    let width = (galley.size().x + 18.0).max(54.0);
-    let sense = if draggable {
-        Sense::click_and_drag()
-    } else {
-        Sense::click()
-    };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, RIBBON_ROW), sense);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
-    let painter = ui.painter();
-    paint_control_background(painter, rect, 7, &response, enabled, selected);
-    if selected {
-        painter.rect_filled(
-            Rect::from_min_max(
-                Pos2::new(rect.left() + 12.0, rect.bottom() - 3.0),
-                Pos2::new(rect.right() - 12.0, rect.bottom() - 1.0),
-            ),
-            1.0,
-            ACCENT,
-        );
-    }
-    let (ink, accent) = tones(enabled, selected);
-    icons::paint(
-        painter,
-        Rect::from_center_size(
-            Pos2::new(rect.center().x, rect.top() + 23.0),
-            vec2(24.0, 24.0),
-        ),
-        icon,
-        ink,
-        accent,
-    );
-    painter.galley(
-        Pos2::new(
-            rect.center().x - galley.size().x / 2.0,
-            rect.bottom() - 13.0 - galley.size().y / 2.0,
-        ),
-        galley,
-        color,
-    );
-    if enabled {
-        response.on_hover_cursor(if draggable {
-            egui::CursorIcon::Grab
-        } else {
-            egui::CursorIcon::PointingHand
-        })
-    } else {
-        response
-    }
-}
-
-/// A compact ribbon row: crisp 14 px icon and label, stacked up to three high
-/// with comfortable vertical room (`20.67 px` per row) and uniform stack width.
-pub fn ribbon_small(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Response {
-    let label_tr = crate::i18n::tr_text(label);
-    let label: &str = &label_tr;
-    let enabled = ui.is_enabled();
-    let color = if !enabled {
-        FAINT
-    } else if selected {
-        ACCENT_TEXT
-    } else {
-        TEXT_2
-    };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), regular(12.0), color);
-    let row_height = (RIBBON_ROW - 4.0) / 3.0;
-    let natural_w = galley.size().x + 34.0;
-    let width = ui.min_rect().width().max(natural_w);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, row_height), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
-    let painter = ui.painter();
-    paint_control_background(painter, rect, 5, &response, enabled, selected);
-    let (ink, accent) = tones(enabled, selected);
-    icons::paint(
-        painter,
-        Rect::from_center_size(
-            Pos2::new(rect.left() + 13.0, rect.center().y),
-            vec2(14.0, 14.0),
-        ),
-        icon,
-        ink,
-        accent,
-    );
-    painter.galley(
-        Pos2::new(rect.left() + 25.0, rect.center().y - galley.size().y / 2.0),
-        galley,
-        color,
-    );
-    if enabled {
-        response.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        response
-    }
-}
-
-/// A ribbon group: its buttons, with its subtle title underneath.
-pub fn ribbon_panel<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let title_tr = crate::i18n::tr_text(title);
-    let title: &str = &title_tr;
-    let title_galley = ui
-        .painter()
-        .layout_no_wrap(title.to_owned(), regular(10.5), MUTED);
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing = vec2(3.0, 0.0);
-        ui.set_min_width(title_galley.size().x + 14.0);
-        let row = ui.horizontal_top(|ui| {
-            ui.set_min_height(RIBBON_ROW);
-            add(ui)
-        });
-        let width = row.response.rect.width().max(title_galley.size().x + 14.0);
-        let (rect, _) = ui.allocate_exact_size(vec2(width, 16.0), Sense::hover());
-        ui.painter().galley(
-            Pos2::new(
-                rect.center().x - title_galley.size().x / 2.0,
-                rect.center().y - title_galley.size().y / 2.0 + 1.0,
-            ),
-            title_galley,
-            MUTED,
-        );
-        row.inner
-    })
-    .inner
-}
-
-/// A column of `ribbon_small` rows inside a ribbon panel, top-aligned to match
-/// full-height ribbon buttons even when containing 1 or 2 entries.
-pub fn ribbon_stack<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.vertical(|ui| {
-        ui.set_min_height(RIBBON_ROW);
-        ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
-        add(ui)
-    })
-    .inner
-}
-
-pub fn vertical_divider(ui: &mut Ui, height: f32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(13.0, height), Sense::hover());
-    ui.painter().line_segment(
-        [
-            Pos2::new(rect.center().x, rect.top() + 5.0),
-            Pos2::new(rect.center().x, rect.bottom() - 5.0),
-        ],
-        Stroke::new(1.0, BORDER),
-    );
 }
 
 fn menu_row(

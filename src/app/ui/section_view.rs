@@ -29,6 +29,8 @@ impl FloorPlanApp {
 
         let mut open = true;
         let mut pending_opening_edit: Option<PendingOpeningEdit> = None;
+        let mut pending_wall_height: Option<(u64, f64)> = None;
+        let mut pending_storey_height: Option<f64> = None;
         let mut pending_detail_line: Option<(f64, f64, f64, f64)> = None;
         let mut pending_level_dim: Option<(f64, f64, f64)> = None;
         let mut toggle_hidden: Option<bool> = None;
@@ -77,6 +79,21 @@ impl FloorPlanApp {
                     let mut hidden = cur_hidden;
                     if ui.checkbox(&mut hidden, "Linhas ocultas").changed() {
                         toggle_hidden = Some(hidden);
+                    }
+                    ui.separator();
+                    let mut storey_h = self.project.wall_height;
+                    ui.label("Pé-direito:");
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut storey_h)
+                                .speed(0.05)
+                                .range(2.0..=8.0)
+                                .suffix(" m"),
+                        )
+                        .on_hover_text("Ajuste bidirecional do pé-direito diretamente no corte")
+                        .changed()
+                    {
+                        pending_storey_height = Some(storey_h);
                     }
                     let mut use_far = cur_far.is_some();
                     if ui.checkbox(&mut use_far, "Recorte de profundidade:").changed() {
@@ -199,6 +216,44 @@ impl FloorPlanApp {
                                 height_m: Some(height),
                                 u_dir,
                             });
+                        }
+                    });
+                } else if let Some(Selection::Wall(wall_id)) = self.selection
+                    && let Some(wall) = self
+                        .project
+                        .walls
+                        .iter()
+                        .find(|w| w.id == wall_id)
+                        .or_else(|| {
+                            let active_id = self.project.floors.active_floor_id;
+                            self.project
+                                .floors
+                                .levels
+                                .iter()
+                                .filter(|lvl| Some(lvl.id) != active_id)
+                                .find_map(|lvl| lvl.data.walls.iter().find(|w| w.id == wall_id))
+                        })
+                        .cloned()
+                {
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(format!("Editar Parede #{wall_id} no corte:"))
+                                .font(strong(11.5))
+                                .color(ACCENT_TEXT),
+                        );
+                        let mut h = wall.height_m.unwrap_or(self.project.wall_height);
+                        ui.label("Altura:");
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut h)
+                                    .speed(0.05)
+                                    .range(0.4..=12.0)
+                                    .suffix(" m"),
+                            )
+                            .changed()
+                        {
+                            pending_wall_height = Some((wall_id, h));
                         }
                     });
                 }
@@ -506,6 +561,43 @@ impl FloorPlanApp {
                     Ok(()) => self.message = format!("Corte exportado em {}.", path.display()),
                     Err(err) => self.message = err,
                 }
+            }
+        }
+        if let Some((wall_id, new_h)) = pending_wall_height {
+            let prev = self.project.clone();
+            match self.project.edit_wall_height_in_section(wall_id, new_h) {
+                Ok(()) => {
+                    if self.record_change(prev) {
+                        self.view3d.invalidate_scene();
+                        self.message = format!(
+                            "Altura da parede #{wall_id} ajustada para {new_h:.2} m no corte."
+                        )
+                        .replace('.', ",");
+                    }
+                }
+                Err(err) => self.message = err,
+            }
+        }
+        if let Some(new_storey_h) = pending_storey_height {
+            let prev = self.project.clone();
+            self.project.wall_height = new_storey_h.clamp(2.0, 8.0);
+            if let Some(active_id) = self.project.floors.active_floor_id
+                && let Some(lvl) = self
+                    .project
+                    .floors
+                    .levels
+                    .iter_mut()
+                    .find(|l| l.id == active_id)
+            {
+                lvl.ceiling_height_m = self.project.wall_height;
+            }
+            if self.record_change(prev) {
+                self.view3d.invalidate_scene();
+                self.message = format!(
+                    "Pé-direito ajustado para {:.2} m no corte.",
+                    self.project.wall_height
+                )
+                .replace('.', ",");
             }
         }
         if let Some(edit) = pending_opening_edit {

@@ -8,6 +8,7 @@
 //! 3Dconnexion SpaceMouse HID navigation.
 
 pub(crate) mod fly;
+pub(crate) mod gizmo;
 pub(crate) mod gpu;
 pub(crate) mod orbit;
 pub(crate) mod spacemouse;
@@ -26,17 +27,35 @@ use crate::domain::view3d::{
     VisualStyle3D, WorkPlane3D, raster::rasterize,
 };
 
+/// Docked split-screen layout orientation for Linked 2D ↔ 3D mode (4.2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Split3DOrientation {
+    /// 2D plan on the left, live 3D viewport on the right.
+    #[default]
+    Horizontal,
+    /// 2D plan on top, live 3D viewport on the bottom.
+    Vertical,
+}
+
 /// Persistent state of the interactive 3D viewport inside `FloorPlanApp`.
 pub(crate) struct View3DState {
     pub open: bool,
-    /// Side-by-side 2D plan + live 3D viewport split (`TD`, T-35).
+    /// Side-by-side or stacked 2D plan + live 3D viewport split (`TD`, T-35 / 4.2).
     pub linked_split: bool,
+    pub split_orientation: Split3DOrientation,
+    /// When enabled, selecting an element in 2D focuses the 3D camera target on it.
+    pub follow_selection: bool,
+    last_followed_selection: Option<crate::domain::element::Element>,
     pub scene: Scene3D,
     pub camera: Camera3D,
     pub filter: DisciplineFilter3D,
     pub style: VisualStyle3D,
     pub silhouettes: bool,
     pub ambient_shadows: bool,
+    /// Real-time GPU directional sun shadow map (1024×1024 PCF) (4.7).
+    pub real_time_shadows: bool,
+    /// Tone-mapping operator (ACES Filmic / Reinhard / Linear) (4.7).
+    pub tone_map: crate::domain::view3d::raytrace::ToneMapMode,
     pub section_box: SectionBox3D,
     pub work_plane: WorkPlane3D,
     pub force_cpu: bool,
@@ -51,6 +70,11 @@ pub(crate) struct View3DState {
     orbit_pivot: Option<Vec3>,
     /// Active 3D Window/Crossing box-selection drag (T-35).
     box_select: Option<orbit::BoxSelect3D>,
+    /// Direct 3D transform gizmos (wall height, opening sill/header, roof pitch, fixture XY) (4.1).
+    pub show_gizmos: bool,
+    gizmo: gizmo::Gizmo3DState,
+    /// Read-only decimated point-cloud underlays (`PTS`, `XYZ`, `PLY`, `LAS`, `E57`) (4.8).
+    pub point_clouds: Vec<crate::io::pointcloud::PointCloudUnderlay>,
     /// Optional 3Dconnexion SpaceMouse HID controller (T-35).
     spacemouse: spacemouse::SpaceMouseHandle,
     /// Last rendered 2D plan canvas rect for Linked 3D plan-crop synchronization.
@@ -67,12 +91,17 @@ impl Default for View3DState {
         Self {
             open: false,
             linked_split: false,
+            split_orientation: Split3DOrientation::Horizontal,
+            follow_selection: false,
+            last_followed_selection: None,
             scene: Scene3D::default(),
             camera: Camera3D::default(),
             filter: DisciplineFilter3D::All,
             style: VisualStyle3D::Shaded,
             silhouettes: true,
             ambient_shadows: true,
+            real_time_shadows: true,
+            tone_map: crate::domain::view3d::raytrace::ToneMapMode::AcesFilmic,
             section_box: SectionBox3D::default(),
             work_plane: WorkPlane3D::default(),
             force_cpu: false,
@@ -83,6 +112,9 @@ impl Default for View3DState {
             fly: fly::FlyModeState::default(),
             orbit_pivot: None,
             box_select: None,
+            show_gizmos: true,
+            gizmo: gizmo::Gizmo3DState::default(),
+            point_clouds: Vec::new(),
             spacemouse: spacemouse::SpaceMouseHandle::default(),
             last_plan_rect: None,
             gpu: None,
@@ -111,6 +143,7 @@ impl View3DState {
         self.fitted_once = false;
         self.orbit_pivot = None;
         self.box_select = None;
+        self.gizmo.cancel();
     }
 
     pub(crate) fn fit_camera(&mut self) {
@@ -126,6 +159,24 @@ impl View3DState {
         let shift = right.scale(-dx * scale).add(up.scale(dy * scale));
         self.camera.eye = self.camera.eye.add(shift);
         self.camera.target = self.camera.target.add(shift);
+    }
+
+    pub(crate) fn focus_on_bounds(&mut self, bounds: crate::domain::view3d::Aabb3) {
+        if !bounds.is_valid() {
+            return;
+        }
+        let center = bounds.center();
+        let radius = bounds.radius().max(1.2);
+        let dir = self.camera.eye.sub(self.camera.target).normalized();
+        let dir = if dir.length() > 1e-3 {
+            dir
+        } else {
+            Vec3::new(0.62, -0.62, 0.48).normalized()
+        };
+        let dist = (radius * 2.8).clamp(2.2, 45.0);
+        self.camera.target = center;
+        self.camera.eye = center.add(dir.scale(dist));
+        self.camera.ortho_half_height = (radius * 1.6).clamp(1.5, 40.0);
     }
 
     pub(crate) fn zoom_by(&mut self, scroll_y: f32) {
@@ -146,13 +197,7 @@ impl View3DState {
 
 impl FloorPlanApp {
     pub(crate) fn sync_3d_scene(&mut self) {
-        let fp = crate::app::canvas::retained::RetainedPlanCache::fingerprint(
-            &self.project,
-            false,
-            false,
-        ) ^ (self.view3d.filter as u64).wrapping_mul(0x9E37_79B9)
-            ^ crate::domain::view3d::hash_face_paints(&self.project.views.face_paints)
-                .wrapping_mul(0x517C_C1B7);
+        let fp = Scene3D::project_fingerprint(&self.project, self.view3d.filter);
         if fp != self.view3d.last_project_fp {
             self.view3d.last_project_fp = fp;
             self.view3d
@@ -160,6 +205,14 @@ impl FloorPlanApp {
                 .update_incremental(&self.project, self.view3d.filter);
             if !self.view3d.fitted_once {
                 self.view3d.fit_camera();
+            }
+        }
+        if self.view3d.follow_selection && self.selection != self.view3d.last_followed_selection {
+            self.view3d.last_followed_selection = self.selection;
+            if let Some(el) = self.selection
+                && let Some(bounds) = self.view3d.scene.element_bounds(el)
+            {
+                self.view3d.focus_on_bounds(bounds);
             }
         }
     }
@@ -269,6 +322,42 @@ impl FloorPlanApp {
 
             ui.checkbox(&mut self.view3d.silhouettes, "Silhuetas");
             ui.checkbox(&mut self.view3d.ambient_shadows, "SSAO");
+            ui.checkbox(&mut self.view3d.real_time_shadows, "Sombras")
+                .on_hover_text("Mapa de sombras solar em tempo real na GPU (PCF 3×3)");
+            egui::ComboBox::from_id_salt("view3d_tonemap")
+                .selected_text(self.view3d.tone_map.label())
+                .width(92.0)
+                .show_ui(ui, |ui| {
+                    for tm in crate::domain::view3d::raytrace::ToneMapMode::ALL {
+                        ui.selectable_value(&mut self.view3d.tone_map, tm, tm.label());
+                    }
+                });
+            ui.checkbox(
+                &mut self.view3d.scene.lighting.interior_lights_on,
+                "Luzes internas",
+            )
+            .on_hover_text("Iluminação artificial interna vinculada às luminárias elétricas");
+            ui.label(RichText::new("Sol:").size(11.0).color(TEXT_2));
+            if ui
+                .add(
+                    egui::DragValue::new(&mut self.project.comfort.solar.hour)
+                        .range(5.0..=22.0)
+                        .speed(0.15)
+                        .max_decimals(1)
+                        .suffix("h"),
+                )
+                .on_hover_text("Hora solar física (azimute/altitude sincronizados com o Estudo Solar)")
+                .changed()
+            {
+                self.view3d.invalidate_scene();
+            }
+            ui.label(RichText::new("Exp.:").size(11.0).color(TEXT_2));
+            ui.add(
+                egui::DragValue::new(&mut self.view3d.scene.lighting.exposure)
+                    .range(0.4..=2.2)
+                    .speed(0.03)
+                    .max_decimals(2),
+            );
             if ui
                 .selectable_label(self.view3d.section_box.enabled, "Section Box (BX)")
                 .clicked()
@@ -280,6 +369,15 @@ impl FloorPlanApp {
                 .clicked()
             {
                 self.view3d.paint_mode = !self.view3d.paint_mode;
+            }
+            if ui
+                .selectable_label(self.view3d.show_gizmos, "Gizmo 3D")
+                .on_hover_text(
+                    "Alças interativas 3D para altura de paredes, peitoril/topo de aberturas, cumeeira e posição de mobiliário",
+                )
+                .clicked()
+            {
+                self.view3d.show_gizmos = !self.view3d.show_gizmos;
             }
             if ui
                 .selectable_label(self.view3d.fly.active, "Fly Mode (FY)")
@@ -327,6 +425,194 @@ impl FloorPlanApp {
                         Err(e) => self.message = format!("Erro ao salvar PNG 3D: {e}"),
                     }
                 }
+            }
+            if ui
+                .small_button("Ray-Trace PNG")
+                .on_hover_text(
+                    "Renderizar imagem arquitetônica com BVH Ray-Tracing (sombras suaves, AO e reflexos)",
+                )
+                .clicked()
+            {
+                let buf = crate::domain::view3d::raytrace::raytrace_still(
+                    &self.view3d.scene,
+                    &self.view3d.camera,
+                    crate::domain::view3d::raytrace::RaytraceOptions {
+                        width: 960,
+                        height: 600,
+                        samples_per_pixel: 2,
+                        ao_rays: 6,
+                        max_bounces: 2,
+                        section_box: self.view3d.section_box,
+                        tone_map: self.view3d.tone_map,
+                        exposure: self.view3d.scene.lighting.exposure,
+                        ..Default::default()
+                    },
+                );
+                if let Ok(png) = buf.to_png_bytes()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("PNG", &["png"])
+                        .set_file_name("render-raytrace.png")
+                        .save_file()
+                {
+                    match std::fs::write(&path, png) {
+                        Ok(()) => {
+                            self.message = format!(
+                                "Render Ray-Trace salvo em {} ({} spp · {:.0} ms · {} raios).",
+                                path.display(),
+                                buf.samples_done,
+                                buf.render_ms,
+                                buf.rays_cast
+                            );
+                        }
+                        Err(e) => self.message = format!("Erro ao salvar Ray-Trace PNG: {e}"),
+                    }
+                }
+            }
+            if ui
+                .small_button("Lote Câmeras")
+                .on_hover_text("Renderizar em lote todas as câmeras 3D salvas em PNG de alta resolução")
+                .clicked()
+                && let Some(dir) = rfd::FileDialog::new().pick_folder()
+            {
+                match crate::domain::view3d::raytrace::batch_render_cameras(
+                    &self.project,
+                    self.view3d.filter,
+                    &dir,
+                    1280,
+                    800,
+                    true,
+                ) {
+                    Ok(files) => {
+                        self.message = format!(
+                            "{} render(s) exportado(s) em {}.",
+                            files.len(),
+                            dir.display()
+                        );
+                    }
+                    Err(e) => self.message = e,
+                }
+            }
+            ui.menu_button("Exportar 3D ▾", |ui| {
+                if ui.button("glTF Binário (.glb — PBR)").clicked() {
+                    ui.close();
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("glTF Binary", &["glb"])
+                        .set_file_name("modelo-3d.glb")
+                        .save_file()
+                    {
+                        match crate::io::mesh_export::export_glb_scene(&self.view3d.scene, &path) {
+                            Ok(st) => {
+                                self.message = format!(
+                                    "GLB exportado em {} ({} nós, {} triângulos).",
+                                    path.display(),
+                                    st.nodes,
+                                    st.triangles
+                                );
+                            }
+                            Err(e) => self.message = e,
+                        }
+                    }
+                }
+                if ui.button("glTF JSON (.gltf)").clicked() {
+                    ui.close();
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("glTF JSON", &["gltf"])
+                        .set_file_name("modelo-3d.gltf")
+                        .save_file()
+                    {
+                        match crate::io::mesh_export::export_gltf_scene(&self.view3d.scene, &path) {
+                            Ok(st) => {
+                                self.message = format!(
+                                    "glTF exportado em {} ({} nós, {} triângulos).",
+                                    path.display(),
+                                    st.nodes,
+                                    st.triangles
+                                );
+                            }
+                            Err(e) => self.message = e,
+                        }
+                    }
+                }
+                if ui.button("Wavefront OBJ + MTL (.obj)").clicked() {
+                    ui.close();
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Wavefront OBJ", &["obj"])
+                        .set_file_name("modelo-3d.obj")
+                        .save_file()
+                    {
+                        match crate::io::mesh_export::export_obj_scene(&self.view3d.scene, &path) {
+                            Ok(st) => {
+                                self.message = format!(
+                                    "OBJ + MTL exportado em {} ({} triângulos).",
+                                    path.display(),
+                                    st.triangles
+                                );
+                            }
+                            Err(e) => self.message = e,
+                        }
+                    }
+                }
+                if ui.button("STL Binário (.stl — Impressão 3D)").clicked() {
+                    ui.close();
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Binary STL", &["stl"])
+                        .set_file_name("modelo-3d.stl")
+                        .save_file()
+                    {
+                        match crate::io::mesh_export::export_stl_scene(&self.view3d.scene, &path) {
+                            Ok(st) => {
+                                self.message = format!(
+                                    "STL exportado em {} ({} triângulos).",
+                                    path.display(),
+                                    st.triangles
+                                );
+                            }
+                            Err(e) => self.message = e,
+                        }
+                    }
+                }
+            });
+            if ui
+                .small_button("Nuvem de Pontos…")
+                .on_hover_text("Importar nuvem de pontos (PTS, XYZ, PLY, LAS, E57) com decimação octree")
+                .clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Nuvem de Pontos", &["pts", "xyz", "ply", "las", "e57"])
+                    .pick_file()
+            {
+                match crate::io::pointcloud::import_point_cloud(
+                    &path,
+                    crate::io::pointcloud::PointCloudBudget::default(),
+                ) {
+                    Ok(cloud) => {
+                        let note_suffix = cloud
+                            .notes
+                            .as_deref()
+                            .map(|n| format!(" [{n}]"))
+                            .unwrap_or_default();
+                        let dims = cloud.bounds.size();
+                        self.message = format!(
+                            "Nuvem {} ({}, {}) carregada: {} pontos decimados de {} (voxel {:.0} cm, {:.1}×{:.1}×{:.1} m).{}",
+                            cloud.name,
+                            cloud.format.label(),
+                            cloud.source_path.display(),
+                            cloud.points.len(),
+                            cloud.original_count,
+                            cloud.voxel_size_m * 100.0,
+                            dims.x,
+                            dims.y,
+                            dims.z,
+                            note_suffix,
+                        );
+                        self.view3d.point_clouds.push(cloud);
+                    }
+                    Err(e) => self.message = e,
+                }
+            }
+            if !self.view3d.point_clouds.is_empty()
+                && ui.small_button("Limpar nuvens").clicked()
+            {
+                self.view3d.point_clouds.clear();
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -613,10 +899,18 @@ impl FloorPlanApp {
                 self.view3d.orbit_pivot = None;
                 if response.dragged_by(egui::PointerButton::Middle) {
                     self.view3d.pan_by(delta.x, delta.y);
-                } else if !self.view3d.paint_mode {
+                } else if !self.view3d.paint_mode && !self.view3d.gizmo.is_dragging() {
                     // 3D Window (left→right, blue) / Crossing (right→left, green) box selection.
                     if response.drag_started_by(egui::PointerButton::Primary)
                         && let Some(pos) = response.interact_pointer_pos()
+                        && !(self.view3d.show_gizmos
+                            && gizmo::hits_any_handle(
+                                &self.project,
+                                self.selection,
+                                &self.view3d.camera,
+                                rect,
+                                pos,
+                            ))
                     {
                         self.view3d.box_select = Some(orbit::BoxSelect3D {
                             start: pos,
@@ -671,6 +965,11 @@ impl FloorPlanApp {
         let px_w = (raw_w * downscale).round().clamp(64.0, 2048.0) as u32;
         let px_h = (raw_h * downscale).round().clamp(64.0, 2048.0) as u32;
 
+        let mut cloud_lines = Vec::new();
+        for cloud in &self.view3d.point_clouds {
+            cloud_lines.extend(cloud.to_3d_line_ticks(20_000, 0.03));
+        }
+
         let used_gpu = if !self.view3d.force_cpu
             && let Some(gpu_pipe) = self.view3d.gpu.as_ref().map(Arc::clone)
             && gpu_pipe.sync_scene(&self.view3d.scene)
@@ -683,9 +982,12 @@ impl FloorPlanApp {
                 self.view3d.style,
                 self.view3d.silhouettes,
                 self.view3d.ambient_shadows,
+                self.view3d.real_time_shadows,
+                self.view3d.tone_map,
                 self.view3d.section_box,
                 &self.view3d.scene,
                 self.view3d.work_plane,
+                cloud_lines,
             ));
             true
         } else {
@@ -761,6 +1063,32 @@ impl FloorPlanApp {
             );
         }
 
+        // Interactive 3D Transform Gizmos (wall height, opening sill/header,
+        // roof ridge pitch, and fixture XY position) (4.1).
+        let gizmo_enabled =
+            self.view3d.show_gizmos && !self.view3d.fly.active && !self.view3d.paint_mode;
+        let gizmo_outcome = gizmo::paint_and_handle_gizmos(
+            &mut self.view3d.gizmo,
+            &mut self.project,
+            self.selection,
+            &self.view3d.camera,
+            rect,
+            &response,
+            &painter,
+            gizmo_enabled,
+        );
+        if gizmo_outcome.mutated {
+            self.view3d.invalidate_scene();
+            self.sync_inspector_fields();
+            ui.ctx().request_repaint();
+        }
+        if let Some((before_project, msg)) = gizmo_outcome.committed {
+            self.record_change(before_project);
+            self.view3d.invalidate_scene();
+            self.sync_inspector_fields();
+            self.message = msg;
+        }
+
         // Interactive X/Y/Z Axis Triad in the top-right corner of the viewport (T-35).
         let triad_action = triad::paint_triad(ui, &painter, rect, &self.view3d.camera);
         if let Some(action) = triad_action {
@@ -782,6 +1110,7 @@ impl FloorPlanApp {
 
         // BVH 3D click picking: paints face in `PT` mode, else selects element in 2D+3D!
         if triad_action.is_none()
+            && !gizmo_outcome.consumed
             && !self.view3d.fly.active
             && response.clicked_by(egui::PointerButton::Primary)
             && let Some(pos) = response.interact_pointer_pos()
@@ -899,6 +1228,38 @@ impl FloorPlanApp {
         (self.view3d.work_plane.axis as u8).hash(&mut hasher);
         self.view3d.work_plane.offset_m.to_bits().hash(&mut hasher);
         self.view3d.work_plane.spacing_m.to_bits().hash(&mut hasher);
+        self.view3d
+            .scene
+            .lighting
+            .sun_dir
+            .x
+            .to_bits()
+            .hash(&mut hasher);
+        self.view3d
+            .scene
+            .lighting
+            .sun_dir
+            .y
+            .to_bits()
+            .hash(&mut hasher);
+        self.view3d
+            .scene
+            .lighting
+            .sun_dir
+            .z
+            .to_bits()
+            .hash(&mut hasher);
+        self.view3d
+            .scene
+            .lighting
+            .interior_lights_on
+            .hash(&mut hasher);
+        self.view3d
+            .scene
+            .lighting
+            .exposure
+            .to_bits()
+            .hash(&mut hasher);
         self.selection.hash(&mut hasher);
         hasher.finish()
     }

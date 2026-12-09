@@ -3,8 +3,8 @@
 use super::{
     icons::{Glyph, Icon},
     widgets::{
-        danger_button, primary_button, ribbon_button, ribbon_panel, ribbon_small, ribbon_stack,
-        secondary_button,
+        RIBBON_PANEL_HEIGHT, danger_button, primary_button, ribbon_button, ribbon_check,
+        ribbon_panel, ribbon_small, ribbon_stack, secondary_button, tip, vertical_divider,
     },
 };
 use crate::app::{DocDialog, FloorPlanApp, Tool, theme::*};
@@ -38,33 +38,59 @@ impl FloorPlanApp {
                 );
             }
         });
+        vertical_divider(ui, RIBBON_PANEL_HEIGHT);
         ribbon_panel(ui, "Cor", |ui| {
             ui.vertical(|ui| {
-                ui.color_edit_button_srgb(&mut self.markup_state.color);
+                tip(
+                    ui.color_edit_button_srgb(&mut self.markup_state.color),
+                    "Cor das próximas marcações",
+                );
                 ui.horizontal(|ui| {
-                    for color in [
-                        [220, 65, 65],
-                        [231, 145, 32],
-                        [35, 142, 86],
-                        [38, 112, 216],
-                        [143, 80, 191],
+                    for (color, name) in [
+                        ([220, 65, 65], "Vermelho"),
+                        ([231, 145, 32], "Laranja"),
+                        ([35, 142, 86], "Verde"),
+                        ([38, 112, 216], "Azul"),
+                        ([143, 80, 191], "Roxo"),
                     ] {
                         let (rect, response) =
                             ui.allocate_exact_size(egui::vec2(19.0, 19.0), egui::Sense::click());
+                        let chosen = self.markup_state.color == color;
+                        if chosen || response.hovered() {
+                            ui.painter().circle_stroke(
+                                rect.center(),
+                                9.0,
+                                egui::Stroke::new(1.5, if chosen { ACCENT } else { BORDER_STRONG }),
+                            );
+                        }
                         ui.painter().circle_filled(
                             rect.center(),
                             7.0,
                             Color32::from_rgb(color[0], color[1], color[2]),
                         );
-                        if response.clicked() {
+                        if tip(
+                            response.on_hover_cursor(egui::CursorIcon::PointingHand),
+                            name,
+                        )
+                        .clicked()
+                        {
                             self.markup_state.color = color;
                         }
                     }
                 });
             });
         });
+        vertical_divider(ui, RIBBON_PANEL_HEIGHT);
         ribbon_panel(ui, "Acompanhar", |ui| {
-            if !self.markup_state.context_elements.is_empty() && ribbon_button(ui,Icon::Room,"Marcar seleção",false,false).on_hover_text("Cria uma marcação ao redor dos elementos selecionados antes de abrir esta aba e mantém os vínculos.").clicked() {self.mark_selection();}
+            if !self.markup_state.context_elements.is_empty()
+                && tip(
+                    ribbon_button(ui, Icon::Room, "Marcar seleção", false, false),
+                    "Cria uma marcação ao redor dos elementos selecionados antes de abrir esta aba e mantém os vínculos.",
+                )
+                .clicked()
+            {
+                self.mark_selection();
+            }
             if ribbon_button(ui, Icon::TextNote, "Lista e comentários", false, false).clicked() {
                 self.markup_state.edit = self
                     .project
@@ -76,16 +102,34 @@ impl FloorPlanApp {
             }
             ribbon_stack(ui, |ui| {
                 let mut settings = self.project.markup_settings;
-                let changed = ui
-                    .checkbox(&mut settings.visible, "Mostrar marcações")
-                    .changed()
-                    | ui.checkbox(&mut settings.show_resolved, "Mostrar resolvidas")
-                        .changed()
-                    | ui.checkbox(&mut settings.export, "Incluir na exportação")
-                        .on_hover_text(
-                            "Inclui as marcações visíveis nos arquivos de planta e prancha.",
-                        )
-                        .changed();
+                let mut changed = false;
+                if tip(
+                    ribbon_check(ui, "Mostrar marcações", settings.visible),
+                    "Mostra ou oculta as marcações na planta",
+                )
+                .clicked()
+                {
+                    settings.visible = !settings.visible;
+                    changed = true;
+                }
+                if tip(
+                    ribbon_check(ui, "Mostrar resolvidas", settings.show_resolved),
+                    "Mostra também as marcações já resolvidas",
+                )
+                .clicked()
+                {
+                    settings.show_resolved = !settings.show_resolved;
+                    changed = true;
+                }
+                if tip(
+                    ribbon_check(ui, "Incluir na exportação", settings.export),
+                    "Inclui as marcações visíveis nos arquivos de planta e prancha.",
+                )
+                .clicked()
+                {
+                    settings.export = !settings.export;
+                    changed = true;
+                }
                 if changed {
                     let before = self.project.clone();
                     self.project.markup_settings = settings;

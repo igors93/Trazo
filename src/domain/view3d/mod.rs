@@ -8,7 +8,9 @@
 pub mod build;
 pub mod bvh;
 pub mod caps;
+pub mod lighting;
 pub mod raster;
+pub mod raytrace;
 pub mod textures;
 
 use std::collections::HashMap;
@@ -279,6 +281,22 @@ pub struct Ray3 {
     pub dir: Vec3,
 }
 
+impl Ray3 {
+    /// Intersects this ray with an infinite plane defined by `(plane_origin, plane_normal)`.
+    /// Returns `None` when the ray is nearly parallel to the plane or hits behind the origin.
+    pub fn intersect_plane(&self, plane_origin: Vec3, plane_normal: Vec3) -> Option<Vec3> {
+        let denom = self.dir.dot(plane_normal);
+        if denom.abs() < 1e-5 {
+            return None;
+        }
+        let t = plane_origin.sub(self.origin).dot(plane_normal) / denom;
+        if t < 0.0 || !t.is_finite() {
+            return None;
+        }
+        Some(self.origin.add(self.dir.scale(t)))
+    }
+}
+
 /// 6-plane view frustum extracted from a view-projection matrix for culling.
 #[derive(Clone, Copy, Debug)]
 pub struct Frustum3D {
@@ -496,6 +514,24 @@ impl Camera3D {
             }
         }
     }
+
+    /// Projects a world-space point into normalized device coordinates
+    /// `(ndc_x in [-1, 1], ndc_y in [-1, 1], depth in [0, 1])`. Returns `None`
+    /// when the point is behind the camera or degenerate.
+    pub fn project_to_ndc(&self, world: Vec3, aspect: f32) -> Option<Vec3> {
+        let clip = self
+            .view_proj(aspect)
+            .mul_vec4([world.x, world.y, world.z, 1.0]);
+        if clip[3].abs() < 1e-5 || clip[3] < 0.0 {
+            return None;
+        }
+        let inv_w = 1.0 / clip[3];
+        let ndc = Vec3::new(clip[0] * inv_w, clip[1] * inv_w, clip[2] * inv_w);
+        if !(ndc.x.is_finite() && ndc.y.is_finite() && ndc.z.is_finite()) {
+            return None;
+        }
+        Some(ndc)
+    }
 }
 
 /// 3D discipline filter allowing isolated inspection of architecture, structure
@@ -689,7 +725,9 @@ pub struct LineVertex3D {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FragmentKey {
     Wall(usize, u64),
+    Opening(usize, u64),
     RoomSlab(usize, u64),
+    Ceiling(usize, u64),
     Roof(usize, u64),
     SkeletonRoof(u64),
     Beam(usize, u64),
@@ -731,6 +769,27 @@ pub fn hash_face_paints(paints: &[textures::FacePaint]) -> u64 {
     h.finish()
 }
 
+fn hash_instances(instances: &[Instance3D], meta: &[InstanceMeta3D]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    instances.len().hash(&mut h);
+    for (inst, m) in instances.iter().zip(meta) {
+        m.element.hash(&mut h);
+        for v in inst
+            .col0
+            .iter()
+            .chain(&inst.col1)
+            .chain(&inst.col2)
+            .chain(&inst.col3)
+            .chain(&inst.color)
+        {
+            v.to_bits().hash(&mut h);
+        }
+        inst.material_id.hash(&mut h);
+    }
+    h.finish()
+}
+
 /// Cached per-element mesh fragment supporting incremental scene updates.
 #[derive(Clone, Debug)]
 pub struct SceneFragment {
@@ -767,8 +826,14 @@ pub struct Scene3D {
     pub bounds: Aabb3,
     pub bvh: Bvh3D,
     pub stats: SceneStats3D,
+    /// Physical sun/sky + interior luminaire environment synced from `comfort/solar` & `electrical/lighting` (4.5).
+    pub lighting: lighting::LightingEnv3D,
     pub revision: u64,
+    /// Per-fragment monotonic revision bumped only when that specific fragment
+    /// is re-tessellated (4.2 incremental dirty-element sync).
+    pub fragment_revisions: HashMap<FragmentKey, crate::domain::storage::Revision>,
     paint_fp: u64,
+    instances_fp: u64,
 }
 
 impl Scene3D {
@@ -783,6 +848,28 @@ impl Scene3D {
         scene
     }
 
+    /// Computes a fast 3D-complete fingerprint covering all storeys, heights,
+    /// opening typologies/sills, roofs, structure, MEP, terrain, and face paints.
+    pub fn project_fingerprint(project: &Project, filter: DisciplineFilter3D) -> u64 {
+        build::hash_project_3d(project, filter)
+    }
+
+    /// Returns the live 3D bounding box of `element` across fragments and instances.
+    pub fn element_bounds(&self, element: Element) -> Option<Aabb3> {
+        let mut aabb = Aabb3::EMPTY;
+        for frag in self.fragments.values() {
+            if frag.element == Some(element) {
+                aabb.expand_aabb(frag.bounds);
+            }
+        }
+        for meta in &self.instance_meta {
+            if meta.element == Some(element) {
+                aabb.expand_aabb(meta.bounds);
+            }
+        }
+        aabb.is_valid().then_some(aabb)
+    }
+
     /// Incrementally synchronizes `self` with `project`: unchanged fragments are
     /// reused verbatim while only edited/added/removed elements are re-meshed.
     pub fn update_incremental(&mut self, project: &Project, filter: DisciplineFilter3D) {
@@ -791,17 +878,46 @@ impl Scene3D {
         self.filter = filter;
         if filter_changed {
             self.fragments.clear();
+            self.fragment_revisions.clear();
         }
         let next_paint_fp = hash_face_paints(&project.views.face_paints);
-        if self.paint_fp != next_paint_fp {
+        let paint_changed = self.paint_fp != next_paint_fp;
+        if paint_changed {
             // Evict only previously painted fragments so unpainting, undoing, or
             // replacing a material cleanly restores base vertex colors.
             self.fragments.retain(|_, frag| !frag.painted);
             self.paint_fp = next_paint_fp;
         }
-        let (reused, rebuilt) = build::sync_scene(self, project, filter);
+        let (reused, rebuilt, removed, rebuilt_keys) = build::sync_scene(self, project, filter);
+        for key in rebuilt_keys {
+            self.fragment_revisions
+                .insert(key, crate::domain::storage::Revision::fresh());
+        }
+        self.fragment_revisions
+            .retain(|k, _| self.fragments.contains_key(k));
+
         self.apply_face_paints(&project.views.face_paints);
-        self.recompute_bounds_and_bvh();
+        let next_instances_fp = hash_instances(&self.instances, &self.instance_meta);
+        let instances_changed = self.instances_fp != next_instances_fp;
+        self.instances_fp = next_instances_fp;
+
+        let geometry_changed = self.revision == 0
+            || filter_changed
+            || paint_changed
+            || rebuilt > 0
+            || removed > 0
+            || instances_changed;
+        if geometry_changed {
+            self.recompute_bounds_and_bvh();
+            self.revision = self.revision.wrapping_add(1);
+        }
+        // Sync physical sun/sky + interior luminaires while preserving user exposure & toggle.
+        let prev_lights_on = self.lighting.interior_lights_on;
+        let prev_exposure = self.lighting.exposure;
+        let mut next_lighting = lighting::LightingEnv3D::from_project(project);
+        next_lighting.interior_lights_on = prev_lights_on;
+        next_lighting.exposure = prev_exposure;
+        self.lighting = next_lighting;
         self.stats.fragments = self.fragments.len();
         self.stats.reused_fragments = reused;
         self.stats.rebuilt_fragments = rebuilt;
@@ -818,7 +934,6 @@ impl Scene3D {
             .sum();
         self.stats.instances = self.instances.len();
         self.stats.build_ms = t0.elapsed().as_secs_f64() * 1000.0;
-        self.revision = self.revision.wrapping_add(1);
     }
 
     fn recompute_bounds_and_bvh(&mut self) {
@@ -1039,6 +1154,7 @@ mod face_paint_tests {
             base_rgba: [0.1, 0.2, 0.9, 1.0],
             tile_size_m: 1.0,
             image_base64: None,
+            pbr: textures::PbrProperties::default(),
         };
         let red = textures::MaterialPaintSpec {
             name: "Vermelho".to_owned(),
@@ -1046,6 +1162,7 @@ mod face_paint_tests {
             base_rgba: [0.9, 0.1, 0.1, 1.0],
             tile_size_m: 1.0,
             image_base64: None,
+            pbr: textures::PbrProperties::default(),
         };
         project.views.face_paints.push(textures::FacePaint {
             key: textures::FacePaintKey {
@@ -1101,5 +1218,236 @@ mod face_paint_tests {
             .position(|m| m.element == Some(Element::Fixture(col_id)))
             .unwrap();
         assert_eq!(scene.instances[col_idx].color, blue.base_rgba);
+    }
+
+    #[test]
+    fn openings_have_pickable_3d_parity_and_fixtures_emit_multipart_geometry() {
+        use crate::domain::fixtures::FixtureKind;
+        use crate::domain::model::OpeningKind;
+        use crate::domain::openings::{DoorType, WindowType};
+
+        // Ray-plane intersection and camera NDC projection round-trip.
+        let cam = Camera3D::default();
+        let target_ndc = cam.project_to_ndc(cam.target, 1.5).unwrap();
+        assert!(target_ndc.x.abs() < 1e-3 && target_ndc.y.abs() < 1e-3);
+        let ray = Ray3 {
+            origin: Vec3::new(1.0, 2.0, 5.0),
+            dir: Vec3::new(0.0, 0.0, -1.0),
+        };
+        let hit_p = ray
+            .intersect_plane(Vec3::new(0.0, 0.0, 1.5), Vec3::Z)
+            .unwrap();
+        assert!((hit_p.z - 1.5).abs() < 1e-5 && (hit_p.x - 1.0).abs() < 1e-5);
+
+        // Verify all 14 DoorTypes and 9 WindowTypes generate non-empty FragmentKey::Opening fragments.
+        for door_type in DoorType::ALL {
+            let mut p = Project::default();
+            let w = p
+                .add_wall(Point::new(0.0, 0.0), Point::new(6.0, 0.0))
+                .unwrap();
+            let op_id = p
+                .add_opening_sized(w, OpeningKind::Door, 0.5, Some(1.6))
+                .unwrap();
+            p.openings[0].door_type = Some(door_type);
+            let scene = Scene3D::build(&p, DisciplineFilter3D::All);
+            let frag = scene
+                .fragments
+                .get(&FragmentKey::Opening(0, op_id))
+                .expect("door should emit its own opening fragment");
+            assert_eq!(frag.element, Some(Element::Opening(op_id)));
+            assert!(
+                !frag.opaque_indices.is_empty() || !frag.translucent_indices.is_empty(),
+                "DoorType::{door_type:?} must emit 3D geometry"
+            );
+        }
+        for win_type in WindowType::ALL {
+            let mut p = Project::default();
+            let w = p
+                .add_wall(Point::new(0.0, 0.0), Point::new(6.0, 0.0))
+                .unwrap();
+            let op_id = p
+                .add_opening_sized(w, OpeningKind::Window, 0.5, Some(1.6))
+                .unwrap();
+            p.openings[0].window_type = Some(win_type);
+            let scene = Scene3D::build(&p, DisciplineFilter3D::All);
+            let frag = scene
+                .fragments
+                .get(&FragmentKey::Opening(0, op_id))
+                .expect("window should emit its own opening fragment");
+            assert_eq!(frag.element, Some(Element::Opening(op_id)));
+            assert!(
+                !frag.opaque_indices.is_empty() || !frag.translucent_indices.is_empty(),
+                "WindowType::{win_type:?} must emit 3D geometry"
+            );
+        }
+
+        // Verify expanded architectural fixtures produce multi-part 3D instances.
+        let mut p = Project::default();
+        let bed = p
+            .add_fixture(FixtureKind::BedDouble, Point::new(2.0, 2.0), 1.6, 2.0, 0)
+            .unwrap();
+        let sofa = p
+            .add_fixture(FixtureKind::Sofa, Point::new(5.0, 2.0), 2.1, 0.9, 0)
+            .unwrap();
+        let ac = p
+            .add_fixture(FixtureKind::AcSplit, Point::new(2.0, 5.0), 0.9, 0.25, 0)
+            .unwrap();
+        let tree = p
+            .add_fixture(FixtureKind::Tree, Point::new(8.0, 5.0), 2.0, 2.0, 0)
+            .unwrap();
+        let scene = Scene3D::build(&p, DisciplineFilter3D::All);
+        let count_for = |id: u64| {
+            scene
+                .instance_meta
+                .iter()
+                .filter(|m| m.element == Some(Element::Fixture(id)))
+                .count()
+        };
+        assert!(
+            count_for(bed) >= 4,
+            "BedDouble should have multi-part 3D mesh"
+        );
+        assert!(count_for(sofa) >= 4, "Sofa should have multi-part 3D mesh");
+        assert!(count_for(tree) >= 2, "Tree should have trunk + canopy");
+        let ac_idx = scene
+            .instance_meta
+            .iter()
+            .position(|m| m.element == Some(Element::Fixture(ac)))
+            .unwrap();
+        assert!(
+            scene.instances[ac_idx].col3[2] > 2.0,
+            "AcSplit should mount high near ceiling"
+        );
+    }
+
+    #[test]
+    fn incremental_dirty_rebuild_reuses_unchanged_revisions_and_tracks_3d_fingerprint() {
+        let mut p = Project::default();
+        let mut wall_ids = Vec::new();
+        for i in 0..6 {
+            let y = i as f64 * 2.0;
+            let id = p.add_wall(Point::new(0.0, y), Point::new(4.0, y)).unwrap();
+            wall_ids.push(id);
+        }
+
+        let mut scene = Scene3D::build(&p, DisciplineFilter3D::Architecture);
+        assert_eq!(scene.stats.rebuilt_fragments, 6);
+        let rev0 = scene.revision;
+        let wall0_rev = scene.fragment_revisions[&FragmentKey::Wall(0, wall_ids[0])];
+        let wall1_rev = scene.fragment_revisions[&FragmentKey::Wall(0, wall_ids[1])];
+
+        // No-op sync keeps revision and skips redundant rebuilds.
+        scene.update_incremental(&p, DisciplineFilter3D::Architecture);
+        assert_eq!(scene.stats.rebuilt_fragments, 0);
+        assert_eq!(scene.stats.reused_fragments, 6);
+        assert_eq!(scene.revision, rev0);
+
+        // 3D-only height edit changes project_fingerprint and rebuilds ONLY wall 0.
+        let fp_before = Scene3D::project_fingerprint(&p, DisciplineFilter3D::Architecture);
+        p.walls[0].height_m = Some(3.8);
+        let fp_after = Scene3D::project_fingerprint(&p, DisciplineFilter3D::Architecture);
+        assert_ne!(fp_before, fp_after);
+
+        scene.update_incremental(&p, DisciplineFilter3D::Architecture);
+        assert_eq!(scene.stats.rebuilt_fragments, 1);
+        assert_eq!(scene.stats.reused_fragments, 5);
+        assert_ne!(scene.revision, rev0);
+        assert_ne!(
+            scene.fragment_revisions[&FragmentKey::Wall(0, wall_ids[0])],
+            wall0_rev
+        );
+        assert_eq!(
+            scene.fragment_revisions[&FragmentKey::Wall(0, wall_ids[1])],
+            wall1_rev
+        );
+
+        let wb = scene.element_bounds(Element::Wall(wall_ids[0])).unwrap();
+        assert!((wb.max.z - 3.8).abs() < 0.05);
+    }
+
+    #[test]
+    fn roof_overhangs_dormers_ceiling_plenums_and_stair_stringers_railings_build_in_3d() {
+        use crate::domain::circulation::{
+            CirculationElement, CirculationKind, RailingSide, StairShape,
+        };
+        use crate::domain::finishes::RoomFinishPreset;
+        use crate::domain::roof::{Roof, RoofDormer, RoofSide, RoofStyle};
+
+        let mut p = Project::default();
+        // Room with suspended drywall ceiling finish (`ceiling_drop_m = 0.20`).
+        let room_id = p
+            .add_room(Point::new(0.0, 0.0), Point::new(5.0, 4.0), "Sala")
+            .unwrap();
+        let (fin, _) = RoomFinishPreset::SocialPorcelanato.build();
+        p.set_room_finishes(room_id, Some(fin)).unwrap();
+
+        // Gable roof with 0.60 m eave overhang and 1 dormer.
+        let mut roof = Roof::new(
+            Point::new(0.0, 0.0),
+            Point::new(5.0, 4.0),
+            RoofSide::North,
+            4.2,
+            2.8,
+        );
+        roof.id = 77;
+        roof.style = RoofStyle::Gable;
+        roof.overhang_m = 0.60;
+        let scene_no_dormer = {
+            let mut p2 = p.clone();
+            p2.structure.roofs.push(roof.clone());
+            Scene3D::build(&p2, DisciplineFilter3D::Architecture)
+        };
+        let rf_base = &scene_no_dormer.fragments[&FragmentKey::Roof(0, 77)];
+        assert!(
+            rf_base.bounds.min.x < -0.5 && rf_base.bounds.max.x > 5.5,
+            "roof overhang should extend 3D bounds past walls"
+        );
+        assert!(
+            scene_no_dormer
+                .fragments
+                .contains_key(&FragmentKey::Ceiling(0, room_id)),
+            "room with ceiling finish should emit 3D ceiling soffit & plenum fragment"
+        );
+
+        roof.dormers
+            .push(RoofDormer::default_on(1, RoofSide::South));
+        p.structure.roofs.push(roof);
+
+        // U-shaped stair with guardrails on both sides.
+        let mut stair = CirculationElement {
+            id: 88,
+            name: "Escada".to_owned(),
+            origin: Point::new(1.0, 1.0),
+            rotation_deg: 0.0,
+            railing: RailingSide::Both,
+            kind: CirculationKind::Stair {
+                shape: StairShape::UShaped,
+                width_m: 1.0,
+                total_rise_m: 2.8,
+                tread_m: 0.28,
+                landing_depth_m: 1.0,
+            },
+            stair_details: Default::default(),
+            extras: Default::default(),
+        };
+        p.circulations.push(stair.clone());
+        let scene_full = Scene3D::build(&p, DisciplineFilter3D::Architecture);
+        let rf_dormer = &scene_full.fragments[&FragmentKey::Roof(0, 77)];
+        assert!(
+            rf_dormer.translucent_indices.len() > rf_base.translucent_indices.len(),
+            "dormer should add front window glazing to roof fragment"
+        );
+        let st_railed = &scene_full.fragments[&FragmentKey::Stair(0, 88)];
+        assert!(
+            st_railed.bounds.max.z > 3.5,
+            "stair with handrail should reach top_rise + guard_height (~3.72 m)"
+        );
+
+        // Comparing against RailingSide::None confirms balusters + handrails were generated.
+        stair.railing = RailingSide::None;
+        p.circulations[0] = stair;
+        let scene_unrailed = Scene3D::build(&p, DisciplineFilter3D::Architecture);
+        let st_unrailed = &scene_unrailed.fragments[&FragmentKey::Stair(0, 88)];
+        assert!(st_railed.opaque_indices.len() > st_unrailed.opaque_indices.len());
     }
 }

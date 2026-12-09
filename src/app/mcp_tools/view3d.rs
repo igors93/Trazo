@@ -379,6 +379,9 @@ impl FloorPlanApp {
                     base_rgba: [0.76, 0.42, 0.28, 1.0],
                     tile_size_m: tile_m,
                     image_base64: None,
+                    pbr: crate::domain::view3d::textures::PbrProperties::for_material_id(
+                        tex.gpu_material_id(),
+                    ),
                 };
                 let result = self.apply_change(None, |project| {
                     project.paint_face_3d(

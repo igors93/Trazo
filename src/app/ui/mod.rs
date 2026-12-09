@@ -51,6 +51,7 @@ mod quantities;
 pub(in crate::app) use print::PrintDialogState;
 mod repeat;
 mod report_problem;
+mod ribbon;
 mod roof;
 mod safety;
 mod schedules;

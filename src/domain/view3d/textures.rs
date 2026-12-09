@@ -59,6 +59,109 @@ impl TextureKind {
     }
 }
 
+/// Physically based rendering (PBR) surface parameters (4.5).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PbrProperties {
+    /// Microfacet surface roughness (`0.05` mirror-like .. `1.0` fully matte).
+    pub roughness: f32,
+    /// Metallic factor (`0.0` dielectric .. `1.0` bare metal).
+    pub metallic: f32,
+    /// Procedural normal/bump perturbation strength (`0.0..=1.0`).
+    pub normal_strength: f32,
+    /// Index of refraction for dielectrics and architectural glazing (`1.0..=2.5`).
+    pub ior: f32,
+    /// Surface opacity (`0.0` fully transparent .. `1.0` opaque).
+    pub opacity: f32,
+    /// Self-emission factor for glowing fixtures (`0.0..=2.0`).
+    pub emissive: f32,
+}
+
+impl Default for PbrProperties {
+    fn default() -> Self {
+        Self {
+            roughness: 0.72,
+            metallic: 0.0,
+            normal_strength: 0.25,
+            ior: 1.50,
+            opacity: 1.0,
+            emissive: 0.0,
+        }
+    }
+}
+
+impl PbrProperties {
+    /// Canonical PBR parameters keyed by Trazo's compact GPU `material_id`.
+    pub fn for_material_id(material_id: u32) -> Self {
+        match material_id {
+            // 0 = smooth paint / glazing (translucent passes use IOR 1.52 Fresnel)
+            0 => Self {
+                roughness: 0.42,
+                metallic: 0.0,
+                normal_strength: 0.05,
+                ior: 1.52,
+                opacity: 1.0,
+                emissive: 0.0,
+            },
+            // 1 = brick / masonry / plaster
+            1 => Self {
+                roughness: 0.86,
+                metallic: 0.0,
+                normal_strength: 0.45,
+                ior: 1.50,
+                opacity: 1.0,
+                emissive: 0.0,
+            },
+            // 2 = satin timber / millwork
+            2 => Self {
+                roughness: 0.56,
+                metallic: 0.0,
+                normal_strength: 0.30,
+                ior: 1.48,
+                opacity: 1.0,
+                emissive: 0.0,
+            },
+            // 3 = porcelain / polished stone floor tile
+            3 => Self {
+                roughness: 0.28,
+                metallic: 0.0,
+                normal_strength: 0.15,
+                ior: 1.54,
+                opacity: 1.0,
+                emissive: 0.0,
+            },
+            // 4 = ceramic roof tile
+            4 => Self {
+                roughness: 0.68,
+                metallic: 0.0,
+                normal_strength: 0.55,
+                ior: 1.52,
+                opacity: 1.0,
+                emissive: 0.0,
+            },
+            // 5 = architectural concrete
+            5 => Self {
+                roughness: 0.82,
+                metallic: 0.0,
+                normal_strength: 0.38,
+                ior: 1.50,
+                opacity: 1.0,
+                emissive: 0.0,
+            },
+            // 6 = brushed architectural steel / aluminum
+            6 => Self {
+                roughness: 0.32,
+                metallic: 0.88,
+                normal_strength: 0.18,
+                ior: 1.50,
+                opacity: 1.0,
+                emissive: 0.0,
+            },
+            _ => Self::default(),
+        }
+    }
+}
+
 /// Reusable material/texture specification with real-world physical repeat size (metres).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MaterialPaintSpec {
@@ -72,6 +175,9 @@ pub struct MaterialPaintSpec {
     /// Optional embedded PNG/JPEG bytes encoded as base64 for custom image textures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_base64: Option<String>,
+    /// Physically based roughness, metallic, normal, IOR, and opacity properties (4.5).
+    #[serde(default)]
+    pub pbr: PbrProperties,
 }
 
 fn default_tile_size_m() -> f32 {
@@ -94,6 +200,10 @@ impl MaterialPaintSpec {
                 base_rgba: [0.95, 0.95, 0.93, 1.0],
                 tile_size_m: 1.0,
                 image_base64: None,
+                pbr: PbrProperties {
+                    roughness: 0.85,
+                    ..PbrProperties::default()
+                },
             },
             Self {
                 name: "Tijolo Aparente".to_owned(),
@@ -101,6 +211,7 @@ impl MaterialPaintSpec {
                 base_rgba: [0.74, 0.37, 0.25, 1.0],
                 tile_size_m: 0.40,
                 image_base64: None,
+                pbr: PbrProperties::for_material_id(1),
             },
             Self {
                 name: "Bloco de Concreto".to_owned(),
@@ -108,6 +219,7 @@ impl MaterialPaintSpec {
                 base_rgba: [0.66, 0.67, 0.65, 1.0],
                 tile_size_m: 0.40,
                 image_base64: None,
+                pbr: PbrProperties::for_material_id(1),
             },
             Self {
                 name: "Madeira Cumaru".to_owned(),
@@ -115,6 +227,7 @@ impl MaterialPaintSpec {
                 base_rgba: [0.58, 0.38, 0.22, 1.0],
                 tile_size_m: 0.30,
                 image_base64: None,
+                pbr: PbrProperties::for_material_id(2),
             },
             Self {
                 name: "Telha Cerâmica".to_owned(),
@@ -122,6 +235,7 @@ impl MaterialPaintSpec {
                 base_rgba: [0.76, 0.40, 0.26, 1.0],
                 tile_size_m: 0.35,
                 image_base64: None,
+                pbr: PbrProperties::for_material_id(4),
             },
             Self {
                 name: "Concreto Aparente".to_owned(),
@@ -129,6 +243,7 @@ impl MaterialPaintSpec {
                 base_rgba: [0.62, 0.64, 0.66, 1.0],
                 tile_size_m: 1.20,
                 image_base64: None,
+                pbr: PbrProperties::for_material_id(5),
             },
             Self {
                 name: "Porcelanato 60×60".to_owned(),
@@ -136,6 +251,30 @@ impl MaterialPaintSpec {
                 base_rgba: [0.88, 0.87, 0.84, 1.0],
                 tile_size_m: 0.60,
                 image_base64: None,
+                pbr: PbrProperties::for_material_id(3),
+            },
+            Self {
+                name: "Aço Escovado PBR".to_owned(),
+                texture: TextureKind::Flat,
+                base_rgba: [0.72, 0.75, 0.78, 1.0],
+                tile_size_m: 1.0,
+                image_base64: None,
+                pbr: PbrProperties::for_material_id(6),
+            },
+            Self {
+                name: "Vidro Arquitetônico".to_owned(),
+                texture: TextureKind::Flat,
+                base_rgba: [0.46, 0.74, 0.90, 0.38],
+                tile_size_m: 1.0,
+                image_base64: None,
+                pbr: PbrProperties {
+                    roughness: 0.08,
+                    metallic: 0.0,
+                    normal_strength: 0.0,
+                    ior: 1.52,
+                    opacity: 0.38,
+                    emissive: 0.0,
+                },
             },
             Self {
                 name: "Pintura Azul Trazo".to_owned(),
@@ -143,6 +282,7 @@ impl MaterialPaintSpec {
                 base_rgba: [0.16, 0.44, 0.82, 1.0],
                 tile_size_m: 1.0,
                 image_base64: None,
+                pbr: PbrProperties::default(),
             },
             Self {
                 name: "Pintura Terracota".to_owned(),
@@ -150,6 +290,7 @@ impl MaterialPaintSpec {
                 base_rgba: [0.78, 0.42, 0.32, 1.0],
                 tile_size_m: 1.0,
                 image_base64: None,
+                pbr: PbrProperties::default(),
             },
         ]
     }
@@ -165,6 +306,7 @@ impl MaterialPaintSpec {
             base_rgba: [1.0, 1.0, 1.0, 1.0],
             tile_size_m: tile_size_m.clamp(0.05, 20.0),
             image_base64: Some(encoded),
+            pbr: PbrProperties::default(),
         })
     }
 }

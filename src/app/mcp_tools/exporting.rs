@@ -49,6 +49,10 @@ impl FloorPlanApp {
             "quantitativos_pdf" => ("pdf", "-quantitativos"),
             "tabela_aco_csv" => ("csv", "-tabela-aco"),
             "csv" => ("csv", "-quadros"),
+            "glb" => ("glb", ""),
+            "gltf" => ("gltf", ""),
+            "obj" => ("obj", ""),
+            "stl" => ("stl", ""),
             _ => {
                 return Err("Formato inválido. Use: pdf, pdf_abas, png, dxf, svg, prancha_pdf, prancha_pdf_abas, prancha_svg, forro_svg, forro_pdf, memorial_pdf, caderno_familia_pdf, conjunto_obra_pdf, primeira_fiada_svg, paginacao_pdf, locacao_svg, locacao_pdf, cobertura_svg, cobertura_pdf, hidrossanitario_pdf, isometrico_svg, unifilar_svg, unifilar_pdf, esforcos_svg, esforcos_pdf, porticos_svg, porticos_pdf, grelha_svg, grelha_pdf, armaduras_svg, armaduras_pdf, quantitativos_csv, quantitativos_svg, quantitativos_pdf, tabela_aco_csv ou csv.".to_owned());
             }
@@ -248,6 +252,34 @@ impl FloorPlanApp {
                 std::fs::write(&path, csv).map_err(|e| format!("Não foi possível gravar: {e}"))?;
             }
             "csv" => export::csv(&shown, &path)?,
+            "glb" => {
+                crate::io::mesh_export::export_project_glb(
+                    &self.project,
+                    crate::domain::view3d::DisciplineFilter3D::All,
+                    &path,
+                )?;
+            }
+            "gltf" => {
+                crate::io::mesh_export::export_project_gltf(
+                    &self.project,
+                    crate::domain::view3d::DisciplineFilter3D::All,
+                    &path,
+                )?;
+            }
+            "obj" => {
+                crate::io::mesh_export::export_project_obj(
+                    &self.project,
+                    crate::domain::view3d::DisciplineFilter3D::All,
+                    &path,
+                )?;
+            }
+            "stl" => {
+                crate::io::mesh_export::export_project_stl(
+                    &self.project,
+                    crate::domain::view3d::DisciplineFilter3D::All,
+                    &path,
+                )?;
+            }
             other => return Err(format!("Formato de exportação desconhecido: '{other}'.")),
         }
         let msg = match (format.as_str(), extra_pages) {

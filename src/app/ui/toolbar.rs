@@ -1,8 +1,8 @@
 use super::super::{FloorPlanApp, RibbonTab, Selection, Tool, theme::*};
 use super::icons::Icon;
 use super::widgets::{
-    RIBBON_PANEL_HEIGHT, icon_button_sized, ribbon_button, ribbon_panel, ribbon_small,
-    ribbon_stack, tip, vertical_divider,
+    RIBBON_PANEL_HEIGHT, adaptive_ribbon, icon_button_sized, ribbon_button, ribbon_panel,
+    ribbon_row, ribbon_small, ribbon_stack, tip, vertical_divider,
 };
 use crate::domain::fixtures::FixtureKind;
 use crate::domain::model::OpeningKind;
@@ -51,7 +51,10 @@ impl FloorPlanApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.set_min_height((body_h - 7.0).max(RIBBON_PANEL_HEIGHT));
+                let available = ui.available_width();
                 ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
+                // The groups shrink and fold to fit (see `ribbon::adaptive_ribbon`);
+                // the scroll bar is only a last resort for absurdly narrow windows.
                 egui::ScrollArea::horizontal()
                     .id_salt("ribbon_body")
                     .scroll_source(egui::scroll_area::ScrollSource {
@@ -65,18 +68,8 @@ impl FloorPlanApp {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = vec2(3.0, 2.0);
-                            match self.ribbon_tab {
-                                RibbonTab::Architecture => self.architecture_tab(ui),
-                                RibbonTab::Interiors => self.interiors_tab(ui),
-                                RibbonTab::Electrical => self.electrical_tab(ui),
-                                RibbonTab::Plumbing => self.plumbing_tab(ui),
-                                RibbonTab::Structure => self.structure_tab(ui),
-                                RibbonTab::Edit => self.edit_tab(ui),
-                                RibbonTab::Drafting => self.drafting_tab(ui),
-                                RibbonTab::Markups => self.markups_tab(ui),
-                                RibbonTab::View => self.view_tab(ui),
-                                RibbonTab::Output => self.output_tab(ui),
-                            }
+                            let tab = self.ribbon_tab;
+                            adaptive_ribbon(ui, available, |ui| self.ribbon_tab_body(ui, tab));
                         });
                     });
             });
@@ -118,6 +111,22 @@ impl FloorPlanApp {
             ],
             Stroke::new(1.0, BORDER),
         );
+    }
+
+    /// The groups of one ribbon tab, laid out left to right.
+    fn ribbon_tab_body(&mut self, ui: &mut Ui, tab: RibbonTab) {
+        match tab {
+            RibbonTab::Architecture => self.architecture_tab(ui),
+            RibbonTab::Interiors => self.interiors_tab(ui),
+            RibbonTab::Electrical => self.electrical_tab(ui),
+            RibbonTab::Plumbing => self.plumbing_tab(ui),
+            RibbonTab::Structure => self.structure_tab(ui),
+            RibbonTab::Edit => self.edit_tab(ui),
+            RibbonTab::Drafting => self.drafting_tab(ui),
+            RibbonTab::Markups => self.markups_tab(ui),
+            RibbonTab::View => self.view_tab(ui),
+            RibbonTab::Output => self.output_tab(ui),
+        }
     }
 
     fn ribbon_tabs(&mut self, ui: &mut Ui) -> Option<(f32, f32)> {
@@ -910,6 +919,9 @@ impl FloorPlanApp {
             {
                 self.show_dimensions = !self.show_dimensions;
             }
+        });
+        vertical_divider(ui, RIBBON_PANEL_HEIGHT);
+        ribbon_panel(ui, "Camadas", |ui| {
             if tip(
                 ribbon_button(
                     ui,
@@ -932,57 +944,61 @@ impl FloorPlanApp {
                     .map(|l| format!("Ativa: {}", l.name))
                     .unwrap_or_else(|| "Camada: Padrão".to_owned());
                 let mut next_active: Option<Option<u64>> = None;
-                egui::ComboBox::from_id_salt("ribbon_active_layer_switcher")
-                    .width(124.0)
-                    .selected_text(egui::RichText::new(active_label).size(11.0))
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(
-                                self.project.active_layer_id.is_none(),
-                                "Padrão (automática)",
-                            )
-                            .clicked()
-                        {
-                            next_active = Some(None);
-                        }
-                        for layer in &self.project.layers {
+                ribbon_row(ui, |ui| {
+                    egui::ComboBox::from_id_salt("ribbon_active_layer_switcher")
+                        .width(124.0)
+                        .selected_text(egui::RichText::new(active_label).size(11.0))
+                        .show_ui(ui, |ui| {
                             if ui
                                 .selectable_label(
-                                    self.project.active_layer_id == Some(layer.id),
-                                    &layer.name,
+                                    self.project.active_layer_id.is_none(),
+                                    "Padrão (automática)",
                                 )
                                 .clicked()
                             {
-                                next_active = Some(Some(layer.id));
+                                next_active = Some(None);
                             }
-                        }
-                    });
+                            for layer in &self.project.layers {
+                                if ui
+                                    .selectable_label(
+                                        self.project.active_layer_id == Some(layer.id),
+                                        &layer.name,
+                                    )
+                                    .clicked()
+                                {
+                                    next_active = Some(Some(layer.id));
+                                }
+                            }
+                        })
+                        .response
+                        .on_hover_text(crate::i18n::tr(
+                            "Camada onde os novos elementos são criados",
+                        ));
+                });
                 if let Some(chosen) = next_active {
                     let prev = self.project.clone();
                     if self.project.set_active_layer(chosen).is_ok() {
                         self.record_change(prev);
                     }
                 }
-                ui.horizontal(|ui| {
-                    if tip(
-                        ribbon_small(ui, Icon::Layers, "Isolar", false),
-                        "Isolar a camada do elemento selecionado",
-                    )
-                    .clicked()
-                    {
-                        self.isolate_selected_layer();
-                    }
-                    if tip(
-                        ribbon_small(ui, Icon::Layers, "Ocultar", false),
-                        "Ocultar a camada do elemento selecionado",
-                    )
-                    .clicked()
-                    {
-                        self.hide_selected_layer();
-                    }
-                });
                 if tip(
-                    ribbon_small(ui, Icon::Layers, "Mostrar todas", false),
+                    ribbon_small(ui, Icon::Layers, "Isolar", false),
+                    "Isolar a camada do elemento selecionado",
+                )
+                .clicked()
+                {
+                    self.isolate_selected_layer();
+                }
+                if tip(
+                    ribbon_small(ui, Icon::EyeOff, "Ocultar", false),
+                    "Ocultar a camada do elemento selecionado",
+                )
+                .clicked()
+                {
+                    self.hide_selected_layer();
+                }
+                if tip(
+                    ribbon_small(ui, Icon::Eye, "Mostrar todas", false),
                     "Exibir novamente todas as camadas ocultas",
                 )
                 .clicked()
@@ -990,6 +1006,9 @@ impl FloorPlanApp {
                     self.show_all_layers_command();
                 }
             });
+        });
+        vertical_divider(ui, RIBBON_PANEL_HEIGHT);
+        ribbon_panel(ui, "Referências", |ui| {
             if tip(
                 ribbon_button(
                     ui,
@@ -1186,153 +1205,96 @@ impl FloorPlanApp {
             {
                 self.active_doc_dialog = super::super::DocDialog::Quantities;
             }
+            if tip(
+                ribbon_button(
+                    ui,
+                    Icon::ExportPdf,
+                    "Publicar",
+                    self.active_doc_dialog == super::super::DocDialog::Publish,
+                    false,
+                ),
+                "Conjuntos de impressão e o pacote da obra (PDF/A, DXF, XLSX, memorial) num clique",
+            )
+            .clicked()
+            {
+                self.active_doc_dialog = super::super::DocDialog::Publish;
+            }
             ribbon_stack(ui, |ui| {
-                if tip(
-                    ribbon_small(
-                        ui,
+                for (icon, label, hint, dialog) in [
+                    (
                         Icon::SectionView,
                         "Cortes e fachadas",
-                        self.active_doc_dialog == super::super::DocDialog::Views,
+                        "Criar e exportar cortes, fachadas e chamadas de detalhe",
+                        super::super::DocDialog::Views,
                     ),
-                    "Criar e exportar cortes, fachadas e chamadas de detalhe",
-                )
-                .clicked()
-                {
-                    self.active_doc_dialog = super::super::DocDialog::Views;
-                }
-                if tip(
-                    ribbon_small(
-                        ui,
+                    (
                         Icon::Table,
                         "Quadros técnicos",
-                        self.active_doc_dialog == super::super::DocDialog::Schedules,
+                        "Configurar quadros de áreas, esquadrias e ambientes",
+                        super::super::DocDialog::Schedules,
                     ),
-                    "Configurar quadros de áreas, esquadrias e ambientes",
-                )
-                .clicked()
-                {
-                    self.active_doc_dialog = super::super::DocDialog::Schedules;
-                }
-                if tip(
-                    ribbon_small(
-                        ui,
+                    (
                         Icon::ExportPdf,
                         "Conjunto de pranchas",
-                        self.active_doc_dialog == super::super::DocDialog::SheetSet,
+                        "Gerenciar conjunto de pranchas, paginação e revisões",
+                        super::super::DocDialog::SheetSet,
                     ),
-                    "Gerenciar conjunto de pranchas, paginação e revisões",
-                )
-                .clicked()
-                {
-                    self.active_doc_dialog = super::super::DocDialog::SheetSet;
-                }
-                if tip(
-                    ribbon_small(
-                        ui,
-                        Icon::ExportPdf,
-                        "Publicar",
-                        self.active_doc_dialog == super::super::DocDialog::Publish,
-                    ),
-                    "Conjuntos de impressão e o pacote da obra (PDF/A, DXF, XLSX, memorial) num clique",
-                )
-                .clicked()
-                {
-                    self.active_doc_dialog = super::super::DocDialog::Publish;
-                }
-                if tip(
-                    ribbon_small(
-                        ui,
-                        Icon::Settings,
-                        "Configurações",
-                        self.active_doc_dialog == super::super::DocDialog::Shortcuts,
-                    ),
-                    "Idioma, escala da interface, minimapa, painéis e atalhos de 2 letras (WA, DR, VV, MA, PN...) (Ctrl+,)",
-                )
-                .clicked()
-                {
-                    self.active_doc_dialog = super::super::DocDialog::Shortcuts;
+                ] {
+                    self.dialog_row(ui, icon, label, hint, dialog);
                 }
             });
+        });
+        vertical_divider(ui, RIBBON_PANEL_HEIGHT);
+        ribbon_panel(ui, "Anotação", |ui| {
             ribbon_stack(ui, |ui| {
-                if tip(
-                    ribbon_small(
-                        ui,
+                for (icon, label, hint, dialog) in [
+                    (
                         Icon::Ruler,
                         "Cotas associativas",
-                        self.active_doc_dialog == super::super::DocDialog::Dimensions,
+                        "Gerenciar cotas associativas na planta",
+                        super::super::DocDialog::Dimensions,
                     ),
-                    "Gerenciar cotas associativas na planta",
-                )
-                .clicked()
-                {
-                    self.active_doc_dialog = super::super::DocDialog::Dimensions;
-                }
-                if tip(
-                    ribbon_small(
-                        ui,
+                    (
                         Icon::TextNote,
                         "Notas e símbolos",
-                        self.active_doc_dialog == super::super::DocDialog::Notes,
+                        "Inserir textos, chamadas e símbolos técnicos",
+                        super::super::DocDialog::Notes,
                     ),
-                    "Inserir textos, chamadas e símbolos técnicos",
-                )
-                .clicked()
-                {
-                    self.active_doc_dialog = super::super::DocDialog::Notes;
-                }
-                if tip(
-                    ribbon_small(
-                        ui,
+                    (
                         Icon::Layers,
                         "Camadas",
-                        self.active_doc_dialog == super::super::DocDialog::Layers,
+                        "Gerenciar camadas CAD, cores e penas",
+                        super::super::DocDialog::Layers,
                     ),
-                    "Gerenciar camadas CAD, cores e penas",
-                )
-                .clicked()
-                {
-                    self.active_doc_dialog = super::super::DocDialog::Layers;
+                ] {
+                    self.dialog_row(ui, icon, label, hint, dialog);
                 }
             });
+        });
+        vertical_divider(ui, RIBBON_PANEL_HEIGHT);
+        ribbon_panel(ui, "Gráficos e dados", |ui| {
             ribbon_stack(ui, |ui| {
-                if tip(
-                    ribbon_small(
-                        ui,
-                        Icon::Layers,
+                for (icon, label, hint, dialog) in [
+                    (
+                        Icon::Grid,
                         "Gráficos da vista",
-                        self.active_doc_dialog == super::super::DocDialog::Graphics,
+                        "Intervalo de vista, estilos de objeto, penas por escala, padrões de linha e linework",
+                        super::super::DocDialog::Graphics,
                     ),
-                    "Intervalo de vista, estilos de objeto, penas por escala, padrões de linha e linework",
-                )
-                .clicked()
-                {
-                    self.active_doc_dialog = super::super::DocDialog::Graphics;
-                }
-                if tip(
-                    ribbon_small(
-                        ui,
-                        Icon::Layers,
+                    (
+                        Icon::Floors,
                         "Fases e opções",
-                        self.active_doc_dialog == super::super::DocDialog::Phasing,
+                        "Reforma: existente, demolir (DW) e construir; opções de projeto para comparar",
+                        super::super::DocDialog::Phasing,
                     ),
-                    "Reforma: existente, demolir (DW) e construir; opções de projeto para comparar",
-                )
-                .clicked()
-                {
-                    self.active_doc_dialog = super::super::DocDialog::Phasing;
-                }
-                if tip(
-                    ribbon_small(
-                        ui,
-                        Icon::Layers,
+                    (
+                        Icon::Table,
                         "Parâmetros",
-                        self.active_doc_dialog == super::super::DocDialog::Parameters,
+                        "Parâmetros customizados por GUID, dicionários e informações do projeto nos carimbos",
+                        super::super::DocDialog::Parameters,
                     ),
-                    "Parâmetros customizados por GUID, dicionários e informações do projeto nos carimbos",
-                )
-                .clicked()
-                {
-                    self.active_doc_dialog = super::super::DocDialog::Parameters;
+                ] {
+                    self.dialog_row(ui, icon, label, hint, dialog);
                 }
             });
         });
@@ -1361,6 +1323,43 @@ impl FloorPlanApp {
                 self.show_mcp_dialog = true;
             }
         });
+        vertical_divider(ui, RIBBON_PANEL_HEIGHT);
+        ribbon_panel(ui, "Preferências", |ui| {
+            if tip(
+                ribbon_button(
+                    ui,
+                    Icon::Settings,
+                    "Configurações",
+                    self.active_doc_dialog == super::super::DocDialog::Shortcuts,
+                    false,
+                ),
+                "Idioma, escala da interface, minimapa, painéis e atalhos de 2 letras (WA, DR, VV, MA, PN...) (Ctrl+,)",
+            )
+            .clicked()
+            {
+                self.active_doc_dialog = super::super::DocDialog::Shortcuts;
+            }
+        });
+    }
+
+    /// A compact row that opens one of the documentation dialogs; lit while
+    /// that dialog is open.
+    fn dialog_row(
+        &mut self,
+        ui: &mut Ui,
+        icon: Icon,
+        label: &str,
+        hint: &str,
+        dialog: super::super::DocDialog,
+    ) {
+        if tip(
+            ribbon_small(ui, icon, label, self.active_doc_dialog == dialog),
+            hint,
+        )
+        .clicked()
+        {
+            self.active_doc_dialog = dialog;
+        }
     }
 
     fn opening_tile(&mut self, ui: &mut Ui, kind: OpeningKind, label: &str, icon: Icon) {
@@ -1381,7 +1380,9 @@ impl FloorPlanApp {
             ribbon_button(ui, icon, label, self.tool == Tool::Opening(kind), true),
             tooltip,
         );
-        let pressed_on_tile = ui.input(|input| {
+        // The unseen copies the ribbon lays out to measure itself are disabled.
+        let pressed_on_tile = ui.is_enabled()
+            && ui.input(|input| {
             input.events.iter().any(|event| {
                 matches!(event, egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, .. } if response.rect.contains(*pos))
             })

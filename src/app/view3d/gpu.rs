@@ -20,11 +20,19 @@ const MAX_SCENE_VRAM_BYTES: u64 = 128 * 1024 * 1024;
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct SceneUniforms {
     view_proj: [[f32; 4]; 4],
+    light_view_proj: [[f32; 4]; 4],
+    camera_eye: [f32; 4],
     sun_dir: [f32; 4],
+    sun_color: [f32; 4],
+    sky_zenith: [f32; 4],
+    sky_horizon: [f32; 4],
+    ground_color: [f32; 4],
     clip_min: [f32; 4],
     clip_max: [f32; 4],
     flags: [u32; 4],
     inv_size: [f32; 4],
+    point_pos: [[f32; 4]; 8],
+    point_col: [[f32; 4]; 8],
 }
 
 struct OffscreenTargets {
@@ -54,6 +62,10 @@ pub(crate) struct Gpu3DPipeline {
     device: wgpu::Device,
     queue: wgpu::Queue,
     target_linear: bool,
+    shadow_opaque_pipe: wgpu::RenderPipeline,
+    shadow_instanced_pipe: wgpu::RenderPipeline,
+    shadow_depth_view: wgpu::TextureView,
+    shadow_group: wgpu::BindGroup,
     opaque_pipe: wgpu::RenderPipeline,
     instanced_pipe: wgpu::RenderPipeline,
     translucent_pipe: wgpu::RenderPipeline,
@@ -129,9 +141,36 @@ impl Gpu3DPipeline {
             ],
         });
 
+        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("trazo 3d shadow sample layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
+        });
+
+        let shadow_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("trazo 3d shadow depth layout"),
+            bind_group_layouts: &[Some(&uniform_layout)],
+            immediate_size: 0,
+        });
         let geom_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("trazo 3d geom layout"),
-            bind_group_layouts: &[Some(&uniform_layout)],
+            bind_group_layouts: &[Some(&uniform_layout), Some(&shadow_layout)],
             immediate_size: 0,
         });
         let post_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -238,6 +277,59 @@ impl Gpu3DPipeline {
 
         let color_fmt = wgpu::TextureFormat::Rgba8Unorm;
         let gbuf_fmt = wgpu::TextureFormat::Rgba32Float;
+
+        let shadow_depth_state = wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState {
+                constant: 2,
+                slope_scale: 2.0,
+                clamp: 0.0,
+            },
+        };
+        let shadow_opaque_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("trazo 3d pass0 shadow opaque"),
+            layout: Some(&shadow_pipe_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_shadow_opaque"),
+                compilation_options: Default::default(),
+                buffers: &[Some(vert_layout.clone())],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(shadow_depth_state.clone()),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
+        let shadow_instanced_pipe =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("trazo 3d pass0 shadow instanced"),
+                layout: Some(&shadow_pipe_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_shadow_instanced"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(vert_layout.clone()), Some(inst_layout.clone())],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(shadow_depth_state),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: None,
+                multiview_mask: None,
+                cache: None,
+            });
 
         let opaque_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("trazo 3d pass1 opaque"),
@@ -357,7 +449,7 @@ impl Gpu3DPipeline {
         ];
         let line_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("trazo 3d pass4+5 lines"),
-            layout: Some(&geom_pipe_layout),
+            layout: Some(&shadow_pipe_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_line"),
@@ -465,10 +557,51 @@ impl Gpu3DPipeline {
             bytemuck::cast_slice(&UNIT_CUBE_INDICES),
         );
 
+        let shadow_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("trazo 3d shadow map 1024"),
+            size: wgpu::Extent3d {
+                width: 1024,
+                height: 1024,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let shadow_depth_view = shadow_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("trazo 3d shadow compare sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let shadow_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("trazo 3d shadow bind group"),
+            layout: &shadow_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&shadow_depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                },
+            ],
+        });
+
         Self {
             device: device.clone(),
             queue: queue.clone(),
             target_linear: target_format.is_srgb(),
+            shadow_opaque_pipe,
+            shadow_instanced_pipe,
+            shadow_depth_view,
+            shadow_group,
             opaque_pipe,
             instanced_pipe,
             translucent_pipe,
@@ -690,11 +823,15 @@ pub(crate) struct Gpu3DCallback {
     pub style: VisualStyle3D,
     pub silhouettes: bool,
     pub ambient_shadows: bool,
+    pub real_time_shadows: bool,
+    pub tone_map: crate::domain::view3d::raytrace::ToneMapMode,
+    pub scene_bounds: crate::domain::view3d::Aabb3,
     pub section_box: SectionBox3D,
     pub cap_verts: Vec<Vertex3D>,
     pub cap_indices: Vec<u32>,
     pub level_lines: Vec<LineVertex3D>,
     pub work_plane_lines: Vec<LineVertex3D>,
+    pub lighting: crate::domain::view3d::lighting::LightingEnv3D,
 }
 
 impl egui_wgpu::CallbackTrait for Gpu3DCallback {
@@ -718,9 +855,80 @@ impl egui_wgpu::CallbackTrait for Gpu3DCallback {
             VisualStyle3D::Wireframe => 2,
             VisualStyle3D::ConsistentColors => 3,
         };
+        let mut point_pos = [[0.0f32; 4]; 8];
+        let mut point_col = [[0.0f32; 4]; 8];
+        let active_lights = if self.lighting.interior_lights_on {
+            self.lighting.point_lights.len().min(8)
+        } else {
+            0
+        };
+        for (i, pl) in self
+            .lighting
+            .point_lights
+            .iter()
+            .take(active_lights)
+            .enumerate()
+        {
+            point_pos[i] = [pl.position.x, pl.position.y, pl.position.z, pl.range_m];
+            point_col[i] = [pl.color[0], pl.color[1], pl.color[2], pl.intensity];
+        }
+        let center = self.scene_bounds.center();
+        let radius = self.scene_bounds.radius().clamp(4.0, 120.0) * 1.35;
+        let sun = self.lighting.sun_dir.normalized();
+        let light_eye = center.add(sun.scale(radius * 2.2));
+        let light_up = if sun.z.abs() > 0.94 {
+            crate::domain::view3d::Vec3::Y
+        } else {
+            crate::domain::view3d::Vec3::Z
+        };
+        let light_vp = crate::domain::view3d::Mat4::orthographic(radius, radius, 0.2, radius * 5.0)
+            .mul(crate::domain::view3d::Mat4::look_at(
+                light_eye, center, light_up,
+            ));
+        let tm_code = match self.tone_map {
+            crate::domain::view3d::raytrace::ToneMapMode::AcesFilmic => 0.0,
+            crate::domain::view3d::raytrace::ToneMapMode::Reinhard => 1.0,
+            crate::domain::view3d::raytrace::ToneMapMode::Linear => 2.0,
+        };
         let uniforms = SceneUniforms {
             view_proj: vp.cols,
-            sun_dir: [0.45, -0.55, 0.70, 0.0],
+            light_view_proj: light_vp.cols,
+            camera_eye: [
+                self.camera.eye.x,
+                self.camera.eye.y,
+                self.camera.eye.z,
+                self.lighting.exposure,
+            ],
+            sun_dir: [
+                self.lighting.sun_dir.x,
+                self.lighting.sun_dir.y,
+                self.lighting.sun_dir.z,
+                self.lighting.sun_intensity,
+            ],
+            sun_color: [
+                self.lighting.sun_color[0],
+                self.lighting.sun_color[1],
+                self.lighting.sun_color[2],
+                active_lights as f32,
+            ],
+            sky_zenith: [
+                self.lighting.sky_zenith[0],
+                self.lighting.sky_zenith[1],
+                self.lighting.sky_zenith[2],
+                0.0,
+            ],
+            sky_horizon: [
+                self.lighting.sky_horizon[0],
+                self.lighting.sky_horizon[1],
+                self.lighting.sky_horizon[2],
+                0.0,
+            ],
+            ground_color: [
+                self.lighting.ground_color[0],
+                self.lighting.ground_color[1],
+                self.lighting.ground_color[2],
+                0.0,
+            ],
             clip_min: [
                 self.section_box.min.x,
                 self.section_box.min.y,
@@ -739,7 +947,18 @@ impl egui_wgpu::CallbackTrait for Gpu3DCallback {
                 u32::from(self.ambient_shadows),
                 u32::from(self.pipeline.target_linear),
             ],
-            inv_size: [1.0 / w as f32, 1.0 / h as f32, 0.0, 0.0],
+            inv_size: [
+                1.0 / w as f32,
+                1.0 / h as f32,
+                if self.real_time_shadows && self.lighting.sun_altitude_deg > 1.0 {
+                    1.0
+                } else {
+                    0.0
+                },
+                tm_code,
+            ],
+            point_pos,
+            point_col,
         };
         queue.write_buffer(&self.pipeline.uniform_buf, 0, bytemuck::bytes_of(&uniforms));
 
@@ -752,6 +971,48 @@ impl egui_wgpu::CallbackTrait for Gpu3DCallback {
         let Ok(u_guard) = self.pipeline.uploaded.lock() else {
             return Vec::new();
         };
+
+        // Pass 0: Real-time directional sun shadow map (1024×1024 Depth32Float) (4.7).
+        if self.real_time_shadows && self.lighting.sun_altitude_deg > 1.0 {
+            let mut spass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("trazo 3d pass0 shadow map"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.pipeline.shadow_depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            spass.set_bind_group(0, &self.pipeline.uniform_group, &[]);
+            if let Some(up) = u_guard.as_ref() {
+                if let (Some(vb), Some(ib)) = (&up.opaque_vb, &up.opaque_ib)
+                    && up.opaque_count > 0
+                {
+                    spass.set_pipeline(&self.pipeline.shadow_opaque_pipe);
+                    spass.set_vertex_buffer(0, vb.slice(..));
+                    spass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                    spass.draw_indexed(0..up.opaque_count, 0, 0..1);
+                }
+                if let Some(inst_vb) = &up.instance_vb
+                    && up.instance_count > 0
+                {
+                    spass.set_pipeline(&self.pipeline.shadow_instanced_pipe);
+                    spass.set_vertex_buffer(0, self.pipeline.cube_vb.slice(..));
+                    spass.set_vertex_buffer(1, inst_vb.slice(..));
+                    spass.set_index_buffer(
+                        self.pipeline.cube_ib.slice(..),
+                        wgpu::IndexFormat::Uint32,
+                    );
+                    spass.draw_indexed(0..UNIT_CUBE_INDICES.len() as u32, 0, 0..up.instance_count);
+                }
+            }
+        }
 
         // Pass 1: Opaque + GPU-instanced geometry -> Color + G-buffer + Depth.
         {
@@ -790,6 +1051,7 @@ impl egui_wgpu::CallbackTrait for Gpu3DCallback {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.pipeline.uniform_group, &[]);
+            pass.set_bind_group(1, &self.pipeline.shadow_group, &[]);
             if let Some(up) = u_guard.as_ref() {
                 if let (Some(vb), Some(ib)) = (&up.opaque_vb, &up.opaque_ib)
                     && up.opaque_count > 0
@@ -865,6 +1127,7 @@ impl egui_wgpu::CallbackTrait for Gpu3DCallback {
             });
             pass.set_pipeline(&self.pipeline.translucent_pipe);
             pass.set_bind_group(0, &self.pipeline.uniform_group, &[]);
+            pass.set_bind_group(1, &self.pipeline.shadow_group, &[]);
             pass.set_vertex_buffer(0, vb.slice(..));
             pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..up.translucent_count, 0, 0..1);
@@ -947,13 +1210,17 @@ pub(crate) fn paint_callback(
     style: VisualStyle3D,
     silhouettes: bool,
     ambient_shadows: bool,
+    real_time_shadows: bool,
+    tone_map: crate::domain::view3d::raytrace::ToneMapMode,
     section_box: SectionBox3D,
     scene: &Scene3D,
     work_plane: WorkPlane3D,
+    extra_lines: Vec<LineVertex3D>,
 ) -> egui::PaintCallback {
     let caps = crate::domain::view3d::caps::build_section_box_caps(scene, section_box);
     let mut level_lines = scene.level_lines.clone();
     level_lines.extend(caps.hatch_and_box_lines);
+    level_lines.extend(extra_lines);
     egui_wgpu::Callback::new_paint_callback(
         rect,
         Gpu3DCallback {
@@ -963,11 +1230,15 @@ pub(crate) fn paint_callback(
             style,
             silhouettes,
             ambient_shadows,
+            real_time_shadows,
+            tone_map,
+            scene_bounds: scene.bounds,
             section_box,
             cap_verts: caps.cap_verts,
             cap_indices: caps.cap_indices,
             level_lines,
             work_plane_lines: scene.work_plane_lines(work_plane),
+            lighting: scene.lighting.clone(),
         },
     )
 }

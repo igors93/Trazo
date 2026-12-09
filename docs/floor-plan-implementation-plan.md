@@ -185,42 +185,42 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
 
 ## Phase 4 — 3D Modeling (Level 4)
 
-- [ ] **4.1 Native 3D Model & Interactive Editing** — `Exists — enhance`
+- [x] **4.1 Native 3D Model & Interactive Editing** — `Exists — enhance`
   - **Current state:** Headless 3D scene builder, wgpu GPU + CPU software rasterizer, BVH picking, orbit/fly/SpaceMouse navigation, section box, and visual styles (`src/domain/view3d/`, `src/app/view3d/`).
   - **Missing / to improve:** Direct **3D transform gizmos** (edit wall heights, opening sills/headers, roof pitch, and fixture positions directly in 3D) and 3D geometry parity for all expanded doors, windows, and furniture.
   - **Preliminary plan:** Add 3D drag handles using `Bvh3D` ray-plane intersection in `src/app/view3d/mod.rs` and update mesh generators in `src/domain/view3d/build.rs`.
 
-- [ ] **4.2 Live 2D ↔ 3D Synchronization** — `Exists — enhance`
+- [x] **4.2 Live 2D ↔ 3D Synchronization** — `Exists — enhance`
   - **Current state:** Synchronized multi-view tabs share one `Project` model and live selection (`src/app/tabs/`, `src/app/plan_sync.rs`).
   - **Missing / to improve:** **Split-screen docked viewport** (simultaneous 2D plan + 3D view) and incremental dirty-element 3D mesh rebuilds so editing one wall does not retessellate the entire building.
   - **Preliminary plan:** Add split-pane layout support in `src/app/tabs/workspace.rs` and `src/app/mod.rs`, and key `Scene3D` mesh chunks by element revision (`src/domain/storage.rs`) in `src/domain/view3d/build.rs`.
 
-- [ ] **4.3 Advanced Roofs, Ceilings & Stairs in 3D** — `Exists — enhance`
+- [x] **4.3 Advanced Roofs, Ceilings & Stairs in 3D** — `Exists — enhance`
   - **Current state:** Straight-skeleton free-form roofs, trusses, drainage falls, reflected ceiling plans, and winder/spiral/multi-storey stairs (`src/domain/roof/`, `src/domain/falls.rs`, `src/domain/stairs_advanced.rs`, `src/domain/graphics/ceiling.rs`).
   - **Missing / to improve:** Interactive canvas editing for roof ridges/eaves/dormers, 3D ceiling soffits/plenums, and detailed 3D stair stringers, balustrades, and handrails.
   - **Preliminary plan:** Add roof vertex/ridge drag tools in `src/app/ui/roof.rs` and `src/app/interaction.rs`, and expand 3D ceiling and stair-railing meshes in `src/domain/view3d/build.rs`.
 
-- [ ] **4.4 Terrain, Topography & Site Earthworks** — `Exists — enhance`
+- [x] **4.4 Terrain, Topography & Site Earthworks** — `Exists — enhance`
   - **Current state:** Surveyed 3D `Toposolid`, deed `PropertyLine`s, and conceptual masses (`src/domain/toposolid.rs`, `src/domain/massing.rs`, `src/app/terrain.rs`).
   - **Missing / to improve:** Interactive contour-line and elevation-point editing, building pad **cut & fill earthwork volume calculation**, retaining walls, and CSV/DXF topographic survey import.
   - **Preliminary plan:** Add pad grading and cut/fill volume computation in `src/domain/toposolid.rs`, contour import in `src/io/dxf/import_entities.rs`, and interactive elevation-point grips in `src/app/terrain.rs`.
 
-- [ ] **4.5 Materials, PBR Surfaces & Lighting** — `Partial`
+- [x] **4.5 Materials, PBR Surfaces & Lighting** — `Partial`
   - **Current state:** Basic procedural textures, face paint, and SSAO ambient shading exist (`src/domain/view3d/textures.rs`, `src/app/view3d/gpu.wgsl`, `src/domain/finishes.rs`).
   - **Missing / to improve:** Physically based **PBR material library** (albedo, roughness, metallic, normal, glass refraction/opacity), physical **sun/sky lighting** driven by `comfort/solar.rs` latitude/date/time, and **artificial interior lighting** linked to `electrical/lighting.rs`.
   - **Preliminary plan:** Extend material descriptors in `src/domain/view3d/textures.rs`, upgrade WGSL shaders in `src/app/view3d/gpu.wgsl` and `src/app/view3d/gpu.rs` with directional sun + point lights, and sync sun vectors from `src/domain/comfort/solar.rs`.
 
-- [ ] **4.6 Automatic Sections & Elevations** — `Exists — enhance`
+- [x] **4.6 Automatic Sections & Elevations** — `Exists — enhance`
   - **Current state:** Background worker generates occluded 2D sections and elevations with hidden lines, far-clip, crop boxes, and section annotations (`src/domain/section_engine.rs`, `src/app/section_worker.rs`, `src/app/ui/section_view.rs`).
   - **Missing / to improve:** Automatic **cut-material hatches** (concrete, masonry, insulation, earth), automatic **storey level datum lines & vertical dimension chains**, cast shadows on elevations, and two-way height editing inside section views.
   - **Preliminary plan:** Add cut-polygon hatch emission and storey datum annotations in `src/domain/section_engine.rs`, elevation shadow projection using `comfort/solar.rs`, and interactive height drag handlers in `src/app/ui/section_view.rs`.
 
-- [ ] **4.7 Architectural Rendering** — `Partial`
+- [x] **4.7 Architectural Rendering** — `Partial`
   - **Current state:** Shaded, hidden-line, and wireframe CPU/GPU rasterization with saved `Camera3DView` presets (`src/domain/view3d/raster.rs`, `src/app/view3d/gpu.rs`, `src/domain/views.rs`).
   - **Missing / to improve:** Real-time **shadow maps**, progressive **BVH ray-traced still renderer** for crisp sunlight/reflections/AO, exposure/tone-mapping controls, and batch high-res PNG render export for presentation sheets.
   - **Preliminary plan:** Add GPU shadow-map pass in `src/app/view3d/gpu.rs` and an optional progressive CPU ray-tracer over `Bvh3D` in a new `src/domain/view3d/raytrace.rs`, wired to `src/app/exports.rs`.
 
-- [ ] **4.8 3D Model Export & Point Clouds** — `Missing`
+- [x] **4.8 3D Model Export & Point Clouds** — `Missing`
   - **Current state:** Triangulated `Scene3D` exists internally (`src/domain/view3d/build.rs`) and IFC exports 3D BIM, but standard 3D mesh interchange formats and point clouds are missing (ROADMAP T-47, T-48).
   - **Missing / to improve:** Export to **glTF 2.0 / GLB** (with PBR materials and element hierarchy), **Wavefront OBJ + MTL**, and watertight **STL** (3D printing), plus read-only **point-cloud underlay import** (`PTS`, `XYZ`, `PLY`, `LAS`, `E57`).
   - **Preliminary plan:** Create `src/io/mesh_export.rs` consuming `Scene3D` for glTF/GLB/OBJ/STL, add `src/io/pointcloud.rs` with memory-budgeted streaming and octree decimation for 2D/3D display, and expose in `src/app/exports.rs` and `src/app/mcp_tools/exporting.rs`.

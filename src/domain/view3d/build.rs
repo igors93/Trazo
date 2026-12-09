@@ -151,12 +151,142 @@ fn light_rgba(light: Light) -> [f32; 4] {
     }
 }
 
-/// Synchronizes `scene` incrementally with `project`, returning `(reused, rebuilt)`.
+/// Computes a fast 3D-complete fingerprint over all storeys, heights, openings,
+/// roofs, structure, MEP, terrain, toposolid, and face paints (4.2).
+pub(super) fn hash_project_3d(project: &Project, filter: DisciplineFilter3D) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (filter as u8).hash(&mut h);
+    project.wall_height.to_bits().hash(&mut h);
+    project.floors.active_floor_id.hash(&mut h);
+    project.comfort.solar.month.hash(&mut h);
+    project.comfort.solar.day.hash(&mut h);
+    project.comfort.solar.hour.to_bits().hash(&mut h);
+    project.comfort.solar.use_solar_time.hash(&mut h);
+    project
+        .comfort
+        .solar
+        .north_override_deg
+        .map(f64::to_bits)
+        .hash(&mut h);
+    super::hash_face_paints(&project.views.face_paints).hash(&mut h);
+    let storeys = collect_storeys(project);
+    storeys.len().hash(&mut h);
+    for st in &storeys {
+        st.index.hash(&mut h);
+        st.elevation_m.to_bits().hash(&mut h);
+        st.ceiling_h.to_bits().hash(&mut h);
+        st.slab_h.to_bits().hash(&mut h);
+        st.walls.len().hash(&mut h);
+        for w in st.walls {
+            let wall_ops: Vec<&Opening> =
+                st.openings.iter().filter(|o| o.wall_id == w.id).collect();
+            hash_wall(w, st.elevation_m, st.ceiling_h, &wall_ops, 1.0).hash(&mut h);
+            for op in &wall_ops {
+                hash_opening(op, w, st.elevation_m, st.ceiling_h, 1.0).hash(&mut h);
+            }
+        }
+        st.rooms.len().hash(&mut h);
+        for r in st.rooms {
+            r.id.hash(&mut h);
+            r.wall_ids.hash(&mut h);
+            if let Some(fin) = &r.finishes {
+                fin.ceiling.hash(&mut h);
+                fin.ceiling_drop_m.to_bits().hash(&mut h);
+            }
+        }
+        st.fixtures.len().hash(&mut h);
+        for f in st.fixtures {
+            f.id.hash(&mut h);
+            std::mem::discriminant(&f.kind).hash(&mut h);
+            f.center.x.to_bits().hash(&mut h);
+            f.center.y.to_bits().hash(&mut h);
+            f.width.to_bits().hash(&mut h);
+            f.depth.to_bits().hash(&mut h);
+            f.quarter_turns.hash(&mut h);
+            f.angle_rad.to_bits().hash(&mut h);
+        }
+        st.roofs.len().hash(&mut h);
+        for r in st.roofs {
+            hash_roof(r, st.elevation_m).hash(&mut h);
+        }
+        st.beams.len().hash(&mut h);
+        for b in st.beams {
+            b.id.hash(&mut h);
+            b.from.hash(&mut h);
+            b.to.hash(&mut h);
+        }
+        st.circulations.len().hash(&mut h);
+        for c in st.circulations {
+            c.id.hash(&mut h);
+            c.origin.x.to_bits().hash(&mut h);
+            c.origin.y.to_bits().hash(&mut h);
+            c.rotation_deg.to_bits().hash(&mut h);
+            std::mem::discriminant(&c.railing).hash(&mut h);
+        }
+        st.runs.len().hash(&mut h);
+        for r in st.runs {
+            r.id.hash(&mut h);
+            r.start.x.to_bits().hash(&mut h);
+            r.start.y.to_bits().hash(&mut h);
+            r.end.x.to_bits().hash(&mut h);
+            r.end.y.to_bits().hash(&mut h);
+            r.type_name.hash(&mut h);
+        }
+        st.family_instances.len().hash(&mut h);
+        for fi in st.family_instances {
+            fi.id.hash(&mut h);
+            fi.position.x.to_bits().hash(&mut h);
+            fi.position.y.to_bits().hash(&mut h);
+            fi.elevation_m.to_bits().hash(&mut h);
+            fi.rotation_deg.to_bits().hash(&mut h);
+        }
+    }
+    project.skeleton_roofs.len().hash(&mut h);
+    for sr in &project.skeleton_roofs {
+        hash_skeleton_roof(sr).hash(&mut h);
+    }
+    project.masses.len().hash(&mut h);
+    for m in &project.masses {
+        m.id.hash(&mut h);
+        m.height_m.to_bits().hash(&mut h);
+        hash_points(&m.outline).hash(&mut h);
+    }
+    if let Some(t) = &project.terrain {
+        hash_points(&t.outline()).hash(&mut h);
+    }
+    if let Some(topo) = &project.toposolid {
+        topo.points.len().hash(&mut h);
+        for pt in &topo.points {
+            pt.at.x.to_bits().hash(&mut h);
+            pt.at.y.to_bits().hash(&mut h);
+            pt.z.to_bits().hash(&mut h);
+        }
+        topo.interval_m.to_bits().hash(&mut h);
+        topo.reference_m.to_bits().hash(&mut h);
+        topo.pads.len().hash(&mut h);
+        for pad in &topo.pads {
+            pad.id.hash(&mut h);
+            pad.elevation_m.to_bits().hash(&mut h);
+            pad.retaining_wall.hash(&mut h);
+            pad.retaining_thickness_m.to_bits().hash(&mut h);
+            hash_points(&pad.outline).hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+/// Synchronizes `scene` incrementally with `project`, returning
+/// `(reused, rebuilt, removed, rebuilt_keys)`.
 pub(super) fn sync_scene(
     scene: &mut Scene3D,
     project: &Project,
     filter: DisciplineFilter3D,
-) -> (usize, usize) {
+) -> (usize, usize, usize, Vec<FragmentKey>) {
+    let prev_fps: HashMap<FragmentKey, u64> = scene
+        .fragments
+        .iter()
+        .map(|(&k, f)| (k, f.fingerprint))
+        .collect();
     let storeys = collect_storeys(project);
     let struct_report: Option<StructureReport> =
         (filter == DisciplineFilter3D::Structure).then(|| project.structure_report());
@@ -235,14 +365,20 @@ pub(super) fn sync_scene(
         DisciplineFilter3D::All | DisciplineFilter3D::Plumbing
     );
 
-    // 1. Terrain / Toposolid ground base.
+    // 1. Terrain / Toposolid ground base (with graded building pads & retaining walls, 4.4).
     if show_arch {
         if let Some(topo) = &project.toposolid
-            && let Ok(mesh) = topo.mesh()
+            && let Ok(mesh) = topo.graded_mesh()
         {
             let key = FragmentKey::Toposolid;
             seen_keys.insert(key);
-            let fp = hash_toposolid(&mesh.triangles);
+            let mut fp = hash_toposolid(&mesh.triangles) ^ topo.reference_m.to_bits();
+            for pad in &topo.pads {
+                fp ^= pad.id.wrapping_mul(0x9E37_79B9)
+                    ^ pad.elevation_m.to_bits()
+                    ^ u64::from(pad.retaining_wall)
+                    ^ hash_points(&pad.outline);
+            }
             if scene
                 .fragments
                 .get(&key)
@@ -251,18 +387,80 @@ pub(super) fn sync_scene(
                 reused += 1;
             } else {
                 let mut builder = MeshBuilder::new(900_000);
+                let ref_z = topo.reference_m;
                 for tri in &mesh.triangles {
                     let (pa, za) = tri[0];
                     let (pb, zb) = tri[1];
                     let (pc, zc) = tri[2];
                     builder.tri(
-                        Vec3::from_plan(pa, za),
-                        Vec3::from_plan(pb, zb),
-                        Vec3::from_plan(pc, zc),
+                        Vec3::from_plan(pa, za - ref_z),
+                        Vec3::from_plan(pb, zb - ref_z),
+                        Vec3::from_plan(pc, zc - ref_z),
                         [0.74, 0.80, 0.68, 1.0],
                         0,
                         false,
                     );
+                }
+                // Concrete building pad decks & perimeter retaining walls (*muros de arrimo*).
+                let natural = topo.mesh().ok();
+                let pad_col = [0.78, 0.77, 0.74, 1.0];
+                let retain_col = [0.58, 0.56, 0.52, 1.0];
+                for pad in &topo.pads {
+                    if pad.outline.len() < 3 {
+                        continue;
+                    }
+                    let pad_z = pad.elevation_m - ref_z;
+                    for tri in triangulate_polygon(&pad.outline) {
+                        builder.tri(
+                            Vec3::from_plan(tri[0], pad_z + 0.015),
+                            Vec3::from_plan(tri[2], pad_z + 0.015),
+                            Vec3::from_plan(tri[1], pad_z + 0.015),
+                            pad_col,
+                            3,
+                            false,
+                        );
+                    }
+                    if pad.retaining_wall
+                        && let Some(nat) = &natural
+                    {
+                        let half_t = (pad.retaining_thickness_m * 0.5).clamp(0.08, 0.60);
+                        for i in 0..pad.outline.len() {
+                            let a = pad.outline[i];
+                            let b = pad.outline[(i + 1) % pad.outline.len()];
+                            let Some(dir) = b.minus(a).normalized() else {
+                                continue;
+                            };
+                            let za = crate::domain::toposolid::Toposolid::height_at(nat, a)
+                                .unwrap_or(pad.elevation_m)
+                                - ref_z;
+                            let zb = crate::domain::toposolid::Toposolid::height_at(nat, b)
+                                .unwrap_or(pad.elevation_m)
+                                - ref_z;
+                            let diff_a = (za - pad_z).abs();
+                            let diff_b = (zb - pad_z).abs();
+                            if diff_a.max(diff_b) < 0.12 {
+                                continue;
+                            }
+                            let n = Point::new(-dir.y, dir.x).scaled(half_t);
+                            let z0_a = za.min(pad_z) - 0.15;
+                            let z1_a = za.max(pad_z) + 0.08;
+                            let z0_b = zb.min(pad_z) - 0.15;
+                            let z1_b = zb.max(pad_z) + 0.08;
+                            builder.box_segment(
+                                Vec3::from_plan(a.translated(n), 0.0),
+                                Vec3::from_plan(b.translated(n), 0.0),
+                                Vec3::from_plan(b.minus(n), 0.0),
+                                Vec3::from_plan(a.minus(n), 0.0),
+                                z0_a as f32,
+                                z1_a as f32,
+                                z0_b as f32,
+                                z1_b as f32,
+                                retain_col,
+                                3,
+                                false,
+                            );
+                        }
+                    }
                 }
                 scene.fragments.insert(
                     key,
@@ -387,6 +585,33 @@ pub(super) fn sync_scene(
                     scene.fragments.insert(key, frag);
                     rebuilt += 1;
                 }
+
+                // Separate pickable 3D fragments for every door, window, gate and gap (4.1).
+                for op in &wall_ops {
+                    let op_key = FragmentKey::Opening(st.index, op.id);
+                    seen_keys.insert(op_key);
+                    let op_fp = hash_opening(op, wall, st.elevation_m, st.ceiling_h, wall_alpha);
+                    if scene
+                        .fragments
+                        .get(&op_key)
+                        .is_some_and(|f| f.fingerprint == op_fp)
+                    {
+                        reused += 1;
+                    } else {
+                        let frag = build_opening_fragment(
+                            op_key,
+                            op_fp,
+                            wall,
+                            op,
+                            base_z,
+                            st.ceiling_h,
+                            wall_alpha,
+                            translucent_walls,
+                        );
+                        scene.fragments.insert(op_key, frag);
+                        rebuilt += 1;
+                    }
+                }
             }
         }
 
@@ -427,6 +652,43 @@ pub(super) fn sync_scene(
                     );
                     scene.fragments.insert(key, frag);
                     rebuilt += 1;
+                }
+
+                // 3D Ceiling soffit & plenum drop per room when ceiling finish or drop is specified (4.3).
+                if show_arch
+                    && let Some(fin) = &room.finishes
+                    && (!fin.ceiling.trim().is_empty() || fin.ceiling_drop_m > 0.01)
+                {
+                    let drop_m = fin.ceiling_drop_m.clamp(0.0, (st.ceiling_h - 1.8).max(0.0));
+                    let ckey = FragmentKey::Ceiling(st.index, room.id);
+                    seen_keys.insert(ckey);
+                    let cfp = hash_room_slab(
+                        room.id ^ 0xCE11,
+                        &poly,
+                        base_z + st.ceiling_h - drop_m,
+                        drop_m.max(0.04),
+                        [0.95, 0.95, 0.93, 1.0],
+                        &project.shafts,
+                    );
+                    if scene
+                        .fragments
+                        .get(&ckey)
+                        .is_some_and(|f| f.fingerprint == cfp)
+                    {
+                        reused += 1;
+                    } else {
+                        let frag = build_ceiling_fragment(
+                            ckey,
+                            cfp,
+                            room.id,
+                            &poly,
+                            base_z + st.ceiling_h,
+                            drop_m,
+                            &project.shafts,
+                        );
+                        scene.fragments.insert(ckey, frag);
+                        rebuilt += 1;
+                    }
                 }
             }
         }
@@ -675,6 +937,8 @@ pub(super) fn sync_scene(
                         0,
                     );
                 }
+            } else if !is_col && !is_elec && !is_plumb {
+                emit_architectural_fixture_instances(scene, fix, base_z, st.ceiling_h, yaw, disc);
             } else {
                 let center = Vec3::from_plan(fix.center, z_off);
                 let size = Vec3::new(
@@ -937,9 +1201,16 @@ pub(super) fn sync_scene(
         }
     }
 
-    // Remove deleted elements' fragments cleanly.
+    // Remove deleted elements' fragments cleanly and report rebuilt/removed keys.
+    let before_len = scene.fragments.len();
     scene.fragments.retain(|k, _| seen_keys.contains(k));
-    (reused, rebuilt)
+    let removed = before_len.saturating_sub(scene.fragments.len());
+    let rebuilt_keys: Vec<FragmentKey> = scene
+        .fragments
+        .iter()
+        .filter_map(|(&k, f)| (prev_fps.get(&k).copied() != Some(f.fingerprint)).then_some(k))
+        .collect();
+    (reused, rebuilt, removed, rebuilt_keys)
 }
 
 /// Colours cycled by circuit number.
@@ -1229,8 +1500,6 @@ fn build_wall_fragment(
 ) -> SceneFragment {
     let mut b = MeshBuilder::new(((wall.id as u32) & 0xFFFF) * 64 + 100);
     let wall_col = [0.91, 0.90, 0.87, alpha];
-    let frame_col = [0.36, 0.28, 0.22, alpha];
-    let glass_col = [0.46, 0.74, 0.92, 0.42];
     let half_t = wall.thickness() * 0.5;
     let (h0, h1) = wall.heights(storey_h);
 
@@ -1370,163 +1639,8 @@ fn build_wall_fragment(
                 translucent,
             );
         }
-        // Glazing or door panel inside the opening.
-        let p_a = wall.start.translated(dir.scaled(s0));
-        let p_b = wall.start.translated(dir.scaled(s1));
-        if op.kind == OpeningKind::Window {
-            use crate::domain::openings::WindowType;
-            let nrm = Point::new(-dir.y, dir.x);
-            let side_sign = if op.flip_side { -1.0 } else { 1.0 };
-            let out_n = nrm.scaled(side_sign);
-            match op.effective_window_type() {
-                WindowType::GardenWindow => {
-                    // Outward-projecting rectangular greenhouse glazing box.
-                    let depth = 0.45;
-                    let q_a = p_a.translated(out_n.scaled(depth));
-                    let q_b = p_b.translated(out_n.scaled(depth));
-                    for (u, v) in [(p_a, q_a), (q_a, q_b), (q_b, p_b)] {
-                        b.quad(
-                            Vec3::from_plan(u, base_z + sill),
-                            Vec3::from_plan(v, base_z + sill),
-                            Vec3::from_plan(v, base_z + head),
-                            Vec3::from_plan(u, base_z + head),
-                            glass_col,
-                            0,
-                            true,
-                        );
-                    }
-                    // Glazed top roof & solid sill shelf.
-                    b.quad(
-                        Vec3::from_plan(p_a, base_z + head),
-                        Vec3::from_plan(p_b, base_z + head),
-                        Vec3::from_plan(q_b, base_z + head),
-                        Vec3::from_plan(q_a, base_z + head),
-                        glass_col,
-                        0,
-                        true,
-                    );
-                    b.quad(
-                        Vec3::from_plan(p_a, base_z + sill),
-                        Vec3::from_plan(q_a, base_z + sill),
-                        Vec3::from_plan(q_b, base_z + sill),
-                        Vec3::from_plan(p_b, base_z + sill),
-                        frame_col,
-                        2,
-                        translucent,
-                    );
-                }
-                WindowType::BayWindow => {
-                    let depth = 0.50;
-                    let inset = (s1 - s0) * 0.18;
-                    let q_a = p_a
-                        .translated(dir.scaled(inset))
-                        .translated(out_n.scaled(depth));
-                    let q_b = p_b
-                        .translated(dir.scaled(-inset))
-                        .translated(out_n.scaled(depth));
-                    for (u, v) in [(p_a, q_a), (q_a, q_b), (q_b, p_b)] {
-                        b.quad(
-                            Vec3::from_plan(u, base_z + sill),
-                            Vec3::from_plan(v, base_z + sill),
-                            Vec3::from_plan(v, base_z + head),
-                            Vec3::from_plan(u, base_z + head),
-                            glass_col,
-                            0,
-                            true,
-                        );
-                    }
-                }
-                WindowType::WindowWall => {
-                    b.quad(
-                        Vec3::from_plan(p_a, base_z + sill),
-                        Vec3::from_plan(p_b, base_z + sill),
-                        Vec3::from_plan(p_b, base_z + head),
-                        Vec3::from_plan(p_a, base_z + head),
-                        glass_col,
-                        0,
-                        true,
-                    );
-                    // Intermediate vertical mullions every ~0.90 m.
-                    let span = (s1 - s0).max(0.2);
-                    let bays = ((span / 0.90).round() as usize).clamp(2, 8);
-                    let m_half = 0.025;
-                    let m_depth = nrm.scaled(0.035);
-                    for i in 1..bays {
-                        let sm = s0 + span * (i as f64 / bays as f64);
-                        let m0 = wall.start.translated(dir.scaled(sm - m_half));
-                        let m1 = wall.start.translated(dir.scaled(sm + m_half));
-                        b.box_segment(
-                            Vec3::from_plan(m0.translated(m_depth), 0.0),
-                            Vec3::from_plan(m1.translated(m_depth), 0.0),
-                            Vec3::from_plan(m1.minus(m_depth), 0.0),
-                            Vec3::from_plan(m0.minus(m_depth), 0.0),
-                            (base_z + sill) as f32,
-                            (base_z + head) as f32,
-                            (base_z + sill) as f32,
-                            (base_z + head) as f32,
-                            frame_col,
-                            2,
-                            translucent,
-                        );
-                    }
-                }
-                _ => {
-                    b.quad(
-                        Vec3::from_plan(p_a, base_z + sill),
-                        Vec3::from_plan(p_b, base_z + sill),
-                        Vec3::from_plan(p_b, base_z + head),
-                        Vec3::from_plan(p_a, base_z + head),
-                        glass_col,
-                        0,
-                        true,
-                    );
-                }
-            }
-        } else if op.kind.is_door() {
-            use crate::domain::openings::DoorType;
-            let thin = Point::new(-dir.y, dir.x).scaled(0.025);
-            if op.effective_door_type() == DoorType::SlidingGlass {
-                b.quad(
-                    Vec3::from_plan(p_a, base_z + sill),
-                    Vec3::from_plan(p_b, base_z + sill),
-                    Vec3::from_plan(p_b, base_z + head),
-                    Vec3::from_plan(p_a, base_z + head),
-                    glass_col,
-                    0,
-                    true,
-                );
-                let mid = p_a.midpoint(p_b);
-                let m0 = mid.translated(dir.scaled(-0.03));
-                let m1 = mid.translated(dir.scaled(0.03));
-                b.box_segment(
-                    Vec3::from_plan(m0.translated(thin), 0.0),
-                    Vec3::from_plan(m1.translated(thin), 0.0),
-                    Vec3::from_plan(m1.minus(thin), 0.0),
-                    Vec3::from_plan(m0.minus(thin), 0.0),
-                    (base_z + sill) as f32,
-                    (base_z + head) as f32,
-                    (base_z + sill) as f32,
-                    (base_z + head) as f32,
-                    frame_col,
-                    2,
-                    translucent,
-                );
-            } else {
-                b.box_segment(
-                    Vec3::from_plan(p_a.translated(thin), 0.0),
-                    Vec3::from_plan(p_b.translated(thin), 0.0),
-                    Vec3::from_plan(p_b.minus(thin), 0.0),
-                    Vec3::from_plan(p_a.minus(thin), 0.0),
-                    (base_z + sill) as f32,
-                    (base_z + head) as f32,
-                    (base_z + sill) as f32,
-                    (base_z + head) as f32,
-                    frame_col,
-                    2,
-                    translucent,
-                );
-            }
-        }
+        // Opening frames, sashes, doors, and glazing are built in their own
+        // `FragmentKey::Opening` fragments so they are directly pickable in 3D.
         cursor = s1.max(cursor);
     }
 
@@ -1554,6 +1668,1168 @@ fn build_wall_fragment(
         Some(Element::Wall(wall.id)),
         DisciplineFilter3D::Architecture,
     )
+}
+
+/// Builds a dedicated pickable 3D fragment (`Element::Opening(op.id)`) with
+/// full architectural geometry parity across all 14 `DoorType`s, 9 `WindowType`s,
+/// saloon doors, gates, and wall openings (4.1).
+#[allow(clippy::too_many_arguments)]
+fn build_opening_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    wall: &Wall,
+    op: &Opening,
+    base_z: f64,
+    storey_h: f64,
+    alpha: f32,
+    translucent: bool,
+) -> SceneFragment {
+    use crate::domain::openings::{DoorType, WindowType};
+
+    let mut b = MeshBuilder::new(260_000 + ((op.id as u32) & 0xFFFF) * 16);
+    let len = wall.length();
+    if len < 0.05 || wall.is_arc() {
+        return b.finish(
+            key,
+            fingerprint,
+            Some(Element::Opening(op.id)),
+            DisciplineFilter3D::Architecture,
+        );
+    }
+    let dir = wall.end.minus(wall.start).scaled(1.0 / len);
+    let nrm = Point::new(-dir.y, dir.x);
+    let side_sign = if op.flip_side { -1.0 } else { 1.0 };
+    let out_n = nrm.scaled(side_sign);
+    let half_t = wall.thickness() * 0.5;
+    let (h0, h1) = wall.heights(storey_h);
+    let mid_s = (op.t * len).clamp(0.0, len);
+    let half_w = op.width() * 0.5;
+    let s0 = (mid_s - half_w).max(0.01);
+    let s1 = (mid_s + half_w).min(len - 0.01);
+    if s1 - s0 < 0.05 {
+        return b.finish(
+            key,
+            fingerprint,
+            Some(Element::Opening(op.id)),
+            DisciplineFilter3D::Architecture,
+        );
+    }
+    let span = s1 - s0;
+    let t_mid = ((s0 + s1) * 0.5 / len).clamp(0.0, 1.0);
+    let wall_top = h0 + (h1 - h0) * t_mid;
+    let sill = op.sill().max(0.0);
+    let op_h = op.height().unwrap_or(wall_top);
+    let head = (sill + op_h).min(wall_top);
+    if head - sill < 0.05 {
+        return b.finish(
+            key,
+            fingerprint,
+            Some(Element::Opening(op.id)),
+            DisciplineFilter3D::Architecture,
+        );
+    }
+
+    let z0 = (base_z + sill) as f32;
+    let z1 = (base_z + head) as f32;
+    let frame_col = [0.36, 0.28, 0.22, alpha];
+    let metal_col = [0.34, 0.38, 0.44, alpha];
+    let leaf_col = [0.54, 0.40, 0.28, alpha];
+    let garage_col = [0.76, 0.78, 0.80, alpha];
+    let glass_col = [0.46, 0.74, 0.92, 0.42];
+    let handle_col = [0.78, 0.74, 0.56, alpha];
+
+    let p_a = wall.start.translated(dir.scaled(s0));
+    let p_b = wall.start.translated(dir.scaled(s1));
+
+    // Helper: emit a vertical/horizontal prism bar along the wall plane.
+    let emit_bar = |b: &mut MeshBuilder,
+                    pa: Point,
+                    pb: Point,
+                    offset_n: f64,
+                    half_depth: f64,
+                    za: f32,
+                    zb: f32,
+                    col: [f32; 4],
+                    mat: u32,
+                    trans: bool| {
+        let c_a = pa.translated(out_n.scaled(offset_n));
+        let c_b = pb.translated(out_n.scaled(offset_n));
+        let dn = out_n.scaled(half_depth);
+        b.box_segment(
+            Vec3::from_plan(c_a.translated(dn), 0.0),
+            Vec3::from_plan(c_b.translated(dn), 0.0),
+            Vec3::from_plan(c_b.minus(dn), 0.0),
+            Vec3::from_plan(c_a.minus(dn), 0.0),
+            za,
+            zb,
+            za,
+            zb,
+            col,
+            mat,
+            trans,
+        );
+    };
+
+    // Perimeter jambs + head casing (present on all doors, windows, gates & gaps).
+    let jamb_w = 0.045_f64.min(span * 0.12);
+    let frame_d = (half_t + 0.012).min(0.14);
+    let casing_col = if op.kind == OpeningKind::Window {
+        metal_col
+    } else {
+        frame_col
+    };
+    let j_a1 = p_a.translated(dir.scaled(jamb_w));
+    let j_b0 = p_b.translated(dir.scaled(-jamb_w));
+    emit_bar(
+        &mut b,
+        p_a,
+        j_a1,
+        0.0,
+        frame_d,
+        z0,
+        z1,
+        casing_col,
+        2,
+        translucent,
+    );
+    emit_bar(
+        &mut b,
+        j_b0,
+        p_b,
+        0.0,
+        frame_d,
+        z0,
+        z1,
+        casing_col,
+        2,
+        translucent,
+    );
+    emit_bar(
+        &mut b,
+        p_a,
+        p_b,
+        0.0,
+        frame_d,
+        (z1 - 0.045).max(z0),
+        z1,
+        casing_col,
+        2,
+        translucent,
+    );
+
+    if op.kind == OpeningKind::Window {
+        // Bottom sill frame ledge.
+        emit_bar(
+            &mut b,
+            p_a,
+            p_b,
+            0.0,
+            frame_d + 0.015,
+            z0,
+            (z0 + 0.045).min(z1),
+            casing_col,
+            2,
+            translucent,
+        );
+        let z_in0 = (z0 + 0.04).min(z1);
+        let z_in1 = (z1 - 0.04).max(z_in0);
+        let in_a = j_a1;
+        let in_b = j_b0;
+        let in_mid = in_a.midpoint(in_b);
+        match op.effective_window_type() {
+            WindowType::GardenWindow => {
+                let depth = 0.45;
+                let q_a = p_a.translated(out_n.scaled(depth));
+                let q_b = p_b.translated(out_n.scaled(depth));
+                for (u, v) in [(p_a, q_a), (q_a, q_b), (q_b, p_b)] {
+                    b.quad(
+                        Vec3::from_plan(u, base_z + sill),
+                        Vec3::from_plan(v, base_z + sill),
+                        Vec3::from_plan(v, base_z + head),
+                        Vec3::from_plan(u, base_z + head),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+                b.quad(
+                    Vec3::from_plan(p_a, base_z + head),
+                    Vec3::from_plan(p_b, base_z + head),
+                    Vec3::from_plan(q_b, base_z + head),
+                    Vec3::from_plan(q_a, base_z + head),
+                    glass_col,
+                    0,
+                    true,
+                );
+                b.quad(
+                    Vec3::from_plan(p_a, base_z + sill),
+                    Vec3::from_plan(q_a, base_z + sill),
+                    Vec3::from_plan(q_b, base_z + sill),
+                    Vec3::from_plan(p_b, base_z + sill),
+                    metal_col,
+                    2,
+                    translucent,
+                );
+            }
+            WindowType::BayWindow => {
+                let depth = 0.50;
+                let inset = span * 0.18;
+                let q_a = p_a
+                    .translated(dir.scaled(inset))
+                    .translated(out_n.scaled(depth));
+                let q_b = p_b
+                    .translated(dir.scaled(-inset))
+                    .translated(out_n.scaled(depth));
+                for (u, v) in [(p_a, q_a), (q_a, q_b), (q_b, p_b)] {
+                    b.quad(
+                        Vec3::from_plan(u, base_z + sill),
+                        Vec3::from_plan(v, base_z + sill),
+                        Vec3::from_plan(v, base_z + head),
+                        Vec3::from_plan(u, base_z + head),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+                // Solid top cap and sill bench of the bay.
+                for (u, v, w) in [(p_a, q_a, q_b), (p_a, q_b, p_b)] {
+                    b.tri(
+                        Vec3::from_plan(u, base_z + sill),
+                        Vec3::from_plan(v, base_z + sill),
+                        Vec3::from_plan(w, base_z + sill),
+                        metal_col,
+                        2,
+                        translucent,
+                    );
+                    b.tri(
+                        Vec3::from_plan(u, base_z + head),
+                        Vec3::from_plan(w, base_z + head),
+                        Vec3::from_plan(v, base_z + head),
+                        metal_col,
+                        2,
+                        translucent,
+                    );
+                }
+            }
+            WindowType::WindowWall => {
+                b.quad(
+                    Vec3::from_plan(in_a, f64::from(z_in0)),
+                    Vec3::from_plan(in_b, f64::from(z_in0)),
+                    Vec3::from_plan(in_b, f64::from(z_in1)),
+                    Vec3::from_plan(in_a, f64::from(z_in1)),
+                    glass_col,
+                    0,
+                    true,
+                );
+                let bays = ((span / 0.90).round() as usize).clamp(2, 8);
+                for i in 1..bays {
+                    let sm = s0 + span * (i as f64 / bays as f64);
+                    let m0 = wall.start.translated(dir.scaled(sm - 0.022));
+                    let m1 = wall.start.translated(dir.scaled(sm + 0.022));
+                    emit_bar(
+                        &mut b,
+                        m0,
+                        m1,
+                        0.0,
+                        0.035,
+                        z_in0,
+                        z_in1,
+                        metal_col,
+                        2,
+                        translucent,
+                    );
+                }
+                // Horizontal transom bar at ~75% height.
+                let zt = z_in0 + (z_in1 - z_in0) * 0.75;
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    0.0,
+                    0.035,
+                    zt - 0.02,
+                    zt + 0.02,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+            }
+            WindowType::Sliding => {
+                // Two offset overlapping sliding sashes + center meeting stile.
+                let p_m1 = in_mid.translated(dir.scaled(0.02));
+                let p_m0 = in_mid.translated(dir.scaled(-0.02));
+                let g1a = in_a.translated(out_n.scaled(0.022));
+                let g1b = p_m1.translated(out_n.scaled(0.022));
+                let g2a = p_m0.translated(out_n.scaled(-0.022));
+                let g2b = in_b.translated(out_n.scaled(-0.022));
+                for (u, v) in [(g1a, g1b), (g2a, g2b)] {
+                    b.quad(
+                        Vec3::from_plan(u, f64::from(z_in0)),
+                        Vec3::from_plan(v, f64::from(z_in0)),
+                        Vec3::from_plan(v, f64::from(z_in1)),
+                        Vec3::from_plan(u, f64::from(z_in1)),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+                emit_bar(
+                    &mut b,
+                    p_m0,
+                    p_m1,
+                    0.0,
+                    0.032,
+                    z_in0,
+                    z_in1,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+            }
+            WindowType::Casement | WindowType::TiltTurn => {
+                // Two side-hung sashes meeting at a central mullion (tilted slightly open if flagged).
+                let open_off = if op.window_open_graphic { 0.16 } else { 0.0 };
+                let mid_open = in_mid.translated(out_n.scaled(open_off));
+                for (u, v) in [(in_a, mid_open), (mid_open, in_b)] {
+                    b.quad(
+                        Vec3::from_plan(u, f64::from(z_in0)),
+                        Vec3::from_plan(v, f64::from(z_in0)),
+                        Vec3::from_plan(v, f64::from(z_in1)),
+                        Vec3::from_plan(u, f64::from(z_in1)),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+                let m0 = in_mid.translated(dir.scaled(-0.02));
+                let m1 = in_mid.translated(dir.scaled(0.02));
+                emit_bar(
+                    &mut b,
+                    m0,
+                    m1,
+                    0.0,
+                    0.03,
+                    z_in0,
+                    z_in1,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+            }
+            WindowType::Basculante | WindowType::MaximAr => {
+                // Outward-projecting tilted awning / pivot sash.
+                let proj = if op.effective_window_type() == WindowType::MaximAr {
+                    0.24
+                } else {
+                    0.15
+                };
+                let bot_a = in_a.translated(out_n.scaled(proj));
+                let bot_b = in_b.translated(out_n.scaled(proj));
+                b.quad(
+                    Vec3::from_plan(bot_a, f64::from(z_in0)),
+                    Vec3::from_plan(bot_b, f64::from(z_in0)),
+                    Vec3::from_plan(in_b, f64::from(z_in1)),
+                    Vec3::from_plan(in_a, f64::from(z_in1)),
+                    glass_col,
+                    0,
+                    true,
+                );
+                // Horizontal pivot/stay bar across mid-height.
+                let zm = (z_in0 + z_in1) * 0.5;
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    proj * 0.5,
+                    0.018,
+                    zm - 0.015,
+                    zm + 0.015,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+            }
+            WindowType::Fixed => {
+                b.quad(
+                    Vec3::from_plan(in_a, f64::from(z_in0)),
+                    Vec3::from_plan(in_b, f64::from(z_in0)),
+                    Vec3::from_plan(in_b, f64::from(z_in1)),
+                    Vec3::from_plan(in_a, f64::from(z_in1)),
+                    glass_col,
+                    0,
+                    true,
+                );
+            }
+        }
+    } else if op.kind == OpeningKind::SaloonDoor {
+        // Half-height dual swinging cafe/saloon leaves with central gap.
+        let z_lo = z0 + (z1 - z0) * 0.20;
+        let z_hi = z0 + (z1 - z0) * 0.80;
+        let mid_l = j_a1.midpoint(j_b0).translated(dir.scaled(-0.02));
+        let mid_r = j_a1.midpoint(j_b0).translated(dir.scaled(0.02));
+        emit_bar(
+            &mut b,
+            j_a1,
+            mid_l,
+            0.0,
+            0.02,
+            z_lo,
+            z_hi,
+            leaf_col,
+            2,
+            translucent,
+        );
+        emit_bar(
+            &mut b,
+            mid_r,
+            j_b0,
+            0.0,
+            0.02,
+            z_lo,
+            z_hi,
+            leaf_col,
+            2,
+            translucent,
+        );
+    } else if op.kind == OpeningKind::Gate {
+        // Vertical picket/slat metal gate with top & bottom rails.
+        emit_bar(
+            &mut b,
+            j_a1,
+            j_b0,
+            0.0,
+            0.022,
+            z0 + 0.08,
+            z0 + 0.14,
+            metal_col,
+            2,
+            translucent,
+        );
+        emit_bar(
+            &mut b,
+            j_a1,
+            j_b0,
+            0.0,
+            0.022,
+            z1 - 0.14,
+            z1 - 0.08,
+            metal_col,
+            2,
+            translucent,
+        );
+        let pickets = ((span / 0.16).round() as usize).clamp(3, 18);
+        for i in 1..pickets {
+            let sp = s0 + span * (i as f64 / pickets as f64);
+            let k0 = wall.start.translated(dir.scaled(sp - 0.014));
+            let k1 = wall.start.translated(dir.scaled(sp + 0.014));
+            emit_bar(
+                &mut b,
+                k0,
+                k1,
+                0.0,
+                0.016,
+                z0 + 0.05,
+                z1 - 0.05,
+                metal_col,
+                2,
+                translucent,
+            );
+        }
+    } else if op.kind.is_door() {
+        let z_hi = (z1 - 0.045).max(z0 + 0.05);
+        let in_a = j_a1;
+        let in_b = j_b0;
+        let in_span = (span - 2.0 * jamb_w).max(0.10);
+        match op.effective_door_type() {
+            DoorType::SlidingGlass => {
+                // Patio glazed sliding door with two offset glass panes and perimeter stiles.
+                let mid = in_a.midpoint(in_b);
+                let g1a = in_a.translated(out_n.scaled(0.022));
+                let g1b = mid.translated(out_n.scaled(0.022));
+                let g2a = mid.translated(out_n.scaled(-0.022));
+                let g2b = in_b.translated(out_n.scaled(-0.022));
+                for (u, v) in [(g1a, g1b), (g2a, g2b)] {
+                    b.quad(
+                        Vec3::from_plan(u, f64::from(z0 + 0.06)),
+                        Vec3::from_plan(v, f64::from(z0 + 0.06)),
+                        Vec3::from_plan(v, f64::from(z_hi)),
+                        Vec3::from_plan(u, f64::from(z_hi)),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+                emit_bar(
+                    &mut b,
+                    mid.translated(dir.scaled(-0.03)),
+                    mid.translated(dir.scaled(0.03)),
+                    0.0,
+                    0.036,
+                    z0,
+                    z_hi,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    0.0,
+                    0.036,
+                    z0,
+                    z0 + 0.08,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::DoubleSwing => {
+                let mid = in_a.midpoint(in_b);
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    mid.translated(dir.scaled(-0.008)),
+                    0.0,
+                    0.022,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    mid.translated(dir.scaled(0.008)),
+                    in_b,
+                    0.0,
+                    0.022,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                // Dual handles at ~1.0 m height.
+                let zh = (z0 + 1.00).min(z_hi - 0.15);
+                emit_bar(
+                    &mut b,
+                    mid.translated(dir.scaled(-0.09)),
+                    mid.translated(dir.scaled(-0.03)),
+                    0.0,
+                    0.042,
+                    zh - 0.02,
+                    zh + 0.02,
+                    handle_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    mid.translated(dir.scaled(0.03)),
+                    mid.translated(dir.scaled(0.09)),
+                    0.0,
+                    0.042,
+                    zh - 0.02,
+                    zh + 0.02,
+                    handle_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::UnevenSwing => {
+                // 67% active leaf + 33% secondary leaf.
+                let split = in_a.translated(dir.scaled(in_span * 0.67));
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    split.translated(dir.scaled(-0.008)),
+                    0.0,
+                    0.022,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    split.translated(dir.scaled(0.008)),
+                    in_b,
+                    0.0,
+                    0.022,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::OpposingSwing => {
+                // Two leaves offset on opposite sides of the wall centerline.
+                let mid = in_a.midpoint(in_b);
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    mid.translated(dir.scaled(-0.008)),
+                    0.025,
+                    0.020,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    mid.translated(dir.scaled(0.008)),
+                    in_b,
+                    -0.025,
+                    0.020,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::Sliding | DoorType::PocketSliding => {
+                // Top sliding track + offset leaf panel.
+                let track_off = if op.effective_door_type() == DoorType::PocketSliding {
+                    0.0
+                } else {
+                    half_t + 0.035
+                };
+                emit_bar(
+                    &mut b,
+                    in_a.translated(dir.scaled(-0.08)),
+                    in_b.translated(dir.scaled(0.08)),
+                    track_off,
+                    0.028,
+                    z_hi - 0.02,
+                    z_hi + 0.04,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    track_off,
+                    0.020,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::DoubleSliding | DoorType::BypassSliding => {
+                let mid = in_a.midpoint(in_b);
+                let overlap = if op.effective_door_type() == DoorType::BypassSliding {
+                    0.06
+                } else {
+                    0.0
+                };
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    0.0,
+                    0.048,
+                    z_hi - 0.02,
+                    z_hi + 0.03,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    mid.translated(dir.scaled(overlap)),
+                    0.024,
+                    0.018,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                emit_bar(
+                    &mut b,
+                    mid.translated(dir.scaled(-overlap)),
+                    in_b,
+                    -0.024,
+                    0.018,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::Bifold | DoorType::DoubleBifold => {
+                // Zig-zag angled accordion fold panels.
+                let folds: usize = if op.effective_door_type() == DoorType::DoubleBifold {
+                    4
+                } else {
+                    2
+                };
+                let step = in_span / folds as f64;
+                let apex = 0.14;
+                for i in 0..folds {
+                    let a_off = if i % 2 == 0 { 0.0 } else { apex };
+                    let b_off = if i % 2 == 0 { apex } else { 0.0 };
+                    let pa = in_a
+                        .translated(dir.scaled(step * i as f64))
+                        .translated(out_n.scaled(a_off));
+                    let pb = in_a
+                        .translated(dir.scaled(step * (i + 1) as f64))
+                        .translated(out_n.scaled(b_off));
+                    let seg_dir = pb.minus(pa).normalized().unwrap_or(dir);
+                    let seg_n = Point::new(-seg_dir.y, seg_dir.x).scaled(0.018);
+                    b.box_segment(
+                        Vec3::from_plan(pa.translated(seg_n), 0.0),
+                        Vec3::from_plan(pb.translated(seg_n), 0.0),
+                        Vec3::from_plan(pb.minus(seg_n), 0.0),
+                        Vec3::from_plan(pa.minus(seg_n), 0.0),
+                        z0,
+                        z_hi,
+                        z0,
+                        z_hi,
+                        leaf_col,
+                        2,
+                        translucent,
+                    );
+                }
+            }
+            DoorType::OverheadGarage => {
+                // Ribbed horizontal sectional panels with crisp reveal grooves.
+                let panels = 5usize;
+                let ph = (z_hi - z0) / panels as f32;
+                for i in 0..panels {
+                    let pz0 = z0 + ph * i as f32 + 0.008;
+                    let pz1 = z0 + ph * (i + 1) as f32 - 0.008;
+                    emit_bar(
+                        &mut b,
+                        in_a,
+                        in_b,
+                        0.0,
+                        0.028,
+                        pz0,
+                        pz1,
+                        garage_col,
+                        2,
+                        translucent,
+                    );
+                }
+                // Upper glazed vision strip on top panel.
+                let vz0 = z_hi - ph * 0.72;
+                let vz1 = z_hi - ph * 0.25;
+                b.quad(
+                    Vec3::from_plan(
+                        in_a.translated(dir.scaled(in_span * 0.12))
+                            .translated(out_n.scaled(0.032)),
+                        f64::from(vz0),
+                    ),
+                    Vec3::from_plan(
+                        in_b.translated(dir.scaled(-in_span * 0.12))
+                            .translated(out_n.scaled(0.032)),
+                        f64::from(vz0),
+                    ),
+                    Vec3::from_plan(
+                        in_b.translated(dir.scaled(-in_span * 0.12))
+                            .translated(out_n.scaled(0.032)),
+                        f64::from(vz1),
+                    ),
+                    Vec3::from_plan(
+                        in_a.translated(dir.scaled(in_span * 0.12))
+                            .translated(out_n.scaled(0.032)),
+                        f64::from(vz1),
+                    ),
+                    glass_col,
+                    0,
+                    true,
+                );
+            }
+            DoorType::Revolving => {
+                // Central vertical shaft + 4 crossed glazed revolving wings + curved drum rails.
+                let center = in_a.midpoint(in_b);
+                let radius = (in_span * 0.48).max(0.35);
+                let post_r = 0.04;
+                emit_bar(
+                    &mut b,
+                    center.translated(dir.scaled(-post_r)),
+                    center.translated(dir.scaled(post_r)),
+                    0.0,
+                    post_r,
+                    z0,
+                    z_hi,
+                    metal_col,
+                    2,
+                    translucent,
+                );
+                for k in 0..4 {
+                    let ang = std::f64::consts::FRAC_PI_4 + k as f64 * std::f64::consts::FRAC_PI_2;
+                    let wdir = dir.scaled(ang.cos()).translated(out_n.scaled(ang.sin()));
+                    let tip = center.translated(wdir.scaled(radius));
+                    b.quad(
+                        Vec3::from_plan(center, f64::from(z0 + 0.04)),
+                        Vec3::from_plan(tip, f64::from(z0 + 0.04)),
+                        Vec3::from_plan(tip, f64::from(z_hi - 0.04)),
+                        Vec3::from_plan(center, f64::from(z_hi - 0.04)),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+                // Cylindrical drum enclosure segments on front and back arcs.
+                let segs = 12usize;
+                for i in 0..segs {
+                    let a0 = (i as f64 / segs as f64) * std::f64::consts::TAU;
+                    let a1 = ((i + 1) as f64 / segs as f64) * std::f64::consts::TAU;
+                    // Leave front/back walk-through openings near ±90°.
+                    let mid_a = (a0 + a1) * 0.5;
+                    if mid_a.sin().abs() > 0.78 {
+                        continue;
+                    }
+                    let q0 = center
+                        .translated(dir.scaled(a0.cos() * radius))
+                        .translated(out_n.scaled(a0.sin() * radius));
+                    let q1 = center
+                        .translated(dir.scaled(a1.cos() * radius))
+                        .translated(out_n.scaled(a1.sin() * radius));
+                    b.quad(
+                        Vec3::from_plan(q0, f64::from(z0)),
+                        Vec3::from_plan(q1, f64::from(z0)),
+                        Vec3::from_plan(q1, f64::from(z_hi)),
+                        Vec3::from_plan(q0, f64::from(z_hi)),
+                        glass_col,
+                        0,
+                        true,
+                    );
+                }
+            }
+            DoorType::Pivot => {
+                // Pivot door leaf with prominent vertical pull bar near the latch edge.
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    0.0,
+                    0.028,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                let pull = if op.flip_hinge {
+                    in_a.translated(dir.scaled(0.14))
+                } else {
+                    in_b.translated(dir.scaled(-0.14))
+                };
+                emit_bar(
+                    &mut b,
+                    pull.translated(dir.scaled(-0.018)),
+                    pull.translated(dir.scaled(0.018)),
+                    0.0,
+                    0.055,
+                    z0 + 0.65,
+                    (z0 + 1.55).min(z_hi - 0.15),
+                    handle_col,
+                    2,
+                    translucent,
+                );
+            }
+            DoorType::Swing => {
+                // Standard single hinged leaf + lever handle on latch edge.
+                emit_bar(
+                    &mut b,
+                    in_a,
+                    in_b,
+                    0.0,
+                    0.022,
+                    z0,
+                    z_hi,
+                    leaf_col,
+                    2,
+                    translucent,
+                );
+                let latch = if op.flip_hinge {
+                    in_a.translated(dir.scaled(0.09))
+                } else {
+                    in_b.translated(dir.scaled(-0.09))
+                };
+                let zh = (z0 + 1.00).min(z_hi - 0.15);
+                emit_bar(
+                    &mut b,
+                    latch.translated(dir.scaled(-0.04)),
+                    latch.translated(dir.scaled(0.04)),
+                    0.0,
+                    0.044,
+                    zh - 0.018,
+                    zh + 0.018,
+                    handle_col,
+                    2,
+                    translucent,
+                );
+            }
+        }
+    }
+
+    b.finish(
+        key,
+        fingerprint,
+        Some(Element::Opening(op.id)),
+        DisciplineFilter3D::Architecture,
+    )
+}
+
+/// Emits realistic multi-part GPU-instanced 3D geometry for architectural
+/// furniture, equipment, HVAC, accessibility, landscaping and commercial
+/// fixtures (4.1).
+fn emit_architectural_fixture_instances(
+    scene: &mut Scene3D,
+    fix: &Fixture,
+    base_z: f64,
+    ceiling_h: f64,
+    yaw: f32,
+    disc: DisciplineFilter3D,
+) {
+    let el = Some(Element::Fixture(fix.id));
+    let w = fix.width.max(0.08);
+    let d = fix.depth.max(0.08);
+    let (sy, cy) = (f64::from(yaw)).sin_cos();
+
+    // Local helper: transform local `(lx, ly)` (in fixture space: +lx along width,
+    // +ly toward front / -Y in 3D when yaw=0) into 3D world center at height `zc`.
+    let mut part = |lx: f64, ly: f64, zc: f64, sx: f64, sy_dim: f64, sz: f64, col: [f32; 4]| {
+        let base = Vec3::from_plan(fix.center, zc);
+        // Rotate `(lx, ly)` by `yaw` in 3D XY plane.
+        let wx = base.x as f64 + lx * cy - ly * sy;
+        let wy = base.y as f64 + lx * sy + ly * cy;
+        push_box_instance(
+            scene,
+            el,
+            disc,
+            Vec3::new(wx as f32, wy as f32, zc as f32),
+            Vec3::new(
+                sx.max(0.02) as f32,
+                sy_dim.max(0.02) as f32,
+                sz.max(0.01) as f32,
+            ),
+            yaw,
+            col,
+            0,
+        );
+    };
+
+    let wood = [0.68, 0.56, 0.42, 1.0];
+    let dark_wood = [0.46, 0.34, 0.24, 1.0];
+    let fabric = [0.74, 0.72, 0.68, 1.0];
+    let linen = [0.92, 0.91, 0.88, 1.0];
+    let stone = [0.84, 0.84, 0.82, 1.0];
+    let ceramic = [0.95, 0.96, 0.97, 1.0];
+    let stainless = [0.72, 0.75, 0.78, 1.0];
+    let hvac_white = [0.90, 0.92, 0.94, 1.0];
+    let foliage = [0.28, 0.58, 0.26, 1.0];
+    let trunk = [0.44, 0.30, 0.18, 1.0];
+
+    match fix.kind {
+        FixtureKind::BedDouble | FixtureKind::BedSingle => {
+            // Frame + mattress + headboard + pillows.
+            part(0.0, 0.0, base_z + 0.14, w, d, 0.28, dark_wood);
+            part(0.0, -0.02, base_z + 0.38, w * 0.94, d * 0.90, 0.22, linen);
+            part(0.0, d * 0.45, base_z + 0.52, w, 0.08, 1.04, dark_wood);
+            part(0.0, d * 0.30, base_z + 0.54, w * 0.82, 0.32, 0.14, fabric);
+        }
+        FixtureKind::Sofa | FixtureKind::Armchair => {
+            // Base seat + backrest + left/right armrests.
+            part(0.0, 0.0, base_z + 0.22, w, d, 0.44, fabric);
+            part(0.0, d * 0.38, base_z + 0.58, w, d * 0.24, 0.46, fabric);
+            part(-w * 0.44, 0.0, base_z + 0.48, w * 0.12, d, 0.26, fabric);
+            part(w * 0.44, 0.0, base_z + 0.48, w * 0.12, d, 0.26, fabric);
+        }
+        FixtureKind::Table
+        | FixtureKind::Desk
+        | FixtureKind::DiningSet
+        | FixtureKind::ConferenceTable
+        | FixtureKind::Workstation => {
+            // Tabletop + 4 corner legs.
+            let top_z = base_z + 0.74;
+            part(0.0, 0.0, top_z, w, d, 0.05, wood);
+            let leg_x = (w * 0.5 - 0.06).max(0.05);
+            let leg_y = (d * 0.5 - 0.06).max(0.05);
+            for sx in [-leg_x, leg_x] {
+                for sy_pos in [-leg_y, leg_y] {
+                    part(sx, sy_pos, base_z + 0.36, 0.06, 0.06, 0.72, dark_wood);
+                }
+            }
+        }
+        FixtureKind::ReceptionDesk => {
+            // Lower work counter + raised visitor modesty front panel.
+            part(0.0, 0.0, base_z + 0.38, w, d, 0.76, wood);
+            part(0.0, -d * 0.42, base_z + 0.56, w, 0.12, 1.12, dark_wood);
+        }
+        FixtureKind::Counter | FixtureKind::KitchenSink => {
+            // Base cabinetry + stone countertop + low backsplash.
+            part(0.0, 0.0, base_z + 0.42, w, d * 0.96, 0.84, wood);
+            part(0.0, 0.0, base_z + 0.87, w, d, 0.05, stone);
+            part(0.0, d * 0.47, base_z + 0.94, w, 0.04, 0.12, stone);
+        }
+        FixtureKind::Stove | FixtureKind::WoodStove | FixtureKind::Grill => {
+            let body_col = if fix.kind == FixtureKind::WoodStove {
+                [0.42, 0.26, 0.20, 1.0]
+            } else {
+                stainless
+            };
+            part(0.0, 0.0, base_z + 0.44, w, d, 0.88, body_col);
+            part(
+                0.0,
+                0.0,
+                base_z + 0.90,
+                w * 0.92,
+                d * 0.92,
+                0.04,
+                [0.22, 0.22, 0.24, 1.0],
+            );
+        }
+        FixtureKind::Fridge => {
+            part(0.0, 0.0, base_z + 0.92, w, d, 1.84, stainless);
+        }
+        FixtureKind::Wardrobe | FixtureKind::Shelves => {
+            let h = if fix.kind == FixtureKind::Wardrobe {
+                2.15
+            } else {
+                1.80
+            };
+            part(0.0, 0.0, base_z + h * 0.5, w, d, h, wood);
+        }
+        FixtureKind::TvStand => {
+            // Low console + flat-screen TV panel on top.
+            part(0.0, 0.0, base_z + 0.26, w, d, 0.52, dark_wood);
+            part(
+                0.0,
+                d * 0.20,
+                base_z + 0.92,
+                w * 0.72,
+                0.06,
+                0.68,
+                [0.14, 0.16, 0.18, 1.0],
+            );
+        }
+        FixtureKind::Washer => {
+            part(0.0, 0.0, base_z + 0.43, w, d, 0.86, ceramic);
+        }
+        FixtureKind::Washbasin => {
+            part(0.0, 0.0, base_z + 0.44, w * 0.35, d * 0.35, 0.76, ceramic);
+            part(0.0, 0.0, base_z + 0.84, w, d, 0.14, ceramic);
+        }
+        FixtureKind::Toilet | FixtureKind::AccessibleToilet => {
+            part(
+                0.0,
+                -d * 0.10,
+                base_z + 0.22,
+                w * 0.78,
+                d * 0.72,
+                0.44,
+                ceramic,
+            );
+            part(
+                0.0,
+                d * 0.32,
+                base_z + 0.48,
+                w * 0.84,
+                d * 0.28,
+                0.52,
+                ceramic,
+            );
+        }
+        FixtureKind::Bathtub => {
+            part(0.0, 0.0, base_z + 0.28, w, d, 0.56, ceramic);
+        }
+        FixtureKind::Shower => {
+            part(0.0, 0.0, base_z + 0.05, w, d, 0.10, ceramic);
+            part(
+                0.0,
+                -d * 0.48,
+                base_z + 1.05,
+                w,
+                0.03,
+                1.95,
+                [0.54, 0.78, 0.92, 0.55],
+            );
+        }
+        FixtureKind::Car => {
+            // Lower chassis + upper greenhouse cabin.
+            part(0.0, 0.0, base_z + 0.46, w, d, 0.66, [0.36, 0.44, 0.54, 1.0]);
+            part(
+                0.0,
+                -d * 0.04,
+                base_z + 1.06,
+                w * 0.82,
+                d * 0.52,
+                0.56,
+                [0.46, 0.58, 0.68, 1.0],
+            );
+        }
+        FixtureKind::AcSplit => {
+            // Wall-mounted high indoor evaporator unit near the ceiling.
+            let mount_z = base_z + (ceiling_h - 0.35).max(2.15);
+            part(0.0, 0.0, mount_z, w, d.min(0.28), 0.30, hvac_white);
+        }
+        FixtureKind::HvacCondenser => {
+            part(0.0, 0.0, base_z + 0.34, w, d, 0.68, stainless);
+        }
+        FixtureKind::Tree => {
+            // Trunk + foliage crown.
+            let crown = w.min(d).max(0.8);
+            part(
+                0.0,
+                0.0,
+                base_z + 0.95,
+                crown * 0.18,
+                crown * 0.18,
+                1.90,
+                trunk,
+            );
+            part(0.0, 0.0, base_z + 2.45, crown, crown, crown * 0.85, foliage);
+        }
+        FixtureKind::Planter => {
+            part(0.0, 0.0, base_z + 0.24, w, d, 0.48, [0.64, 0.46, 0.36, 1.0]);
+            part(0.0, 0.0, base_z + 0.64, w * 0.88, d * 0.88, 0.36, foliage);
+        }
+        FixtureKind::Umbrella => {
+            part(0.0, 0.0, base_z + 1.15, 0.08, 0.08, 2.30, dark_wood);
+            part(0.0, 0.0, base_z + 2.28, w, d, 0.18, [0.88, 0.82, 0.68, 1.0]);
+        }
+        FixtureKind::SunLounger => {
+            part(0.0, 0.0, base_z + 0.20, w, d, 0.28, wood);
+            part(
+                0.0,
+                d * 0.32,
+                base_z + 0.44,
+                w * 0.92,
+                d * 0.30,
+                0.22,
+                linen,
+            );
+        }
+        FixtureKind::WheelchairTurn | FixtureKind::AirConditionedZone => {
+            // Thin floor-level clearance / thermal zone marker (never blocks 3D view).
+            let zone_col = if fix.kind == FixtureKind::WheelchairTurn {
+                [0.24, 0.56, 0.86, 0.35]
+            } else {
+                [0.32, 0.74, 0.88, 0.28]
+            };
+            part(0.0, 0.0, base_z + 0.015, w, d, 0.02, zone_col);
+        }
+        _ => {
+            part(0.0, 0.0, base_z + 0.38, w, d, 0.75, [0.76, 0.69, 0.58, 1.0]);
+        }
+    }
 }
 
 fn build_curtain_glass_fragment(
@@ -1661,6 +2937,76 @@ fn build_room_slab_fragment(
     )
 }
 
+/// Builds a 3D room ceiling soffit and suspended plenum apron (`drop_m` below
+/// `soffit_top_z`), excluding vertical shaft cutouts (4.3).
+fn build_ceiling_fragment(
+    key: FragmentKey,
+    fingerprint: u64,
+    room_id: u64,
+    poly: &[Point],
+    soffit_top_z: f64,
+    drop_m: f64,
+    shafts: &[Shaft],
+) -> SceneFragment {
+    let mut b = MeshBuilder::new(230_000 + (room_id as u32) * 16);
+    let z_face = soffit_top_z - drop_m;
+    let z_back = (z_face + 0.03).min(soffit_top_z);
+    let soffit_col = [0.95, 0.95, 0.93, 1.0];
+    let plenum_col = [0.88, 0.88, 0.86, 1.0];
+    for tri in triangulate_polygon(poly) {
+        let centroid = Point::new(
+            (tri[0].x + tri[1].x + tri[2].x) / 3.0,
+            (tri[0].y + tri[1].y + tri[2].y) / 3.0,
+        );
+        if shafts
+            .iter()
+            .any(|s| polygon_contains_point(&s.outline, centroid))
+        {
+            continue;
+        }
+        // Downward-facing visible ceiling soffit.
+        b.tri(
+            Vec3::from_plan(tri[0], z_face),
+            Vec3::from_plan(tri[1], z_face),
+            Vec3::from_plan(tri[2], z_face),
+            soffit_col,
+            1,
+            false,
+        );
+        // Upper ceiling panel backing facing into the plenum.
+        b.tri(
+            Vec3::from_plan(tri[0], z_back),
+            Vec3::from_plan(tri[2], z_back),
+            Vec3::from_plan(tri[1], z_back),
+            plenum_col,
+            1,
+            false,
+        );
+    }
+    // Perimeter vertical plenum apron when dropped below the structural slab soffit.
+    if drop_m > 0.03 && poly.len() >= 3 {
+        for i in 0..poly.len() {
+            let p0 = poly[i];
+            let p1 = poly[(i + 1) % poly.len()];
+            b.quad(
+                Vec3::from_plan(p0, z_face),
+                Vec3::from_plan(p1, z_face),
+                Vec3::from_plan(p1, soffit_top_z),
+                Vec3::from_plan(p0, soffit_top_z),
+                plenum_col,
+                1,
+                false,
+            );
+        }
+    }
+    b.finish(
+        key,
+        fingerprint,
+        Some(Element::Room(room_id)),
+        DisciplineFilter3D::Architecture,
+    )
+}
+
 fn build_roof_fragment(
     key: FragmentKey,
     fingerprint: u64,
@@ -1672,11 +3018,57 @@ fn build_roof_fragment(
     let mut b = MeshBuilder::new(350_000 + (roof.id as u32) * 32);
     let tile_col = [0.76, 0.42, 0.28, 1.0];
     let gable_col = [0.89, 0.87, 0.84, 1.0];
-    let p00 = roof.min;
-    let p10 = Point::new(roof.max.x, roof.min.y);
-    let p11 = roof.max;
-    let p01 = Point::new(roof.min.x, roof.max.y);
-    let z = |p: Point| eave_z + (roof.height_at(p) - roof.low_m).max(0.0);
+    let fascia_col = [0.46, 0.34, 0.24, 1.0];
+    let glass_col = [0.46, 0.74, 0.92, 0.45];
+
+    // Expand perimeter outward by `roof.overhang_m` (true eaves) while preserving
+    // roof pitch downward over the overhang (4.3).
+    let ov = roof.overhang_m.clamp(0.0, 1.5);
+    let min_x = roof.min.x - ov;
+    let max_x = roof.max.x + ov;
+    let min_y = roof.min.y - ov;
+    let max_y = roof.max.y + ov;
+    let p00 = Point::new(min_x, min_y);
+    let p10 = Point::new(max_x, min_y);
+    let p11 = Point::new(max_x, max_y);
+    let p01 = Point::new(min_x, max_y);
+
+    // Roof height extended linearly past the wall perimeter for overhangs.
+    let span_x = (roof.max.x - roof.min.x).max(0.2);
+    let span_y = (roof.max.y - roof.min.y).max(0.2);
+    let rise = (roof.high_m - roof.low_m).max(0.0);
+    let z = |p: Point| -> f64 {
+        let h_rel = match roof.style {
+            RoofStyle::MonoPitch => {
+                let frac = match roof.high_side {
+                    RoofSide::West => 1.0 - (p.x - roof.min.x) / span_x,
+                    RoofSide::East => (p.x - roof.min.x) / span_x,
+                    RoofSide::North => 1.0 - (p.y - roof.min.y) / span_y,
+                    RoofSide::South => (p.y - roof.min.y) / span_y,
+                };
+                rise * frac
+            }
+            RoofStyle::Gable => {
+                let along_x = matches!(roof.high_side, RoofSide::North | RoofSide::South);
+                if along_x {
+                    let half = (span_y * 0.5).max(0.1);
+                    let dist = (p.y - (roof.min.y + roof.max.y) * 0.5).abs();
+                    rise * (1.0 - dist / half)
+                } else {
+                    let half = (span_x * 0.5).max(0.1);
+                    let dist = (p.x - (roof.min.x + roof.max.x) * 0.5).abs();
+                    rise * (1.0 - dist / half)
+                }
+            }
+            RoofStyle::Hip => {
+                let dx_edge = (p.x - roof.min.x).min(roof.max.x - p.x);
+                let dy_edge = (p.y - roof.min.y).min(roof.max.y - p.y);
+                let half = (span_x.min(span_y) * 0.5).max(0.1);
+                rise * (dx_edge.min(dy_edge) / half).min(1.0)
+            }
+        };
+        eave_z + h_rel
+    };
     let v00 = Vec3::from_plan(p00, z(p00));
     let v10 = Vec3::from_plan(p10, z(p10));
     let v11 = Vec3::from_plan(p11, z(p11));
@@ -1689,50 +3081,51 @@ fn build_roof_fragment(
             b.quad(v01, v11, v10, v00, tile_col, 4, false);
         }
         RoofStyle::Gable => {
-            let mid = p00.midpoint(p11);
+            let mid = Point::new(
+                (roof.min.x + roof.max.x) * 0.5,
+                (roof.min.y + roof.max.y) * 0.5,
+            );
             let along_x = matches!(roof.high_side, RoofSide::North | RoofSide::South);
             if along_x {
-                let r0 = Point::new(roof.min.x, mid.y);
-                let r1 = Point::new(roof.max.x, mid.y);
-                let vr0 = Vec3::from_plan(r0, z(r0));
-                let vr1 = Vec3::from_plan(r1, z(r1));
+                let r0 = Point::new(min_x, mid.y);
+                let r1 = Point::new(max_x, mid.y);
+                let vr0 = Vec3::from_plan(r0, eave_z + rise);
+                let vr1 = Vec3::from_plan(r1, eave_z + rise);
                 b.quad(v01, v11, vr1, vr0, tile_col, 4, false);
                 b.quad(vr0, vr1, v10, v00, tile_col, 4, false);
-                // Vertical gable end triangles (outward normals -X and +X).
                 b.tri(v00, v01, vr0, gable_col, 1, false);
                 b.tri(v11, v10, vr1, gable_col, 1, false);
             } else {
-                let r0 = Point::new(mid.x, roof.min.y);
-                let r1 = Point::new(mid.x, roof.max.y);
-                let vr0 = Vec3::from_plan(r0, z(r0));
-                let vr1 = Vec3::from_plan(r1, z(r1));
+                let r0 = Point::new(mid.x, min_y);
+                let r1 = Point::new(mid.x, max_y);
+                let vr0 = Vec3::from_plan(r0, eave_z + rise);
+                let vr1 = Vec3::from_plan(r1, eave_z + rise);
                 b.quad(v01, vr1, vr0, v00, tile_col, 4, false);
                 b.quad(vr1, v11, v10, vr0, tile_col, 4, false);
-                // Vertical gable end triangles (outward normals +Y and -Y in 3D).
                 b.tri(v10, v00, vr0, gable_col, 1, false);
                 b.tri(v01, v11, vr1, gable_col, 1, false);
             }
         }
         RoofStyle::Hip => {
-            let dx = (roof.max.x - roof.min.x).max(0.0);
-            let dy = (roof.max.y - roof.min.y).max(0.0);
-            let mid = p00.midpoint(p11);
+            let dx = (max_x - min_x).max(0.0);
+            let dy = (max_y - min_y).max(0.0);
+            let mid = Point::new((min_x + max_x) * 0.5, (min_y + max_y) * 0.5);
             if dx >= dy {
                 let inset = dy * 0.5;
-                let r0 = Point::new((roof.min.x + inset).min(mid.x), mid.y);
-                let r1 = Point::new((roof.max.x - inset).max(mid.x), mid.y);
-                let vr0 = Vec3::from_plan(r0, z(r0));
-                let vr1 = Vec3::from_plan(r1, z(r1));
+                let r0 = Point::new((min_x + inset).min(mid.x), mid.y);
+                let r1 = Point::new((max_x - inset).max(mid.x), mid.y);
+                let vr0 = Vec3::from_plan(r0, eave_z + rise);
+                let vr1 = Vec3::from_plan(r1, eave_z + rise);
                 b.quad(v01, v11, vr1, vr0, tile_col, 4, false);
                 b.quad(vr0, vr1, v10, v00, tile_col, 4, false);
                 b.tri(v00, v01, vr0, tile_col, 4, false);
                 b.tri(v11, v10, vr1, tile_col, 4, false);
             } else {
                 let inset = dx * 0.5;
-                let r0 = Point::new(mid.x, (roof.min.y + inset).min(mid.y));
-                let r1 = Point::new(mid.x, (roof.max.y - inset).max(mid.y));
-                let vr0 = Vec3::from_plan(r0, z(r0));
-                let vr1 = Vec3::from_plan(r1, z(r1));
+                let r0 = Point::new(mid.x, (min_y + inset).min(mid.y));
+                let r1 = Point::new(mid.x, (max_y - inset).max(mid.y));
+                let vr0 = Vec3::from_plan(r0, eave_z + rise);
+                let vr1 = Vec3::from_plan(r1, eave_z + rise);
                 b.quad(v01, vr1, vr0, v00, tile_col, 4, false);
                 b.quad(vr1, v11, v10, vr0, tile_col, 4, false);
                 b.tri(v10, v00, vr0, tile_col, 4, false);
@@ -1740,6 +3133,82 @@ fn build_roof_fragment(
             }
         }
     }
+
+    // Perimeter eave fascia board (`0.14 m` deep) around the roof edges.
+    let fascia_h = 0.14_f32;
+    for (a, c) in [(v00, v10), (v10, v11), (v11, v01), (v01, v00)] {
+        let ab = Vec3::new(a.x, a.y, a.z - fascia_h);
+        let cb = Vec3::new(c.x, c.y, c.z - fascia_h);
+        b.quad(a, ab, cb, c, fascia_col, 2, false);
+    }
+
+    // Architectural dormers (*águas-furtadas*) on roof slopes (4.3).
+    for dormer in &roof.dormers {
+        let t = dormer.position_t.clamp(0.15, 0.85);
+        let dw = dormer.width_m.clamp(0.6, 4.0);
+        let dh = dormer.height_m.clamp(0.6, 2.4);
+        let dd = dormer.depth_m.clamp(0.8, 3.5);
+        let (front_c, along, inward) = match dormer.side {
+            RoofSide::North => (
+                Point::new(roof.min.x + span_x * t, roof.min.y + 0.35),
+                Point::new(1.0, 0.0),
+                Point::new(0.0, 1.0),
+            ),
+            RoofSide::South => (
+                Point::new(roof.min.x + span_x * t, roof.max.y - 0.35),
+                Point::new(-1.0, 0.0),
+                Point::new(0.0, -1.0),
+            ),
+            RoofSide::West => (
+                Point::new(roof.min.x + 0.35, roof.min.y + span_y * t),
+                Point::new(0.0, -1.0),
+                Point::new(1.0, 0.0),
+            ),
+            RoofSide::East => (
+                Point::new(roof.max.x - 0.35, roof.min.y + span_y * t),
+                Point::new(0.0, 1.0),
+                Point::new(-1.0, 0.0),
+            ),
+        };
+        let fl = front_c.translated(along.scaled(-dw * 0.5));
+        let fr = front_c.translated(along.scaled(dw * 0.5));
+        let bl = fl.translated(inward.scaled(dd));
+        let br = fr.translated(inward.scaled(dd));
+        let z_front_base = z(front_c);
+        let z_front_top = z_front_base + dh;
+        let z_back_top = if dormer.shed {
+            z_front_top + dd * 0.14
+        } else {
+            z_front_top
+        };
+
+        // Left & right dormer cheek walls + front face.
+        let v_fl_b = Vec3::from_plan(fl, z_front_base);
+        let v_fr_b = Vec3::from_plan(fr, z_front_base);
+        let v_bl_b = Vec3::from_plan(bl, z(bl));
+        let v_br_b = Vec3::from_plan(br, z(br));
+        let v_fl_t = Vec3::from_plan(fl, z_front_top);
+        let v_fr_t = Vec3::from_plan(fr, z_front_top);
+        let v_bl_t = Vec3::from_plan(bl, z_back_top);
+        let v_br_t = Vec3::from_plan(br, z_back_top);
+
+        b.quad(v_fl_b, v_bl_b, v_bl_t, v_fl_t, gable_col, 1, false);
+        b.quad(v_br_b, v_fr_b, v_fr_t, v_br_t, gable_col, 1, false);
+        // Front dormer glazed window + surround frame.
+        b.quad(v_fl_b, v_fr_b, v_fr_t, v_fl_t, glass_col, 0, true);
+        if dormer.shed {
+            b.quad(v_fl_t, v_fr_t, v_br_t, v_bl_t, tile_col, 4, false);
+        } else {
+            let ridge_h = (dw * 0.28).clamp(0.25, 0.85);
+            let f_ridge = Vec3::from_plan(front_c, z_front_top + ridge_h);
+            let b_ridge =
+                Vec3::from_plan(front_c.translated(inward.scaled(dd)), z_front_top + ridge_h);
+            b.quad(v_fl_t, f_ridge, b_ridge, v_bl_t, tile_col, 4, false);
+            b.quad(f_ridge, v_fr_t, v_br_t, b_ridge, tile_col, 4, false);
+            b.tri(v_fl_t, v_fr_t, f_ridge, gable_col, 1, false);
+        }
+    }
+
     b.finish(key, fingerprint, None, DisciplineFilter3D::Architecture)
 }
 
@@ -2236,6 +3705,8 @@ fn build_circulation_fragment(
     circ: &CirculationElement,
     base_z: f64,
 ) -> SceneFragment {
+    use crate::domain::circulation::{RailingSide, StairShape};
+
     let mut mb = MeshBuilder::new(460_000 + (circ.id as u32) * 64);
     let (s, c) = circ.rotation_deg.to_radians().sin_cos();
     let local = |lx: f64, ly: f64| -> Point {
@@ -2245,37 +3716,287 @@ fn build_circulation_fragment(
         )
     };
     let col = [0.78, 0.76, 0.72, 1.0];
+    let stringer_col = [0.46, 0.42, 0.38, 1.0];
+    let rail_col = [0.30, 0.34, 0.39, 1.0];
+    let guard_h = circ
+        .stair_details
+        .guard_height_m
+        .unwrap_or(0.92)
+        .clamp(0.75, 1.25);
+
+    // Helper: emit a sloped handrail + mid-rail + vertical balusters along a line `(p0, z0) -> (p1, z1)`.
+    let emit_balustrade = |mb: &mut MeshBuilder, p0: Point, z0: f64, p1: Point, z1: f64| {
+        let Some(dir) = p1.minus(p0).normalized() else {
+            return;
+        };
+        let len = p0.distance(p1);
+        if len < 0.05 {
+            return;
+        }
+        let n = Point::new(-dir.y, dir.x);
+        // Top continuous sloped handrail (4×4 cm profile).
+        let hr = n.scaled(0.022);
+        mb.box_segment(
+            Vec3::from_plan(p0.translated(hr), 0.0),
+            Vec3::from_plan(p1.translated(hr), 0.0),
+            Vec3::from_plan(p1.minus(hr), 0.0),
+            Vec3::from_plan(p0.minus(hr), 0.0),
+            (z0 + guard_h - 0.04) as f32,
+            (z0 + guard_h) as f32,
+            (z1 + guard_h - 0.04) as f32,
+            (z1 + guard_h) as f32,
+            rail_col,
+            2,
+            false,
+        );
+        // Mid guard rail at 52% guard height.
+        let mr = n.scaled(0.014);
+        mb.box_segment(
+            Vec3::from_plan(p0.translated(mr), 0.0),
+            Vec3::from_plan(p1.translated(mr), 0.0),
+            Vec3::from_plan(p1.minus(mr), 0.0),
+            Vec3::from_plan(p0.minus(mr), 0.0),
+            (z0 + guard_h * 0.50) as f32,
+            (z0 + guard_h * 0.53) as f32,
+            (z1 + guard_h * 0.50) as f32,
+            (z1 + guard_h * 0.53) as f32,
+            rail_col,
+            2,
+            false,
+        );
+        // Vertical newel posts at ends + intermediate balusters every ~0.24 m.
+        let bays = ((len / 0.24).round() as usize).clamp(2, 48);
+        for i in 0..=bays {
+            let f = i as f64 / bays as f64;
+            let pc = p0.translated(dir.scaled(len * f));
+            let zb = z0 + (z1 - z0) * f;
+            let half = if i == 0 || i == bays { 0.022 } else { 0.011 };
+            let dn = n.scaled(half);
+            let dt = dir.scaled(half);
+            mb.box_segment(
+                Vec3::from_plan(pc.minus(dt).translated(dn), 0.0),
+                Vec3::from_plan(pc.translated(dt).translated(dn), 0.0),
+                Vec3::from_plan(pc.translated(dt).minus(dn), 0.0),
+                Vec3::from_plan(pc.minus(dt).minus(dn), 0.0),
+                zb as f32,
+                (zb + guard_h) as f32,
+                zb as f32,
+                (zb + guard_h) as f32,
+                rail_col,
+                2,
+                false,
+            );
+        }
+    };
+
+    // Helper: emit a single straight stair flight (treads + inclined side stringers + balustrades).
+    let emit_flight = |mb: &mut MeshBuilder,
+                       origin: Point,
+                       dir: Point,
+                       side: Point,
+                       w: f64,
+                       steps: usize,
+                       tread: f64,
+                       riser: f64,
+                       z_start: f64,
+                       railing: RailingSide| {
+        if steps == 0 {
+            return;
+        }
+        let run = steps as f64 * tread;
+        let rise = steps as f64 * riser;
+        for i in 0..steps {
+            let d0 = i as f64 * tread;
+            let d1 = d0 + tread;
+            let z0 = (z_start + i as f64 * riser) as f32;
+            let z1 = (z_start + (i + 1) as f64 * riser) as f32;
+            let p00 = origin.translated(dir.scaled(d0)).translated(side.scaled(w));
+            let p10 = origin.translated(dir.scaled(d1)).translated(side.scaled(w));
+            let p11 = origin.translated(dir.scaled(d1));
+            let p01 = origin.translated(dir.scaled(d0));
+            mb.box_segment(
+                Vec3::from_plan(p00, 0.0),
+                Vec3::from_plan(p10, 0.0),
+                Vec3::from_plan(p11, 0.0),
+                Vec3::from_plan(p01, 0.0),
+                z0,
+                z1,
+                z0,
+                z1,
+                col,
+                5,
+                false,
+            );
+        }
+        // Solid inclined side stringers (*banzos laterais*) on both flight edges (4.3).
+        let sw = 0.06;
+        for edge_off in [0.0, w - sw] {
+            let a0 = origin.translated(side.scaled(edge_off + sw));
+            let b0 = a0.translated(dir.scaled(run));
+            let b1 = origin
+                .translated(side.scaled(edge_off))
+                .translated(dir.scaled(run));
+            let a1 = origin.translated(side.scaled(edge_off));
+            mb.box_segment(
+                Vec3::from_plan(a0, 0.0),
+                Vec3::from_plan(b0, 0.0),
+                Vec3::from_plan(b1, 0.0),
+                Vec3::from_plan(a1, 0.0),
+                (z_start - 0.16) as f32,
+                (z_start + 0.06) as f32,
+                (z_start + rise - 0.16) as f32,
+                (z_start + rise + 0.06) as f32,
+                stringer_col,
+                2,
+                false,
+            );
+        }
+        let left_rail = matches!(railing, RailingSide::Left | RailingSide::Both);
+        let right_rail = matches!(railing, RailingSide::Right | RailingSide::Both);
+        if left_rail {
+            let r0 = origin.translated(side.scaled(0.03));
+            let r1 = r0.translated(dir.scaled(run));
+            emit_balustrade(mb, r0, z_start + riser * 0.5, r1, z_start + rise);
+        }
+        if right_rail {
+            let r0 = origin.translated(side.scaled(w - 0.03));
+            let r1 = r0.translated(dir.scaled(run));
+            emit_balustrade(mb, r0, z_start + riser * 0.5, r1, z_start + rise);
+        }
+    };
+
     match circ.kind {
         CirculationKind::Stair {
+            shape,
             width_m,
             total_rise_m,
             tread_m,
-            ..
+            landing_depth_m,
         } => {
-            let steps = ((total_rise_m / 0.175).round() as usize).clamp(3, 30);
+            let steps = circ
+                .stair_details
+                .risers
+                .unwrap_or_else(|| ((total_rise_m / 0.175).round() as usize).clamp(3, 30))
+                .clamp(3, 36);
             let riser = total_rise_m / steps as f64;
             let tread = tread_m.clamp(0.22, 0.40);
             let w = width_m.clamp(0.7, 3.0);
-            for i in 0..steps {
-                let x0 = i as f64 * tread;
-                let x1 = x0 + tread;
-                let z0 = (base_z + i as f64 * riser) as f32;
-                let z1 = (base_z + (i + 1) as f64 * riser) as f32;
-                // Swap (0, w) to (w, 0) because `Vec3::from_plan` flips Y; this keeps
-                // outward top normals `(0, 0, +1)` on every tread.
-                mb.box_segment(
-                    Vec3::from_plan(local(x0, w), 0.0),
-                    Vec3::from_plan(local(x1, w), 0.0),
-                    Vec3::from_plan(local(x1, 0.0), 0.0),
-                    Vec3::from_plan(local(x0, 0.0), 0.0),
-                    z0,
-                    z1,
-                    z0,
-                    z1,
-                    col,
-                    5,
-                    false,
-                );
+            let land = landing_depth_m.max(w);
+            let fwd = Point::new(c, s);
+            let side = Point::new(-s, c);
+            match shape {
+                StairShape::Straight => {
+                    emit_flight(
+                        &mut mb,
+                        circ.origin,
+                        fwd,
+                        side,
+                        w,
+                        steps,
+                        tread,
+                        riser,
+                        base_z,
+                        circ.railing,
+                    );
+                }
+                StairShape::LShaped => {
+                    let s1 = (steps / 2).max(2);
+                    let s2 = steps.saturating_sub(s1).max(1);
+                    let run1 = s1 as f64 * tread;
+                    let z_mid = base_z + s1 as f64 * riser;
+                    emit_flight(
+                        &mut mb,
+                        circ.origin,
+                        fwd,
+                        side,
+                        w,
+                        s1,
+                        tread,
+                        riser,
+                        base_z,
+                        circ.railing,
+                    );
+                    // Corner landing slab.
+                    mb.box_segment(
+                        Vec3::from_plan(local(run1, w), 0.0),
+                        Vec3::from_plan(local(run1 + land, w), 0.0),
+                        Vec3::from_plan(local(run1 + land, 0.0), 0.0),
+                        Vec3::from_plan(local(run1, 0.0), 0.0),
+                        (z_mid - 0.16) as f32,
+                        z_mid as f32,
+                        (z_mid - 0.16) as f32,
+                        z_mid as f32,
+                        col,
+                        5,
+                        false,
+                    );
+                    // Second flight turning 90° along `+side`.
+                    let f2_origin = local(run1 + land, w);
+                    let f2_dir = side;
+                    let f2_side = Point::new(-fwd.x, -fwd.y);
+                    emit_flight(
+                        &mut mb,
+                        f2_origin,
+                        f2_dir,
+                        f2_side,
+                        w,
+                        s2,
+                        tread,
+                        riser,
+                        z_mid,
+                        circ.railing,
+                    );
+                }
+                StairShape::UShaped => {
+                    let s1 = (steps / 2).max(2);
+                    let s2 = steps.saturating_sub(s1).max(1);
+                    let run1 = s1 as f64 * tread;
+                    let z_mid = base_z + s1 as f64 * riser;
+                    let gap = 0.12;
+                    emit_flight(
+                        &mut mb,
+                        circ.origin,
+                        fwd,
+                        side,
+                        w,
+                        s1,
+                        tread,
+                        riser,
+                        base_z,
+                        circ.railing,
+                    );
+                    // Half-turn landing spanning both flights.
+                    let full_w = 2.0 * w + gap;
+                    mb.box_segment(
+                        Vec3::from_plan(local(run1, full_w), 0.0),
+                        Vec3::from_plan(local(run1 + land, full_w), 0.0),
+                        Vec3::from_plan(local(run1 + land, 0.0), 0.0),
+                        Vec3::from_plan(local(run1, 0.0), 0.0),
+                        (z_mid - 0.16) as f32,
+                        z_mid as f32,
+                        (z_mid - 0.16) as f32,
+                        z_mid as f32,
+                        col,
+                        5,
+                        false,
+                    );
+                    // Return flight going back along `-fwd`.
+                    let f2_origin = local(run1, full_w);
+                    let f2_dir = Point::new(-fwd.x, -fwd.y);
+                    let f2_side = Point::new(-side.x, -side.y);
+                    emit_flight(
+                        &mut mb,
+                        f2_origin,
+                        f2_dir,
+                        f2_side,
+                        w,
+                        s2,
+                        tread,
+                        riser,
+                        z_mid,
+                        circ.railing,
+                    );
+                }
             }
         }
         CirculationKind::Ramp {
@@ -2299,6 +4020,25 @@ fn build_circulation_fragment(
                 5,
                 false,
             );
+            // Continuous NBR 9050 balustrades and handrails along guarded ramp sides (4.3).
+            if matches!(circ.railing, RailingSide::Left | RailingSide::Both) {
+                emit_balustrade(
+                    &mut mb,
+                    local(0.0, 0.03),
+                    base_z + 0.14,
+                    local(l, 0.03),
+                    base_z + total_rise_m,
+                );
+            }
+            if matches!(circ.railing, RailingSide::Right | RailingSide::Both) {
+                emit_balustrade(
+                    &mut mb,
+                    local(0.0, w - 0.03),
+                    base_z + 0.14,
+                    local(l, w - 0.03),
+                    base_z + total_rise_m,
+                );
+            }
         }
         CirculationKind::Landing {
             width_m,
@@ -2477,6 +4217,37 @@ fn hash_wall(wall: &Wall, elev: f64, storey_h: f64, ops: &[&Opening], alpha: f32
     h.finish()
 }
 
+fn hash_opening(op: &Opening, wall: &Wall, elev: f64, storey_h: f64, alpha: f32) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    op.id.hash(&mut h);
+    op.wall_id.hash(&mut h);
+    std::mem::discriminant(&op.kind).hash(&mut h);
+    op.t.to_bits().hash(&mut h);
+    op.width().to_bits().hash(&mut h);
+    op.sill().to_bits().hash(&mut h);
+    op.height().map(f64::to_bits).hash(&mut h);
+    op.flip_side.hash(&mut h);
+    op.flip_hinge.hash(&mut h);
+    op.door_type
+        .map(|d| std::mem::discriminant(&d))
+        .hash(&mut h);
+    op.window_type
+        .map(|w| std::mem::discriminant(&w))
+        .hash(&mut h);
+    op.window_open_graphic.hash(&mut h);
+    wall.start.x.to_bits().hash(&mut h);
+    wall.start.y.to_bits().hash(&mut h);
+    wall.end.x.to_bits().hash(&mut h);
+    wall.end.y.to_bits().hash(&mut h);
+    wall.thickness().to_bits().hash(&mut h);
+    let (h0, h1) = wall.heights(storey_h);
+    h0.to_bits().hash(&mut h);
+    h1.to_bits().hash(&mut h);
+    elev.to_bits().hash(&mut h);
+    alpha.to_bits().hash(&mut h);
+    h.finish()
+}
+
 fn hash_room_slab(
     room_id: u64,
     poly: &[Point],
@@ -2515,6 +4286,17 @@ fn hash_roof(roof: &Roof, eave_z: f64) -> u64 {
     roof.max.y.to_bits().hash(&mut h);
     roof.high_m.to_bits().hash(&mut h);
     roof.low_m.to_bits().hash(&mut h);
+    roof.overhang_m.to_bits().hash(&mut h);
+    roof.dormers.len().hash(&mut h);
+    for d in &roof.dormers {
+        d.id.hash(&mut h);
+        std::mem::discriminant(&d.side).hash(&mut h);
+        d.position_t.to_bits().hash(&mut h);
+        d.width_m.to_bits().hash(&mut h);
+        d.height_m.to_bits().hash(&mut h);
+        d.depth_m.to_bits().hash(&mut h);
+        d.shed.hash(&mut h);
+    }
     eave_z.to_bits().hash(&mut h);
     h.finish()
 }

@@ -9,7 +9,8 @@ use super::widgets::{primary_button, secondary_button};
 use crate::domain::geometry::Point;
 use crate::domain::model::Project;
 use crate::domain::roof::{
-    Roof, RoofElement, RoofResult, RoofSide, RoofStyle, TileKind, TimberClass, TimberSpecies,
+    Roof, RoofDormer, RoofElement, RoofResult, RoofSide, RoofStyle, TileKind, TimberClass,
+    TimberSpecies,
 };
 use crate::domain::structure::StructureReport;
 
@@ -148,7 +149,7 @@ pub(super) fn roof_tab(
                     .add(
                         egui::DragValue::new(&mut edited.high_m)
                             .range(1.5..=12.0)
-                            .speed(0.0)
+                            .speed(0.05)
                             .max_decimals(2)
                             .suffix(" m"),
                     )
@@ -169,7 +170,7 @@ pub(super) fn roof_tab(
                     .add(
                         egui::DragValue::new(&mut edited.low_m)
                             .range(1.5..=12.0)
-                            .speed(0.0)
+                            .speed(0.05)
                             .max_decimals(2)
                             .suffix(" m"),
                     )
@@ -305,6 +306,71 @@ pub(super) fn roof_tab(
                     });
                 ui.end_row();
             });
+        // Architectural dormers (*águas-furtadas*) editor (4.3).
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(format!("Águas-furtadas ({})", edited.dormers.len()))
+                    .font(strong(11.5))
+                    .color(TEXT_2),
+            );
+            if secondary_button(ui, "+ Água-furtada").clicked() {
+                let next_id = edited.dormers.iter().map(|d| d.id).max().unwrap_or(0) + 1;
+                edited
+                    .dormers
+                    .push(RoofDormer::default_on(next_id, edited.high_side.opposite()));
+                changed = true;
+            }
+        });
+        let mut remove_dormer: Option<usize> = None;
+        for (di, dormer) in edited.dormers.iter_mut().enumerate() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!("#{}", dormer.id));
+                egui::ComboBox::from_id_salt(("dormer_side", roof.id, dormer.id))
+                    .selected_text(dormer.side.label())
+                    .width(72.0)
+                    .show_ui(ui, |ui| {
+                        for side in RoofSide::ALL {
+                            changed |= ui
+                                .selectable_value(&mut dormer.side, side, side.label())
+                                .changed();
+                        }
+                    });
+                ui.label("L:");
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut dormer.width_m)
+                            .range(0.6..=4.0)
+                            .speed(0.05)
+                            .suffix(" m"),
+                    )
+                    .changed();
+                ui.label("H:");
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut dormer.height_m)
+                            .range(0.6..=2.4)
+                            .speed(0.05)
+                            .suffix(" m"),
+                    )
+                    .changed();
+                ui.label("Pos:");
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut dormer.position_t)
+                            .range(0.15..=0.85)
+                            .speed(0.02),
+                    )
+                    .changed();
+                changed |= ui.checkbox(&mut dormer.shed, "1 água").changed();
+                if ui.small_button("×").clicked() {
+                    remove_dormer = Some(di);
+                }
+            });
+        }
+        if let Some(di) = remove_dormer {
+            edited.dormers.remove(di);
+            changed = true;
+        }
         if changed {
             action = Some(RoofAction::Update(roof.id, edited));
         }

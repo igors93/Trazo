@@ -163,19 +163,9 @@ impl FloorPlanApp {
                 .selected()
                 .iter()
                 .any(|item| self.project.group_of(*item).is_some());
+            // One stack, three rows to a column: grouping, then joining and
+            // lining up, then the array.
             ribbon_stack(ui, |ui| {
-                if ui
-                    .add_enabled_ui(several, |ui| {
-                        tip(
-                            ribbon_small(ui, Icon::Glyph(Glyph::Join), "Unir", false),
-                            "Une paredes em linha que se tocam, ou desenhos que se tocam pelas pontas (U)",
-                        )
-                    })
-                    .inner
-                    .clicked()
-                {
-                    self.join_selection();
-                }
                 if ui
                     .add_enabled_ui(several, |ui| {
                         tip(
@@ -187,6 +177,18 @@ impl FloorPlanApp {
                     .clicked()
                 {
                     self.group_selection();
+                }
+                if ui
+                    .add_enabled_ui(grouped, |ui| {
+                        tip(
+                            ribbon_small(ui, Icon::Glyph(Glyph::Ungroup), "Desagrupar", false),
+                            "Desfaz os grupos da seleção (Ctrl+Shift+G)",
+                        )
+                    })
+                    .inner
+                    .clicked()
+                {
+                    self.ungroup_selection();
                 }
                 if ui
                     .add_enabled_ui(selected, |ui| {
@@ -201,19 +203,17 @@ impl FloorPlanApp {
                     self.explode_selection();
                 }
                 if ui
-                    .add_enabled_ui(grouped, |ui| {
+                    .add_enabled_ui(several, |ui| {
                         tip(
-                            ribbon_small(ui, Icon::Glyph(Glyph::Ungroup), "Desagrupar", false),
-                            "Desfaz os grupos da seleção (Ctrl+Shift+G)",
+                            ribbon_small(ui, Icon::Glyph(Glyph::Join), "Unir", false),
+                            "Une paredes em linha que se tocam, ou desenhos que se tocam pelas pontas (U)",
                         )
                     })
                     .inner
                     .clicked()
                 {
-                    self.ungroup_selection();
+                    self.join_selection();
                 }
-            });
-            ribbon_stack(ui, |ui| {
                 let align = ui
                     .add_enabled_ui(several, |ui| {
                         tip(

@@ -124,6 +124,39 @@ fn default_exposed() -> bool {
     true
 }
 
+/// A gable or shed roof dormer (*água-furtada / lucarna*) projecting from a roof slope (4.3).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RoofDormer {
+    pub id: u64,
+    /// Roof face from which the dormer projects outward.
+    pub side: RoofSide,
+    /// Normalized position along that roof edge (`0.15..=0.85`).
+    pub position_t: f64,
+    /// Dormer clear width parallel to the eave, metres (`0.6..=4.0`).
+    pub width_m: f64,
+    /// Front wall height above the roof surface at the front face, metres (`0.6..=2.4`).
+    pub height_m: f64,
+    /// Horizontal projection depth back into the roof slope, metres (`0.8..=3.5`).
+    pub depth_m: f64,
+    /// `true` for a mono-pitch shed dormer, `false` for a pitched gable dormer.
+    #[serde(default)]
+    pub shed: bool,
+}
+
+impl RoofDormer {
+    pub fn default_on(id: u64, side: RoofSide) -> Self {
+        Self {
+            id,
+            side,
+            position_t: 0.5,
+            width_m: 1.4,
+            height_m: 1.2,
+            depth_m: 1.6,
+            shed: false,
+        }
+    }
+}
+
 /// A timber roof over a plan rectangle (internal coordinates,
 /// y down: north is the smaller y). Supports mono-pitch (*meia-água*),
 /// gable (*duas águas*) and hip (*quatro águas*) geometries with optional
@@ -175,6 +208,9 @@ pub struct Roof {
     /// Optional Wood Frame / Light Steel Frame rafter & ridge framing specification.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub framing: Option<crate::domain::framing::FramingSpec>,
+    /// Optional architectural dormers (*águas-furtadas*) on the roof slopes (4.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dormers: Vec<RoofDormer>,
 }
 
 impl Roof {
@@ -200,6 +236,7 @@ impl Roof {
             exposed: true,
             lateral_bracing_kn: None,
             framing: None,
+            dormers: Vec::new(),
         }
     }
 
