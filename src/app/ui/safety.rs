@@ -35,12 +35,22 @@ impl FloorPlanApp {
         let mut open = true;
         let detail_id = egui::Id::unique("trazo_safety_detail");
         let filter_id = egui::Id::unique("trazo_safety_filter");
+        let clash_clear_id = egui::Id::unique("trazo_clash_clearance_cm");
         let mut detail: bool = ctx.data(|d| d.get_temp(detail_id)).unwrap_or(false);
         let mut filter: u8 = ctx.data(|d| d.get_temp(filter_id)).unwrap_or(0);
+        let mut clash_clearance_cm: f64 = ctx.data(|d| d.get_temp(clash_clear_id)).unwrap_or(5.0);
         let summary: SafetySummary = safety_summary(&self.project);
+        let mut clash_rules = crate::domain::clash3d::ClashRule::defaults();
+        for rule in &mut clash_rules {
+            rule.min_clearance_m = (clash_clearance_cm / 100.0).clamp(0.0, 1.0);
+        }
+        let clash_report = crate::domain::clash3d::detect_clashes_3d(&self.project, &clash_rules);
         let mut export = false;
         let mut export_guide = false;
         let mut export_booklet = false;
+        let mut export_clash_csv = false;
+        let mut export_clash_bcf = false;
+        let mut focus_clash: Option<[f64; 3]> = None;
         let mut hypothesis_action = None;
         let mut help_contacts = None;
         let mut site_answer = None;
@@ -129,6 +139,91 @@ impl FloorPlanApp {
                     // Where to find help, open whenever something is red (#159).
                     help_contacts = super::help_panel::show(ui, &self.project, urgent);
                     ui.add_space(6.0);
+
+                    // 3D Cross-Discipline Clash & Interference Navigator (Phase 5.8).
+                    let clash_light = if clash_report.hard_count > 0 {
+                        Light::Red
+                    } else if clash_report.clearance_count > 0 {
+                        Light::Yellow
+                    } else {
+                        Light::Green
+                    };
+                    egui::CollapsingHeader::new(
+                        RichText::new(format!(
+                            "Detecção de Colisões 3D (Clash) · {}",
+                            clash_report.summary
+                        ))
+                        .font(strong(12.5))
+                        .color(light_color(clash_light)),
+                    )
+                    .id_salt("safety_clash_3d_panel")
+                    .default_open(!clash_report.clashes.is_empty())
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Folga mínima:");
+                            ui.add(
+                                egui::DragValue::new(&mut clash_clearance_cm)
+                                    .range(0.0..=50.0)
+                                    .speed(0.5)
+                                    .suffix(" cm"),
+                            );
+                            ui.separator();
+                            if secondary_button(ui, "Exportar Clash (.csv)").clicked() {
+                                export_clash_csv = true;
+                            }
+                            if secondary_button(ui, "Exportar Clash (.bcfzip)").clicked() {
+                                export_clash_bcf = true;
+                            }
+                        });
+                        if !clash_report.clashes.is_empty() {
+                            ui.add_space(4.0);
+                            egui::Grid::new("safety_clash_grid")
+                                .striped(true)
+                                .spacing([10.0, 4.0])
+                                .show(ui, |ui| {
+                                    for h in ["ID", "Tipo", "Interferência", "Cota Z", "Ação"] {
+                                        ui.label(
+                                            RichText::new(h).font(strong(11.0)).color(TEXT_2),
+                                        );
+                                    }
+                                    ui.end_row();
+                                    for c in clash_report.clashes.iter().take(60) {
+                                        let col = match c.severity {
+                                            crate::domain::clash3d::ClashSeverity::HardCollision => {
+                                                DANGER
+                                            }
+                                            crate::domain::clash3d::ClashSeverity::ClearanceViolation => {
+                                                WARNING
+                                            }
+                                        };
+                                        ui.label(
+                                            RichText::new(format!("C{:03}", c.id))
+                                                .font(strong(11.0))
+                                                .color(col),
+                                        );
+                                        ui.label(
+                                            RichText::new(c.severity.label())
+                                                .size(11.0)
+                                                .color(col),
+                                        );
+                                        ui.label(RichText::new(&c.summary).size(11.0));
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{:.2} m",
+                                                c.center_3d[2]
+                                            ))
+                                            .size(11.0)
+                                            .color(MUTED),
+                                        );
+                                        if ui.small_button("Focar").clicked() {
+                                            focus_clash = Some(c.center_3d);
+                                        }
+                                        ui.end_row();
+                                    }
+                                });
+                        }
+                    });
+                    ui.add_space(6.0);
                     for (index, verdict) in summary.verdicts.iter().enumerate() {
                         let light = verdict.light();
                         if filter == 1 && light == Light::Green {
@@ -202,7 +297,51 @@ impl FloorPlanApp {
         ctx.data_mut(|d| {
             d.insert_temp(detail_id, detail);
             d.insert_temp(filter_id, filter);
+            d.insert_temp(clash_clear_id, clash_clearance_cm);
         });
+        if let Some(pt) = focus_clash {
+            let p = crate::domain::geometry::Point::new(pt[0], pt[1]);
+            self.zoom_target = Some((
+                p.translated(crate::domain::geometry::Point::new(-1.5, -1.5)),
+                p.translated(crate::domain::geometry::Point::new(1.5, 1.5)),
+            ));
+            self.message = format!(
+                "Focado no conflito 3D em X={:.2} m, Y={:.2} m, Z={:.2} m.",
+                pt[0], pt[1], pt[2]
+            );
+            open = false;
+        }
+        if export_clash_csv
+            && let Some(path) = rfd::FileDialog::new()
+                .add_filter("Relatório Clash CSV", &["csv"])
+                .set_file_name("colisoes-3d.csv")
+                .save_file()
+        {
+            self.message = match std::fs::write(&path, format!("\u{FEFF}{}", clash_report.to_csv()))
+            {
+                Ok(()) => format!("Relatório de colisões CSV salvo em {}", path.display()),
+                Err(e) => format!("Erro ao exportar colisões CSV: {e}"),
+            };
+        }
+        if export_clash_bcf
+            && let Some(path) = rfd::FileDialog::new()
+                .add_filter("Pacote BCF (.bcfzip)", &["bcfzip", "bcf"])
+                .set_file_name("colisoes-3d.bcfzip")
+                .save_file()
+        {
+            self.project.ensure_all_guids();
+            let markups = clash_report.to_markups();
+            self.message = match crate::io::bcf::export_markups_to_bcf(
+                &self.project,
+                &markups,
+                crate::io::bcf::BcfVersion::V2_1,
+            )
+            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
+            {
+                Ok(()) => format!("Relatório de colisões BCF salvo em {}", path.display()),
+                Err(e) => format!("Erro ao exportar colisões BCF: {e}"),
+            };
+        }
         if export {
             self.export_presizing_report();
         }

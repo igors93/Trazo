@@ -264,7 +264,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** **BCF (BIM Collaboration Format) import/export** with 3D camera viewpoints and markup sync (ROADMAP T-48), read-only **federated IFC model links** (overlay external structural/MEP IFC files without merging), and discipline approval workflows.
   - **Preliminary plan:** Add `src/io/bcf.rs` mapping `Markup` + `Camera3DView` to BCF 2.1/3.0 ZIP packages, extend `src/domain/xref.rs` to host linked IFC scenes, and expose in `src/app/ui/xref.rs` and `src/app/ui/markups.rs`.
 
-- [ ] **5.8 3D Clash & Interference Detection** — `Partial`
+- [x] **5.8 3D Clash & Interference Detection** — `Partial`
   - **Current state:** Exact 2D OBB/SAT placement collision checks for walls/fixtures/openings (`src/domain/collision.rs`), ergonomic clearances (`src/domain/ergonomics.rs`), and 3D BVH acceleration (`src/domain/view3d/bvh.rs`).
   - **Missing / to improve:** Full **3D cross-discipline clash engine** (hard collisions and minimum-clearance tolerances across Structure beams/columns/slabs × Plumbing pipes × Electrical conduits/trays × Architectural walls/openings/stairs), interactive clash navigator zooming directly to conflicts in 2D/3D, and BCF/CSV clash reports (ROADMAP T-48).
   - **Preliminary plan:** Create `src/domain/clash3d.rs` running pairwise AABB/triangle queries over `Scene3D` + `Bvh3D` grouped by discipline/tolerance rules; add a Clash Inspector panel in `src/app/ui/safety.rs` and MCP tool in `src/app/mcp_tools/protection.rs`.

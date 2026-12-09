@@ -999,6 +999,17 @@ fn catalogue() -> Vec<Tool> {
             destructive: false,
         },
         Tool {
+            name: "detectar_colisoes_3d",
+            title: "Detecção de colisões 3D (Clash)",
+            description: "Executa detecção de interferências 3D interdisciplinares (Estrutura × Hidráulica × Elétrica × Arquitetura), identificando colisões rígidas e violações de folga mínima com coordenadas 3D exatas.",
+            properties: json!({
+                "folga_minima_cm": number("Folga mínima opcional (cm) aplicada às regras de afastamento entre disciplinas (padrão normativo: 1 a 5 cm)."),
+            }),
+            required: &[],
+            read_only: true,
+            destructive: false,
+        },
+        Tool {
             name: "projeto_estrutural",
             title: "Projeto estrutural (pré-dimensionamento)",
             description: "Comandos da estrutura (planta de forma e fundações). gerar_estrutura: pilares, vigas, lajes e sapatas. inserir_pilar / inserir_sapata / inserir_bloco_broca / editar_bloco_broca (bloco sobre estaca broca, com diâmetro, profundidade, quantidade e arranque contra vento). inserir_carga / editar_carga / remover_carga: caixa-d'água ou equipamento pesado, com carga concentrada transmitida à laje ou viga. ligar_pilares e apoiar_em_viga. editar_viga / remover_viga. definir_laje / remover_laje. configurar materiais e cargas (fck, solo, classe_solo, ocupacao, pavimentos, sobrecarga, revestimento, peso_alvenaria_kn_m3, sobrecarga_por_comodo). configurar_sobreposicao: ativa/desativa na planta e na prancha cores de aproveitamento (semáforo), diagramas de momento/cortante sobre as vigas, deformada e caminho das cargas. simular_whatif: testa vão (escala_vao), seção, carga e material sem alterar o projeto (ou com aplicar=true), devolvendo comparação, Δ aço/concreto e faixas seguras. ajustar_sapatas. gerar_vigas_alavanca / ligar_viga_alavanca / remover_viga_alavanca. gerar_fundacao_paredes / definir_fundacao_parede / remover_fundacao_paredes. definir_sondagem / remover_sondagem / simular_fundacoes. definir_solo_provavel (sem sondagem: camadas [{solo, expectativa}] da classificação provável da região; só deixa os cálculos mais seguros, nunca passa de 100 kPa, e avisa de solo colapsível) / remover_solo_provavel. configurar_piscina (comodo, profundidade_m, espessura_parede_cm, espessura_fundo_cm, sobrecarga_borda_kn_m2): a piscina enterrada de concreto (cômodos chamados Piscina já entram com 1,40 m, paredes e fundo de 15 cm). definir_telhado / ajustar_paredes_telhado / remover_telhado. inserir_mourao. configurar_vento. vista: seleciona a disciplina da aba ativa.",

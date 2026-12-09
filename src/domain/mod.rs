@@ -6,6 +6,7 @@ pub mod blocks;
 pub mod cache;
 pub mod cantilevers;
 pub mod circulation;
+pub mod clash3d;
 pub mod classification;
 pub mod codes;
 pub mod collision;

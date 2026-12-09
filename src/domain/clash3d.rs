@@ -1,0 +1,895 @@
+//! Full 3D cross-discipline clash & interference detection engine (Phase 5.8 / ROADMAP T-48).
+//!
+//! Runs broadphase AABB + exact 3D SAT (15-axis Separating Axis Theorem) over oriented
+//! 3D solid bounds across **Structure** (columns, beams, slabs, footings), **Plumbing**
+//! (pipes, ducts, sanitary fixtures), **Electrical** (conduits, cable trays, cables, panels),
+//! and **Architecture** (openings, stairs, ramps). Detects both **hard collisions**
+//! (3D solid penetration) and **minimum-clearance violations**, and exports reports as
+//! CSV or BCF `.bcfzip` viewpoints.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+use serde::{Deserialize, Serialize};
+
+use super::{
+    element::Element,
+    fixtures::FixtureKind,
+    geometry::{Point, polygon_area},
+    markups::{Markup, MarkupKind},
+    model::{OpeningKind, Project},
+    runs::{RunGeom, RunKind},
+};
+
+/// Penetration depth threshold above which an overlap is classified as a hard collision (5 mm).
+const HARD_OVERLAP_EPS_M: f64 = 0.005;
+
+/// Engineering discipline bucket for 3D clash rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClashDiscipline {
+    Structure,
+    Plumbing,
+    Electrical,
+    Architecture,
+}
+
+impl ClashDiscipline {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Structure => "Estrutura",
+            Self::Plumbing => "Hidráulica",
+            Self::Electrical => "Elétrica",
+            Self::Architecture => "Arquitetura",
+        }
+    }
+}
+
+/// Severity of a detected 3D interference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClashSeverity {
+    HardCollision,
+    ClearanceViolation,
+}
+
+impl ClashSeverity {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::HardCollision => "Colisão rígida",
+            Self::ClearanceViolation => "Folga insuficiente",
+        }
+    }
+}
+
+/// Configurable pairwise discipline clash / clearance rule.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ClashRule {
+    pub id: String,
+    pub name: String,
+    pub discipline_a: ClashDiscipline,
+    pub discipline_b: ClashDiscipline,
+    /// Minimum required 3D clear distance in metres (`0.0` checks hard collisions only).
+    pub min_clearance_m: f64,
+    pub enabled: bool,
+}
+
+impl ClashRule {
+    /// Standard cross-discipline BIM clash & NBR clearance ruleset.
+    pub fn defaults() -> Vec<Self> {
+        vec![
+            Self {
+                id: "CLASH-01".to_owned(),
+                name: "Estrutura × Hidráulica (vigas/pilares/lajes × tubulações)".to_owned(),
+                discipline_a: ClashDiscipline::Structure,
+                discipline_b: ClashDiscipline::Plumbing,
+                min_clearance_m: 0.03,
+                enabled: true,
+            },
+            Self {
+                id: "CLASH-02".to_owned(),
+                name: "Estrutura × Elétrica (vigas/pilares × eletrodutos/calhas/quadros)"
+                    .to_owned(),
+                discipline_a: ClashDiscipline::Structure,
+                discipline_b: ClashDiscipline::Electrical,
+                min_clearance_m: 0.03,
+                enabled: true,
+            },
+            Self {
+                id: "CLASH-03".to_owned(),
+                name: "Hidráulica × Elétrica (afastamento mínimo NBR 5410)".to_owned(),
+                discipline_a: ClashDiscipline::Plumbing,
+                discipline_b: ClashDiscipline::Electrical,
+                min_clearance_m: 0.05,
+                enabled: true,
+            },
+            Self {
+                id: "CLASH-04".to_owned(),
+                name: "Estrutura × Arquitetura (pilares/vigas × vãos e escadas)".to_owned(),
+                discipline_a: ClashDiscipline::Structure,
+                discipline_b: ClashDiscipline::Architecture,
+                min_clearance_m: 0.01,
+                enabled: true,
+            },
+            Self {
+                id: "CLASH-05".to_owned(),
+                name: "Hidráulica × Arquitetura (tubulações × vãos e escadas)".to_owned(),
+                discipline_a: ClashDiscipline::Plumbing,
+                discipline_b: ClashDiscipline::Architecture,
+                min_clearance_m: 0.02,
+                enabled: true,
+            },
+            Self {
+                id: "CLASH-06".to_owned(),
+                name: "Elétrica × Arquitetura (eletrodutos/quadros × vãos e escadas)".to_owned(),
+                discipline_a: ClashDiscipline::Electrical,
+                discipline_b: ClashDiscipline::Architecture,
+                min_clearance_m: 0.02,
+                enabled: true,
+            },
+        ]
+    }
+}
+
+/// One detected 3D cross-discipline clash or minimum-clearance violation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Clash3D {
+    pub id: usize,
+    pub rule_id: String,
+    pub severity: ClashSeverity,
+    pub discipline_a: ClashDiscipline,
+    pub discipline_b: ClashDiscipline,
+    pub element_a: Option<Element>,
+    pub element_b: Option<Element>,
+    pub label_a: String,
+    pub label_b: String,
+    /// Conflict midpoint `[x, y, z]` in Trazo plan metres (Z upwards from storey base).
+    pub center_3d: [f64; 3],
+    /// Overlap depth in metres (`> 0` for hard collisions, `0` for clearance violations).
+    pub penetration_m: f64,
+    /// Clear gap in metres (`0` for hard collisions, `< min_clearance_m` for clearance violations).
+    pub distance_m: f64,
+    pub summary: String,
+}
+
+/// Full report returned by the 3D clash detection engine.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ClashReport {
+    pub rules_checked: usize,
+    pub solids_checked: usize,
+    pub hard_count: usize,
+    pub clearance_count: usize,
+    pub clashes: Vec<Clash3D>,
+    pub summary: String,
+}
+
+impl ClashReport {
+    /// Exports all clashes as a semicolon-separated CSV report.
+    pub fn to_csv(&self) -> String {
+        let mut out = String::from(
+            "ID;Regra;Severidade;DisciplinaA;ElementoA;DisciplinaB;ElementoB;X_m;Y_m;Z_m;Penetracao_cm;Folga_cm;Resumo\n",
+        );
+        for c in &self.clashes {
+            let _ = writeln!(
+                out,
+                "C{:03};{};{};{};{};{};{};{:.3};{:.3};{:.3};{:.1};{:.1};{}",
+                c.id,
+                c.rule_id,
+                c.severity.label(),
+                c.discipline_a.label(),
+                c.label_a.replace(';', ","),
+                c.discipline_b.label(),
+                c.label_b.replace(';', ","),
+                c.center_3d[0],
+                c.center_3d[1],
+                c.center_3d[2],
+                c.penetration_m * 100.0,
+                c.distance_m * 100.0,
+                c.summary.replace(';', ","),
+            );
+        }
+        out
+    }
+
+    /// Converts detected clashes into review `Markup`s ready for BCF `.bcfzip` export.
+    pub fn to_markups(&self) -> Vec<Markup> {
+        self.clashes
+            .iter()
+            .map(|c| {
+                let cx = c.center_3d[0];
+                let cy = c.center_3d[1];
+                let r = 0.45;
+                let color = match c.severity {
+                    ClashSeverity::HardCollision => [220, 38, 38],
+                    ClashSeverity::ClearanceViolation => [217, 119, 6],
+                };
+                Markup {
+                    id: c.id as u64,
+                    kind: MarkupKind::Circle,
+                    points: vec![Point::new(cx, cy), Point::new(cx + r, cy)],
+                    color,
+                    comment: format!(
+                        "[C{:03} · {}] {} × {} (Z={:.2} m): {}",
+                        c.id,
+                        c.severity.label(),
+                        c.label_a,
+                        c.label_b,
+                        c.center_3d[2],
+                        c.summary
+                    ),
+                    resolved: false,
+                    linked_elements: [c.element_a, c.element_b].into_iter().flatten().collect(),
+                }
+            })
+            .collect()
+    }
+}
+
+/// 3D Oriented Bounding Box (`center`, orthonormal basis `axes`, half-extents `half`).
+#[derive(Clone, Copy, Debug)]
+struct Obb3 {
+    center: [f64; 3],
+    axes: [[f64; 3]; 3],
+    half: [f64; 3],
+    aabb_min: [f64; 3],
+    aabb_max: [f64; 3],
+}
+
+fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn norm3(v: [f64; 3]) -> Option<[f64; 3]> {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if l > 1e-9 && l.is_finite() {
+        Some([v[0] / l, v[1] / l, v[2] / l])
+    } else {
+        None
+    }
+}
+
+impl Obb3 {
+    fn from_center_axes_half(center: [f64; 3], axes: [[f64; 3]; 3], half: [f64; 3]) -> Self {
+        let mut ext = [0.0; 3];
+        for (coord, e) in ext.iter_mut().enumerate() {
+            *e = axes[0][coord].abs() * half[0]
+                + axes[1][coord].abs() * half[1]
+                + axes[2][coord].abs() * half[2];
+        }
+        Self {
+            center,
+            axes,
+            half,
+            aabb_min: [center[0] - ext[0], center[1] - ext[1], center[2] - ext[2]],
+            aabb_max: [center[0] + ext[0], center[1] + ext[1], center[2] + ext[2]],
+        }
+    }
+
+    fn axis_aligned(min: [f64; 3], max: [f64; 3]) -> Self {
+        let center = [
+            (min[0] + max[0]) * 0.5,
+            (min[1] + max[1]) * 0.5,
+            (min[2] + max[2]) * 0.5,
+        ];
+        let half = [
+            ((max[0] - min[0]) * 0.5).max(0.002),
+            ((max[1] - min[1]) * 0.5).max(0.002),
+            ((max[2] - min[2]) * 0.5).max(0.002),
+        ];
+        Self::from_center_axes_half(center, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], half)
+    }
+
+    fn yaw_box(center: [f64; 3], yaw_rad: f64, half_x: f64, half_y: f64, half_z: f64) -> Self {
+        let (s, c) = yaw_rad.sin_cos();
+        Self::from_center_axes_half(
+            center,
+            [[c, s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0]],
+            [half_x.max(0.002), half_y.max(0.002), half_z.max(0.002)],
+        )
+    }
+
+    fn from_segment(a: [f64; 3], b: [f64; 3], width: f64, depth: f64) -> Option<Self> {
+        let d = sub3(b, a);
+        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        if len < 0.005 || !len.is_finite() {
+            return None;
+        }
+        let u = [d[0] / len, d[1] / len, d[2] / len];
+        let up_ref = if u[2].abs() < 0.92 {
+            [0.0, 0.0, 1.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        let side = norm3(cross3(up_ref, u))?;
+        let ortho_up = norm3(cross3(u, side))?;
+        let center = [
+            (a[0] + b[0]) * 0.5,
+            (a[1] + b[1]) * 0.5,
+            (a[2] + b[2]) * 0.5,
+        ];
+        Some(Self::from_center_axes_half(
+            center,
+            [u, side, ortho_up],
+            [len * 0.5, (width * 0.5).max(0.004), (depth * 0.5).max(0.004)],
+        ))
+    }
+
+    fn aabb_within(&self, other: &Self, margin: f64) -> bool {
+        self.aabb_min[0] <= other.aabb_max[0] + margin
+            && self.aabb_max[0] + margin >= other.aabb_min[0]
+            && self.aabb_min[1] <= other.aabb_max[1] + margin
+            && self.aabb_max[1] + margin >= other.aabb_min[1]
+            && self.aabb_min[2] <= other.aabb_max[2] + margin
+            && self.aabb_max[2] + margin >= other.aabb_min[2]
+    }
+
+    fn project_radius(&self, axis: [f64; 3]) -> f64 {
+        dot3(self.axes[0], axis).abs() * self.half[0]
+            + dot3(self.axes[1], axis).abs() * self.half[1]
+            + dot3(self.axes[2], axis).abs() * self.half[2]
+    }
+
+    /// 15-axis 3D SAT signed separation distance:
+    /// - Negative => penetration depth `(-dist)` along minimum translation axis.
+    /// - Positive => lower-bound separation distance between the two OBBs.
+    fn sat_signed_distance(&self, other: &Self) -> f64 {
+        let t = sub3(other.center, self.center);
+        let mut max_sep = f64::NEG_INFINITY;
+
+        let mut test_axis = |raw_axis: [f64; 3]| {
+            if let Some(axis) = norm3(raw_axis) {
+                let dist = dot3(t, axis).abs();
+                let r_sum = self.project_radius(axis) + other.project_radius(axis);
+                let sep = dist - r_sum;
+                if sep > max_sep {
+                    max_sep = sep;
+                }
+            }
+        };
+
+        for a in self.axes {
+            test_axis(a);
+        }
+        for b in other.axes {
+            test_axis(b);
+        }
+        for a in self.axes {
+            for b in other.axes {
+                test_axis(cross3(a, b));
+            }
+        }
+        max_sep
+    }
+
+    fn overlap_midpoint(&self, other: &Self) -> [f64; 3] {
+        let mid = |i: usize| {
+            let lo = self.aabb_min[i].max(other.aabb_min[i]);
+            let hi = self.aabb_max[i].min(other.aabb_max[i]);
+            if lo <= hi {
+                (lo + hi) * 0.5
+            } else {
+                (self.center[i] + other.center[i]) * 0.5
+            }
+        };
+        [mid(0), mid(1), mid(2)]
+    }
+}
+
+struct ClashSolid {
+    discipline: ClashDiscipline,
+    element: Option<Element>,
+    label: String,
+    obb: Obb3,
+}
+
+fn collect_clash_solids(project: &Project) -> Vec<ClashSolid> {
+    let mut solids = Vec::new();
+    let ceiling_h = project.wall_height.max(2.0);
+    let slab_h = project
+        .active_floor()
+        .map(|f| f.slab_thickness_m)
+        .unwrap_or(0.12)
+        .max(0.05);
+
+    // 1. Structure: columns, footings, legacy beams, floor slabs.
+    let mut col_centers: BTreeMap<u64, Point> = BTreeMap::new();
+    for fix in &project.fixtures {
+        match fix.kind {
+            FixtureKind::Column | FixtureKind::TimberPost => {
+                col_centers.insert(fix.id, fix.center);
+                let yaw = fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
+                solids.push(ClashSolid {
+                    discipline: ClashDiscipline::Structure,
+                    element: Some(Element::Fixture(fix.id)),
+                    label: format!("{} #{}", fix.kind.label(), fix.id),
+                    obb: Obb3::yaw_box(
+                        [fix.center.x, fix.center.y, ceiling_h * 0.5],
+                        yaw,
+                        fix.width * 0.5,
+                        fix.depth * 0.5,
+                        ceiling_h * 0.5,
+                    ),
+                });
+            }
+            FixtureKind::Footing | FixtureKind::PileCap => {
+                let yaw = fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
+                solids.push(ClashSolid {
+                    discipline: ClashDiscipline::Structure,
+                    element: Some(Element::Fixture(fix.id)),
+                    label: format!("{} #{}", fix.kind.label(), fix.id),
+                    obb: Obb3::yaw_box(
+                        [fix.center.x, fix.center.y, -0.35],
+                        yaw,
+                        fix.width * 0.5,
+                        fix.depth * 0.5,
+                        0.30,
+                    ),
+                });
+            }
+            FixtureKind::Panel | FixtureKind::TelecomRack => {
+                let yaw = fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
+                solids.push(ClashSolid {
+                    discipline: ClashDiscipline::Electrical,
+                    element: Some(Element::Fixture(fix.id)),
+                    label: format!("{} #{}", fix.kind.label(), fix.id),
+                    obb: Obb3::yaw_box(
+                        [fix.center.x, fix.center.y, 1.45],
+                        yaw,
+                        fix.width * 0.5,
+                        fix.depth * 0.5,
+                        0.35,
+                    ),
+                });
+            }
+            k if k.is_plumbing() => {
+                let yaw = fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
+                solids.push(ClashSolid {
+                    discipline: ClashDiscipline::Plumbing,
+                    element: Some(Element::Fixture(fix.id)),
+                    label: format!("{} #{}", fix.kind.label(), fix.id),
+                    obb: Obb3::yaw_box(
+                        [fix.center.x, fix.center.y, 0.45],
+                        yaw,
+                        fix.width * 0.5,
+                        fix.depth * 0.5,
+                        0.45,
+                    ),
+                });
+            }
+            _ => {}
+        }
+    }
+
+    for beam in &project.structure.beams {
+        let (Some(&a), Some(&b)) = (col_centers.get(&beam.from), col_centers.get(&beam.to)) else {
+            continue;
+        };
+        let bw = beam.width_m.max(0.12);
+        let bh = beam.height_m.max(0.20);
+        let z_mid = (ceiling_h - bh * 0.5).max(bh * 0.5);
+        if let Some(obb) = Obb3::from_segment([a.x, a.y, z_mid], [b.x, b.y, z_mid], bw, bh) {
+            solids.push(ClashSolid {
+                discipline: ClashDiscipline::Structure,
+                element: None,
+                label: format!("Viga V{}", beam.id),
+                obb,
+            });
+        }
+    }
+
+    // Room ceiling/floor structural slab volumes (above ceiling_h..ceiling_h + slab_h).
+    for room in &project.rooms {
+        if let Some(poly) = project.room_polygon(room)
+            && polygon_area(&poly) > 0.25
+        {
+            let mut min_x = f64::INFINITY;
+            let mut min_y = f64::INFINITY;
+            let mut max_x = f64::NEG_INFINITY;
+            let mut max_y = f64::NEG_INFINITY;
+            for p in &poly {
+                min_x = min_x.min(p.x);
+                min_y = min_y.min(p.y);
+                max_x = max_x.max(p.x);
+                max_y = max_y.max(p.y);
+            }
+            solids.push(ClashSolid {
+                discipline: ClashDiscipline::Structure,
+                element: Some(Element::Room(room.id)),
+                label: format!("Laje {}", room.display_name()),
+                obb: Obb3::axis_aligned(
+                    [min_x, min_y, -slab_h],
+                    [max_x, max_y, 0.0],
+                ),
+            });
+        }
+    }
+
+    // 2. Unified 3D Runs (Structure beams/strip footings, Plumbing pipes/ducts, Electrical conduits/trays/cables).
+    for run in &project.runs {
+        let ty = project.resolve_run_type(run);
+        let geom = RunGeom::of(0.0, run, &ty);
+        let disc = match run.kind {
+            RunKind::Beam | RunKind::StripFooting => ClashDiscipline::Structure,
+            RunKind::Pipe | RunKind::Duct => ClashDiscipline::Plumbing,
+            RunKind::Conduit
+            | RunKind::Cable
+            | RunKind::CableTray
+            | RunKind::Wire
+            | RunKind::DownConductor
+            | RunKind::GroundConductor => ClashDiscipline::Electrical,
+        };
+        if let Some(obb) = Obb3::from_segment(geom.a, geom.b, geom.width_m, geom.depth_m) {
+            solids.push(ClashSolid {
+                discipline: disc,
+                element: Some(Element::Run(run.id)),
+                label: format!("{} #{} ({})", run.kind.label(), run.id, run.type_name),
+                obb,
+            });
+        }
+    }
+
+    // 3. Architecture: openings (clear passage volumes) and stairs/ramps (headroom clearance volumes).
+    for op in &project.openings {
+        let Some(wall) = project.walls.iter().find(|w| w.id == op.wall_id) else {
+            continue;
+        };
+        let len = wall.length();
+        if len < 0.05 {
+            continue;
+        }
+        let dir = Point::new((wall.end.x - wall.start.x) / len, (wall.end.y - wall.start.y) / len);
+        let yaw = dir.y.atan2(dir.x);
+        let cx = wall.start.x + dir.x * (op.t * len);
+        let cy = wall.start.y + dir.y * (op.t * len);
+        let op_w = op.width();
+        let op_h = op.height().unwrap_or(if op.kind.is_door() { 2.10 } else { 1.00 });
+        let sill = op.sill();
+        let kind_lbl = match op.kind {
+            OpeningKind::Door | OpeningKind::SaloonDoor => "Porta",
+            OpeningKind::Window => "Janela",
+            OpeningKind::Gap => "Vão",
+            OpeningKind::Gate => "Portão",
+        };
+        solids.push(ClashSolid {
+            discipline: ClashDiscipline::Architecture,
+            element: Some(Element::Opening(op.id)),
+            label: format!("{kind_lbl} #{}", op.id),
+            obb: Obb3::yaw_box(
+                [cx, cy, sill + op_h * 0.5],
+                yaw,
+                op_w * 0.5,
+                wall.thickness().max(0.14) * 0.5,
+                op_h * 0.5,
+            ),
+        });
+    }
+
+    for circ in &project.circulations {
+        let steps = circ.stair_step_polygons();
+        if !steps.is_empty() {
+            let mut min_x = f64::INFINITY;
+            let mut min_y = f64::INFINITY;
+            let mut max_x = f64::NEG_INFINITY;
+            let mut max_y = f64::NEG_INFINITY;
+            let mut max_z = 0.0_f64;
+            for (poly, z_top) in &steps {
+                max_z = max_z.max(*z_top);
+                for p in poly {
+                    min_x = min_x.min(p.x);
+                    min_y = min_y.min(p.y);
+                    max_x = max_x.max(p.x);
+                    max_y = max_y.max(p.y);
+                }
+            }
+            if min_x.is_finite() && max_x > min_x && max_y > min_y {
+                let lbl = if circ.name.trim().is_empty() {
+                    format!("Escada #{}", circ.id)
+                } else {
+                    circ.name.clone()
+                };
+                solids.push(ClashSolid {
+                    discipline: ClashDiscipline::Architecture,
+                    element: None,
+                    label: lbl,
+                    obb: Obb3::axis_aligned(
+                        [min_x, min_y, 0.0],
+                        [max_x, max_y, (max_z + 2.0).min(ceiling_h + 2.0)],
+                    ),
+                });
+            }
+        }
+    }
+
+    solids
+}
+
+/// Runs the 3D cross-discipline clash & clearance engine over `project` using `rules`.
+pub fn detect_clashes_3d(project: &Project, rules: &[ClashRule]) -> ClashReport {
+    let solids = collect_clash_solids(project);
+    let active_rules: Vec<&ClashRule> = rules.iter().filter(|r| r.enabled).collect();
+    let mut clashes: Vec<Clash3D> = Vec::new();
+    let mut next_id = 1usize;
+
+    for (i, sa) in solids.iter().enumerate() {
+        for sb in &solids[i + 1..] {
+            if sa.discipline == sb.discipline
+                || (sa.element.is_some() && sa.element == sb.element)
+            {
+                continue;
+            }
+            // Find matching active rule for this discipline pair.
+            let Some(rule) = active_rules.iter().find(|r| {
+                (r.discipline_a == sa.discipline && r.discipline_b == sb.discipline)
+                    || (r.discipline_a == sb.discipline && r.discipline_b == sa.discipline)
+            }) else {
+                continue;
+            };
+            let min_clear = rule.min_clearance_m.max(0.0);
+            if !sa.obb.aabb_within(&sb.obb, min_clear) {
+                continue;
+            }
+            let signed_dist = sa.obb.sat_signed_distance(&sb.obb);
+            if signed_dist < -HARD_OVERLAP_EPS_M {
+                let pen = -signed_dist;
+                let center = sa.obb.overlap_midpoint(&sb.obb);
+                let summary = format!(
+                    "Interferência física ({:.1} cm de penetração) entre {} e {}.",
+                    pen * 100.0,
+                    sa.label,
+                    sb.label
+                );
+                clashes.push(Clash3D {
+                    id: next_id,
+                    rule_id: rule.id.clone(),
+                    severity: ClashSeverity::HardCollision,
+                    discipline_a: sa.discipline,
+                    discipline_b: sb.discipline,
+                    element_a: sa.element,
+                    element_b: sb.element,
+                    label_a: sa.label.clone(),
+                    label_b: sb.label.clone(),
+                    center_3d: center,
+                    penetration_m: pen,
+                    distance_m: 0.0,
+                    summary,
+                });
+                next_id += 1;
+            } else if signed_dist < min_clear {
+                let gap = signed_dist.max(0.0);
+                let center = sa.obb.overlap_midpoint(&sb.obb);
+                let summary = format!(
+                    "Folga de {:.1} cm entre {} e {} abaixo do mínimo exigido ({:.1} cm).",
+                    gap * 100.0,
+                    sa.label,
+                    sb.label,
+                    min_clear * 100.0
+                );
+                clashes.push(Clash3D {
+                    id: next_id,
+                    rule_id: rule.id.clone(),
+                    severity: ClashSeverity::ClearanceViolation,
+                    discipline_a: sa.discipline,
+                    discipline_b: sb.discipline,
+                    element_a: sa.element,
+                    element_b: sb.element,
+                    label_a: sa.label.clone(),
+                    label_b: sb.label.clone(),
+                    center_3d: center,
+                    penetration_m: 0.0,
+                    distance_m: gap,
+                    summary,
+                });
+                next_id += 1;
+            }
+        }
+    }
+
+    // Sort hard collisions first, deepest penetration first.
+    clashes.sort_by(|a, b| {
+        let rank = |s: ClashSeverity| match s {
+            ClashSeverity::HardCollision => 0u8,
+            ClashSeverity::ClearanceViolation => 1u8,
+        };
+        rank(a.severity)
+            .cmp(&rank(b.severity))
+            .then_with(|| b.penetration_m.total_cmp(&a.penetration_m))
+            .then_with(|| a.distance_m.total_cmp(&b.distance_m))
+    });
+    for (idx, c) in clashes.iter_mut().enumerate() {
+        c.id = idx + 1;
+    }
+
+    let hard_count = clashes
+        .iter()
+        .filter(|c| c.severity == ClashSeverity::HardCollision)
+        .count();
+    let clearance_count = clashes.len() - hard_count;
+    let summary = if clashes.is_empty() {
+        format!(
+            "Nenhuma colisão 3D detectada ({} sólido(s) avaliados em {} regra(s)).",
+            solids.len(),
+            active_rules.len()
+        )
+    } else {
+        format!(
+            "{} interferência(s) 3D: {} colisão(ões) rígida(s) e {} folga(s) insuficiente(s).",
+            clashes.len(),
+            hard_count,
+            clearance_count
+        )
+    };
+
+    ClashReport {
+        rules_checked: active_rules.len(),
+        solids_checked: solids.len(),
+        hard_count,
+        clearance_count,
+        clashes,
+        summary,
+    }
+}
+
+impl Project {
+    /// Runs cross-discipline 3D clash & clearance detection with the default ruleset (Phase 5.8).
+    pub fn detect_clashes_3d(&self) -> ClashReport {
+        detect_clashes_3d(self, &ClashRule::defaults())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::runs::{Justify, Run};
+
+    #[test]
+    fn detects_hard_beam_vs_pipe_collision_and_electrical_clearance_violation() {
+        let mut p = Project::default();
+        p.wall_height = 3.0;
+        p.add_room(Point::new(0.0, 0.0), Point::new(6.0, 4.0), "Sala")
+            .unwrap();
+
+        // 1. Structural beam at Z = 2.60 m spanning X = 0..6 m along Y = 2.0 m.
+        let _beam_id = p
+            .add_run(Run {
+                id: 0,
+                kind: RunKind::Beam,
+                type_name: "Viga 20x40".to_owned(),
+                start: Point::new(0.0, 2.0),
+                end: Point::new(6.0, 2.0),
+                offset_m: 2.60,
+                end_offset_m: None,
+                justify: Justify::Centre,
+                join: true,
+                system: "Estrutura".to_owned(),
+                layer_id: None,
+                params: Default::default(),
+            })
+            .unwrap();
+
+        // 2. Plumbing pipe piercing straight through the beam at (3.0, 2.0, 2.60) -> HARD COLLISION!
+        let _pipe_id = p
+            .add_run(Run {
+                id: 0,
+                kind: RunKind::Pipe,
+                type_name: "PVC Esgoto 100 mm".to_owned(),
+                start: Point::new(3.0, 0.5),
+                end: Point::new(3.0, 3.5),
+                offset_m: 2.60,
+                end_offset_m: None,
+                justify: Justify::Centre,
+                join: true,
+                system: "Esgoto".to_owned(),
+                layer_id: None,
+                params: Default::default(),
+            })
+            .unwrap();
+
+        // 3. Electrical conduit passing at Y=1.0, Z=2.65 m — ~2.5 cm clear of the pipe -> CLEARANCE VIOLATION (< 5 cm)!
+        let _cond_id = p
+            .add_run(Run {
+                id: 0,
+                kind: RunKind::Conduit,
+                type_name: "Eletroduto 25 mm".to_owned(),
+                start: Point::new(2.0, 1.0),
+                end: Point::new(4.0, 1.0),
+                offset_m: 2.65,
+                end_offset_m: None,
+                justify: Justify::Centre,
+                join: true,
+                system: "Elétrica".to_owned(),
+                layer_id: None,
+                params: Default::default(),
+            })
+            .unwrap();
+
+        let report = p.detect_clashes_3d();
+        assert!(report.hard_count >= 1, "expected hard beam×pipe collision: {report:?}");
+        assert!(
+            report.clashes.iter().any(|c| {
+                c.severity == ClashSeverity::HardCollision
+                    && ((c.discipline_a == ClashDiscipline::Structure
+                        && c.discipline_b == ClashDiscipline::Plumbing)
+                        || (c.discipline_a == ClashDiscipline::Plumbing
+                            && c.discipline_b == ClashDiscipline::Structure))
+            }),
+            "beam×pipe hard collision missing: {:?}",
+            report.clashes
+        );
+        assert!(
+            report.clashes.iter().any(|c| {
+                (c.discipline_a == ClashDiscipline::Plumbing
+                    && c.discipline_b == ClashDiscipline::Electrical)
+                    || (c.discipline_a == ClashDiscipline::Electrical
+                        && c.discipline_b == ClashDiscipline::Plumbing)
+            }),
+            "pipe×conduit clearance violation missing: {:?}",
+            report.clashes
+        );
+
+        // Verify CSV & BCF export pipeline from ClashReport!
+        let csv = report.to_csv();
+        assert!(csv.contains("Colisão rígida"));
+        let markups = report.to_markups();
+        assert_eq!(markups.len(), report.clashes.len());
+        let bcf = crate::io::bcf::export_markups_to_bcf(
+            &p,
+            &markups,
+            crate::io::bcf::BcfVersion::V2_1,
+        )
+        .unwrap();
+        assert!(bcf.len() > 200);
+    }
+
+    #[test]
+    fn vertically_separated_pipes_and_beams_produce_zero_clashes() {
+        let mut p = Project::default();
+        p.wall_height = 3.0;
+        let _beam = p
+            .add_run(Run {
+                id: 0,
+                kind: RunKind::Beam,
+                type_name: "Viga 20x40".to_owned(),
+                start: Point::new(0.0, 2.0),
+                end: Point::new(5.0, 2.0),
+                offset_m: 2.75,
+                end_offset_m: None,
+                justify: Justify::Centre,
+                join: true,
+                system: "Estrutura".to_owned(),
+                layer_id: None,
+                params: Default::default(),
+            })
+            .unwrap();
+        let _pipe = p
+            .add_run(Run {
+                id: 0,
+                kind: RunKind::Pipe,
+                type_name: "PVC Água Fria 25 mm".to_owned(),
+                start: Point::new(2.5, 0.5),
+                end: Point::new(2.5, 3.5),
+                offset_m: 1.20,
+                end_offset_m: None,
+                justify: Justify::Centre,
+                join: true,
+                system: "Água fria".to_owned(),
+                layer_id: None,
+                params: Default::default(),
+            })
+            .unwrap();
+
+        let report = p.detect_clashes_3d();
+        assert_eq!(report.clashes.len(), 0, "unexpected clashes: {:?}", report.clashes);
+    }
+}

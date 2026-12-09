@@ -213,4 +213,43 @@ impl FloorPlanApp {
             "onde_buscar_ajuda": help::help_lines(&project.protection.help_contacts),
         })))
     }
+
+    /// `detectar_colisoes_3d`: cross-discipline 3D clash & clearance audit (Phase 5.8).
+    pub(super) fn tool_detect_clashes_3d(&self, args: &Value) -> Result<ToolOutput, String> {
+        let mut rules = crate::domain::clash3d::ClashRule::defaults();
+        if let Some(clear_cm) = args.get("folga_minima_cm").and_then(Value::as_f64) {
+            let m = (clear_cm / 100.0).clamp(0.0, 2.0);
+            for rule in &mut rules {
+                rule.min_clearance_m = m;
+            }
+        }
+        let report = crate::domain::clash3d::detect_clashes_3d(&self.project, &rules);
+        let clashes_json: Vec<Value> = report
+            .clashes
+            .iter()
+            .map(|c| {
+                json!({
+                    "id": format!("C{:03}", c.id),
+                    "regra": c.rule_id,
+                    "severidade": c.severity.label(),
+                    "disciplina_a": c.discipline_a.label(),
+                    "elemento_a": c.label_a,
+                    "disciplina_b": c.discipline_b.label(),
+                    "elemento_b": c.label_b,
+                    "centro_3d_m": c.center_3d,
+                    "penetracao_cm": (c.penetration_m * 100.0 * 10.0).round() / 10.0,
+                    "folga_cm": (c.distance_m * 100.0 * 10.0).round() / 10.0,
+                    "resumo": c.summary,
+                })
+            })
+            .collect();
+        Ok(ToolOutput::ok(report.summary.clone()).with_structured(json!({
+            "resumo": report.summary,
+            "regras_verificadas": report.rules_checked,
+            "solidos_verificados": report.solids_checked,
+            "colisoes_rigidas": report.hard_count,
+            "folgas_insuficientes": report.clearance_count,
+            "colisoes": clashes_json,
+        })))
+    }
 }
