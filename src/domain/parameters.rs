@@ -155,6 +155,20 @@ pub struct ParameterDef {
     pub group: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// Optional formula expression dynamically bound to native element metrics
+    /// (e.g. `Comprimento * Altura * Espessura`, `Largura * Altura`, `Camadas`)
+    /// and other numeric custom parameters (Phase 5.1).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub formula: String,
+}
+
+/// Summary row in the centralized multi-storey Type Catalog (Phase 5.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypeCatalogEntry {
+    pub type_key: String,
+    pub category: StyleCategory,
+    pub instance_count: usize,
+    pub floors_count: usize,
 }
 
 impl ParameterDef {
@@ -359,6 +373,7 @@ impl ProjectParameters {
                 existing.categories = def.categories.clone();
                 existing.group = def.group.clone();
                 existing.description = def.description.clone();
+                existing.formula = def.formula.clone();
                 summary.updated += 1;
             } else if self
                 .define(ParameterDef {
@@ -410,6 +425,7 @@ pub fn parse_revit_shared_parameters(text: &str) -> Result<Dictionary, String> {
                         .get(7)
                         .map(|d| d.trim().to_owned())
                         .unwrap_or_default(),
+                    formula: String::new(),
                 });
             }
             _ => {}
@@ -466,11 +482,27 @@ impl Project {
         Some(format!("{category}: {name}"))
     }
 
-    /// A custom parameter's value on `element` (instance or type).
+    /// A custom parameter's value on `element` (formula-driven, instance, or type).
     pub fn custom_parameter_value(&self, element: Element, name: &str) -> Option<ParamValue> {
+        self.custom_parameter_value_depth(element, name, 0)
+    }
+
+    fn custom_parameter_value_depth(
+        &self,
+        element: Element,
+        name: &str,
+        depth: usize,
+    ) -> Option<ParamValue> {
         let def = self.parameters.by_name(name)?;
         if !def.applies_to(self.element_style_category(element)) {
             return None;
+        }
+        if !def.formula.trim().is_empty() && depth < 4 {
+            let val = super::schedules::custom::evaluate(&def.formula, &|var| {
+                self.resolve_param_formula_var(element, var, depth + 1)
+            })
+            .ok()?;
+            return Some(ParamValue::Number(val));
         }
         match def.scope {
             ParamScope::Instance => self
@@ -488,6 +520,228 @@ impl Project {
                     .map(|v| v.value.clone())
             }
         }
+    }
+
+    /// Resolves native geometry/assembly variables (and other custom parameters)
+    /// for formula-driven parameters bound to walls, openings, rooms, and columns.
+    fn resolve_param_formula_var(
+        &self,
+        element: Element,
+        var: &str,
+        depth: usize,
+    ) -> Result<f64, String> {
+        let key = var
+            .trim()
+            .to_lowercase()
+            .replace(['á', 'à', 'â', 'ã'], "a")
+            .replace(['é', 'ê'], "e")
+            .replace('í', "i")
+            .replace(['ó', 'ô', 'õ'], "o")
+            .replace('ú', "u")
+            .replace('ç', "c")
+            .replace([' ', '_', '-'], "");
+        match element {
+            Element::Wall(id) => {
+                if let Some(w) = self.walls.iter().find(|w| w.id == id) {
+                    let len = w.length();
+                    let thick = w.thickness();
+                    let h = w.height_m.unwrap_or(self.wall_height);
+                    let layers = w
+                        .assembly
+                        .as_ref()
+                        .map(|a| a.layers.len() as f64)
+                        .unwrap_or(1.0);
+                    match key.as_str() {
+                        "comprimento" | "length" | "l" => return Ok(len),
+                        "espessura" | "thickness" | "e" => return Ok(thick),
+                        "altura" | "height" | "pedireito" | "h" => return Ok(h),
+                        "area" => return Ok(len * h),
+                        "volume" => return Ok(len * h * thick),
+                        "camadas" | "layers" => return Ok(layers),
+                        _ => {}
+                    }
+                }
+            }
+            Element::Opening(id) => {
+                if let Some(o) = self.openings.iter().find(|o| o.id == id) {
+                    let w = o.width();
+                    let h = o.height().unwrap_or(2.10);
+                    let sill = o.sill();
+                    match key.as_str() {
+                        "largura" | "width" | "w" => return Ok(w),
+                        "altura" | "height" | "h" => return Ok(h),
+                        "peitoril" | "sill" => return Ok(sill),
+                        "area" => return Ok(w * h),
+                        "perimetro" | "perimeter" => return Ok(2.0 * (w + h)),
+                        _ => {}
+                    }
+                }
+            }
+            Element::Fixture(id) => {
+                if let Some(f) = self.fixtures.iter().find(|f| f.id == id) {
+                    match key.as_str() {
+                        "largura" | "width" | "w" => return Ok(f.width),
+                        "profundidade" | "depth" | "d" => return Ok(f.depth),
+                        "area" => return Ok(f.width * f.depth),
+                        "perimetro" | "perimeter" => return Ok(2.0 * (f.width + f.depth)),
+                        "altura" | "height" => return Ok(self.wall_height),
+                        _ => {}
+                    }
+                }
+            }
+            Element::Room(id) => {
+                if let Some(r) = self.rooms.iter().find(|r| r.id == id) {
+                    match key.as_str() {
+                        "area" => {
+                            if let Some(a) = self.room_area(r) {
+                                return Ok(a);
+                            }
+                        }
+                        "perimetro" | "perimeter" => {
+                            if let Some(p) = self.room_usable_perimeter(r) {
+                                return Ok(p);
+                            }
+                        }
+                        "altura" | "pedireito" | "height" => return Ok(self.wall_height),
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        if let Some(ParamValue::Number(n)) = self.custom_parameter_value_depth(element, var, depth)
+        {
+            return Ok(n);
+        }
+        Err(format!("Variável '{var}' não disponível neste elemento."))
+    }
+
+    /// Collects the centralized Type Catalog across EVERY storey (active + inactive
+    /// floors) so Type Properties edits immediately show multi-storey scope.
+    pub fn type_catalog(&self) -> Vec<TypeCatalogEntry> {
+        use std::collections::{BTreeMap, BTreeSet};
+        let mut counts: BTreeMap<String, (StyleCategory, usize, BTreeSet<u64>)> = BTreeMap::new();
+        let active_floor = self.floors.active_floor_id.unwrap_or(0);
+        let mut record = |key: String, cat: StyleCategory, floor_id: u64| {
+            let entry = counts
+                .entry(key)
+                .or_insert_with(|| (cat, 0, BTreeSet::new()));
+            entry.1 += 1;
+            entry.2.insert(floor_id);
+        };
+
+        // Active floor
+        for elem in self.elements() {
+            if let Some(key) = self.element_type_key(elem) {
+                record(key, self.element_style_category(elem), active_floor);
+            }
+        }
+        // Inactive floors
+        for level in &self.floors.levels {
+            if Some(level.id) == self.floors.active_floor_id {
+                continue;
+            }
+            for w in &level.data.walls {
+                let mname = w.masonry.as_ref().unwrap_or(&self.masonry).name.as_str();
+                record(
+                    format!("{}: {mname}", StyleCategory::Walls.label()),
+                    StyleCategory::Walls,
+                    level.id,
+                );
+            }
+            for o in &level.data.openings {
+                record(
+                    format!(
+                        "{}: {} {:.0}x{:.0}",
+                        StyleCategory::Openings.label(),
+                        o.kind.label(),
+                        o.width() * 100.0,
+                        o.height().unwrap_or(0.0) * 100.0
+                    ),
+                    StyleCategory::Openings,
+                    level.id,
+                );
+            }
+            for f in &level.data.fixtures {
+                record(
+                    format!("{}: {}", StyleCategory::Fixtures.label(), f.kind.label()),
+                    StyleCategory::Fixtures,
+                    level.id,
+                );
+            }
+            for r in &level.data.rooms {
+                record(
+                    format!("{}: {}", StyleCategory::Rooms.label(), r.display_name()),
+                    StyleCategory::Rooms,
+                    level.id,
+                );
+            }
+        }
+
+        counts
+            .into_iter()
+            .map(
+                |(type_key, (category, instance_count, floors))| TypeCatalogEntry {
+                    type_key,
+                    category,
+                    instance_count,
+                    floors_count: floors.len().max(1),
+                },
+            )
+            .collect()
+    }
+
+    /// Reads a type-scoped parameter value directly by `type_key` for the Type Catalog UI.
+    pub fn type_catalog_value(&self, type_key: &str, guid: &str) -> Option<&ParamValue> {
+        self.parameters
+            .type_values
+            .iter()
+            .find(|v| v.type_key == type_key && v.guid == guid)
+            .map(|v| &v.value)
+    }
+
+    /// Sets (or clears) a type-scoped parameter by `type_key`, updating every matching
+    /// element across all storeys. Returns the number of instances affected.
+    pub fn set_type_catalog_parameter(
+        &mut self,
+        type_key: &str,
+        param_name: &str,
+        raw: &str,
+    ) -> Result<usize, String> {
+        let def = self
+            .parameters
+            .by_name(param_name)
+            .ok_or_else(|| format!("Parâmetro \"{param_name}\" não existe."))?
+            .clone();
+        if def.scope != ParamScope::Type {
+            return Err(format!(
+                "\"{}\" é parâmetro de instância; o Catálogo de Tipos edita parâmetros de tipo.",
+                def.name
+            ));
+        }
+        let clear = raw.trim().is_empty();
+        let value = if clear {
+            None
+        } else {
+            Some(def.kind.parse(raw)?)
+        };
+        self.parameters
+            .type_values
+            .retain(|v| !(v.type_key == type_key && v.guid == def.guid));
+        if let Some(value) = value {
+            self.parameters.type_values.push(TypeValue {
+                type_key: type_key.to_owned(),
+                guid: def.guid,
+                value,
+            });
+        }
+        let affected = self
+            .type_catalog()
+            .into_iter()
+            .find(|e| e.type_key == type_key)
+            .map(|e| e.instance_count)
+            .unwrap_or(0);
+        Ok(affected)
     }
 
     /// Sets (or, with an empty text, clears) parameter `name` on `element`
@@ -736,6 +990,7 @@ mod tests {
                 categories: vec![StyleCategory::Walls],
                 group: "Orçamento".to_owned(),
                 description: String::new(),
+                formula: String::new(),
             })
             .unwrap();
         project
@@ -748,6 +1003,7 @@ mod tests {
                 categories: Vec::new(),
                 group: String::new(),
                 description: String::new(),
+                formula: String::new(),
             })
             .unwrap();
         project
@@ -817,6 +1073,7 @@ mod tests {
                     categories: Vec::new(),
                     group: String::new(),
                     description: String::new(),
+                    formula: String::new(),
                 })
                 .is_err()
         );
@@ -924,6 +1181,86 @@ mod tests {
         assert_eq!(
             project.element_parameter(first, "Resistência ao fogo"),
             None
+        );
+    }
+
+    #[test]
+    fn formula_parameters_bind_to_walls_openings_and_type_catalog_spans_floors() {
+        let mut project = house_with_parameters();
+        let wall_id = project.walls[0].id;
+        let door_id = project
+            .add_opening_sized(
+                wall_id,
+                crate::domain::model::OpeningKind::Door,
+                0.5,
+                Some(0.90),
+            )
+            .unwrap();
+        // Formula-driven wall concrete/masonry volume parameter
+        project
+            .parameters
+            .define(ParameterDef {
+                guid: String::new(),
+                name: "Volume Calculado".to_owned(),
+                kind: ParamKind::Volume,
+                scope: ParamScope::Instance,
+                categories: vec![StyleCategory::Walls],
+                group: "Quantitativo".to_owned(),
+                description: String::new(),
+                formula: "Comprimento * Altura * Espessura".to_owned(),
+            })
+            .unwrap();
+        // Formula-driven opening area parameter
+        project
+            .parameters
+            .define(ParameterDef {
+                guid: String::new(),
+                name: "Area Vao".to_owned(),
+                kind: ParamKind::Area,
+                scope: ParamScope::Instance,
+                categories: vec![StyleCategory::Openings],
+                group: "Esquadrias".to_owned(),
+                description: String::new(),
+                formula: "Largura * Altura".to_owned(),
+            })
+            .unwrap();
+
+        let wall_vol =
+            match project.custom_parameter_value(Element::Wall(wall_id), "Volume Calculado") {
+                Some(ParamValue::Number(v)) => v,
+                other => panic!("expected computed volume, got {other:?}"),
+            };
+        let expected_vol = project.walls[0].length()
+            * project.walls[0].height_m.unwrap_or(project.wall_height)
+            * project.walls[0].thickness();
+        assert!((wall_vol - expected_vol).abs() < 1e-4);
+
+        let door_area = match project.custom_parameter_value(Element::Opening(door_id), "Area Vao")
+        {
+            Some(ParamValue::Number(a)) => a,
+            other => panic!("expected opening area, got {other:?}"),
+        };
+        assert!((door_area - 0.90 * 2.10).abs() < 1e-2);
+
+        // Multi-storey Type Catalog spans active + inactive floors and updates all instances at once
+        let _ground = project.ensure_default_floor();
+        let _upper = project.add_floor("1º Pavimento", true, true);
+        let catalog = project.type_catalog();
+        let wall_entry = catalog
+            .iter()
+            .find(|e| e.category == StyleCategory::Walls)
+            .expect("wall type entry");
+        assert_eq!(wall_entry.floors_count, 2);
+        assert_eq!(wall_entry.instance_count, 8);
+
+        let affected = project
+            .set_type_catalog_parameter(&wall_entry.type_key, "Código SINAPI", "103324")
+            .unwrap();
+        assert_eq!(affected, 8);
+        let upper_wall = Element::Wall(project.walls[0].id);
+        assert_eq!(
+            project.custom_parameter_value(upper_wall, "Código SINAPI"),
+            Some(ParamValue::Text("103324".to_owned()))
         );
     }
 }

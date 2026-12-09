@@ -111,6 +111,7 @@ impl FloorPlanApp {
                     categories,
                     group: text(args, "grupo").unwrap_or_default(),
                     description: text(args, "descricao").unwrap_or_default(),
+                    formula: text(args, "formula").unwrap_or_default(),
                 };
                 self.apply_change(None, |project| {
                     let name = def.name.clone();

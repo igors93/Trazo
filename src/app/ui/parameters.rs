@@ -22,7 +22,10 @@ use crate::domain::{
 pub(in crate::app) struct ParametersDraft {
     /// Values being typed, by (element id, parameter GUID).
     pub values: HashMap<(u64, String), String>,
+    /// Values being typed in the Type Catalog, by (type_key, parameter GUID).
+    pub type_values: HashMap<(String, String), String>,
     pub name: String,
+    pub formula: String,
     pub kind: ParamKind,
     pub scope: ParamScope,
     pub category: Option<StyleCategory>,
@@ -33,7 +36,9 @@ impl Default for ParametersDraft {
     fn default() -> Self {
         Self {
             values: HashMap::new(),
+            type_values: HashMap::new(),
             name: String::new(),
+            formula: String::new(),
             kind: ParamKind::Text,
             scope: ParamScope::Instance,
             category: None,
@@ -54,8 +59,18 @@ impl FloorPlanApp {
             for (def, value) in &parameters {
                 ui.horizontal(|ui| {
                     property_label(ui, &def.name);
-                    let key = (selected.id(), def.guid.clone());
                     let shown = value.as_ref().map(|v| v.as_text()).unwrap_or_default();
+                    if !def.formula.trim().is_empty() {
+                        ui.label(
+                            RichText::new(if shown.is_empty() { "—" } else { &shown })
+                                .font(strong(12.0))
+                                .color(ACCENT_TEXT),
+                        )
+                        .on_hover_text(format!("Calculado por fórmula: {}", def.formula));
+                        ui.label(RichText::new("ƒ").size(10.5).color(MUTED));
+                        return;
+                    }
+                    let key = (selected.id(), def.guid.clone());
                     let text = self
                         .parameters_draft
                         .values
@@ -108,10 +123,12 @@ impl FloorPlanApp {
                     "Parâmetros e informações do projeto",
                     "Parâmetros próprios por GUID (ex.: Código SINAPI), dicionários compartilháveis e os dados da obra nos carimbos.",
                 );
-                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
                     self.project_information_form(ui);
                     ui.add_space(8.0);
                     self.parameter_definitions(ui);
+                    ui.add_space(10.0);
+                    self.type_catalog_editor(ui);
                 });
                 ui.add_space(8.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -274,16 +291,30 @@ impl FloorPlanApp {
                     categories: self.parameters_draft.category.into_iter().collect(),
                     group: String::new(),
                     description: String::new(),
+                    formula: self.parameters_draft.formula.trim().to_owned(),
                 };
                 let previous = self.project.clone();
                 match self.project.parameters.define(def) {
                     Ok(_) => {
                         self.record_change(previous);
                         self.parameters_draft.name.clear();
+                        self.parameters_draft.formula.clear();
                     }
                     Err(error) => self.message = error,
                 }
             }
+        });
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Fórmula (opcional):")
+                    .size(11.5)
+                    .color(TEXT_2),
+            );
+            ui.add(
+                egui::TextEdit::singleline(&mut self.parameters_draft.formula)
+                    .desired_width(280.0)
+                    .hint_text("Ex.: Comprimento * Altura * Espessura · Largura * Altura"),
+            );
         });
         ui.horizontal_wrapped(|ui| {
             if secondary_button(ui, "Exportar dicionário (.trazoparams)").clicked() {
@@ -299,6 +330,124 @@ impl FloorPlanApp {
                 self.message = format!("{count} parâmetro(s) sem uso removidos.");
             }
         });
+    }
+
+    /// Centralized Type Catalog editor: edit type-scoped parameters once to
+    /// propagate across every instance on every floor (Phase 5.1).
+    fn type_catalog_editor(&mut self, ui: &mut Ui) {
+        ui.separator();
+        ui.label(
+            RichText::new("Catálogo de Tipos (todos os pavimentos)")
+                .font(strong(13.0))
+                .color(TEXT),
+        );
+        let type_defs: Vec<ParameterDef> = self
+            .project
+            .parameters
+            .definitions
+            .iter()
+            .filter(|d| d.scope == ParamScope::Type && d.formula.trim().is_empty())
+            .cloned()
+            .collect();
+        let catalog = self.project.type_catalog();
+        if catalog.is_empty() {
+            ui.label(
+                RichText::new(
+                    "Desenhe paredes, esquadrias ou objetos para popular o Catálogo de Tipos.",
+                )
+                .size(11.5)
+                .color(MUTED),
+            );
+            return;
+        }
+        let mut commit: Option<(String, String, String)> = None;
+        for entry in &catalog {
+            let applicable: Vec<&ParameterDef> = type_defs
+                .iter()
+                .filter(|d| d.applies_to(entry.category))
+                .collect();
+            egui::Frame::new()
+                .fill(PANEL_ALT)
+                .stroke(egui::Stroke::new(1.0, BORDER))
+                .corner_radius(6)
+                .inner_margin(egui::Margin::symmetric(8, 5))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(&entry.type_key)
+                                .font(strong(12.0))
+                                .color(TEXT),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "{} un. · {} pav.",
+                                entry.instance_count, entry.floors_count
+                            ))
+                            .size(11.0)
+                            .color(MUTED),
+                        );
+                    });
+                    if applicable.is_empty() {
+                        ui.label(
+                            RichText::new(
+                                "Crie um parâmetro com escopo \"Por tipo\" acima para editar aqui.",
+                            )
+                            .size(10.5)
+                            .color(MUTED),
+                        );
+                    } else {
+                        for def in applicable {
+                            let shown = self
+                                .project
+                                .type_catalog_value(&entry.type_key, &def.guid)
+                                .map(|v| v.as_text())
+                                .unwrap_or_default();
+                            let map_key = (entry.type_key.clone(), def.guid.clone());
+                            let buf = self
+                                .parameters_draft
+                                .type_values
+                                .entry(map_key)
+                                .or_insert_with(|| shown.clone());
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&def.name).size(11.5).color(TEXT_2));
+                                let resp = ui.add(
+                                    egui::TextEdit::singleline(buf)
+                                        .desired_width(140.0)
+                                        .hint_text(def.kind.label()),
+                                );
+                                if resp.lost_focus() && *buf != shown {
+                                    commit = Some((
+                                        entry.type_key.clone(),
+                                        def.name.clone(),
+                                        buf.clone(),
+                                    ));
+                                }
+                            });
+                        }
+                    }
+                });
+            ui.add_space(3.0);
+        }
+        if let Some((type_key, param_name, val)) = commit {
+            let prev = self.project.clone();
+            match self
+                .project
+                .set_type_catalog_parameter(&type_key, &param_name, &val)
+            {
+                Ok(n) => {
+                    self.record_change(prev);
+                    self.parameters_draft.type_values.clear();
+                    self.message = format!(
+                        "Parâmetro de tipo \"{param_name}\" atualizado em {n} elemento(s) ({type_key})."
+                    );
+                }
+                Err(err) => {
+                    self.project = prev;
+                    self.message = err;
+                    self.parameters_draft.type_values.clear();
+                }
+            }
+        }
     }
 
     fn export_parameter_dictionary(&mut self) {

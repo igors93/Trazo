@@ -229,7 +229,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
 
 ## Phase 5 — Professional BIM (Level 5)
 
-- [ ] **5.1 Complete Parametric Objects** — `Exists — enhance`
+- [x] **5.1 Complete Parametric Objects** — `Exists — enhance`
   - **Current state:** GUID-backed custom parameters (`.trazoparams` + Revit shared parameter import), adaptive components with dependency graphs, and parametric openings/walls (`src/domain/parameters.rs`, `src/domain/adaptive.rs`).
   - **Missing / to improve:** Centralized **Type Catalog UI** (edit type parameters once to update all instances across floors) and formula-driven parameters natively bound to wall assemblies, openings, and structural sections.
   - **Preliminary plan:** Add type-level parameter registry and formula evaluation hooks in `src/domain/parameters.rs` and build a Type Properties editor in `src/app/ui/parameters.rs`.
