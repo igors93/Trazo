@@ -234,7 +234,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Centralized **Type Catalog UI** (edit type parameters once to update all instances across floors) and formula-driven parameters natively bound to wall assemblies, openings, and structural sections.
   - **Preliminary plan:** Add type-level parameter registry and formula evaluation hooks in `src/domain/parameters.rs` and build a Type Properties editor in `src/app/ui/parameters.rs`.
 
-- [ ] **5.2 Element Families & Visual Family Editor** — `Partial`
+- [x] **5.2 Element Families & Visual Family Editor** — `Partial`
   - **Current state:** Pure-Rust parametric `.trazof` family engine with CSG solids/voids, formulas, ref planes, EQ/Lock constraints, LOD symbols, and MEP/structural connectors (`src/domain/families/`, `src/app/ui/families.rs`).
   - **Missing / to improve:** Interactive **visual 2D/3D Family Editor workspace** (sketch profiles, attach ref planes/constraints visually, preview coarse/medium/fine LOD) and an expanded built-in library of architectural, furniture, structural, and MEP families.
   - **Preliminary plan:** Add a dedicated family-editing workspace mode in `src/app/ui/families.rs` reusing 2D drafting + 3D preview (`src/app/view3d/`), and expand starter definitions in `src/domain/families/catalog.rs`.

@@ -5,9 +5,9 @@
 //! edited and saved like the person's own.
 
 use super::{
-    Connector, ConnectorFlow, ConnectorKind, CoordExpr, Detail, Family, FamilyCategory,
-    FamilyParameter, FamilyType, HostCut, LoadSpec, PipeDomain, PowerSystem, SketchPlane, Solid,
-    SolidShape, SymbolLine,
+    Axis, Connector, ConnectorFlow, ConnectorKind, CoordExpr, Detail, Family, FamilyCategory,
+    FamilyParameter, FamilyType, HostCut, LoadSpec, PipeDomain, PlaneConstraint, PowerSystem,
+    RefPlane, SketchPlane, Solid, SolidShape, SymbolLine,
 };
 
 fn s(text: &str) -> String {
@@ -844,16 +844,933 @@ fn data_outlet() -> Family {
     f
 }
 
+fn double_door() -> Family {
+    let mut f = family(
+        "Porta dupla de abrir",
+        FamilyCategory::Door,
+        "Porta de duas folhas simétricas com planos de referência EQ, batente e arco de abertura.",
+    );
+    f.parameters = vec![
+        param("Largura", 1600.0, true),
+        param("Altura", 2100.0, true),
+        param("Batente", 45.0, false),
+        param("Espessura", 38.0, false),
+        param("Parede", 150.0, false),
+        driven("Largura da folha", "(Largura - 2 * Batente) / 2"),
+    ];
+    f.types = vec![
+        FamilyType {
+            name: s("160×210 cm — Madeira"),
+            values: vec![(s("Batente"), 45.0), (s("Espessura"), 38.0)],
+        },
+        FamilyType {
+            name: s("180×210 cm — Alumínio"),
+            values: vec![(s("Batente"), 55.0), (s("Espessura"), 42.0)],
+        },
+    ];
+    f.planes = vec![
+        RefPlane {
+            name: s("Esq"),
+            axis: Axis::X,
+            at: Some(s("0")),
+        },
+        RefPlane {
+            name: s("Centro"),
+            axis: Axis::X,
+            at: None,
+        },
+        RefPlane {
+            name: s("Dir"),
+            axis: Axis::X,
+            at: Some(s("Largura")),
+        },
+    ];
+    f.constraints = vec![PlaneConstraint::Eq {
+        planes: vec![s("Esq"), s("Centro"), s("Dir")],
+    }];
+    f.solids = vec![
+        solid(
+            "Batente esquerdo",
+            "Madeira",
+            front(rect("0", "0", "Batente", "Altura"), "-Parede / 2", "Parede / 2"),
+        ),
+        solid(
+            "Batente direito",
+            "Madeira",
+            front(
+                rect("Largura - Batente", "0", "Largura", "Altura"),
+                "-Parede / 2",
+                "Parede / 2",
+            ),
+        ),
+        solid(
+            "Verga",
+            "Madeira",
+            front(
+                rect("Batente", "Altura - Batente", "Largura - Batente", "Altura"),
+                "-Parede / 2",
+                "Parede / 2",
+            ),
+        ),
+        solid(
+            "Folha esquerda",
+            "Madeira",
+            front(
+                rect("Batente", "0", "Centro - 2", "Altura - Batente"),
+                "-Espessura / 2",
+                "Espessura / 2",
+            ),
+        ),
+        solid(
+            "Folha direita",
+            "Madeira",
+            front(
+                rect("Centro + 2", "0", "Largura - Batente", "Altura - Batente"),
+                "-Espessura / 2",
+                "Espessura / 2",
+            ),
+        ),
+    ];
+    f.symbol = vec![
+        line("0", "-Parede / 2", "0", "Parede / 2", Detail::Coarse),
+        line("Largura", "-Parede / 2", "Largura", "Parede / 2", Detail::Coarse),
+        line("Batente", "0", "Batente", "[Largura da folha]", Detail::Coarse),
+        line(
+            "Largura - Batente",
+            "0",
+            "Largura - Batente",
+            "[Largura da folha]",
+            Detail::Coarse,
+        ),
+        line("Batente", "[Largura da folha]", "Centro", "0", Detail::Medium),
+        line(
+            "Largura - Batente",
+            "[Largura da folha]",
+            "Centro",
+            "0",
+            Detail::Medium,
+        ),
+        line(
+            "Batente",
+            "Espessura",
+            "Batente + Espessura",
+            "[Largura da folha]",
+            Detail::Fine,
+        ),
+        line(
+            "Largura - Batente",
+            "Espessura",
+            "Largura - Batente - Espessura",
+            "[Largura da folha]",
+            Detail::Fine,
+        ),
+    ];
+    f.host_cut = Some(HostCut {
+        width: s("Largura"),
+        height: s("Altura"),
+        sill: s("0"),
+    });
+    f
+}
+
+fn curtain_mullion_window() -> Family {
+    let mut f = family(
+        "Janela maxim-ar com bandeira",
+        FamilyCategory::Window,
+        "Caixilho de alumínio com travessa horizontal (bandeira fixa + folha maxim-ar).",
+    );
+    f.parameters = vec![
+        param("Largura", 1200.0, true),
+        param("Altura", 1200.0, true),
+        param("Peitoril", 1000.0, true),
+        param("Bandeira", 350.0, true),
+        param("Caixilho", 45.0, false),
+        param("Profundidade", 80.0, false),
+        driven("Altura util", "Altura - Bandeira"),
+    ];
+    f.types = vec![
+        FamilyType {
+            name: s("Alumínio fosco"),
+            values: vec![(s("Caixilho"), 45.0), (s("Profundidade"), 80.0)],
+        },
+        FamilyType {
+            name: s("Alumínio preto"),
+            values: vec![(s("Caixilho"), 55.0), (s("Profundidade"), 90.0)],
+        },
+    ];
+    f.planes = vec![
+        RefPlane {
+            name: s("Base"),
+            axis: Axis::Z,
+            at: Some(s("0")),
+        },
+        RefPlane {
+            name: s("Travessa"),
+            axis: Axis::Z,
+            at: None,
+        },
+        RefPlane {
+            name: s("Topo"),
+            axis: Axis::Z,
+            at: Some(s("Altura")),
+        },
+    ];
+    f.constraints = vec![PlaneConstraint::Lock {
+        from: s("Topo"),
+        to: s("Travessa"),
+        distance: s("-Bandeira"),
+    }];
+    let h0 = "-Profundidade / 2";
+    let h1 = "Profundidade / 2";
+    f.solids = vec![
+        solid(
+            "Quadro externo",
+            "Alumínio",
+            front(rect("0", "0", "Largura", "Altura"), h0, h1),
+        ),
+        Solid {
+            name: s("Vão interno"),
+            shape: front(
+                rect("Caixilho", "Caixilho", "Largura - Caixilho", "Altura - Caixilho"),
+                "-Profundidade",
+                "Profundidade",
+            ),
+            void: true,
+            material: String::new(),
+            visible: None,
+        },
+        solid(
+            "Travessa bandeira",
+            "Alumínio",
+            front(
+                rect(
+                    "Caixilho",
+                    "Travessa - Caixilho / 2",
+                    "Largura - Caixilho",
+                    "Travessa + Caixilho / 2",
+                ),
+                h0,
+                h1,
+            ),
+        ),
+        solid(
+            "Vidro",
+            "Vidro",
+            front(
+                rect("Caixilho", "Caixilho", "Largura - Caixilho", "Altura - Caixilho"),
+                "-4",
+                "4",
+            ),
+        ),
+    ];
+    f.symbol = vec![
+        line("0", h0, "Largura", h0, Detail::Coarse),
+        line("0", h1, "Largura", h1, Detail::Coarse),
+        line("0", h0, "0", h1, Detail::Coarse),
+        line("Largura", h0, "Largura", h1, Detail::Coarse),
+        line("Caixilho", "0", "Largura - Caixilho", "0", Detail::Medium),
+        line("Caixilho", "-12", "Largura - Caixilho", "-12", Detail::Fine),
+        line("Caixilho", "12", "Largura - Caixilho", "12", Detail::Fine),
+    ];
+    f.host_cut = Some(HostCut {
+        width: s("Largura"),
+        height: s("Altura"),
+        sill: s("Peitoril"),
+    });
+    f
+}
+
+fn wardrobe() -> Family {
+    let mut f = family(
+        "Guarda-roupa paramétrico",
+        FamilyCategory::Furniture,
+        "Armário modulado com divisória central EQ, rodapé e portas.",
+    );
+    f.parameters = vec![
+        param("Largura", 1800.0, true),
+        param("Profundidade", 600.0, true),
+        param("Altura", 2400.0, true),
+        param("Espessura chapa", 20.0, false),
+        param("Rodapé", 80.0, false),
+    ];
+    f.types = vec![
+        FamilyType {
+            name: s("2 portas — MDF branco"),
+            values: vec![(s("Espessura chapa"), 20.0), (s("Rodapé"), 80.0)],
+        },
+        FamilyType {
+            name: s("Sob medida — Madeira"),
+            values: vec![(s("Espessura chapa"), 25.0), (s("Rodapé"), 100.0)],
+        },
+    ];
+    f.planes = vec![
+        RefPlane {
+            name: s("Esq"),
+            axis: Axis::X,
+            at: Some(s("0")),
+        },
+        RefPlane {
+            name: s("Divisoria"),
+            axis: Axis::X,
+            at: None,
+        },
+        RefPlane {
+            name: s("Dir"),
+            axis: Axis::X,
+            at: Some(s("Largura")),
+        },
+    ];
+    f.constraints = vec![PlaneConstraint::Eq {
+        planes: vec![s("Esq"), s("Divisoria"), s("Dir")],
+    }];
+    f.solids = vec![
+        solid(
+            "Corpo",
+            "MDF",
+            plan(rect("0", "0", "Largura", "Profundidade"), "Rodapé", "Altura"),
+        ),
+        solid(
+            "Rodapé",
+            "MDF",
+            plan(rect("0", "30", "Largura", "Profundidade"), "0", "Rodapé"),
+        ),
+        solid(
+            "Puxador esq",
+            "Metal",
+            plan(
+                rect("Divisoria - 60", "-18", "Divisoria - 30", "0"),
+                "900",
+                "1400",
+            ),
+        ),
+        solid(
+            "Puxador dir",
+            "Metal",
+            plan(
+                rect("Divisoria + 30", "-18", "Divisoria + 60", "0"),
+                "900",
+                "1400",
+            ),
+        ),
+    ];
+    f.symbol = vec![
+        line("0", "0", "Largura", "0", Detail::Coarse),
+        line("Largura", "0", "Largura", "Profundidade", Detail::Coarse),
+        line("Largura", "Profundidade", "0", "Profundidade", Detail::Coarse),
+        line("0", "Profundidade", "0", "0", Detail::Coarse),
+        line("0", "0", "Largura", "Profundidade", Detail::Medium),
+        line("Largura", "0", "0", "Profundidade", Detail::Medium),
+        line("Divisoria", "0", "Divisoria", "Profundidade", Detail::Fine),
+    ];
+    f
+}
+
+fn l_sofa() -> Family {
+    let mut f = family(
+        "Sofá em L paramétrico",
+        FamilyCategory::Furniture,
+        "Sofá modular em L com chaise, braços e encosto configuráveis.",
+    );
+    f.parameters = vec![
+        param("Largura", 2600.0, true),
+        param("Profundidade", 950.0, true),
+        param("Chaise", 1650.0, true),
+        param("Largura chaise", 900.0, true),
+        param("Altura assento", 430.0, false),
+        param("Altura encosto", 820.0, false),
+        param("Braço", 180.0, false),
+    ];
+    f.types = vec![
+        FamilyType {
+            name: s("3 lugares + chaise"),
+            values: vec![(s("Altura assento"), 430.0), (s("Altura encosto"), 820.0)],
+        },
+        FamilyType {
+            name: s("Living amplo"),
+            values: vec![(s("Altura assento"), 420.0), (s("Altura encosto"), 860.0)],
+        },
+    ];
+    f.solids = vec![
+        solid(
+            "Assento principal",
+            "Tecido",
+            plan(rect("0", "0", "Largura", "Profundidade"), "80", "[Altura assento]"),
+        ),
+        solid(
+            "Chaise",
+            "Tecido",
+            plan(
+                rect("Largura - [Largura chaise]", "Profundidade", "Largura", "Chaise"),
+                "80",
+                "[Altura assento]",
+            ),
+        ),
+        solid(
+            "Encosto",
+            "Tecido",
+            plan(
+                rect("0", "0", "Largura", "220"),
+                "[Altura assento]",
+                "[Altura encosto]",
+            ),
+        ),
+        solid(
+            "Braço esquerdo",
+            "Tecido",
+            plan(
+                rect("0", "0", "Braço", "Profundidade"),
+                "[Altura assento]",
+                "[Altura assento] + 220",
+            ),
+        ),
+        solid(
+            "Braço direito",
+            "Tecido",
+            plan(
+                rect("Largura - Braço", "0", "Largura", "Profundidade"),
+                "[Altura assento]",
+                "[Altura assento] + 220",
+            ),
+        ),
+    ];
+    f.symbol = vec![
+        line("0", "0", "Largura", "0", Detail::Coarse),
+        line("Largura", "0", "Largura", "Chaise", Detail::Coarse),
+        line("Largura", "Chaise", "Largura - [Largura chaise]", "Chaise", Detail::Coarse),
+        line(
+            "Largura - [Largura chaise]",
+            "Chaise",
+            "Largura - [Largura chaise]",
+            "Profundidade",
+            Detail::Coarse,
+        ),
+        line("Largura - [Largura chaise]", "Profundidade", "0", "Profundidade", Detail::Coarse),
+        line("0", "Profundidade", "0", "0", Detail::Coarse),
+        line("Braço", "220", "Largura - Braço", "220", Detail::Medium),
+        line("Braço", "220", "Braço", "Profundidade", Detail::Medium),
+        line("Largura - Braço", "220", "Largura - Braço", "Profundidade", Detail::Medium),
+        line(
+            "(Largura - [Largura chaise]) / 2",
+            "220",
+            "(Largura - [Largura chaise]) / 2",
+            "Profundidade",
+            Detail::Fine,
+        ),
+    ];
+    f
+}
+
+fn concrete_column_footing() -> Family {
+    let mut f = family(
+        "Pilar com sapata isolada",
+        FamilyCategory::Structural,
+        "Pilar de concreto armado com sapata tronco-piramidal e conectores estruturais.",
+    );
+    f.parameters = vec![
+        param("Largura pilar", 250.0, true),
+        param("Profundidade pilar", 350.0, true),
+        param("Altura pilar", 3000.0, true),
+        param("Largura sapata", 1200.0, true),
+        param("Profundidade sapata", 1300.0, true),
+        param("Altura base sapata", 250.0, false),
+        param("Altura cone sapata", 300.0, false),
+        driven(
+            "Volume concreto",
+            "([Largura sapata] * [Profundidade sapata] * [Altura base sapata] + [Largura pilar] * [Profundidade pilar] * [Altura pilar]) / 1000000000",
+        ),
+    ];
+    f.types = vec![
+        FamilyType {
+            name: s("C25 — 25×35 / Sapata 120×130"),
+            values: vec![
+                (s("Altura base sapata"), 250.0),
+                (s("Altura cone sapata"), 300.0),
+            ],
+        },
+        FamilyType {
+            name: s("C30 — 30×40 / Sapata 140×150"),
+            values: vec![
+                (s("Altura base sapata"), 300.0),
+                (s("Altura cone sapata"), 350.0),
+            ],
+        },
+    ];
+    f.planes = vec![
+        RefPlane {
+            name: s("Eixo X"),
+            axis: Axis::X,
+            at: Some(s("0")),
+        },
+        RefPlane {
+            name: s("Eixo Y"),
+            axis: Axis::Y,
+            at: Some(s("0")),
+        },
+    ];
+    f.solids = vec![
+        solid(
+            "Base sapata",
+            "Concreto",
+            plan(
+                rect(
+                    "-[Largura sapata] / 2",
+                    "-[Profundidade sapata] / 2",
+                    "[Largura sapata] / 2",
+                    "[Profundidade sapata] / 2",
+                ),
+                "-([Altura base sapata] + [Altura cone sapata])",
+                "-[Altura cone sapata]",
+            ),
+        ),
+        solid(
+            "Tronco sapata",
+            "Concreto",
+            SolidShape::Blend {
+                bottom: rect(
+                    "-[Largura sapata] / 2",
+                    "-[Profundidade sapata] / 2",
+                    "[Largura sapata] / 2",
+                    "[Profundidade sapata] / 2",
+                ),
+                top: rect(
+                    "-[Largura pilar] / 2 - 25",
+                    "-[Profundidade pilar] / 2 - 25",
+                    "[Largura pilar] / 2 + 25",
+                    "[Profundidade pilar] / 2 + 25",
+                ),
+                start: s("-[Altura cone sapata]"),
+                end: s("0"),
+            },
+        ),
+        solid(
+            "Pilar",
+            "Concreto",
+            plan(
+                rect(
+                    "-[Largura pilar] / 2",
+                    "-[Profundidade pilar] / 2",
+                    "[Largura pilar] / 2",
+                    "[Profundidade pilar] / 2",
+                ),
+                "0",
+                "[Altura pilar]",
+            ),
+        ),
+    ];
+    f.symbol = vec![
+        line(
+            "-[Largura pilar] / 2",
+            "-[Profundidade pilar] / 2",
+            "[Largura pilar] / 2",
+            "-[Profundidade pilar] / 2",
+            Detail::Coarse,
+        ),
+        line(
+            "[Largura pilar] / 2",
+            "-[Profundidade pilar] / 2",
+            "[Largura pilar] / 2",
+            "[Profundidade pilar] / 2",
+            Detail::Coarse,
+        ),
+        line(
+            "[Largura pilar] / 2",
+            "[Profundidade pilar] / 2",
+            "-[Largura pilar] / 2",
+            "[Profundidade pilar] / 2",
+            Detail::Coarse,
+        ),
+        line(
+            "-[Largura pilar] / 2",
+            "[Profundidade pilar] / 2",
+            "-[Largura pilar] / 2",
+            "-[Profundidade pilar] / 2",
+            Detail::Coarse,
+        ),
+        line(
+            "-[Largura sapata] / 2",
+            "-[Profundidade sapata] / 2",
+            "[Largura sapata] / 2",
+            "-[Profundidade sapata] / 2",
+            Detail::Medium,
+        ),
+        line(
+            "[Largura sapata] / 2",
+            "-[Profundidade sapata] / 2",
+            "[Largura sapata] / 2",
+            "[Profundidade sapata] / 2",
+            Detail::Medium,
+        ),
+        line(
+            "[Largura sapata] / 2",
+            "[Profundidade sapata] / 2",
+            "-[Largura sapata] / 2",
+            "[Profundidade sapata] / 2",
+            Detail::Medium,
+        ),
+        line(
+            "-[Largura sapata] / 2",
+            "[Profundidade sapata] / 2",
+            "-[Largura sapata] / 2",
+            "-[Profundidade sapata] / 2",
+            Detail::Medium,
+        ),
+        line(
+            "-[Largura sapata] / 2",
+            "-[Profundidade sapata] / 2",
+            "-[Largura pilar] / 2",
+            "-[Profundidade pilar] / 2",
+            Detail::Fine,
+        ),
+        line(
+            "[Largura sapata] / 2",
+            "-[Profundidade sapata] / 2",
+            "[Largura pilar] / 2",
+            "-[Profundidade pilar] / 2",
+            Detail::Fine,
+        ),
+        line(
+            "[Largura sapata] / 2",
+            "[Profundidade sapata] / 2",
+            "[Largura pilar] / 2",
+            "[Profundidade pilar] / 2",
+            Detail::Fine,
+        ),
+        line(
+            "-[Largura sapata] / 2",
+            "[Profundidade sapata] / 2",
+            "-[Largura pilar] / 2",
+            "[Profundidade pilar] / 2",
+            Detail::Fine,
+        ),
+    ];
+    f.connectors = vec![
+        Connector {
+            classification: s("Nó estrutural base"),
+            ..connector("Base", ConnectorKind::Structural, ["0", "0", "0"], [0.0, 0.0, -1.0], None)
+        },
+        Connector {
+            classification: s("Nó estrutural topo"),
+            ..connector(
+                "Topo",
+                ConnectorKind::Structural,
+                ["0", "0", "[Altura pilar]"],
+                [0.0, 0.0, 1.0],
+                None,
+            )
+        },
+    ];
+    f
+}
+
+fn steel_i_column() -> Family {
+    let mut f = family(
+        "Pilar metálico perfil I",
+        FamilyCategory::Structural,
+        "Coluna de aço laminado perfil W/I com placa de base e conectores estruturais.",
+    );
+    f.parameters = vec![
+        param("Altura perfil", 200.0, false),
+        param("Largura mesa", 150.0, false),
+        param("Espessura mesa", 12.0, false),
+        param("Espessura alma", 8.0, false),
+        param("Comprimento", 3000.0, true),
+        param("Placa base", 280.0, false),
+    ];
+    f.types = vec![
+        FamilyType {
+            name: s("W 200×35.9"),
+            values: vec![
+                (s("Altura perfil"), 201.0),
+                (s("Largura mesa"), 165.0),
+                (s("Espessura mesa"), 10.2),
+                (s("Espessura alma"), 6.2),
+            ],
+        },
+        FamilyType {
+            name: s("W 250×49.1"),
+            values: vec![
+                (s("Altura perfil"), 247.0),
+                (s("Largura mesa"), 202.0),
+                (s("Espessura mesa"), 11.0),
+                (s("Espessura alma"), 7.4),
+            ],
+        },
+    ];
+    f.solids = vec![
+        solid(
+            "Placa de base",
+            "Aço",
+            plan(
+                rect("-[Placa base] / 2", "-[Placa base] / 2", "[Placa base] / 2", "[Placa base] / 2"),
+                "0",
+                "16",
+            ),
+        ),
+        solid(
+            "Mesa inferior",
+            "Aço",
+            plan(
+                rect(
+                    "-[Largura mesa] / 2",
+                    "-[Altura perfil] / 2",
+                    "[Largura mesa] / 2",
+                    "-[Altura perfil] / 2 + [Espessura mesa]",
+                ),
+                "16",
+                "Comprimento",
+            ),
+        ),
+        solid(
+            "Mesa superior",
+            "Aço",
+            plan(
+                rect(
+                    "-[Largura mesa] / 2",
+                    "[Altura perfil] / 2 - [Espessura mesa]",
+                    "[Largura mesa] / 2",
+                    "[Altura perfil] / 2",
+                ),
+                "16",
+                "Comprimento",
+            ),
+        ),
+        solid(
+            "Alma",
+            "Aço",
+            plan(
+                rect(
+                    "-[Espessura alma] / 2",
+                    "-[Altura perfil] / 2 + [Espessura mesa]",
+                    "[Espessura alma] / 2",
+                    "[Altura perfil] / 2 - [Espessura mesa]",
+                ),
+                "16",
+                "Comprimento",
+            ),
+        ),
+    ];
+    f.symbol = vec![
+        line("-[Largura mesa] / 2", "-[Altura perfil] / 2", "[Largura mesa] / 2", "-[Altura perfil] / 2", Detail::Coarse),
+        line("-[Largura mesa] / 2", "[Altura perfil] / 2", "[Largura mesa] / 2", "[Altura perfil] / 2", Detail::Coarse),
+        line("0", "-[Altura perfil] / 2", "0", "[Altura perfil] / 2", Detail::Coarse),
+        line("-[Placa base] / 2", "-[Placa base] / 2", "[Placa base] / 2", "-[Placa base] / 2", Detail::Medium),
+        line("[Placa base] / 2", "-[Placa base] / 2", "[Placa base] / 2", "[Placa base] / 2", Detail::Medium),
+        line("[Placa base] / 2", "[Placa base] / 2", "-[Placa base] / 2", "[Placa base] / 2", Detail::Medium),
+        line("-[Placa base] / 2", "[Placa base] / 2", "-[Placa base] / 2", "-[Placa base] / 2", Detail::Medium),
+        line("-[Espessura alma] / 2", "-[Altura perfil] / 2", "-[Espessura alma] / 2", "[Altura perfil] / 2", Detail::Fine),
+        line("[Espessura alma] / 2", "-[Altura perfil] / 2", "[Espessura alma] / 2", "[Altura perfil] / 2", Detail::Fine),
+    ];
+    f.connectors = vec![
+        Connector {
+            classification: s("Pilar metálico base"),
+            ..connector("Base", ConnectorKind::Structural, ["0", "0", "0"], [0.0, 0.0, -1.0], None)
+        },
+        Connector {
+            classification: s("Pilar metálico topo"),
+            ..connector("Topo", ConnectorKind::Structural, ["0", "0", "Comprimento"], [0.0, 0.0, 1.0], None)
+        },
+    ];
+    f
+}
+
+fn split_hvac_unit() -> Family {
+    let mut f = family(
+        "Evaporadora Split Hi-Wall",
+        FamilyCategory::Electrical,
+        "Unidade interna de ar-condicionado Split com ponto elétrico 220V e dreno hidráulico.",
+    );
+    f.parameters = vec![
+        param("Largura", 900.0, true),
+        param("Altura", 300.0, false),
+        param("Profundidade", 220.0, false),
+        param("Altura de instalação", 2300.0, true),
+        param("Potencia VA", 1400.0, false),
+    ];
+    f.types = vec![
+        FamilyType {
+            name: s("12.000 BTU/h — 220V"),
+            values: vec![(s("Potencia VA"), 1400.0), (s("Altura"), 300.0)],
+        },
+        FamilyType {
+            name: s("18.000 BTU/h — 220V"),
+            values: vec![(s("Potencia VA"), 2100.0), (s("Altura"), 320.0)],
+        },
+    ];
+    f.solids = vec![
+        solid(
+            "Gabinete",
+            "PVC",
+            plan(
+                rect("0", "0", "Largura", "Profundidade"),
+                "[Altura de instalação]",
+                "[Altura de instalação] + Altura",
+            ),
+        ),
+        solid(
+            "Aleta",
+            "Metal",
+            plan(
+                rect("40", "Profundidade - 25", "Largura - 40", "Profundidade + 8"),
+                "[Altura de instalação] + 25",
+                "[Altura de instalação] + 75",
+            ),
+        ),
+    ];
+    f.symbol = vec![
+        line("0", "0", "Largura", "0", Detail::Coarse),
+        line("Largura", "0", "Largura", "Profundidade", Detail::Coarse),
+        line("Largura", "Profundidade", "0", "Profundidade", Detail::Coarse),
+        line("0", "Profundidade", "0", "0", Detail::Coarse),
+        line("40", "Profundidade", "Largura - 40", "Profundidade + 80", Detail::Medium),
+        line("Largura - 40", "Profundidade", "40", "Profundidade + 80", Detail::Medium),
+        line("40", "Profundidade - 30", "Largura - 40", "Profundidade - 30", Detail::Fine),
+    ];
+    f.connectors = vec![
+        Connector {
+            system: Some(PowerSystem::PowerBalanced),
+            poles: 2,
+            voltage: Some(CoordExpr::from_num(220.0)),
+            load_va: Some(LoadSpec::One(CoordExpr::from_formula("[Potencia VA]"))),
+            power_factor: Some(CoordExpr::from_num(0.92)),
+            classification: s("Climatização HVAC"),
+            ..connector(
+                "Alimentação",
+                ConnectorKind::Power,
+                ["Largura - 80", "0", "[Altura de instalação] + 60"],
+                [0.0, -1.0, 0.0],
+                None,
+            )
+        },
+        Connector {
+            domain: Some(PipeDomain::Waste),
+            flow: ConnectorFlow::Out,
+            classification: s("Dreno de condensado"),
+            ..connector(
+                "Dreno",
+                ConnectorKind::Pipe,
+                ["80", "0", "[Altura de instalação] + 20"],
+                [0.0, -1.0, 0.0],
+                Some("25"),
+            )
+        },
+    ];
+    f
+}
+
+fn water_tank() -> Family {
+    let mut f = family(
+        "Caixa d'água polietileno",
+        FamilyCategory::Plumbing,
+        "Reservatório superior cilíndrico com conexões de entrada (alimentação) e saída (barrilete).",
+    );
+    f.parameters = vec![
+        param("Diâmetro base", 1180.0, true),
+        param("Diâmetro topo", 1480.0, true),
+        param("Altura", 950.0, true),
+        param("DN entrada", 25.0, false),
+        param("DN saída", 50.0, false),
+        driven(
+            "Capacidade L",
+            "3.14159 * (([Diâmetro base] + [Diâmetro topo]) / 4) * (([Diâmetro base] + [Diâmetro topo]) / 4) * Altura / 1000000",
+        ),
+    ];
+    f.types = vec![
+        FamilyType {
+            name: s("1.000 L"),
+            values: vec![(s("DN entrada"), 25.0), (s("DN saída"), 50.0)],
+        },
+        FamilyType {
+            name: s("2.000 L"),
+            values: vec![(s("DN entrada"), 32.0), (s("DN saída"), 50.0)],
+        },
+    ];
+    f.solids = vec![
+        solid(
+            "Corpo",
+            "Polietileno",
+            SolidShape::Revolve {
+                profile: vec![
+                    [s("0"), s("0")],
+                    [s("[Diâmetro base] / 2"), s("0")],
+                    [s("[Diâmetro topo] / 2"), s("Altura")],
+                    [s("0"), s("Altura")],
+                ],
+                centre: [s("0"), s("0")],
+                angle: s("360"),
+            },
+        ),
+        solid(
+            "Tampa",
+            "Polietileno",
+            SolidShape::Revolve {
+                profile: vec![
+                    [s("0"), s("Altura")],
+                    [s("[Diâmetro topo] / 2 + 25"), s("Altura")],
+                    [s("[Diâmetro topo] / 2"), s("Altura + 70")],
+                    [s("0"), s("Altura + 90")],
+                ],
+                centre: [s("0"), s("0")],
+                angle: s("360"),
+            },
+        ),
+    ];
+    f.symbol = vec![
+        line("-[Diâmetro topo] / 2", "0", "[Diâmetro topo] / 2", "0", Detail::Coarse),
+        line("0", "-[Diâmetro topo] / 2", "0", "[Diâmetro topo] / 2", Detail::Coarse),
+        line("-[Diâmetro base] / 2", "-[Diâmetro base] / 2", "[Diâmetro base] / 2", "-[Diâmetro base] / 2", Detail::Medium),
+        line("[Diâmetro base] / 2", "-[Diâmetro base] / 2", "[Diâmetro base] / 2", "[Diâmetro base] / 2", Detail::Medium),
+        line("[Diâmetro base] / 2", "[Diâmetro base] / 2", "-[Diâmetro base] / 2", "[Diâmetro base] / 2", Detail::Medium),
+        line("-[Diâmetro base] / 2", "[Diâmetro base] / 2", "-[Diâmetro base] / 2", "-[Diâmetro base] / 2", Detail::Medium),
+        line("-[Diâmetro topo] / 2", "-[Diâmetro topo] / 2", "[Diâmetro topo] / 2", "[Diâmetro topo] / 2", Detail::Fine),
+        line("[Diâmetro topo] / 2", "-[Diâmetro topo] / 2", "-[Diâmetro topo] / 2", "[Diâmetro topo] / 2", Detail::Fine),
+    ];
+    f.connectors = vec![
+        Connector {
+            domain: Some(PipeDomain::Cold),
+            flow: ConnectorFlow::In,
+            classification: s("Alimentação reservatório"),
+            ..connector(
+                "Entrada",
+                ConnectorKind::Pipe,
+                ["-[Diâmetro topo] / 2", "0", "Altura - 100"],
+                [-1.0, 0.0, 0.0],
+                Some("[DN entrada]"),
+            )
+        },
+        Connector {
+            domain: Some(PipeDomain::Cold),
+            flow: ConnectorFlow::Out,
+            classification: s("Barrilete água fria"),
+            ..connector(
+                "Saída",
+                ConnectorKind::Pipe,
+                ["[Diâmetro base] / 2", "0", "100"],
+                [1.0, 0.0, 0.0],
+                Some("[DN saída]"),
+            )
+        },
+    ];
+    f
+}
+
 /// The built-in families.
 pub fn families() -> Vec<Family> {
     vec![
         sliding_window(),
+        curtain_mullion_window(),
         hinged_door(),
+        double_door(),
         table(),
+        wardrobe(),
+        l_sofa(),
+        concrete_column_footing(),
+        steel_i_column(),
         toilet(),
         washbasin(),
+        water_tank(),
         light(),
         panel(),
+        split_hvac_unit(),
         valve(),
         air_terminal(),
         data_outlet(),
@@ -935,5 +1852,50 @@ mod tests {
         };
         assert_eq!(legs(&short), 4);
         assert_eq!(legs(&long), 6);
+    }
+
+    #[test]
+    fn expanded_catalog_covers_all_disciplines_and_lods() {
+        let all = families();
+        assert!(all.len() >= 18);
+        assert!(all.iter().any(|f| f.category == FamilyCategory::Structural));
+        assert!(all.iter().any(|f| f.category == FamilyCategory::Door));
+        assert!(all.iter().any(|f| f.category == FamilyCategory::Window));
+        assert!(all.iter().any(|f| f.category == FamilyCategory::Furniture));
+        assert!(all.iter().any(|f| f.category == FamilyCategory::Plumbing));
+        assert!(all.iter().any(|f| f.category == FamilyCategory::Electrical));
+
+        for fam in &all {
+            let c = fam
+                .evaluate("", &[], Detail::Coarse, &family_named)
+                .unwrap_or_else(|e| panic!("{} (Coarse): {e}", fam.name));
+            let m = fam
+                .evaluate("", &[], Detail::Medium, &family_named)
+                .unwrap_or_else(|e| panic!("{} (Medium): {e}", fam.name));
+            let f = fam
+                .evaluate("", &[], Detail::Fine, &family_named)
+                .unwrap_or_else(|e| panic!("{} (Fine): {e}", fam.name));
+            assert!(c.symbol.len() <= m.symbol.len(), "{}", fam.name);
+            assert!(m.symbol.len() <= f.symbol.len(), "{}", fam.name);
+        }
+
+        // Verify EQ reference plane constraint on double door
+        let dd = double_door();
+        let ev_dd = dd
+            .evaluate("", &[(s("Largura"), 2000.0)], Detail::Fine, &family_named)
+            .unwrap();
+        assert!((ev_dd.values["Centro"] - 1000.0).abs() < 1e-6);
+
+        // Verify Lock reference plane constraint on maxim-ar transom window
+        let win = curtain_mullion_window();
+        let ev_win = win
+            .evaluate(
+                "",
+                &[(s("Altura"), 1500.0), (s("Bandeira"), 400.0)],
+                Detail::Fine,
+                &family_named,
+            )
+            .unwrap();
+        assert!((ev_win.values["Travessa"] - 1100.0).abs() < 1e-6);
     }
 }
