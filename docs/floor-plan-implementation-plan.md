@@ -278,7 +278,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** **Embedded in-app assistant chat panel** with user-provided API credentials (ROADMAP T-49), **MCP read-only and dry-run preview modes** (T-50), and headless CLI execution (`trazo --headless`).
   - **Preliminary plan:** Add dry-run/read-only guards in `src/mcp/server.rs` and `src/app/mcp_tools.rs`, build an optional assistant dock in `src/app/ui/connect.rs`, and add headless CLI dispatch in `src/main.rs`.
 
-- [ ] **6.2 Generative Design & Layout Exploration** — `Missing`
+- [x] **6.2 Generative Design & Layout Exploration** — `Missing`
   - **Current state:** Manual design options and what-if evaluation exist (`src/domain/phasing.rs`, `src/domain/whatif.rs`), but no automated candidate generation.
   - **Missing / to improve:** Constraint-driven **generative floor-plan & structural grid explorer** producing multiple ranked options from lot boundaries, setbacks, room adjacency briefs, daylight/ventilation targets, and span limits — validated exclusively by Trazo's deterministic domain checks.
   - **Preliminary plan:** Create `src/domain/generative/mod.rs` (program spec, seeded layout/grid solver, multi-objective scoring via `verdict`, `areas`, `comfort`, and `cost`), with a gallery preview dialog in `src/app/ui/whatif.rs` and MCP entry point.

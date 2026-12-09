@@ -256,4 +256,78 @@ impl FloorPlanApp {
             })),
         )
     }
+
+    /// `design_generativo`: synthesizes & ranks layout + structural grid options (Phase 6.2).
+    pub(super) fn tool_generative_design(&mut self, args: &Value) -> Result<ToolOutput, String> {
+        let mut brief = crate::domain::generative::GenerativeBrief::default_residential();
+        if let Some(v) = args.get("largura_lote_m").and_then(Value::as_f64) {
+            brief.lot_width_m = v.clamp(6.0, 60.0);
+        }
+        if let Some(v) = args.get("profundidade_lote_m").and_then(Value::as_f64) {
+            brief.lot_depth_m = v.clamp(8.0, 100.0);
+        }
+        if let Some(v) = args.get("recuo_frontal_m").and_then(Value::as_f64) {
+            brief.front_setback_m = v.clamp(0.0, 15.0);
+        }
+        if let Some(v) = args.get("recuo_lateral_m").and_then(Value::as_f64) {
+            brief.side_setback_m = v.clamp(0.0, 8.0);
+        }
+        if let Some(v) = args.get("vao_maximo_m").and_then(Value::as_f64) {
+            brief.max_span_m = v.clamp(2.5, 6.5);
+        }
+        if let Some(v) = args.get("semente").and_then(Value::as_u64) {
+            brief.seed = v;
+        }
+        if let Some(v) = args.get("quantidade").and_then(Value::as_u64) {
+            brief.option_count = (v as usize).clamp(2, 8);
+        }
+
+        let options = crate::domain::generative::generate_options(&brief);
+        let applied_rank = args
+            .get("aplicar_opcao")
+            .and_then(Value::as_u64)
+            .map(|r| r as usize);
+        let mut applied_msg = String::new();
+        if let Some(rank) = applied_rank {
+            let chosen = options
+                .iter()
+                .find(|o| o.rank == rank)
+                .ok_or_else(|| format!("Opção #{rank} não encontrada (disponíveis: 1..={}).", options.len()))?;
+            let previous = self.project.clone();
+            self.project = chosen.project.clone();
+            self.record_change(previous);
+            applied_msg = format!(" Opção #{rank} ({}) aplicada ao projeto.", chosen.strategy_label);
+        }
+
+        let list_json: Vec<Value> = options
+            .iter()
+            .map(|o| {
+                json!({
+                    "ranking": o.rank,
+                    "semente": o.seed_used,
+                    "estrategia": o.strategy_label,
+                    "nota": (o.metrics.overall_score * 10.0).round() / 10.0,
+                    "area_construida_m2": (o.metrics.built_area_m2 * 100.0).round() / 100.0,
+                    "taxa_ocupacao_pct": (o.metrics.occupancy_pct * 10.0).round() / 10.0,
+                    "vao_maximo_m": (o.metrics.max_span_m * 100.0).round() / 100.0,
+                    "iluminacao_pct": o.metrics.daylight_score_pct.round(),
+                    "adjacencia_pct": o.metrics.adjacency_score_pct.round(),
+                    "orcamento_brl": (o.metrics.estimated_cost_brl * 100.0).round() / 100.0,
+                    "verdes": o.metrics.safety_green,
+                    "amarelos": o.metrics.safety_yellow,
+                    "vermelhos": o.metrics.safety_red,
+                    "resumo": o.summary,
+                })
+            })
+            .collect();
+        let top = options.first().map(|o| o.summary.as_str()).unwrap_or("");
+        Ok(ToolOutput::ok(format!(
+            "{} opções geradas e ranqueadas. Melhor opção: {top}.{applied_msg}",
+            options.len()
+        ))
+        .with_structured(json!({
+            "opcoes": list_json,
+            "opcao_aplicada": applied_rank,
+        })))
+    }
 }

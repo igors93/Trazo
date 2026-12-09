@@ -41,6 +41,7 @@ enum StructureEdit {
     Soil(super::foundations::SoilAction),
     Roof(super::roof::RoofAction),
     WhatIf(crate::domain::whatif::WhatIfParams),
+    ApplyGenerative(Box<crate::domain::model::Project>),
 }
 
 #[derive(Clone, Default)]
@@ -1287,6 +1288,9 @@ impl FloorPlanApp {
                         if let Some(params) = super::whatif::whatif_tab(ui, &self.project) {
                             edits.push(StructureEdit::WhatIf(params));
                         }
+                        if let Some(gen_proj) = super::whatif::generative_gallery_section(ui) {
+                            edits.push(StructureEdit::ApplyGenerative(Box::new(gen_proj)));
+                        }
                         return;
                     }
                     if tab == 8 {
@@ -2181,6 +2185,11 @@ impl FloorPlanApp {
                         crate::domain::whatif::apply_whatif_to_project(&mut self.project, &params);
                         self.message =
                             "Parâmetros da simulação E se? aplicados ao projeto.".to_owned();
+                        Ok(())
+                    }
+                    StructureEdit::ApplyGenerative(gen_proj) => {
+                        self.project = *gen_proj;
+                        self.message = "Opção do Design Generativo aplicada ao projeto.".to_owned();
                         Ok(())
                     }
                 };

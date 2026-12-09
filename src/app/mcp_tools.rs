@@ -396,6 +396,7 @@ impl FloorPlanApp {
             "guia_de_obra" => self.tool_building_guide(),
             "revisar_projeto" => self.tool_review_project(),
             "detectar_colisoes" => self.tool_detect_clashes_3d(args),
+            "design_generativo" => self.tool_generative_design(args),
             "local_clima" => self.tool_site_climate(args),
             "verificar_normas" => self.tool_check_codes(args),
             "vistas_tecnicas" => self.tool_views(args),

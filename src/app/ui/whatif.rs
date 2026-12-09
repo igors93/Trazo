@@ -331,3 +331,217 @@ pub(super) fn whatif_tab(ui: &mut Ui, project: &Project) -> Option<WhatIfParams>
 
     apply_clicked.then_some(params)
 }
+
+#[derive(Clone, Debug, Default)]
+struct GenerativeUiCache {
+    brief: crate::domain::generative::GenerativeBrief,
+    options: Vec<crate::domain::generative::GenerativeOption>,
+}
+
+fn paint_option_thumbnail(ui: &mut Ui, opt: &crate::domain::generative::GenerativeOption) {
+    let (rect, _) = ui.allocate_exact_size(vec2(210.0, 128.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 4.0, Color32::from_rgb(248, 250, 252));
+    painter.rect_stroke(
+        rect,
+        4.0,
+        Stroke::new(1.0, BORDER),
+        egui::StrokeKind::Inside,
+    );
+
+    let (min_pt, max_pt) = opt
+        .project
+        .terrain
+        .as_ref()
+        .map(|t| (t.min, t.max))
+        .unwrap_or_else(|| {
+            (
+                crate::domain::geometry::Point::new(0.0, 0.0),
+                crate::domain::geometry::Point::new(10.0, 20.0),
+            )
+        });
+    let span_x = (max_pt.x - min_pt.x).max(1.0);
+    let span_y = (max_pt.y - min_pt.y).max(1.0);
+    let pad = 10.0_f64;
+    let scale = ((rect.width() as f64 - pad * 2.0) / span_x)
+        .min((rect.height() as f64 - pad * 2.0) / span_y);
+    let cx = (min_pt.x + max_pt.x) * 0.5;
+    let cy = (min_pt.y + max_pt.y) * 0.5;
+    let to_screen = |p: crate::domain::geometry::Point| -> Pos2 {
+        Pos2::new(
+            rect.center().x + ((p.x - cx) * scale) as f32,
+            rect.center().y + ((p.y - cy) * scale) as f32,
+        )
+    };
+
+    // Lot boundary
+    let lot_rect = Rect::from_two_pos(to_screen(min_pt), to_screen(max_pt));
+    painter.rect_stroke(
+        lot_rect,
+        0.0,
+        Stroke::new(1.0, Color32::from_rgb(148, 163, 184)),
+        egui::StrokeKind::Inside,
+    );
+
+    // Structural axes
+    let axis_stroke = Stroke::new(0.6, Color32::from_rgba_unmultiplied(217, 119, 6, 120));
+    for ax in &opt.project.structural_axes {
+        painter.line_segment([to_screen(ax.start), to_screen(ax.end)], axis_stroke);
+    }
+
+    // Room fills & walls
+    for wall in &opt.project.walls {
+        painter.line_segment(
+            [to_screen(wall.start), to_screen(wall.end)],
+            Stroke::new(1.6, Color32::from_rgb(30, 41, 59)),
+        );
+    }
+    for room in &opt.project.rooms {
+        if let Some(poly) = opt.project.room_polygon(room)
+            && !poly.is_empty()
+        {
+            let rx = poly.iter().map(|p| p.x).sum::<f64>() / poly.len() as f64;
+            let ry = poly.iter().map(|p| p.y).sum::<f64>() / poly.len() as f64;
+            painter.text(
+                to_screen(crate::domain::geometry::Point::new(rx, ry)),
+                egui::Align2::CENTER_CENTER,
+                room.display_name(),
+                egui::FontId::proportional(8.0),
+                TEXT_2,
+            );
+        }
+    }
+}
+
+/// Interactive Generative Design Gallery Preview (Phase 6.2): configures lot,
+/// setbacks, max structural span and seed, synthesizes ranked floor-plan +
+/// structural grid options, and returns `Some(project)` when the user applies one.
+pub(super) fn generative_gallery_section(ui: &mut Ui) -> Option<Project> {
+    let cache_id = egui::Id::unique("trazo_generative_gallery_cache");
+    let mut cache: GenerativeUiCache = ui
+        .ctx()
+        .data(|d| d.get_temp::<GenerativeUiCache>(cache_id))
+        .unwrap_or_default();
+    let mut applied: Option<Project> = None;
+
+    ui.separator();
+    ui.add_space(6.0);
+    ui.label(
+        RichText::new("Design Generativo · Explorador de Plantas e Malha Estrutural")
+            .font(strong(13.0))
+            .color(TEXT),
+    );
+    ui.label(
+        RichText::new(
+            "Gera e ranqueia múltiplas opções de planta + eixos estruturais respeitando lote, recuos, adjacências, iluminação e vão máximo — validadas pelo motor determinístico do Trazo.",
+        )
+        .size(11.5)
+        .color(TEXT_2),
+    );
+    ui.add_space(4.0);
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Lote:");
+        ui.add(
+            egui::DragValue::new(&mut cache.brief.lot_width_m)
+                .range(6.0..=40.0)
+                .speed(0.5)
+                .suffix(" m"),
+        );
+        ui.label("×");
+        ui.add(
+            egui::DragValue::new(&mut cache.brief.lot_depth_m)
+                .range(8.0..=60.0)
+                .speed(0.5)
+                .suffix(" m"),
+        );
+        ui.separator();
+        ui.label("Recuo frontal:");
+        ui.add(
+            egui::DragValue::new(&mut cache.brief.front_setback_m)
+                .range(0.0..=10.0)
+                .speed(0.25)
+                .suffix(" m"),
+        );
+        ui.label("Lateral:");
+        ui.add(
+            egui::DragValue::new(&mut cache.brief.side_setback_m)
+                .range(0.0..=5.0)
+                .speed(0.25)
+                .suffix(" m"),
+        );
+        ui.separator();
+        ui.label("Vão máx.:");
+        ui.add(
+            egui::DragValue::new(&mut cache.brief.max_span_m)
+                .range(2.5..=6.5)
+                .speed(0.25)
+                .suffix(" m"),
+        );
+        ui.label("Semente:");
+        ui.add(egui::DragValue::new(&mut cache.brief.seed).range(1..=9999));
+        if primary_button(ui, "Gerar opções ranqueadas").clicked() {
+            cache.options = crate::domain::generative::generate_options(&cache.brief);
+        }
+    });
+
+    if !cache.options.is_empty() {
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            for opt in &cache.options {
+                egui::Frame::new()
+                    .fill(PANEL_ALT)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(6.0)
+                    .inner_margin(8.0)
+                    .show(ui, |ui| {
+                        ui.set_width(220.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("#{} · Nota {:.0}/100", opt.rank, opt.metrics.overall_score))
+                                    .font(strong(12.0))
+                                    .color(ACCENT_TEXT),
+                            );
+                        });
+                        ui.label(
+                            RichText::new(&opt.strategy_label)
+                                .size(11.0)
+                                .color(TEXT),
+                        );
+                        paint_option_thumbnail(ui, opt);
+                        ui.label(
+                            RichText::new(format!(
+                                "Área: {} m² · Vão máx.: {} m · Ilum.: {:.0}%",
+                                decimal(opt.metrics.built_area_m2, 1),
+                                decimal(opt.metrics.max_span_m, 2),
+                                opt.metrics.daylight_score_pct,
+                            ))
+                            .size(10.5)
+                            .color(TEXT_2),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "Semáforo: {}V / {}A / {}R · {}",
+                                opt.metrics.safety_green,
+                                opt.metrics.safety_yellow,
+                                opt.metrics.safety_red,
+                                opt.project
+                                    .construction
+                                    .cost
+                                    .format_money(opt.metrics.estimated_cost_brl),
+                            ))
+                            .size(10.5)
+                            .color(MUTED),
+                        );
+                        if secondary_button(ui, "Aplicar esta opção").clicked() {
+                            applied = Some(opt.project.clone());
+                        }
+                    });
+            }
+        });
+    }
+
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(cache_id, cache));
+    applied
+}

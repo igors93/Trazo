@@ -36,6 +36,7 @@ pub mod floors;
 pub mod foundations;
 pub mod frame2d;
 pub mod framing;
+pub mod generative;
 pub mod geometry;
 pub mod georef;
 pub mod glue;
