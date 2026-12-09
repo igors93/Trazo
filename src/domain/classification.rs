@@ -425,6 +425,210 @@ pub struct ClassificationProposal {
     pub status: ProposalStatus,
 }
 
+/// Constructive performance tags bound to an element type or individual GUID
+/// (ABNT NBR 15575 fire resistance, thermal transmittance, acoustic insulation).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PerformanceSpec {
+    /// Fire resistance rating (e.g. "TRRF 60 min", "EI 90", "P-30").
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub fire_rating: String,
+    /// Thermal transmittance U-value in W/(m²·K).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thermal_u_w_m2k: Option<f64>,
+    /// Airborne sound insulation rating DnT,w / Rw in dB.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub acoustic_db: Option<f64>,
+    /// Optional constructive performance notes or standard class.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+}
+
+impl PerformanceSpec {
+    pub fn is_empty(&self) -> bool {
+        self.fire_rating.trim().is_empty()
+            && self.thermal_u_w_m2k.is_none()
+            && self.acoustic_db.is_none()
+            && self.notes.trim().is_empty()
+    }
+}
+
+/// Assignment of constructive performance tags to an element type or GUID.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PerformanceAssignment {
+    pub target: ClassificationTarget,
+    pub spec: PerformanceSpec,
+}
+
+/// Which elements an IDS (Information Delivery Specification) rule applies to.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "scope", rename_all = "snake_case")]
+pub enum IdsApplicability {
+    #[default]
+    AllElements,
+    Category {
+        category: StyleCategory,
+    },
+}
+
+impl IdsApplicability {
+    pub fn label(&self) -> String {
+        match self {
+            Self::AllElements => "Todos os elementos".to_owned(),
+            Self::Category { category } => category.label().to_owned(),
+        }
+    }
+
+    pub fn matches(&self, category: StyleCategory) -> bool {
+        match self {
+            Self::AllElements => true,
+            Self::Category { category: target } => *target == category,
+        }
+    }
+}
+
+/// A single verifiable requirement in an IDS specification.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum IdsRequirement {
+    /// Element must carry a classification in the given standard.
+    HasClassification { system: ClassificationSystem },
+    /// Element must specify a non-empty fire-resistance rating (TRRF / EI).
+    HasFireRating,
+    /// Element must specify a thermal transmittance U <= `max_u_w_m2k`.
+    MaxThermalU { max_u_w_m2k: f64 },
+    /// Element must specify an acoustic rating >= `min_db` dB.
+    MinAcousticDb { min_db: f64 },
+    /// Element must carry a non-empty custom parameter with the given name.
+    HasCustomParameter { parameter_name: String },
+    /// Element must carry a non-empty identification / name.
+    HasNonEmptyName,
+}
+
+impl IdsRequirement {
+    pub fn label(&self) -> String {
+        match self {
+            Self::HasClassification { system } => {
+                format!("Classificação obrigatória ({})", system.label())
+            }
+            Self::HasFireRating => "Resistência ao fogo (TRRF / EI) informada".to_owned(),
+            Self::MaxThermalU { max_u_w_m2k } => {
+                format!("Transmitância térmica U ≤ {max_u_w_m2k:.2} W/m²K")
+            }
+            Self::MinAcousticDb { min_db } => {
+                format!("Isolamento acústico ≥ {min_db:.0} dB")
+            }
+            Self::HasCustomParameter { parameter_name } => {
+                format!("Parâmetro personalizado \"{parameter_name}\" preenchido")
+            }
+            Self::HasNonEmptyName => "Identificação / nome não vazio".to_owned(),
+        }
+    }
+}
+
+/// A customizable IDS (buildingSMART Information Delivery Specification) rule.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IdsRule {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default)]
+    pub applicability: IdsApplicability,
+    #[serde(default)]
+    pub requirements: Vec<IdsRequirement>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl IdsRule {
+    /// Default pre-issue IDS checklist aligned with ABNT NBR 15965 + NBR 15575.
+    pub fn preset_nbr_delivery() -> Vec<Self> {
+        vec![
+            Self {
+                id: "IDS-01".to_owned(),
+                name: "Classificação NBR 15965 em todos os elementos".to_owned(),
+                description: "Todos os elementos construtivos devem possuir código ABNT NBR 15965 antes da emissão.".to_owned(),
+                applicability: IdsApplicability::AllElements,
+                requirements: vec![IdsRequirement::HasClassification {
+                    system: ClassificationSystem::Nbr15965,
+                }],
+                enabled: true,
+            },
+            Self {
+                id: "IDS-02".to_owned(),
+                name: "Desempenho de paredes (TRRF, Térmico U e Acústico)".to_owned(),
+                description: "Paredes devem declarar resistência ao fogo (TRRF), U ≤ 2,50 W/m²K e isolamento ≥ 40 dB (NBR 15575).".to_owned(),
+                applicability: IdsApplicability::Category {
+                    category: StyleCategory::Walls,
+                },
+                requirements: vec![
+                    IdsRequirement::HasFireRating,
+                    IdsRequirement::MaxThermalU { max_u_w_m2k: 2.5 },
+                    IdsRequirement::MinAcousticDb { min_db: 40.0 },
+                ],
+                enabled: true,
+            },
+            Self {
+                id: "IDS-03".to_owned(),
+                name: "Identificação nominal de ambientes (Spaces)".to_owned(),
+                description: "Todos os ambientes devem possuir nome definido para entrega COBie/Prefeitura.".to_owned(),
+                applicability: IdsApplicability::Category {
+                    category: StyleCategory::Rooms,
+                },
+                requirements: vec![IdsRequirement::HasNonEmptyName],
+                enabled: true,
+            },
+        ]
+    }
+}
+
+/// One pass/fail check produced by an IDS audit run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdsFinding {
+    pub rule_id: String,
+    pub rule_name: String,
+    pub element: Element,
+    pub element_label: String,
+    pub passed: bool,
+    pub message: String,
+}
+
+/// Summary report of an IDS (Information Delivery Specification) pre-issue audit.
+#[derive(Clone, Debug)]
+pub struct IdsAuditReport {
+    pub rules_checked: usize,
+    pub elements_checked: usize,
+    pub passed_checks: usize,
+    pub failed_checks: usize,
+    pub light: Light,
+    pub summary: String,
+    pub findings: Vec<IdsFinding>,
+}
+
+impl IdsAuditReport {
+    pub fn to_csv(&self) -> String {
+        let mut out = String::from("RegraID;Regra;Elemento;Status;Detalhe\n");
+        for f in &self.findings {
+            let status = if f.passed { "APROVADO" } else { "PENDENTE" };
+            let _ = writeln!(
+                out,
+                "{};{};{};{};{}",
+                f.rule_id.replace(';', ","),
+                f.rule_name.replace(';', ","),
+                f.element_label.replace(';', ","),
+                status,
+                f.message.replace(';', ","),
+            );
+        }
+        out
+    }
+}
+
 /// Project-wide BIM classification store persisted in `.trazo`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -445,6 +649,12 @@ pub struct ProjectClassification {
     pub proposals: Vec<ClassificationProposal>,
     #[serde(default = "default_next_proposal_id")]
     pub next_proposal_id: u64,
+    /// Constructive performance specs (fire rating, thermal U, acoustic dB) per type or element GUID.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub performance_tags: Vec<PerformanceAssignment>,
+    /// Custom IDS (Information Delivery Specification) rules configured for this project.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ids_rules: Vec<IdsRule>,
 }
 
 fn default_next_proposal_id() -> u64 {
@@ -458,6 +668,17 @@ impl ProjectClassification {
             && self.custom_catalogs.is_empty()
             && self.assignments.is_empty()
             && self.proposals.is_empty()
+            && self.performance_tags.is_empty()
+            && self.ids_rules.is_empty()
+    }
+
+    /// Sets or updates constructive performance tags for `target`. Removing all fields clears the tag.
+    pub fn set_performance(&mut self, target: ClassificationTarget, spec: PerformanceSpec) {
+        self.performance_tags.retain(|p| p.target != target);
+        if !spec.is_empty() {
+            self.performance_tags
+                .push(PerformanceAssignment { target, spec });
+        }
     }
 
     #[allow(dead_code)]
@@ -3153,6 +3374,249 @@ impl Project {
         }
         out
     }
+
+    /// Resolves constructive performance tags (fire rating, thermal U, acoustic dB)
+    /// for `element` (per-element GUID override first, then type-level tag).
+    pub fn element_performance(&self, element: Element) -> Option<&PerformanceSpec> {
+        let elem_guid = self
+            .guids
+            .element_guid(element.id())
+            .map(Guid::to_uuid_string);
+        if let Some(found) = self.classification.performance_tags.iter().find(|p| {
+            matches!(
+                &p.target,
+                ClassificationTarget::Element {
+                    element: e,
+                    element_guid: g,
+                } if *e == element || elem_guid.as_deref() == Some(g.as_str())
+            )
+        }) {
+            return Some(&found.spec);
+        }
+        let type_key = self.element_type_key(element)?;
+        self.classification
+            .performance_tags
+            .iter()
+            .find(|p| {
+                matches!(
+                    &p.target,
+                    ClassificationTarget::Type { type_key: tk } if *tk == type_key
+                )
+            })
+            .map(|p| &p.spec)
+    }
+
+    /// Returns the active IDS ruleset for this project (custom rules if configured,
+    /// otherwise the built-in ABNT NBR 15965 / NBR 15575 delivery preset).
+    pub fn effective_ids_rules(&self) -> Vec<IdsRule> {
+        if self.classification.ids_rules.is_empty() {
+            IdsRule::preset_nbr_delivery()
+        } else {
+            self.classification.ids_rules.clone()
+        }
+    }
+
+    /// Human-readable label for a classifiable model element.
+    pub fn element_display_label(&self, element: Element) -> String {
+        match element {
+            Element::Wall(id) => format!("Parede #{id}"),
+            Element::Room(id) => self
+                .rooms
+                .iter()
+                .find(|r| r.id == id)
+                .map(|r| format!("Ambiente #{} ({})", r.id, r.display_name()))
+                .unwrap_or_else(|| format!("Ambiente #{id}")),
+            Element::Opening(id) => self
+                .openings
+                .iter()
+                .find(|o| o.id == id)
+                .map(|o| {
+                    let k = match o.kind {
+                        OpeningKind::Door | OpeningKind::SaloonDoor => "Porta",
+                        OpeningKind::Window => "Janela",
+                        OpeningKind::Gap => "Vão",
+                        OpeningKind::Gate => "Portão",
+                    };
+                    format!("{k} #{id}")
+                })
+                .unwrap_or_else(|| format!("Abertura #{id}")),
+            Element::Fixture(id) => self
+                .fixtures
+                .iter()
+                .find(|f| f.id == id)
+                .map(|f| format!("{} #{id}", f.kind.label()))
+                .unwrap_or_else(|| format!("Item #{id}")),
+            Element::Run(id) => self
+                .runs
+                .iter()
+                .find(|r| r.id == id)
+                .map(|r| format!("{} #{id}", r.kind.label()))
+                .unwrap_or_else(|| format!("Traçado #{id}")),
+            Element::Terrain(_) => "Terreno".to_owned(),
+            other => format!("Elemento #{}", other.id()),
+        }
+    }
+
+    /// Runs customizable IDS (Information Delivery Specification) pre-issue audit checks
+    /// against every applicable element in the model.
+    pub fn run_ids_audit(&self, rules: &[IdsRule]) -> IdsAuditReport {
+        let elements = self.classifiable_elements();
+        let active_rules: Vec<&IdsRule> = rules.iter().filter(|r| r.enabled).collect();
+        let mut findings: Vec<IdsFinding> = Vec::new();
+        let mut checked_elements: BTreeSet<u64> = BTreeSet::new();
+        let mut passed_checks = 0usize;
+        let mut failed_checks = 0usize;
+
+        for rule in &active_rules {
+            for &el in &elements {
+                let cat = self.element_style_category(el);
+                if !rule.applicability.matches(cat) {
+                    continue;
+                }
+                checked_elements.insert(el.id());
+                let label = self.element_display_label(el);
+                let perf = self.element_performance(el);
+
+                for req in &rule.requirements {
+                    let (passed, message) = match req {
+                        IdsRequirement::HasClassification { system } => {
+                            if let Some(a) = self.element_classification(el, *system) {
+                                (true, format!("{} — {}", a.code, a.title))
+                            } else {
+                                (false, format!("Sem classificação em {}.", system.label()))
+                            }
+                        }
+                        IdsRequirement::HasFireRating => {
+                            let fr = perf
+                                .map(|p| p.fire_rating.trim())
+                                .filter(|s| !s.is_empty());
+                            if let Some(rating) = fr {
+                                (true, format!("Resistência ao fogo: {rating}"))
+                            } else {
+                                (false, "Tag de resistência ao fogo (TRRF / EI) ausente.".to_owned())
+                            }
+                        }
+                        IdsRequirement::MaxThermalU { max_u_w_m2k } => {
+                            match perf.and_then(|p| p.thermal_u_w_m2k) {
+                                Some(u) if u <= *max_u_w_m2k + 1e-9 => (
+                                    true,
+                                    format!("U = {u:.2} W/m²K (≤ {max_u_w_m2k:.2})"),
+                                ),
+                                Some(u) => (
+                                    false,
+                                    format!(
+                                        "U = {u:.2} W/m²K excede o máximo {max_u_w_m2k:.2} W/m²K."
+                                    ),
+                                ),
+                                None => (
+                                    false,
+                                    format!(
+                                        "Transmitância térmica U não informada (máx. {max_u_w_m2k:.2} W/m²K)."
+                                    ),
+                                ),
+                            }
+                        }
+                        IdsRequirement::MinAcousticDb { min_db } => {
+                            match perf.and_then(|p| p.acoustic_db) {
+                                Some(db) if db + 1e-9 >= *min_db => (
+                                    true,
+                                    format!("Acústica = {db:.0} dB (≥ {min_db:.0} dB)"),
+                                ),
+                                Some(db) => (
+                                    false,
+                                    format!(
+                                        "Acústica = {db:.0} dB abaixo do mínimo {min_db:.0} dB."
+                                    ),
+                                ),
+                                None => (
+                                    false,
+                                    format!(
+                                        "Isolamento acústico não informado (mín. {min_db:.0} dB)."
+                                    ),
+                                ),
+                            }
+                        }
+                        IdsRequirement::HasCustomParameter { parameter_name } => {
+                            let found = self
+                                .custom_parameters_of(el)
+                                .into_iter()
+                                .find(|(def, _)| def.name.eq_ignore_ascii_case(parameter_name))
+                                .and_then(|(_, val)| val)
+                                .map(|v| v.as_text())
+                                .filter(|s| !s.trim().is_empty());
+                            if let Some(val) = found {
+                                (true, format!("{parameter_name} = {val}"))
+                            } else {
+                                (
+                                    false,
+                                    format!("Parâmetro \"{parameter_name}\" não preenchido."),
+                                )
+                            }
+                        }
+                        IdsRequirement::HasNonEmptyName => {
+                            let has_name = match el {
+                                Element::Room(id) => self
+                                    .rooms
+                                    .iter()
+                                    .find(|r| r.id == id)
+                                    .is_some_and(|r| !r.name.trim().is_empty()),
+                                _ => !label.trim().is_empty(),
+                            };
+                            if has_name {
+                                (true, format!("Identificado: {label}"))
+                            } else {
+                                (false, "Nome do elemento não preenchido.".to_owned())
+                            }
+                        }
+                    };
+                    if passed {
+                        passed_checks += 1;
+                    } else {
+                        failed_checks += 1;
+                    }
+                    findings.push(IdsFinding {
+                        rule_id: rule.id.clone(),
+                        rule_name: rule.name.clone(),
+                        element: el,
+                        element_label: label.clone(),
+                        passed,
+                        message,
+                    });
+                }
+            }
+        }
+
+        let total = passed_checks + failed_checks;
+        let light = if total == 0 || failed_checks == 0 {
+            Light::Green
+        } else if passed_checks > failed_checks {
+            Light::Yellow
+        } else {
+            Light::Red
+        };
+        let summary = if total == 0 {
+            "Nenhuma regra IDS ativa aplicada aos elementos do modelo.".to_owned()
+        } else if failed_checks == 0 {
+            format!(
+                "Auditoria IDS aprovada: {passed_checks}/{total} verificações conformes em {} regra(s).",
+                active_rules.len()
+            )
+        } else {
+            format!(
+                "Auditoria IDS: {passed_checks}/{total} conformes, {failed_checks} pendência(s) antes da emissão."
+            )
+        };
+
+        IdsAuditReport {
+            rules_checked: active_rules.len(),
+            elements_checked: checked_elements.len(),
+            passed_checks,
+            failed_checks,
+            light,
+            summary,
+            findings,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3292,5 +3756,47 @@ mod tests {
         assert!(cobie.contains("Floor;"));
         assert!(cobie.contains("Space;"));
         assert!(cobie.contains("Component;"));
+    }
+
+    #[test]
+    fn performance_tags_and_ids_audit_verify_pre_issue_compliance() {
+        let mut p = SampleProject::CasaTerrea.build();
+        let rules = p.effective_ids_rules();
+        assert_eq!(rules.len(), 3);
+
+        // Before tagging & classification, IDS reports failures on walls & elements.
+        let before = p.run_ids_audit(&rules);
+        assert!(before.failed_checks > 0);
+        assert_ne!(before.light, Light::Green);
+
+        // Approve NBR 15965 classifications for all element types.
+        let proposals = p.suggest_classifications(ClassificationSystem::Nbr15965);
+        for pr in proposals {
+            p.classification
+                .review_proposal(pr.id, true, Some("Revisor".to_owned()))
+                .unwrap();
+        }
+        // Assign fire/thermal/acoustic performance specs to every wall type.
+        let wall_keys: BTreeSet<String> = p
+            .walls
+            .iter()
+            .filter_map(|w| p.element_type_key(Element::Wall(w.id)))
+            .collect();
+        for tk in wall_keys {
+            p.classification.set_performance(
+                ClassificationTarget::Type { type_key: tk },
+                PerformanceSpec {
+                    fire_rating: "TRRF 60 min".to_owned(),
+                    thermal_u_w_m2k: Some(2.1),
+                    acoustic_db: Some(45.0),
+                    notes: "NBR 15575 Intermediário".to_owned(),
+                },
+            );
+        }
+
+        let after = p.run_ids_audit(&rules);
+        assert_eq!(after.failed_checks, 0, "remaining failures: {:?}", after.findings.iter().filter(|f| !f.passed).collect::<Vec<_>>());
+        assert_eq!(after.light, Light::Green);
+        assert!(after.to_csv().contains("APROVADO"));
     }
 }

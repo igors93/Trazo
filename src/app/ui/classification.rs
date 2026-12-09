@@ -5,9 +5,11 @@ use eframe::egui::{self, RichText, Ui};
 use super::super::{DocDialog, FloorPlanApp, Selection, theme::*};
 use super::widgets::{primary_button, property_label, secondary_button, section};
 use crate::domain::classification::{
-    AssignmentOrigin, ClassificationSystem, ClassificationTarget, NBR_15965_TABLES,
-    parse_classification_csv, parse_classification_xlsx,
+    AssignmentOrigin, ClassificationSystem, ClassificationTarget, IdsApplicability, IdsRequirement,
+    IdsRule, NBR_15965_TABLES, PerformanceSpec, parse_classification_csv,
+    parse_classification_xlsx,
 };
+use crate::domain::graphics::StyleCategory;
 use crate::domain::guid::Guid;
 use crate::domain::schedules::custom::{Cell, ScheduleResult};
 use crate::domain::verdict::Light;
@@ -25,8 +27,14 @@ impl FloorPlanApp {
         let type_key = self.project.element_type_key(selected);
         let mut open_dialog = false;
         let mut assign_code: Option<(ClassificationSystem, String)> = None;
+        let existing_perf = self
+            .project
+            .element_performance(selected)
+            .cloned()
+            .unwrap_or_default();
+        let mut edited_perf: Option<PerformanceSpec> = None;
 
-        section(ui, "bim_classification", "Classificação BIM", |ui| {
+        section(ui, "bim_classification", "Classificação & Desempenho BIM", |ui| {
             if all.is_empty() {
                 ui.label(
                     RichText::new(format!("Sem código em {}", active.label()))
@@ -73,11 +81,96 @@ impl FloorPlanApp {
                         }
                     });
             }
+
+            // Constructive performance tags (Fire / Thermal U / Acoustic dB — Phase 5.3)
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new("Desempenho construtivo (NBR 15575)")
+                    .font(strong(11.0))
+                    .color(TEXT_2),
+            );
+            let mut draft = existing_perf.clone();
+            let mut perf_changed = false;
+            egui::Grid::new(("insp_perf_grid", selected.id()))
+                .num_columns(2)
+                .spacing([8.0, 4.0])
+                .show(ui, |ui| {
+                    property_label(ui, "Fogo (TRRF)");
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut draft.fire_rating)
+                                .hint_text("ex: TRRF 60 min")
+                                .desired_width(120.0),
+                        )
+                        .changed()
+                    {
+                        perf_changed = true;
+                    }
+                    ui.end_row();
+
+                    property_label(ui, "Térmico U");
+                    let mut u_val = draft.thermal_u_w_m2k.unwrap_or(0.0);
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut u_val)
+                                .speed(0.05)
+                                .range(0.0..=15.0)
+                                .suffix(" W/m²K"),
+                        )
+                        .changed()
+                    {
+                        draft.thermal_u_w_m2k = (u_val > 0.0).then_some(u_val);
+                        perf_changed = true;
+                    }
+                    ui.end_row();
+
+                    property_label(ui, "Acústico");
+                    let mut db_val = draft.acoustic_db.unwrap_or(0.0);
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut db_val)
+                                .speed(1.0)
+                                .range(0.0..=90.0)
+                                .suffix(" dB"),
+                        )
+                        .changed()
+                    {
+                        draft.acoustic_db = (db_val > 0.0).then_some(db_val);
+                        perf_changed = true;
+                    }
+                    ui.end_row();
+                });
+            if perf_changed {
+                edited_perf = Some(draft);
+            }
+
             ui.add_space(4.0);
-            if secondary_button(ui, "Gerenciar classificações...").clicked() {
+            if secondary_button(ui, "Gerenciar classificações e IDS...").clicked() {
                 open_dialog = true;
             }
         });
+
+        if let Some(spec) = edited_perf {
+            let previous = self.project.clone();
+            let target = match type_key.clone() {
+                Some(tk) => ClassificationTarget::Type { type_key: tk },
+                None => {
+                    self.project.ensure_all_guids();
+                    let guid = self
+                        .project
+                        .guids
+                        .element_guid(selected.id())
+                        .map(Guid::to_uuid_string)
+                        .unwrap_or_default();
+                    ClassificationTarget::Element {
+                        element: selected,
+                        element_guid: guid,
+                    }
+                }
+            };
+            self.project.classification.set_performance(target, spec);
+            self.record_change(previous);
+        }
 
         if let Some((sys, code)) = assign_code {
             let previous = self.project.clone();
@@ -137,6 +230,8 @@ impl FloorPlanApp {
         let active = self.project.classification.active_system;
         let check = self.project.classification_check(active);
         let bridge = self.project.classification_takeoff_bridge(active);
+        let ids_rules = self.project.effective_ids_rules();
+        let ids_report = self.project.run_ids_audit(&ids_rules);
 
         let mut new_system: Option<ClassificationSystem> = None;
         let mut do_suggest = false;
@@ -146,6 +241,14 @@ impl FloorPlanApp {
         let mut approve_all_pending = false;
         let mut manual_assign: Option<(String, String)> = None;
         let mut remove_guid: Option<String> = None;
+        let mut updated_ids_rules: Option<Vec<IdsRule>> = None;
+
+        let ids_new_name_id = egui::Id::unique("trazo_ids_new_name");
+        let ids_new_param_id = egui::Id::unique("trazo_ids_new_param");
+        let ids_only_failed_id = egui::Id::unique("trazo_ids_only_failed");
+        let mut ids_new_name: String = ctx.data(|d| d.get_temp(ids_new_name_id)).unwrap_or_default();
+        let mut ids_new_param: String = ctx.data(|d| d.get_temp(ids_new_param_id)).unwrap_or_default();
+        let mut ids_only_failed: bool = ctx.data(|d| d.get_temp(ids_only_failed_id)).unwrap_or(true);
 
         egui::Window::new("Classificação BIM · NBR 15965, Uniclass, OmniClass, COBie e SINAPI")
             .open(&mut open)
@@ -184,7 +287,10 @@ impl FloorPlanApp {
                     if secondary_button(ui, "Exportar XLSX").clicked() {
                         do_export_kind = Some("xlsx");
                     }
-                    if secondary_button(ui, "Exportar COBie 2.4").clicked() {
+                    if secondary_button(ui, "COBie 2.4 (.xlsx)").clicked() {
+                        do_export_kind = Some("cobie_xlsx");
+                    }
+                    if secondary_button(ui, "COBie (.csv)").clicked() {
                         do_export_kind = Some("cobie");
                     }
                 });
@@ -209,6 +315,7 @@ impl FloorPlanApp {
                     "Tipos e atribuições".to_owned(),
                     "Catálogo e NBR 15965".to_owned(),
                     "Quantitativos × SINAPI".to_owned(),
+                    format!("Auditoria IDS ({} pend.)", ids_report.failed_checks),
                 ];
                 ui.horizontal_wrapped(|ui| {
                     for (idx, title) in tabs.iter().enumerate() {
@@ -473,7 +580,7 @@ impl FloorPlanApp {
                                 });
                         }
                     }
-                    _ => {
+                    4 => {
                         ui.label(
                             RichText::new(format!(
                                 "Cruzamento {} × quantitativos do modelo",
@@ -541,6 +648,142 @@ impl FloorPlanApp {
                             }
                         }
                     }
+                    _ => {
+                        let ids_color = match ids_report.light {
+                            Light::Green => SUCCESS,
+                            Light::Yellow => WARNING,
+                            Light::Red => DANGER,
+                        };
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} ({} regras · {} elementos · {} OK)",
+                                    ids_report.summary,
+                                    ids_report.rules_checked,
+                                    ids_report.elements_checked,
+                                    ids_report.passed_checks,
+                                ))
+                                .font(strong(12.5))
+                                .color(ids_color),
+                            );
+                            if secondary_button(ui, "Exportar relatório IDS (.csv)").clicked() {
+                                do_export_kind = Some("ids_csv");
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new("Regras IDS (Information Delivery Specification)")
+                                .font(strong(12.5)),
+                        );
+                        let mut draft_rules = ids_rules.clone();
+                        let mut rules_dirty = false;
+                        for (idx, rule) in draft_rules.iter_mut().enumerate() {
+                            ui.horizontal(|ui| {
+                                if ui.checkbox(&mut rule.enabled, "").changed() {
+                                    rules_dirty = true;
+                                }
+                                ui.label(
+                                    RichText::new(format!("{} · {}", rule.id, rule.name))
+                                        .font(strong(11.5)),
+                                );
+                                let reqs_hint: String = rule
+                                    .requirements
+                                    .iter()
+                                    .map(IdsRequirement::label)
+                                    .collect::<Vec<_>>()
+                                    .join("; ");
+                                ui.label(
+                                    RichText::new(format!("({})", rule.applicability.label()))
+                                        .size(11.0)
+                                        .color(MUTED),
+                                )
+                                .on_hover_text(reqs_hint);
+                                if idx >= 3 && ui.small_button("×").clicked() {
+                                    rule.id.clear();
+                                    rules_dirty = true;
+                                }
+                            });
+                        }
+                        if rules_dirty {
+                            draft_rules.retain(|r| !r.id.is_empty());
+                            updated_ids_rules = Some(draft_rules);
+                        }
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut ids_new_name)
+                                    .hint_text("Nova regra IDS (título)")
+                                    .desired_width(190.0),
+                            );
+                            ui.add(
+                                egui::TextEdit::singleline(&mut ids_new_param)
+                                    .hint_text("Parâmetro exigido (ou vazio = TRRF)")
+                                    .desired_width(210.0),
+                            );
+                            if secondary_button(ui, "+ Regra IDS").clicked()
+                                && !ids_new_name.trim().is_empty()
+                            {
+                                let mut next = ids_rules.clone();
+                                let req = if ids_new_param.trim().is_empty() {
+                                    IdsRequirement::HasFireRating
+                                } else {
+                                    IdsRequirement::HasCustomParameter {
+                                        parameter_name: ids_new_param.trim().to_owned(),
+                                    }
+                                };
+                                next.push(IdsRule {
+                                    id: format!("IDS-{:02}", next.len() + 1),
+                                    name: ids_new_name.trim().to_owned(),
+                                    description: "Regra personalizada do projeto.".to_owned(),
+                                    applicability: IdsApplicability::Category {
+                                        category: StyleCategory::Walls,
+                                    },
+                                    requirements: vec![req],
+                                    enabled: true,
+                                });
+                                ids_new_name.clear();
+                                ids_new_param.clear();
+                                updated_ids_rules = Some(next);
+                            }
+                        });
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Resultados ({} verificações)",
+                                    ids_report.findings.len()
+                                ))
+                                .font(strong(12.5)),
+                            );
+                            ui.checkbox(&mut ids_only_failed, "Mostrar apenas pendências");
+                        });
+                        egui::Grid::new("ids_findings_grid")
+                            .striped(true)
+                            .spacing([12.0, 4.0])
+                            .show(ui, |ui| {
+                                for h in ["Regra", "Elemento", "Status", "Detalhe"] {
+                                    ui.label(RichText::new(h).font(strong(11.5)).color(TEXT_2));
+                                }
+                                ui.end_row();
+                                for f in ids_report
+                                    .findings
+                                    .iter()
+                                    .filter(|f| !ids_only_failed || !f.passed)
+                                    .take(150)
+                                {
+                                    ui.label(&f.rule_id);
+                                    ui.label(&f.element_label);
+                                    let (st, col) = if f.passed {
+                                        ("OK", SUCCESS)
+                                    } else {
+                                        ("PENDENTE", DANGER)
+                                    };
+                                    ui.label(RichText::new(st).font(strong(11.0)).color(col));
+                                    ui.label(RichText::new(&f.message).size(11.0));
+                                    ui.end_row();
+                                }
+                            });
+                    }
                 });
             });
 
@@ -548,7 +791,16 @@ impl FloorPlanApp {
             d.insert_temp(tab_id, tab);
             d.insert_temp(search_id, search);
             d.insert_temp(table_id, nbr_table);
+            d.insert_temp(ids_new_name_id, ids_new_name);
+            d.insert_temp(ids_new_param_id, ids_new_param);
+            d.insert_temp(ids_only_failed_id, ids_only_failed);
         });
+
+        if let Some(rules) = updated_ids_rules {
+            let previous = self.project.clone();
+            self.project.classification.ids_rules = rules;
+            self.record_change(previous);
+        }
 
         if !open {
             self.active_doc_dialog = DocDialog::None;
@@ -687,7 +939,9 @@ impl FloorPlanApp {
     fn export_classification_file(&mut self, system: ClassificationSystem, kind: &str) {
         let (label, ext, default_file) = match kind {
             "xlsx" => ("Planilha Excel (.xlsx)", "xlsx", "classificacao-bim.xlsx"),
+            "cobie_xlsx" => ("Planilha COBie 2.4 (.xlsx)", "xlsx", "cobie-2-4.xlsx"),
             "cobie" => ("Planilha COBie 2.4 CSV", "csv", "cobie-2-4.csv"),
+            "ids_csv" => ("Relatório Auditoria IDS (.csv)", "csv", "auditoria-ids.csv"),
             _ => ("Planilha CSV", "csv", "classificacao-bim.csv"),
         };
         let Some(path) = rfd::FileDialog::new()
@@ -733,8 +987,18 @@ impl FloorPlanApp {
                 crate::io::office::schedule_xlsx(&schedule)
                     .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
             }
+            "cobie_xlsx" => {
+                self.project.ensure_all_guids();
+                crate::io::office::cobie_xlsx(&self.project)
+                    .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
+            }
             "cobie" => {
                 std::fs::write(&path, self.project.cobie_export_csv()).map_err(|e| e.to_string())
+            }
+            "ids_csv" => {
+                let rules = self.project.effective_ids_rules();
+                let report = self.project.run_ids_audit(&rules);
+                std::fs::write(&path, report.to_csv()).map_err(|e| e.to_string())
             }
             _ => std::fs::write(&path, self.project.classification_csv(system))
                 .map_err(|e| e.to_string()),

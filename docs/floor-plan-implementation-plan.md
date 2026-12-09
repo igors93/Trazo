@@ -239,7 +239,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Interactive **visual 2D/3D Family Editor workspace** (sketch profiles, attach ref planes/constraints visually, preview coarse/medium/fine LOD) and an expanded built-in library of architectural, furniture, structural, and MEP families.
   - **Preliminary plan:** Add a dedicated family-editing workspace mode in `src/app/ui/families.rs` reusing 2D drafting + 3D preview (`src/app/view3d/`), and expand starter definitions in `src/domain/families/catalog.rs`.
 
-- [ ] **5.3 Constructive & Classification Information** — `Exists — enhance`
+- [x] **5.3 Constructive & Classification Information** — `Exists — enhance`
   - **Current state:** NBR 15965, Uniclass, OmniClass, COBie, SINAPI/TCPO classification with completeness checks, construction phases, and finish specs (`src/domain/classification.rs`, `src/domain/phasing.rs`, `src/domain/finishes.rs`).
   - **Missing / to improve:** Fire-rating/thermal/acoustic assembly tags on all elements, **COBie spreadsheet export**, and customizable **IDS (Information Delivery Specification)** audit checks before issue.
   - **Preliminary plan:** Add COBie tabular exporter in `src/io/office.rs` and IDS rule validation in `src/domain/classification.rs` and `src/app/ui/classification.rs`.
