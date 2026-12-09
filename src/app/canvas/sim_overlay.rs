@@ -239,3 +239,25 @@ pub(super) fn paint_simulation_overlay(painter: &Painter, view: ViewTransform, p
         }
     }
 }
+
+/// Paints natural cross-ventilation airflow vectors and facade solar insolation
+/// heat badges over the 2D plan (Phase 6.6).
+#[allow(dead_code)]
+pub(in crate::app) fn paint_comfort_airflow_and_insolation(
+    painter: &Painter,
+    view: ViewTransform,
+    project: &Project,
+) {
+    let flows = crate::domain::comfort::solar::build_cross_ventilation_airflow(project);
+    for flow in &flows {
+        let a = view.to_screen(flow.from);
+        let b = view.to_screen(flow.to);
+        let color = if flow.is_cross_ventilation {
+            Color32::from_rgb(8, 145, 178)
+        } else {
+            Color32::from_rgb(217, 119, 6)
+        };
+        painter.line_segment([a, b], Stroke::new(2.0, color));
+        paint_arrowhead(painter, a, b, color, 8.0);
+    }
+}

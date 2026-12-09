@@ -28,12 +28,13 @@ use crate::domain::{
     verdict::Light,
 };
 
-const TAB_NAMES: [&str; 5] = [
+const TAB_NAMES: [&str; 6] = [
     "Sol e sombras",
     "Térmico (NBR 15575)",
     "Iluminação e ventilação",
     "Acústico (NBR 15575)",
     "Energia e solar FV",
+    "SPDA · Insolação · 3D",
 ];
 
 const MONTH_NAMES: [&str; 12] = [
@@ -94,7 +95,8 @@ impl FloorPlanApp {
                     1 => self.comfort_thermal_tab(ui),
                     2 => self.comfort_daylight_tab(ui, &mut open_dialog),
                     3 => self.comfort_acoustic_tab(ui),
-                    _ => self.comfort_energy_tab(ui, &mut open_dialog),
+                    4 => self.comfort_energy_tab(ui, &mut open_dialog),
+                    _ => self.comfort_advanced_simulations_tab(ui),
                 }
             });
 
@@ -1519,5 +1521,181 @@ fn paint_sun_path_chart(ui: &mut Ui, report: &SolarStudyReport) {
             TEXT_2,
         );
         lx += 74.0;
+    }
+}
+
+impl FloorPlanApp {
+    /// Tab 5: Specialized engineering & comfort simulations (Phase 6.6):
+    /// SPDA (NBR 5419), 3D facade/roof insolation heatmap, cross-ventilation
+    /// airflow indicators, and 3D space-frame structural analysis.
+    fn comfort_advanced_simulations_tab(&mut self, ui: &mut Ui) {
+        let spda = crate::domain::lightning::analyze_spda(&self.project);
+        let heatmap = crate::domain::comfort::solar::build_insolation_heatmap(&self.project);
+        let airflow = crate::domain::comfort::solar::build_cross_ventilation_airflow(&self.project);
+        let frame3d = crate::domain::frame2d::frame3d::analyze_project_frame_3d(&self.project);
+
+        egui::ScrollArea::vertical()
+            .id_salt("comfort_advanced_sims_scroll")
+            .show(ui, |ui| {
+                // 1. SPDA — ABNT NBR 5419
+                egui::Frame::group(ui.style())
+                    .fill(PANEL_ALT)
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        let spda_col = match spda.light {
+                            Light::Green => SUCCESS,
+                            Light::Yellow => WARNING,
+                            Light::Red => DANGER,
+                        };
+                        ui.label(
+                            RichText::new(format!(
+                                "1. Proteção contra Descargas Atmosféricas (SPDA — NBR 5419) · {}",
+                                spda.recommended_class.label()
+                            ))
+                            .font(strong(12.5))
+                            .color(spda_col),
+                        );
+                        ui.label(RichText::new(&spda.summary).size(11.5).color(TEXT_2));
+                        ui.horizontal_wrapped(|ui| {
+                            if let Some(r) = spda.rolling_sphere_radius_m {
+                                ui.label(format!("Esfera rolante R = {r:.0} m"));
+                                ui.separator();
+                            }
+                            if let Some(m) = spda.faraday_mesh_m {
+                                ui.label(format!("Malha Faraday {m:.0}×{m:.0} m"));
+                                ui.separator();
+                            }
+                            ui.label(format!("Descidas mín.: {}", spda.down_conductors_min));
+                            ui.separator();
+                            ui.label(format!(
+                                "Anel aterramento: {:.1} m",
+                                spda.grounding_ring_length_m
+                            ));
+                            if spda.mast_protection_radius_m > 0.1 {
+                                ui.separator();
+                                ui.label(format!(
+                                    "Raio mastro Franklin (+3 m): {:.1} m",
+                                    spda.mast_protection_radius_m
+                                ));
+                            }
+                        });
+                        ui.label(
+                            RichText::new(&spda.dps_recommendation)
+                                .size(11.0)
+                                .color(ACCENT_TEXT),
+                        );
+                    });
+
+                ui.add_space(8.0);
+                // 2. 3D Facade & Roof Solar Insolation Heatmap
+                egui::Frame::group(ui.style())
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new("2. Mapa de Insolação 3D (Fachadas e Coberturas)")
+                                .font(strong(12.5)),
+                        );
+                        ui.label(RichText::new(&heatmap.summary).size(11.5).color(TEXT_2));
+                        ui.add_space(4.0);
+                        egui::Grid::new("insolation_3d_grid")
+                            .striped(true)
+                            .spacing([12.0, 4.0])
+                            .show(ui, |ui| {
+                                ui.label(RichText::new("Superfície").font(strong(11.0)));
+                                ui.label(RichText::new("Área").font(strong(11.0)));
+                                ui.label(RichText::new("kWh/m²·dia").font(strong(11.0)));
+                                ui.label(RichText::new("Intensidade térmica").font(strong(11.0)));
+                                ui.end_row();
+                                for cell in heatmap.cells.iter().take(12) {
+                                    ui.label(RichText::new(&cell.label).size(11.0));
+                                    ui.label(format!("{:.1} m²", cell.area_m2));
+                                    ui.label(format!("{:.2}", cell.daily_kwh_m2));
+                                    let (rect, _) = ui.allocate_exact_size(
+                                        Vec2::new(120.0, 10.0),
+                                        Sense::hover(),
+                                    );
+                                    let t = cell.heat_norm;
+                                    let bar_col = Color32::from_rgb(
+                                        (50.0 + 200.0 * t) as u8,
+                                        (160.0 - 110.0 * t) as u8,
+                                        (210.0 - 180.0 * t) as u8,
+                                    );
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        2.0,
+                                        Color32::from_rgb(235, 240, 245),
+                                    );
+                                    ui.painter().rect_filled(
+                                        Rect::from_min_size(
+                                            rect.min,
+                                            Vec2::new((rect.width() * t).max(4.0), rect.height()),
+                                        ),
+                                        2.0,
+                                        bar_col,
+                                    );
+                                    ui.end_row();
+                                }
+                            });
+                    });
+
+                ui.add_space(8.0);
+                // 3. Natural Cross-Ventilation Airflow Indicators
+                egui::Frame::group(ui.style())
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new("3. Fluxo de Ventilação Cruzada Natural")
+                                .font(strong(12.5)),
+                        );
+                        if airflow.is_empty() {
+                            ui.label(
+                                RichText::new("Adicione janelas/portas em cômodos para simular o fluxo de ar.")
+                                    .size(11.5)
+                                    .color(MUTED),
+                            );
+                        } else {
+                            for flow in &airflow {
+                                let col = if flow.is_cross_ventilation {
+                                    SUCCESS
+                                } else {
+                                    WARNING
+                                };
+                                ui.label(
+                                    RichText::new(format!("• {} — {}", flow.room_name, flow.summary))
+                                        .size(11.5)
+                                        .color(col),
+                                );
+                            }
+                        }
+                    });
+
+                ui.add_space(8.0);
+                // 4. Full 3D Structural Space-Frame Analysis (6 DOF/node)
+                egui::Frame::group(ui.style())
+                    .fill(PANEL_ALT)
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new("4. Análise de Pórtico Espacial 3D (6 GDL/nó · Rigidez Direta)")
+                                .font(strong(12.5)),
+                        );
+                        match &frame3d {
+                            Ok(res) => {
+                                ui.label(RichText::new(&res.summary).size(11.5).color(TEXT_2));
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Resíduo de equilíbrio global: {:.2e} kN · {} barras analisadas em 3D (axial, cortante biaxial, torção e flexão oblíqua).",
+                                        res.equilibrium_residual_kn, res.member_count
+                                    ))
+                                    .size(11.0)
+                                    .color(SUCCESS),
+                                );
+                            }
+                            Err(err) => {
+                                ui.label(RichText::new(err).size(11.5).color(MUTED));
+                            }
+                        }
+                    });
+            });
     }
 }

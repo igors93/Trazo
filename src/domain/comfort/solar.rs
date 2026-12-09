@@ -1267,6 +1267,333 @@ pub fn solar_study_at(project: &Project, settings: SolarSettings) -> SolarStudyR
     }
 }
 
+/// One facade or roof surface cell in the 3D solar insolation heatmap (Phase 6.6).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SurfaceInsolationCell {
+    pub id: String,
+    pub label: String,
+    pub surface_kind: String,
+    pub area_m2: f64,
+    pub azimuth_deg: f64,
+    pub tilt_deg: f64,
+    pub daily_kwh_m2: f64,
+    pub peak_w_m2: f64,
+    pub heat_norm: f32,
+    pub world_center: Point,
+}
+
+/// Integrated clear-sky 3D facade & roof solar insolation heatmap (Phase 6.6).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct InsolationHeatmapReport {
+    pub latitude_deg: f64,
+    pub month: u8,
+    pub day: u8,
+    pub cells: Vec<SurfaceInsolationCell>,
+    pub max_daily_kwh_m2: f64,
+    pub roof_avg_kwh_m2: f64,
+    pub facade_avg_kwh_m2: f64,
+    pub summary: String,
+}
+
+/// Natural cross-ventilation airflow vector inside a room (Phase 6.6).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AirflowVector {
+    pub room_id: u64,
+    pub room_name: String,
+    pub from: Point,
+    pub to: Point,
+    pub is_cross_ventilation: bool,
+    pub effective_ach: f64,
+    pub summary: String,
+}
+
+/// Computes hourly integrated clear-sky solar insolation (`kWh/m²/dia`) on every
+/// exterior wall facade and every roof plane in `project` (Phase 6.6).
+pub fn build_insolation_heatmap(project: &Project) -> InsolationHeatmapReport {
+    let settings = project.comfort.solar.sanitized();
+    let (latitude_deg, longitude_deg, _, _) = resolve_site_location(project);
+    let utc_offset_h = longitude_deg.map_or(-3.0, |lon| {
+        utc_offset_for_site(project.codes.site.state_uf.as_deref(), lon)
+    });
+    let (north_bearing, _) = resolve_north_plan_bearing(project);
+
+    // Precompute hourly solar direction unit vectors (East, North, Up) and DNI/DHI.
+    let mut sun_samples: Vec<([f64; 3], f64, f64)> = Vec::new();
+    for h_idx in 5..=19 {
+        let hour = f64::from(h_idx) + 0.5;
+        let pos = solar_position(
+            latitude_deg,
+            longitude_deg,
+            utc_offset_h,
+            settings.use_solar_time,
+            settings.month,
+            settings.day,
+            hour,
+        );
+        if pos.altitude_deg <= 2.0 {
+            continue;
+        }
+        let alt = pos.altitude_deg.to_radians();
+        let az = pos.azimuth_deg.to_radians();
+        let sx = alt.cos() * az.sin(); // East
+        let sy = alt.cos() * az.cos(); // North
+        let sz = alt.sin(); // Up
+        // Meinel clear-sky direct normal irradiance + diffuse sky fraction.
+        let air_mass = (1.0 / (sz + 0.15 * (pos.altitude_deg + 3.885).powf(-1.253))).clamp(1.0, 12.0);
+        let dni = 1361.0 * 0.7_f64.powf(air_mass.powf(0.678));
+        let dhi = 0.12 * dni * sz;
+        sun_samples.push(([sx, sy, sz], dni, dhi));
+    }
+
+    let integrate_surface = |azimuth_deg: f64, tilt_deg: f64| -> (f64, f64) {
+        let tilt = tilt_deg.to_radians();
+        let az = azimuth_deg.to_radians();
+        let nx = tilt.sin() * az.sin();
+        let ny = tilt.sin() * az.cos();
+        let nz = tilt.cos();
+        let svf = 0.5 * (1.0 + tilt.cos());
+        let mut daily_wh = 0.0_f64;
+        let mut peak_w = 0.0_f64;
+        for &(s, dni, dhi) in &sun_samples {
+            let cos_inc = (s[0] * nx + s[1] * ny + s[2] * nz).max(0.0);
+            let total_w = dni * cos_inc + dhi * svf;
+            daily_wh += total_w; // 1-hour step
+            peak_w = peak_w.max(total_w);
+        }
+        (daily_wh / 1000.0, peak_w)
+    };
+
+    let mut cells: Vec<SurfaceInsolationCell> = Vec::new();
+
+    // 1. Exterior wall facades (walls bounding at most 1 room).
+    let centroid = if project.walls.is_empty() {
+        Point::ORIGIN
+    } else {
+        let n = project.walls.len() as f64;
+        let (sx, sy) = project.walls.iter().fold((0.0, 0.0), |(ax, ay), w| {
+            let mid = w.start.midpoint(w.end);
+            (ax + mid.x, ay + mid.y)
+        });
+        Point::new(sx / n, sy / n)
+    };
+
+    for wall in &project.walls {
+        let adjacent_rooms = project
+            .rooms
+            .iter()
+            .filter(|r| r.wall_ids.contains(&wall.id))
+            .count();
+        if adjacent_rooms > 1 {
+            continue;
+        }
+        let len = wall.length();
+        if len < 0.25 {
+            continue;
+        }
+        let mid = wall.start.midpoint(wall.end);
+        let dx = wall.end.x - wall.start.x;
+        let dy = wall.end.y - wall.start.y;
+        let mut normal = Point::new(-dy / len, dx / len);
+        // Ensure outward normal points away from building centroid.
+        let away = Point::new(mid.x - centroid.x, mid.y - centroid.y);
+        if normal.x * away.x + normal.y * away.y < 0.0 {
+            normal = Point::new(-normal.x, -normal.y);
+        }
+        let az_deg = plan_dir_to_true_azimuth(normal, north_bearing);
+        let area = len * wall.mean_height(project.wall_height);
+        let (daily_kwh, peak_w) = integrate_surface(az_deg, 90.0);
+        cells.push(SurfaceInsolationCell {
+            id: format!("wall-{}", wall.id),
+            label: format!("Fachada #{} ({})", wall.id, cardinal_direction(az_deg)),
+            surface_kind: "fachada".to_owned(),
+            area_m2: area,
+            azimuth_deg: az_deg,
+            tilt_deg: 90.0,
+            daily_kwh_m2: daily_kwh,
+            peak_w_m2: peak_w,
+            heat_norm: 0.0,
+            world_center: mid,
+        });
+    }
+
+    // 2. Roof planes (or horizontal slab roof fallback when rooms exist without Roof).
+    for (idx, roof) in project.structure.roofs.iter().enumerate() {
+        let w = (roof.max.x - roof.min.x).abs();
+        let d = (roof.max.y - roof.min.y).abs();
+        let area = (w * d).max(0.1);
+        let rise = (roof.high_m - roof.low_m).abs();
+        let run = (w.min(d) * 0.5).max(0.5);
+        let tilt_deg = (rise / run).atan().to_degrees().clamp(0.0, 60.0);
+        let az_deg = match roof.high_side {
+            crate::domain::roof::RoofSide::North => (180.0 + north_bearing).rem_euclid(360.0),
+            crate::domain::roof::RoofSide::East => (270.0 + north_bearing).rem_euclid(360.0),
+            crate::domain::roof::RoofSide::South => (0.0 + north_bearing).rem_euclid(360.0),
+            crate::domain::roof::RoofSide::West => (90.0 + north_bearing).rem_euclid(360.0),
+        };
+        let (daily_kwh, peak_w) = integrate_surface(az_deg, tilt_deg);
+        cells.push(SurfaceInsolationCell {
+            id: format!("roof-{}", idx + 1),
+            label: format!(
+                "Telhado #{} ({} · {:.0}°)",
+                idx + 1,
+                cardinal_direction(az_deg),
+                tilt_deg
+            ),
+            surface_kind: "cobertura".to_owned(),
+            area_m2: area,
+            azimuth_deg: az_deg,
+            tilt_deg,
+            daily_kwh_m2: daily_kwh,
+            peak_w_m2: peak_w,
+            heat_norm: 0.0,
+            world_center: roof.min.midpoint(roof.max),
+        });
+    }
+    if project.structure.roofs.is_empty() && !project.rooms.is_empty() {
+        let total_area: f64 = project
+            .rooms
+            .iter()
+            .filter_map(|r| project.room_area(r))
+            .sum();
+        let (daily_kwh, peak_w) = integrate_surface(0.0, 0.0);
+        cells.push(SurfaceInsolationCell {
+            id: "roof-flat".to_owned(),
+            label: "Cobertura plana (Laje)".to_owned(),
+            surface_kind: "cobertura".to_owned(),
+            area_m2: total_area.max(1.0),
+            azimuth_deg: 0.0,
+            tilt_deg: 0.0,
+            daily_kwh_m2: daily_kwh,
+            peak_w_m2: peak_w,
+            heat_norm: 0.0,
+            world_center: centroid,
+        });
+    }
+
+    let max_daily = cells
+        .iter()
+        .map(|c| c.daily_kwh_m2)
+        .fold(0.0_f64, f64::max);
+    for c in &mut cells {
+        c.heat_norm = if max_daily > 1e-4 {
+            (c.daily_kwh_m2 / max_daily).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+    }
+
+    let avg_of = |kind: &str| -> f64 {
+        let matching: Vec<f64> = cells
+            .iter()
+            .filter(|c| c.surface_kind == kind)
+            .map(|c| c.daily_kwh_m2)
+            .collect();
+        if matching.is_empty() {
+            0.0
+        } else {
+            matching.iter().sum::<f64>() / matching.len() as f64
+        }
+    };
+    let roof_avg = avg_of("cobertura");
+    let facade_avg = avg_of("fachada");
+    let summary = format!(
+        "Insolação 3D ({}): {} superfície(s) · Cobertura média {:.2} kWh/m²·dia · Fachadas média {:.2} kWh/m²·dia · Pico {:.2} kWh/m²·dia.",
+        format_date_short(settings.day, settings.month),
+        cells.len(),
+        roof_avg,
+        facade_avg,
+        max_daily
+    )
+    .decimal_commas();
+
+    InsolationHeatmapReport {
+        latitude_deg,
+        month: settings.month,
+        day: settings.day,
+        cells,
+        max_daily_kwh_m2: max_daily,
+        roof_avg_kwh_m2: roof_avg,
+        facade_avg_kwh_m2: facade_avg,
+        summary,
+    }
+}
+
+/// Computes natural cross-ventilation airflow vectors across rooms based on
+/// operable windows and doors on distinct room walls (Phase 6.6).
+pub fn build_cross_ventilation_airflow(project: &Project) -> Vec<AirflowVector> {
+    let mut vectors = Vec::new();
+    for room in &project.rooms {
+        let mut opening_pts: Vec<(Point, f64, bool)> = Vec::new();
+        for op in &project.openings {
+            if !room.wall_ids.contains(&op.wall_id) {
+                continue;
+            }
+            let Some(wall) = project.walls.iter().find(|w| w.id == op.wall_id) else {
+                continue;
+            };
+            let pt = wall.point_at(op.t);
+            let angle = (wall.end.y - wall.start.y)
+                .atan2(wall.end.x - wall.start.x)
+                .rem_euclid(PI);
+            let is_win = matches!(op.kind, crate::domain::model::OpeningKind::Window);
+            opening_pts.push((pt, angle, is_win));
+        }
+
+        if opening_pts.len() >= 2 {
+            // Pick the pair of openings maximizing distance across the room.
+            let mut best = (0usize, 1usize, -1.0_f64);
+            for i in 0..opening_pts.len() {
+                for j in (i + 1)..opening_pts.len() {
+                    let d = opening_pts[i].0.distance(opening_pts[j].0);
+                    if d > best.2 {
+                        best = (i, j, d);
+                    }
+                }
+            }
+            let (p_a, ang_a, _) = opening_pts[best.0];
+            let (p_b, ang_b, _) = opening_pts[best.1];
+            let ang_diff = (ang_a - ang_b).abs();
+            let distinct_sides = best.2 > 1.2 || (ang_diff > 0.35 && ang_diff < PI - 0.35);
+            let ach = if distinct_sides { 6.5 } else { 2.4 };
+            vectors.push(AirflowVector {
+                room_id: room.id,
+                room_name: room.display_name().to_owned(),
+                from: p_a,
+                to: p_b,
+                is_cross_ventilation: distinct_sides,
+                effective_ach: ach,
+                summary: if distinct_sides {
+                    format!("Ventilação cruzada ativa (~{ach:.1} ren/h)")
+                } else {
+                    format!("Ventilação unilateral (~{ach:.1} ren/h)")
+                },
+            });
+        } else if let Some((p_a, _, _)) = opening_pts.first().copied() {
+            let poly = project
+                .room_usable_polygon(room)
+                .or_else(|| project.room_polygon(room))
+                .unwrap_or_default();
+            if !poly.is_empty() {
+                let n = poly.len() as f64;
+                let center = Point::new(
+                    poly.iter().map(|p| p.x).sum::<f64>() / n,
+                    poly.iter().map(|p| p.y).sum::<f64>() / n,
+                );
+                vectors.push(AirflowVector {
+                    room_id: room.id,
+                    room_name: room.display_name().to_owned(),
+                    from: p_a,
+                    to: center,
+                    is_cross_ventilation: false,
+                    effective_ach: 1.5,
+                    summary: "Ventilação unilateral (1 abertura · ~1,5 ren/h)".to_owned(),
+                });
+            }
+        }
+    }
+    vectors
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1440,5 +1767,24 @@ mod tests {
             report.key_moments[0].shadow_throw_per_m > report.key_moments[2].shadow_throw_per_m
         );
         assert!(!report.facades.is_empty());
+
+        // 3D insolation heatmap & cross-ventilation airflow indicators (Phase 6.6).
+        let heatmap = build_insolation_heatmap(&project);
+        assert!(heatmap.cells.len() >= 5);
+        assert!(heatmap.roof_avg_kwh_m2 > 1.0);
+        assert!(heatmap.facade_avg_kwh_m2 > 0.5);
+
+        let w0 = project.walls[0].id;
+        let w2 = project.walls[2].id;
+        project
+            .add_opening(w0, crate::domain::model::OpeningKind::Window, 0.5)
+            .unwrap();
+        project
+            .add_opening(w2, crate::domain::model::OpeningKind::Window, 0.5)
+            .unwrap();
+        let airflow = build_cross_ventilation_airflow(&project);
+        assert_eq!(airflow.len(), 1);
+        assert!(airflow[0].is_cross_ventilation);
+        assert!(airflow[0].effective_ach > 5.0);
     }
 }

@@ -298,7 +298,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** **Interactive 4D timeline playback in the 3D viewport** (scrubbing week-by-week to visualize foundations, structure, masonry, roofing, and finishes), explicit element-to-task links, and **5D earned-value (EVM) cash-flow variance** charts.
   - **Preliminary plan:** Map `Element` IDs to `ConstructionStage` / `ScheduleTask` in `src/domain/construction/schedule.rs`, add a time-filter parameter to `Scene3D` in `src/domain/view3d/build.rs`, and add timeline scrub + EVM charts in `src/app/ui/construction_plan.rs`.
 
-- [ ] **6.6 Specialized Engineering & Comfort Simulations** — `Exists — enhance`
+- [x] **6.6 Specialized Engineering & Comfort Simulations** — `Exists — enhance`
   - **Current state:** Sun path/shadows, thermal (NBR 15575/15220), daylight/ventilation, acoustic, energy/PV (`src/domain/comfort/`), 2D frames (`frame2d/`), slab-beam grillage (`grid_analysis/`), plumbing hydraulics, and electrical sizing.
   - **Missing / to improve:** **Lightning protection (SPDA — NBR 5419, ROADMAP T-41)**, 3D facade/roof solar insolation heatmaps, natural cross-ventilation airflow indicators, and full 3D structural frame analysis.
   - **Preliminary plan:** Implement `src/domain/lightning/` for NBR 5419 risk & rolling-sphere protection, extend `src/domain/comfort/solar.rs` and `src/app/canvas/sim_overlay.rs` for 3D insolation heatmaps, and grow `src/domain/frame2d/` toward 3D frame stiffness assembly.

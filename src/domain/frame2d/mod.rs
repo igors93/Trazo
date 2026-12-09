@@ -6,6 +6,7 @@
 
 pub mod builder;
 pub mod diagrams;
+pub mod frame3d;
 pub mod model;
 pub mod solver;
 
