@@ -249,7 +249,7 @@ Every implementation item should preserve Trazo's architecture ([architecture.md
   - **Missing / to improve:** Export/import of new **Structural Axes (`IfcGrid`)**, full expanded door/window typologies (`IfcDoorType`/`IfcWindowType`), richer `Qto_*` base quantities on walls/slabs/beams/columns, and automated external-tool round-trip fixtures (Revit, ArchiCAD, Eberick, TQS).
   - **Preliminary plan:** Add `IfcGrid` and expanded opening/Qto writers/readers in `src/io/ifc/export.rs` and `src/io/ifc/import.rs`, verified by `src/io/ifc/tests.rs` and `scripts/validate_ifc.py`.
 
-- [ ] **5.5 Automatic Quantity Takeoffs & Interactive Schedules** — `Exists — enhance`
+- [x] **5.5 Automatic Quantity Takeoffs & Interactive Schedules** — `Exists — enhance`
   - **Current state:** Automatic quantities, configurable formula schedules, stage shopping lists, and CSV/office export (`src/domain/quantities.rs`, `src/domain/schedules/`, `src/io/quantities.rs`, `src/io/office.rs`).
   - **Missing / to improve:** **Bidirectional schedule editing** (edit a cell to update the underlying model element), per-layer material volumes/areas for composite walls/slabs/roofs, and live schedule placement directly on paper sheets.
   - **Preliminary plan:** Add cell-edit mutation dispatch in `src/domain/schedules/custom.rs` and `src/app/ui/schedules.rs`, and extend `src/domain/schedules/materials.rs` for layer-level rollups.

@@ -3,7 +3,7 @@
 //! and on exported technical sheets.
 
 pub mod custom;
-mod materials;
+pub mod materials;
 
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +13,7 @@ use super::{
     model::Project,
 };
 
-pub use materials::build_materials_schedule;
+pub use materials::{build_layer_takeoff_schedule, build_materials_schedule};
 
 fn default_true() -> bool {
     true
@@ -37,6 +37,9 @@ pub struct ScheduleConfig {
     /// Include the consolidated construction quantities schedule (#56) on sheets.
     #[serde(default)]
     pub show_quantities_schedule: bool,
+    /// Include the per-layer material area/volume takeoff schedule (Phase 5.5) on sheets.
+    #[serde(default)]
+    pub show_layer_takeoff_schedule: bool,
     #[serde(default = "default_true")]
     pub show_perimeter: bool,
     #[serde(default = "default_true")]
@@ -60,6 +63,7 @@ impl Default for ScheduleConfig {
             show_rooms_schedule: true,
             show_materials_schedule: true,
             show_quantities_schedule: false,
+            show_layer_takeoff_schedule: false,
             show_perimeter: true,
             show_sill: true,
             show_occupancy: true,
@@ -230,6 +234,14 @@ pub fn active_schedules(project: &Project, config: &ScheduleConfig) -> Vec<Sched
     }
     if config.show_quantities_schedule && (!project.walls.is_empty() || !project.rooms.is_empty()) {
         tables.push(super::quantities::build_quantities_schedule(project));
+    }
+    if config.show_layer_takeoff_schedule
+        && (!project.walls.is_empty()
+            || !project.rooms.is_empty()
+            || !project.structure.roofs.is_empty()
+            || !project.skeleton_roofs.is_empty())
+    {
+        tables.push(build_layer_takeoff_schedule(project));
     }
     if project.rooms.iter().any(|r| r.finishes.is_some()) {
         tables.push(super::finishes::build_finishes_schedule(project));

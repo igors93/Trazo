@@ -1,9 +1,11 @@
 //! Masonry & materials schedule (*Quadro de Materiais e Alvenaria*), using
 //! each wall's own masonry height and `Masonry::blocks_per_square_metre` (B20).
 
+use std::collections::BTreeMap;
+
 use super::{ScheduleConfig, ScheduleTable, fmt_area, fmt_len};
 use crate::domain::decimal::DecimalCommas;
-use crate::domain::{masonry::Masonry, model::Project};
+use crate::domain::{geometry::polygon_area, masonry::Masonry, model::Project};
 
 type MasonryKey = (String, i32, i32, i32, i32);
 
@@ -127,6 +129,185 @@ pub fn build_materials_schedule(project: &Project, config: &ScheduleConfig) -> S
     }
 }
 
+/// Consolidated per-layer material area (m²) and volume (m³) across composite
+/// walls, floor slabs, and roofs (Phase 5.5).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerMaterialTakeoff {
+    pub scope: &'static str,
+    pub material_name: String,
+    pub role_label: String,
+    pub thickness_cm: f64,
+    pub area_m2: f64,
+    pub volume_m3: f64,
+}
+
+/// Computes per-layer material areas (m²) and volumes (m³) for every composite
+/// wall assembly (or default masonry layers), floor slabs, and roofs.
+pub fn compute_layer_material_takeoff(project: &Project) -> Vec<LayerMaterialTakeoff> {
+    // Keyed by (scope, material_name, role_label, thickness_mm_rounded)
+    let mut map: BTreeMap<(&'static str, String, String, i32), LayerMaterialTakeoff> =
+        BTreeMap::new();
+
+    let mut add = |scope: &'static str, name: &str, role: &str, thick_m: f64, area_m2: f64| {
+        if area_m2 <= 1e-6 || thick_m <= 1e-6 {
+            return;
+        }
+        let thick_mm = (thick_m * 1000.0).round() as i32;
+        let key = (scope, name.to_owned(), role.to_owned(), thick_mm);
+        let entry = map.entry(key).or_insert_with(|| LayerMaterialTakeoff {
+            scope,
+            material_name: name.to_owned(),
+            role_label: role.to_owned(),
+            thickness_cm: thick_m * 100.0,
+            area_m2: 0.0,
+            volume_m3: 0.0,
+        });
+        entry.area_m2 += area_m2;
+        entry.volume_m3 += area_m2 * thick_m;
+    };
+
+    // 1. Composite wall layers (or masonry core + plaster layers when no explicit assembly).
+    for wall in &project.walls {
+        let net_area = project.wall_net_area(wall);
+        if net_area <= 1e-6 {
+            continue;
+        }
+        if let Some(asm) = &wall.assembly
+            && !asm.layers.is_empty()
+        {
+            for layer in &asm.layers {
+                add(
+                    "Parede",
+                    &layer.name,
+                    layer.role.label(),
+                    layer.thickness_m,
+                    net_area,
+                );
+            }
+        } else {
+            let m = wall.masonry.as_ref().unwrap_or(&project.masonry);
+            if m.plaster > 1e-4 {
+                add(
+                    "Parede",
+                    "Reboco / Emboço (2 faces)",
+                    "Revestimento",
+                    m.plaster,
+                    net_area * 2.0,
+                );
+            }
+            add("Parede", &m.name, "Alvenaria / Núcleo", m.block_width, net_area);
+        }
+    }
+
+    // 2. Floor slabs (structural concrete + leveling screed across room areas).
+    let slab_area: f64 = project
+        .rooms
+        .iter()
+        .filter_map(|r| project.room_area(r))
+        .sum();
+    if slab_area > 1e-4 {
+        let slab_thick = project
+            .active_floor()
+            .map(|f| f.slab_thickness_m)
+            .unwrap_or(0.12)
+            .max(0.05);
+        add(
+            "Laje",
+            "Laje de concreto armado",
+            "Estrutura",
+            slab_thick,
+            slab_area,
+        );
+        add(
+            "Laje",
+            "Contrapiso de regularização",
+            "Acabamento",
+            0.03,
+            slab_area,
+        );
+    }
+
+    // 3. Roofs (sloped covering + thermal/waterproofing underlay + structural deck).
+    for roof in &project.structure.roofs {
+        let rw = (roof.max.x - roof.min.x).abs() + 2.0 * roof.overhang_m;
+        let rd = (roof.max.y - roof.min.y).abs() + 2.0 * roof.overhang_m;
+        let plan = rw * rd;
+        if plan > 1e-4 {
+            let rise = (roof.high_m - roof.low_m).abs();
+            let half_run = (rw.min(rd) * 0.5).max(0.5);
+            let slope_factor = (1.0 + (rise / half_run).powi(2)).sqrt();
+            let sloped = plan * slope_factor;
+            add("Cobertura", roof.tile.label(), "Telhamento", 0.025, sloped);
+            add(
+                "Cobertura",
+                "Manta térmica / subcobertura",
+                "Isolamento",
+                0.005,
+                sloped,
+            );
+        }
+    }
+    for sr in &project.skeleton_roofs {
+        let plan = polygon_area(&sr.outline);
+        if plan > 1e-4 {
+            let slope = (sr.pitch_percent / 100.0).max(0.0);
+            let sloped = plan * (1.0 + slope * slope).sqrt();
+            add("Cobertura", sr.tile.label(), "Telhamento", 0.025, sloped);
+            add(
+                "Cobertura",
+                "Manta térmica / subcobertura",
+                "Isolamento",
+                0.005,
+                sloped,
+            );
+        }
+    }
+
+    map.into_values().collect()
+}
+
+/// Builds the technical sheet schedule for per-layer material areas & volumes.
+pub fn build_layer_takeoff_schedule(project: &Project) -> ScheduleTable {
+    let items = compute_layer_material_takeoff(project);
+    let mut total_area = 0.0;
+    let mut total_vol = 0.0;
+    let rows: Vec<Vec<String>> = items
+        .iter()
+        .map(|it| {
+            total_area += it.area_m2;
+            total_vol += it.volume_m3;
+            vec![
+                it.scope.to_owned(),
+                it.material_name.clone(),
+                it.role_label.clone(),
+                format!("{:.1} cm", it.thickness_cm).decimal_commas(),
+                fmt_area(it.area_m2),
+                format!("{:.3} m³", it.volume_m3).decimal_commas(),
+            ]
+        })
+        .collect();
+    ScheduleTable {
+        title: "Levantamento de Materiais por Camada".to_owned(),
+        headers: vec![
+            "Sistema".to_owned(),
+            "Material / Camada".to_owned(),
+            "Função".to_owned(),
+            "Espessura".to_owned(),
+            "Área (m²)".to_owned(),
+            "Volume (m³)".to_owned(),
+        ],
+        rows,
+        footer: Some(vec![
+            "Total".to_owned(),
+            format!("{} camadas", items.len()),
+            String::new(),
+            String::new(),
+            fmt_area(total_area),
+            format!("{total_vol:.3} m³").decimal_commas(),
+        ]),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,5 +370,45 @@ mod tests {
             .unwrap();
         assert_eq!(mixed_blocks[1], format!("{expected_waste} un."));
         assert_eq!(mixed_blocks[2], format!("Base: {expected_base} un."));
+    }
+
+    #[test]
+    fn layer_material_takeoff_computes_composite_wall_slab_and_roof_volumes() {
+        use crate::domain::wall_layers::{WallAssembly, WallLayer, WallLayerRole};
+
+        let mut project = Project::default();
+        project.wall_height = 3.0;
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Sala")
+            .unwrap();
+        // Attach a 3-layer composite assembly (2 cm plaster + 14 cm block + 4 cm acoustic wool) to wall 0 (length 4 m -> 12 m²).
+        project.walls[0].assembly = Some(WallAssembly {
+            name: "Parede Acústica".to_owned(),
+            layers: vec![
+                WallLayer::new("Reboco", WallLayerRole::Plaster, 2.0),
+                WallLayer::new("Bloco 14", WallLayerRole::Structure, 14.0),
+                WallLayer::new("Lã de rocha", WallLayerRole::Insulation, 4.0),
+            ],
+        });
+
+        let items = compute_layer_material_takeoff(&project);
+        let wool = items
+            .iter()
+            .find(|i| i.material_name == "Lã de rocha")
+            .expect("insulation layer must appear");
+        assert!((wool.area_m2 - 12.0).abs() < 1e-6);
+        assert!((wool.volume_m3 - 12.0 * 0.04).abs() < 1e-6);
+
+        // Floor slab for 4×3 = 12 m² room at 0.12 m thickness -> 1.44 m³.
+        let slab = items
+            .iter()
+            .find(|i| i.scope == "Laje" && i.material_name.contains("concreto"))
+            .expect("slab layer must appear");
+        assert!((slab.area_m2 - 12.0).abs() < 1e-6);
+        assert!((slab.volume_m3 - 1.44).abs() < 1e-6);
+
+        let table = build_layer_takeoff_schedule(&project);
+        assert_eq!(table.headers.len(), 6);
+        assert!(table.footer.is_some());
     }
 }

@@ -660,6 +660,124 @@ impl Project {
         self.schedules.custom.retain(|schedule| schedule.id != id);
         self.schedules.custom.len() < before
     }
+
+    /// Returns true if a schedule field can be edited bidirectionally for `element`.
+    pub fn is_schedule_field_editable(&self, element: Element, field: &ScheduleField) -> bool {
+        let ScheduleField::Parameter { name, .. } = field else {
+            return false;
+        };
+        let key = fold(name);
+        match (element, key.as_str()) {
+            (Element::Room(_), "nome" | "ambiente") => true,
+            (Element::Wall(_), "altura" | "pedireito") => true,
+            (Element::Opening(_), "largura" | "altura" | "peitoril") => true,
+            (Element::Fixture(_), "largura" | "profundidade") => true,
+            _ => self
+                .parameters
+                .by_name(name)
+                .is_some_and(|def| def.formula.trim().is_empty()),
+        }
+    }
+
+    /// Bidirectional schedule cell edit (Phase 5.5): updates the underlying model
+    /// element's native property or custom parameter directly from a schedule cell.
+    pub fn edit_schedule_cell(
+        &mut self,
+        element: Element,
+        parameter_name: &str,
+        new_value: &str,
+    ) -> Result<(), String> {
+        let key = fold(parameter_name);
+        let parse_pos_m = |raw: &str, label: &str, min_v: f64, max_v: f64| -> Result<f64, String> {
+            let norm = raw.trim().replace(',', ".");
+            let v = norm
+                .parse::<f64>()
+                .map_err(|_| format!("{label}: valor numérico inválido ('{raw}')."))?;
+            if !v.is_finite() || v < min_v || v > max_v {
+                return Err(format!(
+                    "{label}: informe um valor entre {min_v:.2} e {max_v:.2} m."
+                ));
+            }
+            Ok(v)
+        };
+
+        match (element, key.as_str()) {
+            (Element::Room(id), "nome" | "ambiente") => {
+                let trimmed = new_value.trim();
+                if trimmed.is_empty() {
+                    return Err("O nome do ambiente não pode ficar vazio.".to_owned());
+                }
+                let room = self
+                    .rooms
+                    .iter_mut()
+                    .find(|r| r.id == id)
+                    .ok_or_else(|| format!("Ambiente #{id} não encontrado."))?;
+                room.name = trimmed.to_owned();
+                Ok(())
+            }
+            (Element::Wall(id), "altura" | "pedireito") => {
+                let h = parse_pos_m(new_value, "Altura da parede", 0.20, 20.0)?;
+                let wall = self
+                    .walls
+                    .iter_mut()
+                    .find(|w| w.id == id)
+                    .ok_or_else(|| format!("Parede #{id} não encontrada."))?;
+                wall.height_m = Some(h);
+                Ok(())
+            }
+            (Element::Opening(id), "largura") => {
+                let w = parse_pos_m(new_value, "Largura da abertura", 0.20, 12.0)?;
+                let op = self
+                    .openings
+                    .iter_mut()
+                    .find(|o| o.id == id)
+                    .ok_or_else(|| format!("Abertura #{id} não encontrada."))?;
+                op.width = Some(w);
+                Ok(())
+            }
+            (Element::Opening(id), "altura") => {
+                let h = parse_pos_m(new_value, "Altura da abertura", 0.20, 8.0)?;
+                let op = self
+                    .openings
+                    .iter_mut()
+                    .find(|o| o.id == id)
+                    .ok_or_else(|| format!("Abertura #{id} não encontrada."))?;
+                op.height = Some(h);
+                Ok(())
+            }
+            (Element::Opening(id), "peitoril") => {
+                let s = parse_pos_m(new_value, "Peitoril", 0.0, 5.0)?;
+                let op = self
+                    .openings
+                    .iter_mut()
+                    .find(|o| o.id == id)
+                    .ok_or_else(|| format!("Abertura #{id} não encontrada."))?;
+                op.sill = Some(s);
+                Ok(())
+            }
+            (Element::Fixture(id), "largura") => {
+                let w = parse_pos_m(new_value, "Largura", 0.05, 10.0)?;
+                let fix = self
+                    .fixtures
+                    .iter_mut()
+                    .find(|f| f.id == id)
+                    .ok_or_else(|| format!("Elemento #{id} não encontrado."))?;
+                fix.width = w;
+                Ok(())
+            }
+            (Element::Fixture(id), "profundidade") => {
+                let d = parse_pos_m(new_value, "Profundidade", 0.05, 10.0)?;
+                let fix = self
+                    .fixtures
+                    .iter_mut()
+                    .find(|f| f.id == id)
+                    .ok_or_else(|| format!("Elemento #{id} não encontrado."))?;
+                fix.depth = d;
+                Ok(())
+            }
+            _ => self.set_custom_parameter(element, parameter_name, new_value),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -776,5 +894,48 @@ mod tests {
             expression: "2 $ 3".to_owned(),
         });
         assert!(project.add_schedule(broken).is_err());
+    }
+
+    #[test]
+    fn bidirectional_schedule_cell_edit_updates_underlying_model_elements() {
+        use crate::domain::model::OpeningKind;
+
+        let mut project = Project::default();
+        let room_id = project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Sala")
+            .unwrap();
+        let wall_id = project.walls[0].id;
+        let op_id = project
+            .add_opening(wall_id, OpeningKind::Window, 0.5)
+            .unwrap();
+
+        // Rename room directly from schedule cell.
+        project
+            .edit_schedule_cell(Element::Room(room_id), "Nome", "Estar / Jantar")
+            .unwrap();
+        assert_eq!(project.rooms[0].name, "Estar / Jantar");
+
+        // Update wall height directly from schedule cell.
+        project
+            .edit_schedule_cell(Element::Wall(wall_id), "Altura", "3,20")
+            .unwrap();
+        assert!((project.walls[0].height_m.unwrap() - 3.20).abs() < 1e-6);
+
+        // Update window width and sill directly from schedule cells.
+        project
+            .edit_schedule_cell(Element::Opening(op_id), "Largura", "1,60")
+            .unwrap();
+        project
+            .edit_schedule_cell(Element::Opening(op_id), "Peitoril", "0,95")
+            .unwrap();
+        assert!((project.openings[0].width() - 1.60).abs() < 1e-6);
+        assert!((project.openings[0].sill() - 0.95).abs() < 1e-6);
+
+        // Out-of-range values are rejected cleanly.
+        assert!(
+            project
+                .edit_schedule_cell(Element::Wall(wall_id), "Altura", "-2")
+                .is_err()
+        );
     }
 }

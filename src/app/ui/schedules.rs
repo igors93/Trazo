@@ -59,6 +59,12 @@ impl FloorPlanApp {
                             "Quadro de quantitativos",
                         )
                         .changed();
+                    changed |= ui
+                        .checkbox(
+                            &mut self.project.schedules.show_layer_takeoff_schedule,
+                            "Materiais por camada (m²/m³)",
+                        )
+                        .changed();
                 });
 
                 ui.horizontal_wrapped(|ui| {
@@ -176,6 +182,13 @@ impl FloorPlanApp {
                 .font(strong(13.0))
                 .color(TEXT),
         );
+        let edit_sched_id = egui::Id::unique("trazo_bidi_schedule_id");
+        let edit_cell_id = egui::Id::unique("trazo_bidi_cell_draft");
+        let mut active_edit_id: Option<u64> = ui.ctx().data(|d| d.get_temp(edit_sched_id));
+        let mut cell_draft: Option<(u64, usize, usize, String)> =
+            ui.ctx().data(|d| d.get_temp(edit_cell_id));
+        let mut commit_edit: Option<(crate::domain::element::Element, String, String)> = None;
+
         let schedules = self.project.schedules.custom.clone();
         for schedule in &schedules {
             ui.horizontal_wrapped(|ui| {
@@ -198,6 +211,18 @@ impl FloorPlanApp {
                     entry.on_sheet = on_sheet;
                     self.mark_edited_outside_history();
                 }
+                let is_editing = active_edit_id == Some(schedule.id);
+                if ui
+                    .small_button(if is_editing {
+                        "Fechar edição"
+                    } else {
+                        "Editar células"
+                    })
+                    .clicked()
+                {
+                    active_edit_id = if is_editing { None } else { Some(schedule.id) };
+                    cell_draft = None;
+                }
                 for format in ["xlsx", "ods", "odt"] {
                     if ui.small_button(format.to_uppercase()).clicked() {
                         self.export_custom_schedule(schedule.id, format);
@@ -207,8 +232,100 @@ impl FloorPlanApp {
                     let previous = self.project.clone();
                     self.project.remove_schedule(schedule.id);
                     self.record_change(previous);
+                    if active_edit_id == Some(schedule.id) {
+                        active_edit_id = None;
+                    }
                 }
             });
+
+            if active_edit_id == Some(schedule.id) {
+                let res = self.project.compute_schedule(schedule);
+                ui.label(
+                    RichText::new(
+                        "Edição bidirecional: altere uma célula editável e pressione Enter para atualizar o elemento no modelo.",
+                    )
+                    .size(11.0)
+                    .color(MUTED),
+                );
+                egui::Grid::new(("bidi_sched_grid", schedule.id))
+                    .striped(true)
+                    .spacing([10.0, 4.0])
+                    .show(ui, |ui| {
+                        for h in &res.headers {
+                            ui.label(RichText::new(h).font(strong(11.5)).color(TEXT_2));
+                        }
+                        ui.end_row();
+                        for (row_idx, row) in res.rows.iter().enumerate() {
+                            let Some(&el) = res.elements.get(row_idx) else {
+                                continue;
+                            };
+                            for (col_idx, cell) in row.iter().enumerate() {
+                                let field = schedule.fields.get(col_idx);
+                                let editable = field.is_some_and(|f| {
+                                    self.project.is_schedule_field_editable(el, f)
+                                });
+                                if editable
+                                    && let Some(crate::domain::schedules::custom::ScheduleField::Parameter {
+                                        name: param_name,
+                                        ..
+                                    }) = field
+                                {
+                                    let mut text = match &cell_draft {
+                                        Some((sid, r, c, val))
+                                            if *sid == schedule.id
+                                                && *r == row_idx
+                                                && *c == col_idx =>
+                                        {
+                                            val.clone()
+                                        }
+                                        _ => match cell {
+                                            crate::domain::schedules::custom::Cell::Empty => {
+                                                String::new()
+                                            }
+                                            other => other.display(),
+                                        },
+                                    };
+                                    let resp = ui.add(
+                                        egui::TextEdit::singleline(&mut text).desired_width(110.0),
+                                    );
+                                    if resp.changed() {
+                                        cell_draft =
+                                            Some((schedule.id, row_idx, col_idx, text.clone()));
+                                    }
+                                    let submitted = resp.lost_focus()
+                                        && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                    if submitted {
+                                        commit_edit = Some((el, param_name.clone(), text));
+                                        cell_draft = None;
+                                    }
+                                } else {
+                                    ui.label(RichText::new(cell.display()).size(11.5).color(TEXT_2));
+                                }
+                            }
+                            ui.end_row();
+                        }
+                    });
+                ui.add_space(6.0);
+            }
+        }
+
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(edit_sched_id, active_edit_id);
+            d.insert_temp(edit_cell_id, cell_draft);
+        });
+        if let Some((el, param_name, new_val)) = commit_edit {
+            let previous = self.project.clone();
+            match self.project.edit_schedule_cell(el, &param_name, &new_val) {
+                Ok(()) => {
+                    self.record_change(previous);
+                    self.message =
+                        format!("Célula '{param_name}' atualizada no modelo para '{new_val}'.");
+                }
+                Err(error) => {
+                    self.project = previous;
+                    self.message = error;
+                }
+            }
         }
         ui.horizontal_wrapped(|ui| {
             ui.add(
