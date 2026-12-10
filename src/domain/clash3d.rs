@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     element::Element,
     fixtures::FixtureKind,
-    geometry::{Point, polygon_area},
+    geometry::{Point, polygon_area, polygon_contains_point, triangulate_polygon},
     markups::{Markup, MarkupKind},
     model::{OpeningKind, Project},
     runs::{RunGeom, RunKind},
@@ -406,6 +406,96 @@ struct ClashSolid {
     element: Option<Element>,
     label: String,
     obb: Obb3,
+    slab_triangles: Option<Vec<TrianglePrism>>,
+}
+
+/// A triangle of the room outline extruded through the actual slab thickness.
+/// The room AABB remains the broad phase; these prisms confirm the narrow phase.
+struct TrianglePrism {
+    triangle: [Point; 3],
+    z_min: f64,
+    z_max: f64,
+}
+
+impl TrianglePrism {
+    fn signed_distance_and_center(&self, obb: &Obb3) -> (f64, [f64; 3]) {
+        let mut separation = f64::NEG_INFINITY;
+        let vertices = self.triangle.map(|p| [p.x, p.y, self.z_min]);
+        let mut test_axis = |raw: [f64; 3]| {
+            let Some(axis) = norm3(raw) else { return };
+            let box_center = dot3(obb.center, axis);
+            let box_radius = obb.project_radius(axis);
+            let mut prism_min = f64::INFINITY;
+            let mut prism_max = f64::NEG_INFINITY;
+            for point in vertices {
+                let lo = dot3(point, axis);
+                let hi = lo + axis[2] * (self.z_max - self.z_min);
+                prism_min = prism_min.min(lo).min(hi);
+                prism_max = prism_max.max(lo).max(hi);
+            }
+            separation = separation.max(prism_min - box_center - box_radius);
+            separation = separation.max(box_center - box_radius - prism_max);
+        };
+
+        for axis in obb.axes {
+            test_axis(axis);
+        }
+        test_axis([0.0, 0.0, 1.0]);
+        for edge in 0..3 {
+            let a = self.triangle[edge];
+            let b = self.triangle[(edge + 1) % 3];
+            let direction = [b.x - a.x, b.y - a.y, 0.0];
+            test_axis([-direction[1], direction[0], 0.0]);
+            for box_axis in obb.axes {
+                test_axis(cross3(box_axis, direction));
+            }
+        }
+        for box_axis in obb.axes {
+            test_axis(cross3(box_axis, [0.0, 0.0, 1.0]));
+        }
+
+        let min_x = self
+            .triangle
+            .iter()
+            .map(|p| p.x)
+            .fold(f64::INFINITY, f64::min);
+        let min_y = self
+            .triangle
+            .iter()
+            .map(|p| p.y)
+            .fold(f64::INFINITY, f64::min);
+        let max_x = self
+            .triangle
+            .iter()
+            .map(|p| p.x)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let max_y = self
+            .triangle
+            .iter()
+            .map(|p| p.y)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let tri_box = Obb3::axis_aligned([min_x, min_y, self.z_min], [max_x, max_y, self.z_max]);
+        (separation, obb.overlap_midpoint(&tri_box))
+    }
+}
+
+impl ClashSolid {
+    fn signed_distance_and_center(&self, other: &Self) -> (f64, [f64; 3]) {
+        if let Some(triangles) = &self.slab_triangles {
+            return triangles
+                .iter()
+                .map(|triangle| triangle.signed_distance_and_center(&other.obb))
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .unwrap_or((f64::INFINITY, self.obb.overlap_midpoint(&other.obb)));
+        }
+        if other.slab_triangles.is_some() {
+            return other.signed_distance_and_center(self);
+        }
+        (
+            self.obb.sat_signed_distance(&other.obb),
+            self.obb.overlap_midpoint(&other.obb),
+        )
+    }
 }
 
 fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
@@ -431,6 +521,7 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
                     fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
                 solids.push(ClashSolid {
                     discipline: ClashDiscipline::Structure,
+                    slab_triangles: None,
                     element: Some(Element::Fixture(fix.id)),
                     label: format!("{} #{}", fix.kind.label(), fix.id),
                     obb: Obb3::yaw_box(
@@ -447,6 +538,7 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
                     fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
                 solids.push(ClashSolid {
                     discipline: ClashDiscipline::Structure,
+                    slab_triangles: None,
                     element: Some(Element::Fixture(fix.id)),
                     label: format!("{} #{}", fix.kind.label(), fix.id),
                     obb: Obb3::yaw_box(
@@ -463,6 +555,7 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
                     fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
                 solids.push(ClashSolid {
                     discipline: ClashDiscipline::Electrical,
+                    slab_triangles: None,
                     element: Some(Element::Fixture(fix.id)),
                     label: format!("{} #{}", fix.kind.label(), fix.id),
                     obb: Obb3::yaw_box(
@@ -479,6 +572,7 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
                     fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
                 solids.push(ClashSolid {
                     discipline: ClashDiscipline::Plumbing,
+                    slab_triangles: None,
                     element: Some(Element::Fixture(fix.id)),
                     label: format!("{} #{}", fix.kind.label(), fix.id),
                     obb: Obb3::yaw_box(
@@ -504,6 +598,7 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
         if let Some(obb) = Obb3::from_segment([a.x, a.y, z_mid], [b.x, b.y, z_mid], bw, bh) {
             solids.push(ClashSolid {
                 discipline: ClashDiscipline::Structure,
+                slab_triangles: None,
                 element: None,
                 label: format!("Viga V{}", beam.id),
                 obb,
@@ -513,6 +608,9 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
 
     // Room ceiling/floor structural slab volumes (above ceiling_h..ceiling_h + slab_h).
     for room in &project.rooms {
+        if super::areas::is_uncovered_area_name(room.display_name()) {
+            continue;
+        }
         if let Some(poly) = project.room_polygon(room)
             && polygon_area(&poly) > 0.25
         {
@@ -526,8 +624,30 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
                 max_x = max_x.max(p.x);
                 max_y = max_y.max(p.y);
             }
+            let triangles: Vec<_> = triangulate_polygon(&poly)
+                .into_iter()
+                .filter(|tri| {
+                    let centroid = Point::new(
+                        (tri[0].x + tri[1].x + tri[2].x) / 3.0,
+                        (tri[0].y + tri[1].y + tri[2].y) / 3.0,
+                    );
+                    !project
+                        .shafts
+                        .iter()
+                        .any(|shaft| polygon_contains_point(&shaft.outline, centroid))
+                })
+                .map(|triangle| TrianglePrism {
+                    triangle,
+                    z_min: -slab_h,
+                    z_max: 0.0,
+                })
+                .collect();
+            if triangles.is_empty() {
+                continue;
+            }
             solids.push(ClashSolid {
                 discipline: ClashDiscipline::Structure,
+                slab_triangles: Some(triangles),
                 element: Some(Element::Room(room.id)),
                 label: format!("Laje {}", room.display_name()),
                 obb: Obb3::axis_aligned([min_x, min_y, -slab_h], [max_x, max_y, 0.0]),
@@ -552,6 +672,7 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
         if let Some(obb) = Obb3::from_segment(geom.a, geom.b, geom.width_m, geom.depth_m) {
             solids.push(ClashSolid {
                 discipline: disc,
+                slab_triangles: None,
                 element: Some(Element::Run(run.id)),
                 label: format!("{} #{} ({})", run.kind.label(), run.id, run.type_name),
                 obb,
@@ -588,6 +709,7 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
         };
         solids.push(ClashSolid {
             discipline: ClashDiscipline::Architecture,
+            slab_triangles: None,
             element: Some(Element::Opening(op.id)),
             label: format!("{kind_lbl} #{}", op.id),
             obb: Obb3::yaw_box(
@@ -625,6 +747,7 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
                 };
                 solids.push(ClashSolid {
                     discipline: ClashDiscipline::Architecture,
+                    slab_triangles: None,
                     element: None,
                     label: lbl,
                     obb: Obb3::axis_aligned(
@@ -647,7 +770,12 @@ fn collect_clash_solids(project: &Project) -> Vec<ClashSolid> {
     // Switching on a single snapshot gives every inactive storey the same live
     // project context (run types, room polygons, beam supports) as the active one.
     let mut snapshot = project.clone();
-    let floor_ids: Vec<u64> = snapshot.floors.levels.iter().map(|floor| floor.id).collect();
+    let floor_ids: Vec<u64> = snapshot
+        .floors
+        .levels
+        .iter()
+        .map(|floor| floor.id)
+        .collect();
     let mut solids = Vec::new();
     for floor_id in floor_ids {
         if snapshot.switch_floor(floor_id).is_err() {
@@ -660,6 +788,12 @@ fn collect_clash_solids(project: &Project) -> Vec<ClashSolid> {
         let mut floor_solids = collect_active_floor_solids(&snapshot);
         for solid in &mut floor_solids {
             solid.obb.translate_z(elevation_m);
+            if let Some(triangles) = &mut solid.slab_triangles {
+                for triangle in triangles {
+                    triangle.z_min += elevation_m;
+                    triangle.z_max += elevation_m;
+                }
+            }
         }
         solids.extend(floor_solids);
     }
@@ -690,10 +824,9 @@ pub fn detect_clashes_3d(project: &Project, rules: &[ClashRule]) -> ClashReport 
             if !sa.obb.aabb_within(&sb.obb, min_clear) {
                 continue;
             }
-            let signed_dist = sa.obb.sat_signed_distance(&sb.obb);
+            let (signed_dist, center) = sa.signed_distance_and_center(sb);
             if signed_dist < -HARD_OVERLAP_EPS_M {
                 let pen = -signed_dist;
-                let center = sa.obb.overlap_midpoint(&sb.obb);
                 let summary = format!(
                     "Interferência física ({:.1} cm de penetração) entre {} e {}.",
                     pen * 100.0,
@@ -718,7 +851,6 @@ pub fn detect_clashes_3d(project: &Project, rules: &[ClashRule]) -> ClashReport 
                 next_id += 1;
             } else if signed_dist < min_clear {
                 let gap = signed_dist.max(0.0);
-                let center = sa.obb.overlap_midpoint(&sb.obb);
                 let summary = format!(
                     "Folga de {:.1} cm entre {} e {} abaixo do mínimo exigido ({:.1} cm).",
                     gap * 100.0,
@@ -986,5 +1118,64 @@ mod tests {
         assert!(clash.center_3d[2] > 2.8 && clash.center_3d[2] < 3.0);
         assert_eq!(p.floors.active_floor_id, Some(ground_id));
         assert!(p.floors.levels.iter().any(|floor| floor.id == upper_id));
+    }
+
+    #[test]
+    fn l_shaped_slab_uses_its_polygon_and_uncovered_rooms_have_no_slab() {
+        let mut p = Project::default();
+        let room_id = p
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 4.0), "Sala")
+            .unwrap();
+        p.rooms
+            .iter_mut()
+            .find(|r| r.id == room_id)
+            .unwrap()
+            .frozen_outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(4.0, 0.0),
+            Point::new(4.0, 1.0),
+            Point::new(1.0, 1.0),
+            Point::new(1.0, 4.0),
+            Point::new(0.0, 4.0),
+        ]);
+        let add_pipe = |project: &mut Project, y: f64| {
+            project
+                .add_run(Run {
+                    id: 0,
+                    kind: RunKind::Pipe,
+                    type_name: "PVC 25 mm".to_owned(),
+                    start: Point::new(2.5, y),
+                    end: Point::new(3.5, y),
+                    offset_m: -0.05,
+                    end_offset_m: None,
+                    justify: Justify::Centre,
+                    join: true,
+                    system: "Água".to_owned(),
+                    layer_id: None,
+                    params: Default::default(),
+                })
+                .unwrap()
+        };
+        let void_pipe = add_pipe(&mut p, 3.0);
+        let slab_pipe = add_pipe(&mut p, 0.5);
+        let report = p.detect_clashes_3d();
+        let meets_slab = |id| {
+            report.clashes.iter().any(|c| {
+                [c.element_a, c.element_b].contains(&Some(Element::Run(id)))
+                    && [c.element_a, c.element_b].contains(&Some(Element::Room(room_id)))
+            })
+        };
+        assert!(!meets_slab(void_pipe), "false clash in L void: {report:?}");
+        assert!(
+            meets_slab(slab_pipe),
+            "real slab crossing missing: {report:?}"
+        );
+
+        p.rooms.iter_mut().find(|r| r.id == room_id).unwrap().name = "Jardim".to_owned();
+        let report = p.detect_clashes_3d();
+        assert!(report.clashes.iter().all(|c| {
+            c.element_a != Some(Element::Room(room_id))
+                && c.element_b != Some(Element::Room(room_id))
+        }));
     }
 }

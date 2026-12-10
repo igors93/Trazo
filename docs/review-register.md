@@ -25,7 +25,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 3.3 | Low | Point clouds | Unparsable tokens shift the columns of ASCII PLY, XYZ and PTS | ✅ |
 | 3.4 | High | Point clouds | Coordinates are cut to `f32` before any local origin | ✅ |
 | 4.1 | Medium | 3D clash detection | Only the active floor is analysed (reported cause corrected) | ✅ |
-| 4.2 | High | 3D clash detection | Room slabs are tested as their bounding boxes | ⬜ |
+| 4.2 | High | 3D clash detection | Room slabs are tested as their bounding boxes | ✅ |
 | 4.3 | High | 3D clash detection | Walls are not part of the clash model | ⬜ |
 | 4.4 | Medium | 3D clash detection | Beams not supported by two columns are skipped | ⬜ |
 | 4.5 | Medium | 3D clash detection | Fixed heights that differ from the 3D view | ⬜ |
@@ -195,7 +195,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/domain/clash3d.rs:504-525`, `:653-656`
 - **Confirmed:** Every room becomes an axis-aligned box around its polygon, and the pair test is OBB against OBB only. A pipe outside an L-shaped slab but inside its bounding box is reported as a clash; open-air rooms get a slab too.
 - **Proposed fix:** Use the box only as a broad phase and confirm against the slab polygon extruded by its thickness, for rooms that have a slab.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the room box is only a broad phase; exact SAT checks the pipe or other solid against the polygon's extruded triangles at slab thickness, omits shaft triangles like the 3D view and skips uncovered rooms; regression test `l_shaped_slab_uses_its_polygon_and_uncovered_rooms_have_no_slab`.
 
 ### 4.3 — Walls are not part of the clash model
 
