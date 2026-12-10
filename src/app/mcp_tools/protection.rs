@@ -283,7 +283,8 @@ impl FloorPlanApp {
             brief.option_count = (v as usize).clamp(2, 8);
         }
 
-        let options = crate::domain::generative::generate_options(&brief)?;
+        let run = crate::domain::generative::generate_options(&brief)?;
+        let options = run.options;
         let applied_rank = args
             .get("aplicar_opcao")
             .and_then(Value::as_u64)
@@ -327,13 +328,19 @@ impl FloorPlanApp {
             })
             .collect();
         let top = options.first().map(|o| o.summary.as_str()).unwrap_or("");
+        let left_out_msg = if run.left_out.is_empty() {
+            String::new()
+        } else {
+            format!(" Deixadas de fora: {}", run.left_out.join(" "))
+        };
         Ok(ToolOutput::ok(format!(
-            "{} opções geradas e ranqueadas. Melhor opção: {top}.{applied_msg}",
+            "{} opções geradas e ranqueadas. Melhor opção: {top}.{applied_msg}{left_out_msg}",
             options.len()
         ))
         .with_structured(json!({
             "opcoes": list_json,
             "opcao_aplicada": applied_rank,
+            "deixadas_de_fora": run.left_out,
         })))
     }
 }

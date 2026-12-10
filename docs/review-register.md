@@ -11,7 +11,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | # | Severity | Area | Finding | Status |
 | --- | --- | --- | --- | --- |
 | 1.1 | Critical | Generative design | `clamp(2.6, 2.5)` panics when the maximum span is 2.5 m | ✅ |
-| 1.2 | Critical | Generative design | `clamp(2.8, max_span)` panics in the linear layout below 2.8 m | ⬜ |
+| 1.2 | Critical | Generative design | `clamp(2.8, max_span)` panics in the linear layout below 2.8 m | ✅ |
 | 1.3 | High | Generative design | The buildable envelope is widened to 4 × 5 m beyond the lot | ⬜ |
 | 1.4 | Medium | Generative design | Rooms that fail to be created are still scored | ⬜ |
 | 1.5 | High | Generative design | Requested rooms can silently disappear from an option | ⬜ |
@@ -77,7 +77,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/domain/generative/mod.rs:383-384`
 - **Confirmed:** `LinearSplitWing` computes both wing widths with `.clamp(2.8, max_span)`; a span from 2.6 m to 2.8 m passes 1.1 and panics here.
 - **Proposed fix:** Skip the strategy, with a reason, when its minimum wing width cannot fit the span.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the linear layout is left out when the span is below its 2.80 m wing, and `generate_options` returns a `GenerativeRun` whose `left_out` names each strategy left out and why; MCP `design_generativo` reports them as `deixadas_de_fora` and the explorer lists them; regression test `the_linear_layout_is_left_out_when_its_wings_do_not_fit_the_span`.
 
 ### 1.3 — The buildable envelope is widened beyond the lot
 

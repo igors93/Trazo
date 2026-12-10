@@ -196,6 +196,15 @@ pub struct GenerativeOption {
     pub project: Project,
 }
 
+/// What the explorer produced for one brief.
+#[derive(Clone, Debug, Default)]
+pub struct GenerativeRun {
+    /// The options, best first.
+    pub options: Vec<GenerativeOption>,
+    /// Strategies and options left out, each with the reason.
+    pub left_out: Vec<String>,
+}
+
 /// Minimal deterministic SplitMix64 PRNG (zero external dependencies).
 struct SplitMix64(u64);
 
@@ -222,6 +231,8 @@ fn snap_grid(v: f64) -> f64 {
 pub const MIN_BAND_DEPTH_M: f64 = 2.6;
 /// The longest structural span the explorer proposes, metres.
 pub const MAX_SPAN_LIMIT_M: f64 = 6.5;
+/// The narrowest wing of the linear social × private layout, metres.
+const MIN_WING_WIDTH_M: f64 = 2.8;
 
 /// Refuses a brief that no strategy can lay out, before any geometry is
 /// built, with what to change.
@@ -298,12 +309,13 @@ impl LayoutStrategy {
     }
 }
 
-/// Packs rooms into two or three structural bays strictly inside the buildable envelope.
+/// Packs rooms into two or three structural bays strictly inside the
+/// buildable envelope, or says why `strategy` cannot lay out the brief.
 fn synthesize_rects(
     brief: &GenerativeBrief,
     strategy: LayoutStrategy,
     rng: &mut SplitMix64,
-) -> Vec<PlacedRect> {
+) -> Result<Vec<PlacedRect>, String> {
     let bx0 = brief.side_setback_m.clamp(0.0, brief.lot_width_m * 0.3);
     let bx1 = (brief.lot_width_m - brief.side_setback_m).max(bx0 + 4.0);
     let by0 = brief.front_setback_m.clamp(0.0, brief.lot_depth_m * 0.4);
@@ -411,9 +423,19 @@ fn synthesize_rects(
             all.append(&mut b2);
         }
         LayoutStrategy::LinearSplitWing => {
+            // Each wing is one span wide: below the narrowest wing the
+            // clamps below would cross, which panics.
+            if max_span < MIN_WING_WIDTH_M {
+                return Err(super::decimal::decimal_commas(&format!(
+                    "{}: cada ala precisa de pelo menos {MIN_WING_WIDTH_M:.2} m de largura e o vão máximo é {max_span:.2} m.",
+                    strategy.label()
+                )));
+            }
             // Two vertical side-by-side wings (left = social/service, right = private).
-            let split_w = snap_grid((env_w * (0.46 + 0.08 * rng.unit_f64())).clamp(2.8, max_span));
-            let right_w = snap_grid((env_w - split_w).clamp(2.8, max_span));
+            let split_w = snap_grid(
+                (env_w * (0.46 + 0.08 * rng.unit_f64())).clamp(MIN_WING_WIDTH_M, max_span),
+            );
+            let right_w = snap_grid((env_w - split_w).clamp(MIN_WING_WIDTH_M, max_span));
             let mut y_left = snap_grid(by0);
             for r in &front_zone {
                 let d = snap_grid((r.target_area_m2 / split_w).clamp(2.0, max_span));
@@ -444,7 +466,7 @@ fn synthesize_rects(
             }
         }
     }
-    all
+    Ok(all)
 }
 
 /// Builds a real Trazo `Project` (terrain, rooms, walls, windows/doors, structural
@@ -667,17 +689,28 @@ fn build_and_score_option(
 }
 
 /// Synthesizes and ranks `brief.option_count` candidate floor plans +
-/// structural grids, or says why the brief cannot be laid out.
-pub fn generate_options(brief: &GenerativeBrief) -> Result<Vec<GenerativeOption>, String> {
+/// structural grids, saying which strategies were left out and why, or why
+/// the brief cannot be laid out at all.
+pub fn generate_options(brief: &GenerativeBrief) -> Result<GenerativeRun, String> {
     check_brief(brief)?;
     let count = brief.option_count.clamp(2, 8);
     let mut options = Vec::with_capacity(count);
+    let mut left_out: Vec<String> = Vec::new();
     for idx in 0..count {
         let seed_used = brief.seed.wrapping_add((idx as u64).wrapping_mul(131));
         let mut rng = SplitMix64(seed_used);
         let strategy = LayoutStrategy::for_index(idx);
-        let rects = synthesize_rects(brief, strategy, &mut rng);
-        options.push(build_and_score_option(brief, strategy, seed_used, &rects));
+        match synthesize_rects(brief, strategy, &mut rng) {
+            Ok(rects) => options.push(build_and_score_option(brief, strategy, seed_used, &rects)),
+            Err(reason) => {
+                if !left_out.contains(&reason) {
+                    left_out.push(reason);
+                }
+            }
+        }
+    }
+    if options.is_empty() {
+        return Err(left_out.join(" "));
     }
     options.sort_by(|a, b| {
         b.metrics
@@ -692,7 +725,7 @@ pub fn generate_options(brief: &GenerativeBrief) -> Result<Vec<GenerativeOption>
     for (idx, opt) in options.iter_mut().enumerate() {
         opt.rank = idx + 1;
     }
-    Ok(options)
+    Ok(GenerativeRun { options, left_out })
 }
 
 #[cfg(test)]
@@ -702,7 +735,9 @@ mod tests {
     #[test]
     fn generative_explorer_produces_ranked_deterministic_options_with_structure_and_axes() {
         let brief = GenerativeBrief::default_residential();
-        let options = generate_options(&brief).expect("the default brief fits");
+        let run = generate_options(&brief).expect("the default brief fits");
+        assert!(run.left_out.is_empty(), "{:?}", run.left_out);
+        let options = run.options;
         assert_eq!(options.len(), 4);
         assert_eq!(options[0].rank, 1);
         assert!(options[0].metrics.overall_score >= options[1].metrics.overall_score);
@@ -722,7 +757,9 @@ mod tests {
         }
 
         // Deterministic reproducibility for identical seed.
-        let repeat = generate_options(&brief).expect("the default brief fits");
+        let repeat = generate_options(&brief)
+            .expect("the default brief fits")
+            .options;
         assert_eq!(options[0].strategy_label, repeat[0].strategy_label);
         assert!((options[0].metrics.overall_score - repeat[0].metrics.overall_score).abs() < 1e-9);
     }
@@ -740,5 +777,19 @@ mod tests {
         }
         brief.max_span_m = f64::NAN;
         assert!(generate_options(&brief).is_err());
+    }
+
+    #[test]
+    fn the_linear_layout_is_left_out_when_its_wings_do_not_fit_the_span() {
+        let mut brief = GenerativeBrief::default_residential();
+        // Each wing needs 2.8 m; the layout used to call clamp(2.8, 2.7).
+        brief.max_span_m = 2.7;
+        let run = generate_options(&brief).expect("the band layouts still fit");
+        let linear = LayoutStrategy::LinearSplitWing.label();
+        assert!(!run.options.is_empty());
+        assert!(run.options.iter().all(|o| o.strategy_label != linear));
+        assert_eq!(run.left_out.len(), 1, "{:?}", run.left_out);
+        assert!(run.left_out[0].starts_with(linear), "{}", run.left_out[0]);
+        assert!(run.left_out[0].contains("2,80 m"), "{}", run.left_out[0]);
     }
 }

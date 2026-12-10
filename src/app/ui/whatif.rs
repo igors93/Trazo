@@ -338,6 +338,8 @@ struct GenerativeUiCache {
     options: Vec<crate::domain::generative::GenerativeOption>,
     /// Why the last brief could not be laid out.
     refusal: Option<String>,
+    /// Strategies the last run left out, with the reason.
+    left_out: Vec<String>,
 }
 
 fn paint_option_thumbnail(ui: &mut Ui, opt: &crate::domain::generative::GenerativeOption) {
@@ -487,12 +489,14 @@ pub(super) fn generative_gallery_section(ui: &mut Ui) -> Option<Project> {
         ui.add(egui::DragValue::new(&mut cache.brief.seed).range(1..=9999));
         if primary_button(ui, "Gerar opções ranqueadas").clicked() {
             match crate::domain::generative::generate_options(&cache.brief) {
-                Ok(options) => {
-                    cache.options = options;
+                Ok(run) => {
+                    cache.options = run.options;
+                    cache.left_out = run.left_out;
                     cache.refusal = None;
                 }
                 Err(reason) => {
                     cache.options.clear();
+                    cache.left_out.clear();
                     cache.refusal = Some(reason);
                 }
             }
@@ -501,6 +505,9 @@ pub(super) fn generative_gallery_section(ui: &mut Ui) -> Option<Project> {
 
     if let Some(reason) = &cache.refusal {
         ui.label(RichText::new(reason).size(11.5).color(DANGER));
+    }
+    for reason in &cache.left_out {
+        ui.label(RichText::new(reason).size(11.0).color(MUTED));
     }
 
     if !cache.options.is_empty() {
