@@ -177,7 +177,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/io/pointcloud.rs:166-177`
 - **Confirmed:** `VoxelAccumulator::push` converts `x`, `y`, `z` to `f32` as they arrive. At UTM northings near 7,000,000 m an `f32` resolves only 0.5 m, so a georeferenced survey loses its centimetre precision.
 - **Proposed fix:** Keep `f64` until a local origin (the project base point or the cloud's first point) is subtracted, then convert for rendering.
-- **Status:** ✅ Fixed: points are placed in double precision before becoming `f32`, by a placement chosen from the first point: survey coordinates within 20 km of the project's base point go through its georeference (`to_internal`), so the cloud meets the model; coordinates within 10 km of the origin stay as they are; any others are shifted by a whole-metre origin, with a note asking to georeference the project. The cloud records its `CloudPlacement`; regression test `survey_coordinates_keep_their_precision_and_meet_the_georeferenced_model`.
+- **Status:** ✅ Fixed: points are placed in double precision before becoming `f32`, by a placement chosen from the first point: survey coordinates within 20 km of the project's base point go through its georeference (`to_internal`), so the cloud meets the model; coordinates within 10 km of the origin stay as they are; any others are shifted by a whole-metre origin, with a note asking to georeference the project. The cloud records its `CloudPlacement`, and a point without colours of its own takes the height tint of its placed level; regression test `survey_coordinates_keep_their_precision_and_meet_the_georeferenced_model`.
 
 ## 4. 3D clash detection
 

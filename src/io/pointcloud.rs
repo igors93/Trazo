@@ -255,7 +255,10 @@ impl VoxelAccumulator {
         }
     }
 
-    fn push(&mut self, x: f64, y: f64, z: f64, rgb: [u8; 3]) {
+    /// Adds one point; without a colour of its own it takes the height
+    /// tint of its placed level, not of the file's (a survey at 810 m would
+    /// saturate it).
+    fn push(&mut self, x: f64, y: f64, z: f64, rgb: Option<[u8; 3]>) {
         if !(x.is_finite() && y.is_finite() && z.is_finite()) {
             return;
         }
@@ -268,6 +271,7 @@ impl VoxelAccumulator {
             .get_or_insert_with(|| Transform::for_first([x, y, z], site))
             .apply([x, y, z]);
         let p = [wx as f32, wy as f32, wz as f32];
+        let rgb = rgb.unwrap_or_else(|| elevation_tint(wz));
         self.bounds.expand_point(Vec3::new(p[0], p[1], p[2]));
         let key = (
             (p[0] * self.inv_voxel).floor() as i32,
@@ -412,11 +416,11 @@ fn import_ascii_xyz_pts(
         }
         let rgb = if nums.len() >= 7 {
             // PTS: x y z intensity r g b
-            [
+            Some([
                 nums[4].clamp(0.0, 255.0) as u8,
                 nums[5].clamp(0.0, 255.0) as u8,
                 nums[6].clamp(0.0, 255.0) as u8,
-            ]
+            ])
         } else if nums.len() >= 6 {
             // XYZRGB: x y z r g b (0..1 or 0..255)
             let scale = if nums[3] <= 1.0 && nums[4] <= 1.0 && nums[5] <= 1.0 {
@@ -424,13 +428,13 @@ fn import_ascii_xyz_pts(
             } else {
                 1.0
             };
-            [
+            Some([
                 (nums[3] * scale).clamp(0.0, 255.0) as u8,
                 (nums[4] * scale).clamp(0.0, 255.0) as u8,
                 (nums[5] * scale).clamp(0.0, 255.0) as u8,
-            ]
+            ])
         } else {
-            elevation_tint(nums[2])
+            None
         };
         acc.push(nums[0], nums[1], nums[2], rgb);
         if acc.original_count >= budget.max_input_points {
@@ -527,8 +531,8 @@ fn import_ply(
             };
             let channel = |i: Option<usize>| i.and_then(field).map(|v| v.clamp(0.0, 255.0) as u8);
             let rgb = match (channel(ir), channel(ig), channel(ib)) {
-                (Some(r), Some(g), Some(b)) => [r, g, b],
-                _ => elevation_tint(z),
+                (Some(r), Some(g), Some(b)) => Some([r, g, b]),
+                _ => None,
             };
             acc.push(x, y, z, rgb);
         }
@@ -593,12 +597,12 @@ fn import_ply(
                 continue;
             };
             let rgb = match (ir, ig, ib) {
-                (Some(r), Some(g), Some(b)) => [
+                (Some(r), Some(g), Some(b)) => Some([
                     read_val(&row, r).unwrap_or(160.0).clamp(0.0, 255.0) as u8,
                     read_val(&row, g).unwrap_or(160.0).clamp(0.0, 255.0) as u8,
                     read_val(&row, b).unwrap_or(160.0).clamp(0.0, 255.0) as u8,
-                ],
-                _ => elevation_tint(z),
+                ]),
+                _ => None,
             };
             acc.push(x, y, z, rgb);
         }
@@ -686,9 +690,9 @@ fn import_las(
             let r = u16::from_le_bytes([rec[off], rec[off + 1]]);
             let g = u16::from_le_bytes([rec[off + 2], rec[off + 3]]);
             let b = u16::from_le_bytes([rec[off + 4], rec[off + 5]]);
-            [(r >> 8) as u8, (g >> 8) as u8, (b >> 8) as u8]
+            Some([(r >> 8) as u8, (g >> 8) as u8, (b >> 8) as u8])
         } else {
-            elevation_tint(z)
+            None
         };
         acc.push(x, y, z, rgb);
     }
@@ -704,7 +708,7 @@ fn import_e57(
     mut acc: VoxelAccumulator,
 ) -> Result<PointCloudUnderlay, String> {
     let summary = e57::read_points(path, |[x, y, z], color| {
-        acc.push(x, y, z, color.unwrap_or_else(|| elevation_tint(z)));
+        acc.push(x, y, z, color);
         acc.original_count < budget.max_input_points
     })?;
     let notes = (summary.scans > 1).then(|| {
@@ -954,6 +958,21 @@ mod tests {
         assert!(cloud.points.iter().any(|p| near(p.pos, [5.12, -4.66, 0.0])));
         // E 712346, N 7394568: 1 m east and 1 m north, plan (6, 4).
         assert!(cloud.points.iter().any(|p| near(p.pos, [6.0, -4.0, 1.5])));
+        // Without colours, the height tint follows the placed level (0 and
+        // 1.5 m), not the survey's 810 m, which saturated it for every point.
+        assert!(
+            cloud
+                .points
+                .iter()
+                .any(|p| near(p.pos, [5.12, -4.66, 0.0]) && p.color == elevation_tint(0.0))
+        );
+        assert!(
+            cloud
+                .points
+                .iter()
+                .any(|p| near(p.pos, [6.0, -4.0, 1.5]) && p.color == elevation_tint(1.5))
+        );
+        assert_ne!(elevation_tint(0.0), elevation_tint(810.0));
 
         // A scan near the origin keeps its coordinates, even with a site.
         let local = dir.join("room.xyz");
