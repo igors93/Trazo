@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use crate::domain::geometry::Point;
 use crate::domain::view3d::{Aabb3, LineVertex3D, Vec3};
 
+mod e57;
+
 /// Supported laser-scan point-cloud file formats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PointCloudFormat {
@@ -551,68 +553,21 @@ fn import_las(path: &Path, budget: PointCloudBudget) -> Result<PointCloudUnderla
     acc.finish(path, PointCloudFormat::Las, None)
 }
 
-/// Reads an ASTM E57 container header (`"ASTM-E57"`) and extracts embedded
-/// Cartesian XML bounds / scan preview points safely within the memory budget.
+/// Reads every scan of an ASTM E57 file: its points, posed and coloured,
+/// through the same voxel budget as the other formats.
 fn import_e57(path: &Path, budget: PointCloudBudget) -> Result<PointCloudUnderlay, String> {
-    let mut file = File::open(path)
-        .map_err(|e| format!("Não foi possível abrir E57 {}: {e}", path.display()))?;
-    let mut hdr = [0u8; 48];
-    file.read_exact(&mut hdr)
-        .map_err(|e| format!("Cabeçalho E57 incompleto: {e}"))?;
-    if &hdr[0..8] != b"ASTM-E57" {
-        return Err("Arquivo não é um E57 válido (assinatura 'ASTM-E57' ausente).".to_owned());
-    }
-    let xml_offset = u64::from_le_bytes(hdr[24..32].try_into().map_err(|_| "Cabeçalho E57")?);
-    let xml_len = u64::from_le_bytes(hdr[32..40].try_into().map_err(|_| "Cabeçalho E57")?);
-    if xml_len == 0 || xml_len > 16 * 1024 * 1024 {
-        return Err("Seção XML E57 ausente ou excede limite de 16 MB.".to_owned());
-    }
-    file.seek(SeekFrom::Start(xml_offset))
-        .map_err(|e| format!("Falha ao ler metadados XML do E57: {e}"))?;
-    let mut xml_buf = vec![0u8; xml_len as usize];
-    let _ = file.read(&mut xml_buf);
-    let xml = String::from_utf8_lossy(&xml_buf);
-
-    let extract_tag = |tag: &str| -> Option<f64> {
-        let open = format!("<{tag}");
-        let start = xml.find(&open)?;
-        let after_gt = xml[start..].find('>')? + start + 1;
-        let close = format!("</{tag}>");
-        let end = xml[after_gt..].find(&close)? + after_gt;
-        xml[after_gt..end].trim().parse::<f64>().ok()
-    };
-
     let mut acc = VoxelAccumulator::new(budget);
-    if let (Some(x0), Some(x1), Some(y0), Some(y1), Some(z0), Some(z1)) = (
-        extract_tag("xMinimum"),
-        extract_tag("xMaximum"),
-        extract_tag("yMinimum"),
-        extract_tag("yMaximum"),
-        extract_tag("zMinimum"),
-        extract_tag("zMaximum"),
-    ) {
-        // Populate bounding envelope lattice points so the scan volume is visible in 2D/3D.
-        for ix in 0..=4 {
-            let x = x0 + (x1 - x0) * (ix as f64 / 4.0);
-            for iy in 0..=4 {
-                let y = y0 + (y1 - y0) * (iy as f64 / 4.0);
-                for &z in &[z0, z1] {
-                    acc.push(x, y, z, elevation_tint(z));
-                }
-            }
-        }
-    } else {
-        return Err("E57 sem metadados cartesianBounds legíveis.".to_owned());
-    }
-
-    acc.finish(
-        path,
-        PointCloudFormat::E57,
-        Some(
-            "Envelope cartesiano E57 carregado (para densidade total converta para LAS/PLY/XYZ)."
-                .to_owned(),
-        ),
-    )
+    let summary = e57::read_points(path, |[x, y, z], color| {
+        acc.push(x, y, z, color.unwrap_or_else(|| elevation_tint(z)));
+        acc.original_count < budget.max_input_points
+    })?;
+    let notes = (summary.scans > 1).then(|| {
+        format!(
+            "{} varreduras E57 combinadas, cada uma na sua pose.",
+            summary.scans
+        )
+    });
+    acc.finish(path, PointCloudFormat::E57, notes)
 }
 
 /// Subtle elevation-based color ramp when a scan does not include RGB channels.
@@ -630,7 +585,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn imports_xyz_pts_ply_las_and_e57_with_voxel_decimation() {
+    fn imports_xyz_pts_ply_and_las_with_voxel_decimation() {
         let dir = std::env::temp_dir().join("trazo-pointcloud-test-48");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -686,19 +641,244 @@ mod tests {
         assert_eq!(cloud_las.points.len(), 2);
         assert!((cloud_las.bounds.max.x - 5.0).abs() < 1e-3);
 
-        // 4. ASTM E57 container with Cartesian bounds XML.
-        let e57_path = dir.join("scan.e57");
-        let xml = b"<e57Root><cartesianBounds><xMinimum>0.0</xMinimum><xMaximum>8.0</xMaximum><yMinimum>0.0</yMinimum><yMaximum>6.0</yMaximum><zMinimum>0.0</zMinimum><zMaximum>3.0</zMaximum></cartesianBounds></e57Root>";
-        let mut e57 = vec![0u8; 48];
-        e57[0..8].copy_from_slice(b"ASTM-E57");
-        e57[24..32].copy_from_slice(&48u64.to_le_bytes());
-        e57[32..40].copy_from_slice(&(xml.len() as u64).to_le_bytes());
-        e57.extend_from_slice(xml);
-        std::fs::write(&e57_path, e57).unwrap();
-        let cloud_e57 = import_point_cloud(&e57_path, PointCloudBudget::default()).unwrap();
-        assert!(!cloud_e57.points.is_empty());
-        assert!((cloud_e57.bounds.max.x - 8.0).abs() < 1e-3);
-
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Packs `values` `width` bits each, least significant bit first, as
+    /// E57's bit-pack codec does.
+    fn pack(values: &[u64], width: u32) -> Vec<u8> {
+        let mut out = vec![0u8; (values.len() * width as usize).div_ceil(8)];
+        for (i, &value) in values.iter().enumerate() {
+            for b in 0..width as usize {
+                if value >> b & 1 == 1 {
+                    let bit = i * width as usize + b;
+                    out[bit / 8] |= 1 << (bit % 8);
+                }
+            }
+        }
+        out
+    }
+
+    /// One scan for [`write_e57`]: its XML (pose and prototype), record
+    /// count and one bytestream per prototype field.
+    struct TestScan {
+        pose: String,
+        prototype: String,
+        records: u64,
+        streams: Vec<Vec<u8>>,
+    }
+
+    /// Writes a small but complete E57: header, one compressed-vector
+    /// section per scan, the XML, all in 1024-byte pages ending in their
+    /// big-endian CRC-32C.
+    fn write_e57(path: &Path, scans: &[TestScan]) {
+        let phys = |logical: usize| (logical / 1020 * 1024 + logical % 1020) as u64;
+        let mut l = vec![0u8; 48];
+        let mut offsets = Vec::new();
+        for scan in scans {
+            let section = l.len();
+            l.extend_from_slice(&[0u8; 32]);
+            let data = l.len();
+            let mut packet = vec![1u8, 0, 0, 0];
+            packet.extend_from_slice(&(scan.streams.len() as u16).to_le_bytes());
+            for stream in &scan.streams {
+                packet.extend_from_slice(&(stream.len() as u16).to_le_bytes());
+            }
+            for stream in &scan.streams {
+                packet.extend_from_slice(stream);
+            }
+            while packet.len() % 4 != 0 {
+                packet.push(0);
+            }
+            let length_minus_one = (packet.len() - 1) as u16;
+            packet[2..4].copy_from_slice(&length_minus_one.to_le_bytes());
+            l.extend_from_slice(&packet);
+            l[section] = 1;
+            l[section + 8..section + 16]
+                .copy_from_slice(&((32 + packet.len()) as u64).to_le_bytes());
+            l[section + 16..section + 24].copy_from_slice(&phys(data).to_le_bytes());
+            offsets.push(phys(section));
+        }
+        let mut xml = String::from(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<e57Root type=\"Structure\" xmlns=\"http://www.astm.org/COMMIT/E57/2010-e57-v1.0\"><formatName type=\"String\"><![CDATA[ASTM E57 3D Imaging Data File]]></formatName><data3D type=\"Vector\" allowHeterogeneousChildren=\"1\">",
+        );
+        for (scan, offset) in scans.iter().zip(&offsets) {
+            xml.push_str(&format!(
+                "<vectorChild type=\"Structure\">{}<points type=\"CompressedVector\" fileOffset=\"{offset}\" recordCount=\"{}\"><prototype type=\"Structure\">{}</prototype><codecs type=\"Vector\" allowHeterogeneousChildren=\"1\"/></points></vectorChild>",
+                scan.pose, scan.records, scan.prototype
+            ));
+        }
+        xml.push_str("</data3D></e57Root>");
+        let xml_start = l.len();
+        l.extend_from_slice(xml.as_bytes());
+        let pages = l.len().div_ceil(1020);
+        l[0..8].copy_from_slice(b"ASTM-E57");
+        l[8..12].copy_from_slice(&1u32.to_le_bytes());
+        l[16..24].copy_from_slice(&((pages * 1024) as u64).to_le_bytes());
+        l[24..32].copy_from_slice(&phys(xml_start).to_le_bytes());
+        l[32..40].copy_from_slice(&(xml.len() as u64).to_le_bytes());
+        l[40..48].copy_from_slice(&1024u64.to_le_bytes());
+        let mut file = Vec::with_capacity(pages * 1024);
+        for chunk in l.chunks(1020) {
+            let mut page = chunk.to_vec();
+            page.resize(1020, 0);
+            let crc = e57::crc32c(&page);
+            file.extend_from_slice(&page);
+            file.extend_from_slice(&crc.to_be_bytes());
+        }
+        std::fs::write(path, file).unwrap();
+    }
+
+    fn sample_scans() -> Vec<TestScan> {
+        // Scan 1: 500 points, ScaledInteger at 1 mm in 18 bits (records
+        // cross page boundaries), 8-bit colours, an invalid point, and a
+        // pose turning the scan 90° about Z and moving it by (10, 20, 0).
+        let n = 500u64;
+        let raw = |metres: f64| ((metres / 0.001).round() as i64 + 100_000) as u64;
+        let xs: Vec<u64> = (0..n).map(|i| raw(i as f64 * 0.1 - 25.0)).collect();
+        let ys: Vec<u64> = (0..n).map(|_| raw(2.0)).collect();
+        let zs: Vec<u64> = (0..n).map(|i| raw((i % 7) as f64 * 0.5)).collect();
+        let reds: Vec<u64> = (0..n).map(|i| i % 256).collect();
+        let state: Vec<u64> = (0..n).map(|i| if i == 3 { 2 } else { 0 }).collect();
+        let half = std::f64::consts::FRAC_1_SQRT_2;
+        let scaled = |axis: &str| {
+            format!(
+                "<cartesian{axis} type=\"ScaledInteger\" minimum=\"-100000\" maximum=\"100000\" scale=\"1e-3\"/>"
+            )
+        };
+        let color = |c: &str| format!("<color{c} type=\"Integer\" minimum=\"0\" maximum=\"255\"/>");
+        let first = TestScan {
+            pose: format!(
+                "<pose type=\"Structure\"><rotation type=\"Structure\"><w type=\"Float\">{half}</w><x type=\"Float\"/><y type=\"Float\"/><z type=\"Float\">{half}</z></rotation><translation type=\"Structure\"><x type=\"Float\">10</x><y type=\"Float\">20</y><z type=\"Float\"/></translation></pose>"
+            ),
+            prototype: format!(
+                "{}{}{}{}{}{}<cartesianInvalidState type=\"Integer\" minimum=\"0\" maximum=\"2\"/>",
+                scaled("X"),
+                scaled("Y"),
+                scaled("Z"),
+                color("Red"),
+                color("Green"),
+                color("Blue")
+            ),
+            records: n,
+            streams: vec![
+                pack(&xs, 18),
+                pack(&ys, 18),
+                pack(&zs, 18),
+                pack(&reds, 8),
+                pack(&vec![0; n as usize], 8),
+                pack(&vec![255; n as usize], 8),
+                pack(&state, 2),
+            ],
+        };
+        // Scan 2: two spherical points in double precision, no pose.
+        let double = |values: &[f64]| {
+            values
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect::<Vec<u8>>()
+        };
+        let second = TestScan {
+            pose: String::new(),
+            prototype: "<sphericalRange type=\"Float\"/><sphericalAzimuth type=\"Float\"/><sphericalElevation type=\"Float\"/>".to_owned(),
+            records: 2,
+            streams: vec![
+                double(&[2.0, 1.0]),
+                double(&[0.0, std::f64::consts::FRAC_PI_2]),
+                double(&[0.0, 0.0]),
+            ],
+        };
+        vec![first, second]
+    }
+
+    #[test]
+    fn e57_points_are_read_from_their_compressed_vectors() {
+        let dir = std::env::temp_dir().join("trazo-e57-review-3-1");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("scan.e57");
+        write_e57(&path, &sample_scans());
+
+        // Every point is read, not a 50-point envelope of the bounds.
+        let mut seen = Vec::new();
+        let summary = e57::read_points(&path, |p, color| {
+            seen.push((p, color));
+            true
+        })
+        .unwrap();
+        assert_eq!(summary.scans, 2);
+        assert_eq!(summary.records, 502);
+        assert_eq!(seen.len(), 501, "the invalid point is skipped");
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-6);
+        // Point 0 at (-25, 2, 0) turned 90° about Z and moved: (8, -5, 0).
+        assert!(
+            seen.iter()
+                .any(|(p, c)| near(*p, [8.0, -5.0, 0.0]) && *c == Some([0, 0, 255]))
+        );
+        // Point 3 is invalid: (-24.7, 2, 1.5) would land at (8, -4.7, 1.5).
+        assert!(!seen.iter().any(|(p, _)| near(*p, [8.0, -4.7, 1.5])));
+        // Spherical points become (2, 0, 0) and (0, 1, 0), without colour.
+        assert!(
+            seen.iter()
+                .any(|(p, c)| near(*p, [2.0, 0.0, 0.0]) && c.is_none())
+        );
+        assert!(seen.iter().any(|(p, _)| near(*p, [0.0, 1.0, 0.0])));
+
+        let cloud = import_point_cloud(&path, PointCloudBudget::default()).unwrap();
+        assert_eq!(cloud.original_count, 501);
+        assert!(
+            cloud.points.len() > 400,
+            "{} points kept",
+            cloud.points.len()
+        );
+        assert!(
+            cloud
+                .notes
+                .as_deref()
+                .is_some_and(|n| n.contains("2 varreduras"))
+        );
+
+        // A changed byte fails its page's checksum.
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[1500] ^= 0x40;
+        std::fs::write(&path, bytes).unwrap();
+        let refusal = import_point_cloud(&path, PointCloudBudget::default()).unwrap_err();
+        assert!(refusal.contains("checksum"), "{refusal}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Reads reference files from libE57Format's test data when
+    /// `TRAZO_E57_SAMPLES` names a folder holding them.
+    #[test]
+    #[ignore = "needs TRAZO_E57_SAMPLES with libE57Format test files"]
+    fn reads_the_libe57format_reference_files() {
+        let dir = PathBuf::from(std::env::var_os("TRAZO_E57_SAMPLES").expect("TRAZO_E57_SAMPLES"));
+        for (file, records, x_min, x_max) in [
+            ("bunnyDouble.e57", 30_571, -0.094_689, 0.061_009),
+            ("bunnyInt32.e57", 30_571, -0.094_689, 0.061_009),
+            ("ColouredCubeFloat.e57", 7_680, -0.5, 0.5),
+            ("ColourRepresentation.e57", 153, -0.5, 0.5),
+        ] {
+            let (mut count, mut lo, mut hi, mut coloured) = (0u64, f64::MAX, f64::MIN, 0u64);
+            e57::read_points(&dir.join(file), |[x, _, _], color| {
+                count += 1;
+                lo = lo.min(x);
+                hi = hi.max(x);
+                coloured += u64::from(color.is_some());
+                true
+            })
+            .unwrap_or_else(|e| panic!("{file}: {e}"));
+            assert_eq!(count, records, "{file}");
+            assert!(
+                (lo - x_min).abs() < 1e-5 && (hi - x_max).abs() < 1e-5,
+                "{file}: {lo}..{hi}"
+            );
+            if file.starts_with("Colour") {
+                assert_eq!(coloured, records, "{file}");
+            }
+        }
+        assert!(e57::read_points(&dir.join("bad-crc.e57"), |_, _| true).is_err());
+        let zero = e57::read_points(&dir.join("ZeroPoints.e57"), |_, _| true).unwrap();
+        assert_eq!(zero.records, 0);
     }
 }

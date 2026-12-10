@@ -20,7 +20,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 2.3 | Medium | Built-in assistant | Chunked HTTP responses are not decoded | ✅ |
 | 2.4 | High | Built-in assistant | API keys are passed on the `curl` command line | ✅ |
 | 2.5 | Medium | Built-in assistant | The HTTPS request body is passed on the command line | ✅ |
-| 3.1 | Medium | Point clouds | E57 import draws a 50-point envelope, read without page CRCs | ⬜ |
+| 3.1 | Medium | Point clouds | E57 import draws a 50-point envelope, read without page CRCs | ✅ |
 | 3.2 | Medium | Point clouds | PLY integer properties are accepted but never read | ⬜ |
 | 3.3 | Low | Point clouds | Unparsable tokens shift the columns of ASCII PLY, XYZ and PTS | ⬜ |
 | 3.4 | High | Point clouds | Coordinates are cut to `f32` before any local origin | ⬜ |
@@ -153,7 +153,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/io/pointcloud.rs:554-611`
 - **Confirmed:** The importer reads only `cartesianBounds` from the XML section and draws a 5 × 5 × 2 lattice inside them; no scan points are read. The import message does say an envelope was loaded and suggests converting to LAS/PLY/XYZ, but the 0.4.0 changelog lists E57 among the imported formats. In addition, the XML is read from its physical offset for its logical length without removing the 4-byte CRC that ends each 1,024-byte E57 page, so the bounds themselves can be corrupted.
 - **Proposed fix:** Read E57 binary sections and point records (with page CRCs), or name the feature an envelope preview everywhere it is offered.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: `src/io/pointcloud/e57.rs` reads the paged file checking each page's big-endian CRC-32C, parses the XML section (CDATA, entities, empty elements, namespaced fields), and decodes every scan's compressed-vector packets as a stream: `Float`, `Integer` and bit-packed `ScaledInteger` fields, Cartesian or spherical coordinates, invalid-state points skipped, colours scaled from their range, and each scan's pose applied; unsupported codecs are refused. Checked against libE57Format's reference files (`bunnyDouble`, `bunnyInt32`, `ColouredCubeFloat`, `ColourRepresentation`, `bad-crc`, `ZeroPoints`), which give their declared counts and bounds; regression tests `e57_points_are_read_from_their_compressed_vectors` and the opt-in `reads_the_libe57format_reference_files` (`TRAZO_E57_SAMPLES`).
 
 ### 3.2 — PLY integer properties are accepted but never read
 
