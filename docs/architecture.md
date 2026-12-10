@@ -49,7 +49,7 @@ flowchart LR
 | [`trazo-engineering`](../crates/engineering/src/lib.rs) | Continuous beam calculations and effective stiffness | `src/domain/structure` derives inputs from the project and applies engineering checks to the results. |
 | [`trazo-documentation`](../crates/documentation/src/lib.rs) | Vector PDF conversion and multi-page PDF assembly from SVG | `src/io` builds drawings and reports from the project, configures fonts and writes the files. |
 | [`trazo-mcp`](../crates/mcp/src/lib.rs) | JSON-RPC messages, tool-call validation and MCP results | `src/mcp` supplies the Trazo tool catalogue, sessions and transport. `src/app/mcp_tools` executes commands against the open project. |
-| [`trazo-plugins`](../crates/plugins/src/lib.rs) | Versioned plugin capability ABI, fuel-metered WASM sandbox and isolated Python bridge (`python -I`) | `src/app/lifecycle.rs` asks for read or write permission before a plugin runs; plugin commands appear in the command palette. |
+| [`trazo-plugins`](../crates/plugins/src/lib.rs) | Versioned plugin capability ABI, fuel-metered WASM sandbox and a Python bridge (`python -I`, which isolates the interpreter's environment but is not an OS sandbox; [review 8.3](review-register.md#83--python--i-is-not-a-security-sandbox)) | `src/app/lifecycle.rs` asks for read or write permission before a plugin runs; plugin commands appear in the command palette. |
 
 Each library can be tested with `cargo test -p <package>` without building the desktop app. Project edits, undo and validation are coordinated through the shared `Project` model.
 
