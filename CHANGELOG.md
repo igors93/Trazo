@@ -20,6 +20,11 @@ Fixes from the [code review register](docs/review-register.md); the numbers refe
   - Remote providers now receive the recent conversation, not only the last message (2.1).
   - Chunked responses from local servers such as Ollama are decoded, and an error status is reported with the provider's message (2.3).
   - The API key and the request body reach `curl` through its standard input: they no longer appear on a command line other processes can read, and large projects no longer pass Windows' command-line limit (2.4, 2.5).
+- **Point clouds.**
+  - E57 files are read point by point: every scan's compressed vectors (float, integer and bit-packed scaled-integer fields, Cartesian or spherical, colours and pose), with each page's CRC checked, instead of a 50-point envelope of the bounds (3.1).
+  - Binary PLY files with integer coordinates import their points (3.2).
+  - ASCII PLY, XYZ and PTS values are read by position, so a bad value no longer shifts the columns after it, and decimal commas (`812,45`) are understood (3.3).
+  - Survey coordinates keep their centimetres: points are placed in double precision, through the project's georeference when the cloud lies near its base point, before becoming single precision (3.4).
 
 ## [0.4.0] - 2026-12-10
 
