@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -131,8 +131,10 @@ pub struct CollabSession {
     pub status_note: String,
     /// The largest message a connection may send before it is closed.
     pub max_message_bytes: usize,
-    incoming_rx: Option<mpsc::Receiver<CollabOp>>,
-    outgoing_writers: Arc<Mutex<Vec<TcpStream>>>,
+    incoming: Option<mpsc::Receiver<Incoming>>,
+    /// The open connections, owned by the interface thread: sending only
+    /// queues a line for a connection's own writer thread (review 5.6).
+    links: Vec<Link>,
     running: Arc<AtomicBool>,
     last_cursor_sent: Option<Point>,
 }
@@ -157,8 +159,8 @@ impl Default for CollabSession {
             join_addr_input: "127.0.0.1:7890".to_owned(),
             status_note: "Desconectado (modo local).".to_owned(),
             max_message_bytes: MAX_MESSAGE_BYTES,
-            incoming_rx: None,
-            outgoing_writers: Arc::new(Mutex::new(Vec::new())),
+            incoming: None,
+            links: Vec::new(),
             running: Arc::new(AtomicBool::new(false)),
             last_cursor_sent: None,
         }
@@ -184,32 +186,34 @@ impl CollabSession {
             .set_nonblocking(true)
             .map_err(|e| format!("Falha ao configurar socket não-bloqueante: {e}"))?;
 
-        let (tx, rx) = mpsc::sync_channel::<CollabOp>(INCOMING_QUEUE);
-        let writers: Arc<Mutex<Vec<TcpStream>>> = Arc::new(Mutex::new(Vec::new()));
+        let (tx, rx) = mpsc::sync_channel::<Incoming>(INCOMING_QUEUE);
         let running = Arc::new(AtomicBool::new(true));
         let max_message = self.max_message_bytes;
 
-        let accept_writers = Arc::clone(&writers);
         let accept_running = Arc::clone(&running);
-        let local_hello = self.make_op(CollabOpKind::Hello, None, None, "Host conectado", None);
         thread::spawn(move || {
+            // Link 0 is a client's link to its host; peers start at 1.
+            let mut next_link = 1u64;
             while accept_running.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((stream, _addr)) => {
                         let _ = stream.set_nonblocking(false);
                         let _ = stream.set_nodelay(true);
-                        if let Ok(mut w) = stream.try_clone() {
-                            let _ = write_op_line(&mut w, &local_hello);
-                            if let Ok(mut list) = accept_writers.lock() {
-                                list.push(w);
-                            }
+                        let id = next_link;
+                        next_link += 1;
+                        let Ok(link) = Link::open(id, &stream) else {
+                            continue;
+                        };
+                        // The interface thread learns of the link before
+                        // any of its messages: one channel keeps the order.
+                        if tx.send(Incoming::Opened(link)).is_err() {
+                            break;
                         }
                         spawn_reader_thread(
                             stream,
+                            id,
                             tx.clone(),
-                            Arc::clone(&accept_writers),
                             Arc::clone(&accept_running),
-                            true,
                             max_message,
                         );
                     }
@@ -224,8 +228,7 @@ impl CollabSession {
         });
 
         self.role = CollabRole::Host { port: bound_port };
-        self.incoming_rx = Some(rx);
-        self.outgoing_writers = writers;
+        self.incoming = Some(rx);
         self.running = running;
         self.status_note = format!("Hospedando sessão LAN na porta {bound_port}.");
         Ok(bound_port)
@@ -238,28 +241,18 @@ impl CollabSession {
         let stream = TcpStream::connect(trimmed)
             .map_err(|e| format!("Não foi possível conectar ao peer '{trimmed}': {e}"))?;
         let _ = stream.set_nodelay(true);
-        let writer = stream
-            .try_clone()
-            .map_err(|e| format!("Falha ao duplicar conexão TCP: {e}"))?;
+        let link = Link::open(0, &stream)?;
 
-        let (tx, rx) = mpsc::sync_channel::<CollabOp>(INCOMING_QUEUE);
-        let writers = Arc::new(Mutex::new(vec![writer]));
+        let (tx, rx) = mpsc::sync_channel::<Incoming>(INCOMING_QUEUE);
         let running = Arc::new(AtomicBool::new(true));
 
-        spawn_reader_thread(
-            stream,
-            tx,
-            Arc::clone(&writers),
-            Arc::clone(&running),
-            false,
-            self.max_message_bytes,
-        );
+        spawn_reader_thread(stream, 0, tx, Arc::clone(&running), self.max_message_bytes);
 
         self.role = CollabRole::Client {
             addr: trimmed.to_owned(),
         };
-        self.incoming_rx = Some(rx);
-        self.outgoing_writers = writers;
+        self.incoming = Some(rx);
+        self.links = vec![link];
         self.running = running;
         self.status_note = format!("Conectado ao peer {trimmed}.");
 
@@ -275,10 +268,10 @@ impl CollabSession {
             self.broadcast_op(bye);
         }
         self.running.store(false, Ordering::Relaxed);
-        if let Ok(mut list) = self.outgoing_writers.lock() {
-            list.clear();
-        }
-        self.incoming_rx = None;
+        // Dropping a link's outbox lets its writer send what is queued
+        // (the goodbye) and end.
+        self.links.clear();
+        self.incoming = None;
         self.role = CollabRole::Offline;
         self.peers.clear();
         self.locks.clear();
@@ -413,16 +406,34 @@ impl CollabSession {
 
     /// Drain all queued incoming peer operations without blocking the UI thread.
     pub fn poll_incoming(&mut self) -> Vec<CollabEvent> {
-        let mut ops = Vec::new();
-        if let Some(rx) = &self.incoming_rx {
-            while let Ok(op) = rx.try_recv() {
-                ops.push(op);
+        let mut received = Vec::new();
+        if let Some(rx) = &self.incoming {
+            while let Ok(item) = rx.try_recv() {
+                received.push(item);
             }
         }
         let mut events = Vec::new();
-        for op in ops {
-            if let Some(ev) = self.apply_incoming_op(op) {
-                events.push(ev);
+        for item in received {
+            match item {
+                Incoming::Opened(link) => {
+                    let id = link.id;
+                    self.links.push(link);
+                    let hello =
+                        self.make_op(CollabOpKind::Hello, None, None, "Host conectado", None);
+                    self.send_to(id, &hello);
+                }
+                Incoming::Message { link, op } => {
+                    // The host passes what one peer says on to the others.
+                    if matches!(self.role, CollabRole::Host { .. }) {
+                        self.send_except(link, &op);
+                    }
+                    if let Some(ev) = self.apply_incoming_op(op) {
+                        events.push(ev);
+                    }
+                }
+                Incoming::Closed { link } => {
+                    self.links.retain(|l| l.id != link);
+                }
             }
         }
         events
@@ -618,8 +629,27 @@ impl CollabSession {
         }
     }
 
-    fn broadcast_op(&self, op: CollabOp) {
-        broadcast_to_writers(&self.outgoing_writers, &op);
+    fn broadcast_op(&mut self, op: CollabOp) {
+        self.send_except(u64::MAX, &op);
+    }
+
+    /// Queues `op` on every link but `skip`. A link that is gone or too far
+    /// behind is dropped here, never waited for.
+    fn send_except(&mut self, skip: u64, op: &CollabOp) {
+        let Some(line) = encode(op) else {
+            return;
+        };
+        self.links
+            .retain(|link| link.id == skip || link.send(&line) || link.close());
+    }
+
+    /// Queues `op` on link `id` alone.
+    fn send_to(&mut self, id: u64, op: &CollabOp) {
+        let Some(line) = encode(op) else {
+            return;
+        };
+        self.links
+            .retain(|link| link.id != id || link.send(&line) || link.close());
     }
 }
 
@@ -677,12 +707,83 @@ impl LineBuffer {
     }
 }
 
+/// Lines waiting to be written to one connection: a connection that falls
+/// this far behind is dropped instead of slowing everyone (review 5.6).
+const OUTGOING_QUEUE: usize = 256;
+/// How long one write may block before its connection is dropped.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// What the network threads hand the interface thread, in order.
+enum Incoming {
+    /// A connection the host accepted.
+    Opened(Link),
+    /// A message received on link `link`.
+    Message { link: u64, op: CollabOp },
+    /// Link `link` ended.
+    Closed { link: u64 },
+}
+
+/// One connection: a joined peer on the host, the host on a client. What
+/// is sent goes into `outbox` and out through the link's own writer thread.
+struct Link {
+    id: u64,
+    outbox: mpsc::SyncSender<Arc<str>>,
+    stream: TcpStream,
+}
+
+impl Link {
+    /// Opens the writer thread of `stream`, which drops the connection when
+    /// a write fails or blocks past [`WRITE_TIMEOUT`].
+    fn open(id: u64, stream: &TcpStream) -> Result<Self, String> {
+        let duplicate = || {
+            stream
+                .try_clone()
+                .map_err(|e| format!("Falha ao duplicar conexão TCP: {e}"))
+        };
+        let mut writer = duplicate()?;
+        let _ = writer.set_write_timeout(Some(WRITE_TIMEOUT));
+        let (outbox, queue) = mpsc::sync_channel::<Arc<str>>(OUTGOING_QUEUE);
+        thread::spawn(move || {
+            for line in queue {
+                let sent = writer
+                    .write_all(line.as_bytes())
+                    .and_then(|()| writer.write_all(b"\n"))
+                    .and_then(|()| writer.flush());
+                if sent.is_err() {
+                    let _ = writer.shutdown(Shutdown::Both);
+                    break;
+                }
+            }
+        });
+        Ok(Self {
+            id,
+            outbox,
+            stream: duplicate()?,
+        })
+    }
+
+    /// Queues `line` without waiting; false when the link is gone or its
+    /// queue is full.
+    fn send(&self, line: &Arc<str>) -> bool {
+        self.outbox.try_send(Arc::clone(line)).is_ok()
+    }
+
+    /// Ends the connection; false, so `retain` drops the link.
+    fn close(&self) -> bool {
+        let _ = self.stream.shutdown(Shutdown::Both);
+        false
+    }
+}
+
+fn encode(op: &CollabOp) -> Option<Arc<str>> {
+    serde_json::to_string(op).ok().map(Arc::from)
+}
+
 fn spawn_reader_thread(
     stream: TcpStream,
-    tx: mpsc::SyncSender<CollabOp>,
-    writers: Arc<Mutex<Vec<TcpStream>>>,
+    link: u64,
+    tx: mpsc::SyncSender<Incoming>,
     running: Arc<AtomicBool>,
-    relay_to_others: bool,
     max_message: usize,
 ) {
     let _ = stream.set_read_timeout(Some(READ_POLL));
@@ -703,13 +804,10 @@ fn spawn_reader_thread(
                         if trimmed.is_empty() {
                             continue;
                         }
-                        if let Ok(op) = serde_json::from_str::<CollabOp>(trimmed) {
-                            if relay_to_others {
-                                broadcast_to_writers(&writers, &op);
-                            }
-                            if tx.send(op).is_err() {
-                                return;
-                            }
+                        if let Ok(op) = serde_json::from_str::<CollabOp>(trimmed)
+                            && tx.send(Incoming::Message { link, op }).is_err()
+                        {
+                            return;
                         }
                     }
                     // A message longer than any Trazo sends: the peer is
@@ -729,22 +827,8 @@ fn spawn_reader_thread(
                 Err(_) => break,
             }
         }
+        let _ = tx.send(Incoming::Closed { link });
     });
-}
-
-fn write_op_line(stream: &mut TcpStream, op: &CollabOp) -> std::io::Result<()> {
-    let json = serde_json::to_string(op)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    stream.write_all(json.as_bytes())?;
-    stream.write_all(b"\n")?;
-    stream.flush()
-}
-
-fn broadcast_to_writers(writers: &Arc<Mutex<Vec<TcpStream>>>, op: &CollabOp) {
-    let Ok(mut list) = writers.lock() else {
-        return;
-    };
-    list.retain_mut(|stream| write_op_line(stream, op).is_ok());
 }
 
 fn now_ms() -> u64 {
@@ -842,6 +926,63 @@ mod tests {
         assert!(closed, "the host kept the connection open: {result:?}");
         host.poll_incoming();
         assert!(host.peers.is_empty());
+        host.disconnect();
+    }
+
+    #[test]
+    fn a_peer_that_stops_reading_never_holds_the_others_back() {
+        let mut host = CollabSession::default();
+        host.local_id = "peer-host".to_owned();
+        let port = host.start_host(0).expect("host must bind ephemeral port");
+        // A peer that connects and never reads a byte.
+        let stuck = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        let mut client = CollabSession::default();
+        client.local_id = "peer-client".to_owned();
+        client
+            .join_peer(&format!("127.0.0.1:{port}"))
+            .expect("client must connect to local host");
+        assert!(wait_until(|| {
+            host.poll_incoming();
+            client.poll_incoming();
+            host.links.len() == 2 && client.peers.contains_key("peer-host")
+        }));
+
+        // 30 MB of messages, fewer than a link's queue holds: the stuck
+        // peer's socket fills long before. The sends used to write under a
+        // shared lock and block on it.
+        let big = "x".repeat(150_000);
+        let started = std::time::Instant::now();
+        for i in 0..200 {
+            let op = host.make_op(CollabOpKind::CursorMove, None, None, big.clone(), None);
+            host.broadcast_op(op);
+            if i % 20 == 0 {
+                client.poll_incoming();
+            }
+        }
+        let last = host.make_op(
+            CollabOpKind::CursorMove,
+            None,
+            Some(Point::new(7.0, 7.0)),
+            "fim",
+            None,
+        );
+        host.broadcast_op(last);
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "sending blocked for {:?}",
+            started.elapsed()
+        );
+        // The reading peer still gets everything, the last move included.
+        assert!(wait_until(|| {
+            client.poll_incoming();
+            client
+                .peers
+                .get("peer-host")
+                .and_then(|p| p.cursor)
+                .is_some_and(|c| (c.x - 7.0).abs() < 1e-9)
+        }));
+        drop(stuck);
+        client.disconnect();
         host.disconnect();
     }
 

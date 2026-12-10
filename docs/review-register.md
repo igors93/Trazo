@@ -34,7 +34,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 5.3 | High | LAN collaboration | Simultaneous lock requests leave both peers as owners | ⬜ |
 | 5.4 | High | LAN collaboration | Sessions listen on all interfaces without authentication | ⬜ |
 | 5.5 | Medium | LAN collaboration | Incoming messages and queues have no size limit | ✅ |
-| 5.6 | Medium | LAN collaboration | Sending blocks under a shared lock with no write timeout | ⬜ |
+| 5.6 | Medium | LAN collaboration | Sending blocks under a shared lock with no write timeout | ✅ |
 | 5.7 | High | LAN collaboration | A message that pauses for 120 ms is truncated and dropped | ✅ |
 | 6.1 | Medium | MCP dry-run | A simulation changes the undo and redo history | ⬜ |
 | 6.2 | High | MCP dry-run | A simulation runs file, tab and history side effects for real | ⬜ |
@@ -269,7 +269,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/collab/mod.rs:667-680`
 - **Confirmed:** `broadcast_to_writers` writes to every peer with `write_all` while holding the writers' mutex, on the interface thread for local edits; the sockets have no write timeout. One slow peer stalls the others and the window.
 - **Proposed fix:** One sending queue and thread per peer, with a timeout that drops a stuck peer.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: every connection is a `Link` with a bounded queue of 256 lines and a writer thread of its own whose socket has a 10 s write timeout; sending only queues the line, and a link that is gone or that many lines behind is dropped. The links belong to the interface thread (the accept thread hands each new one over the same channel as the messages), so no lock is shared, and the host passes messages on from there; regression test `a_peer_that_stops_reading_never_holds_the_others_back`.
 
 ### 5.7 — A message that pauses for 120 ms is truncated and dropped
 
