@@ -77,32 +77,82 @@ pub struct ChatMessage {
     pub content: String,
 }
 
-/// One turn of the conversation as the remote model sees it.
+/// A tool the remote model asked Trazo to run.
 #[derive(Clone, Debug, PartialEq)]
-enum Turn {
-    User(String),
-    Assistant(String),
+struct ToolCall {
+    id: String,
+    name: String,
+    /// The arguments as sent: a JSON object, or the raw text when the model
+    /// sent something that does not parse as one.
+    arguments: Value,
 }
 
-impl Turn {
-    fn text(&self) -> &str {
-        match self {
-            Self::User(text) | Self::Assistant(text) => text,
+impl ToolCall {
+    /// The arguments as the OpenAI format carries them: JSON text.
+    fn arguments_text(&self) -> String {
+        match &self.arguments {
+            Value::String(raw) => raw.clone(),
+            other => other.to_string(),
         }
     }
 }
 
+/// What Trazo answered to one tool call.
+#[derive(Clone, Debug, PartialEq)]
+struct ToolResult {
+    call_id: String,
+    content: String,
+    is_error: bool,
+}
+
+/// One turn of the conversation as the remote model sees it.
+#[derive(Clone, Debug, PartialEq)]
+enum Turn {
+    User(String),
+    Assistant { text: String, calls: Vec<ToolCall> },
+    ToolResults(Vec<ToolResult>),
+}
+
+impl Turn {
+    /// How many characters the turn weighs in the history budget.
+    fn weight(&self) -> usize {
+        match self {
+            Self::User(text) => text.chars().count(),
+            Self::Assistant { text, calls } => {
+                text.chars().count()
+                    + calls
+                        .iter()
+                        .map(|call| call.name.len() + call.arguments_text().len())
+                        .sum::<usize>()
+            }
+            Self::ToolResults(results) => results.iter().map(|r| r.content.chars().count()).sum(),
+        }
+    }
+}
+
+/// What a remote model answered: text, tool calls, or both.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct RemoteReply {
+    text: String,
+    calls: Vec<ToolCall>,
+}
+
 /// How much of the conversation goes with each request, in characters.
 const HISTORY_MAX_CHARS: usize = 24_000;
+/// How many rounds of tool calls one message may start before Trazo stops
+/// and hands the conversation back to the person.
+const MAX_TOOL_ROUNDS: usize = 8;
+/// How much of one tool's answer goes back to the model, in characters.
+const TOOL_RESULT_MAX_CHARS: usize = 16_000;
 
 /// The latest turns that fit `max_chars` (the newest always goes), starting
 /// at a person's turn so every provider sees a conversation that opens with
-/// the person.
+/// the person, and a tool call is never sent without its result.
 fn recent_turns(turns: &[Turn], max_chars: usize) -> &[Turn] {
     let mut start = turns.len();
     let mut used = 0usize;
     while let Some(turn) = start.checked_sub(1).and_then(|i| turns.get(i)) {
-        let len = turn.text().chars().count();
+        let len = turn.weight();
         if used + len > max_chars && start < turns.len() {
             break;
         }
@@ -118,26 +168,210 @@ fn recent_turns(turns: &[Turn], max_chars: usize) -> &[Turn] {
     turns.get(start..).unwrap_or_default()
 }
 
-/// The request body for `provider`: the system context and the turns.
-fn request_body(provider: AssistantProvider, model: &str, system: &str, turns: &[Turn]) -> Value {
-    let messages = turns.iter().map(|turn| match turn {
-        Turn::User(text) => json!({ "role": "user", "content": text }),
-        Turn::Assistant(text) => json!({ "role": "assistant", "content": text }),
-    });
+/// The request body for `provider`: the system context, the turns and the
+/// tools the model may call (MCP definitions from `tools/list`).
+fn request_body(
+    provider: AssistantProvider,
+    model: &str,
+    system: &str,
+    turns: &[Turn],
+    tools: &[Value],
+) -> Value {
     match provider {
-        AssistantProvider::Anthropic => json!({
-            "model": model.trim(),
-            "max_tokens": 1024,
-            "system": system,
-            "messages": messages.collect::<Vec<_>>(),
-        }),
-        _ => {
-            let all: Vec<Value> = std::iter::once(json!({ "role": "system", "content": system }))
-                .chain(messages)
+        AssistantProvider::Anthropic => {
+            let messages: Vec<Value> = turns
+                .iter()
+                .map(|turn| match turn {
+                    Turn::User(text) => json!({ "role": "user", "content": text }),
+                    Turn::Assistant { text, calls } if calls.is_empty() => {
+                        json!({ "role": "assistant", "content": text })
+                    }
+                    Turn::Assistant { text, calls } => {
+                        let mut blocks: Vec<Value> = Vec::new();
+                        if !text.is_empty() {
+                            blocks.push(json!({ "type": "text", "text": text }));
+                        }
+                        blocks.extend(calls.iter().map(|call| {
+                            let input = if call.arguments.is_object() {
+                                call.arguments.clone()
+                            } else {
+                                json!({})
+                            };
+                            json!({ "type": "tool_use", "id": call.id, "name": call.name, "input": input })
+                        }));
+                        json!({ "role": "assistant", "content": blocks })
+                    }
+                    Turn::ToolResults(results) => json!({
+                        "role": "user",
+                        "content": results
+                            .iter()
+                            .map(|r| json!({
+                                "type": "tool_result",
+                                "tool_use_id": r.call_id,
+                                "content": r.content,
+                                "is_error": r.is_error,
+                            }))
+                            .collect::<Vec<_>>(),
+                    }),
+                })
                 .collect();
-            json!({ "model": model.trim(), "messages": all })
+            let mut body = json!({
+                "model": model.trim(),
+                "max_tokens": 2048,
+                "system": system,
+                "messages": messages,
+            });
+            if !tools.is_empty() {
+                body["tools"] = tools
+                    .iter()
+                    .map(|tool| {
+                        json!({
+                            "name": tool["name"],
+                            "description": tool["description"],
+                            "input_schema": tool["inputSchema"],
+                        })
+                    })
+                    .collect();
+            }
+            body
+        }
+        _ => {
+            let mut messages = vec![json!({ "role": "system", "content": system })];
+            for turn in turns {
+                match turn {
+                    Turn::User(text) => messages.push(json!({ "role": "user", "content": text })),
+                    Turn::Assistant { text, calls } if calls.is_empty() => {
+                        messages.push(json!({ "role": "assistant", "content": text }));
+                    }
+                    Turn::Assistant { text, calls } => messages.push(json!({
+                        "role": "assistant",
+                        "content": if text.is_empty() { Value::Null } else { json!(text) },
+                        "tool_calls": calls
+                            .iter()
+                            .map(|call| json!({
+                                "id": call.id,
+                                "type": "function",
+                                "function": { "name": call.name, "arguments": call.arguments_text() },
+                            }))
+                            .collect::<Vec<_>>(),
+                    })),
+                    Turn::ToolResults(results) => messages.extend(results.iter().map(|r| {
+                        json!({ "role": "tool", "tool_call_id": r.call_id, "content": r.content })
+                    })),
+                }
+            }
+            let mut body = json!({ "model": model.trim(), "messages": messages });
+            if !tools.is_empty() {
+                body["tools"] = tools
+                    .iter()
+                    .map(|tool| {
+                        json!({
+                            "type": "function",
+                            "function": {
+                                "name": tool["name"],
+                                "description": tool["description"],
+                                "parameters": tool["inputSchema"],
+                            },
+                        })
+                    })
+                    .collect();
+            }
+            body
         }
     }
+}
+
+/// Reads a provider's answer: its text and the tools it asks to run, in the
+/// OpenAI (`choices[0].message`) or Anthropic (`content` blocks) format.
+fn parse_reply(body: &Value) -> Result<RemoteReply, String> {
+    if let Some(err_msg) = api_error_message(body) {
+        return Err(format!("Erro da API: {err_msg}"));
+    }
+    let reply = if let Some(message) = body.pointer("/choices/0/message") {
+        let calls = message
+            .get("tool_calls")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter_map(|(index, call)| {
+                let function = call.get("function")?;
+                let name = function.get("name")?.as_str()?.to_owned();
+                let arguments = match function.get("arguments") {
+                    Some(Value::String(raw)) if raw.trim().is_empty() => json!({}),
+                    Some(Value::String(raw)) => {
+                        serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.clone()))
+                    }
+                    Some(other) => other.clone(),
+                    None => json!({}),
+                };
+                let id = call
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map_or_else(|| format!("call_{index}"), str::to_owned);
+                Some(ToolCall {
+                    id,
+                    name,
+                    arguments,
+                })
+            })
+            .collect();
+        RemoteReply {
+            text: message
+                .get("content")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+            calls,
+        }
+    } else if let Some(blocks) = body.get("content").and_then(Value::as_array) {
+        let mut texts: Vec<&str> = Vec::new();
+        let mut calls = Vec::new();
+        for block in blocks {
+            match block.get("type").and_then(Value::as_str) {
+                Some("text") => texts.extend(block.get("text").and_then(Value::as_str)),
+                Some("tool_use") => {
+                    if let (Some(id), Some(name)) = (
+                        block.get("id").and_then(Value::as_str),
+                        block.get("name").and_then(Value::as_str),
+                    ) {
+                        calls.push(ToolCall {
+                            id: id.to_owned(),
+                            name: name.to_owned(),
+                            arguments: block.get("input").cloned().unwrap_or_else(|| json!({})),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+        RemoteReply {
+            text: texts.join("\n\n").trim().to_owned(),
+            calls,
+        }
+    } else {
+        return Err("A API respondeu sem conteúdo reconhecível.".to_owned());
+    };
+    if reply.text.is_empty() && reply.calls.is_empty() {
+        return Err("A API respondeu sem texto nem chamadas de ferramenta.".to_owned());
+    }
+    Ok(reply)
+}
+
+/// What goes back to the model for one tool's answer: its text and its
+/// structured data, cut to `TOOL_RESULT_MAX_CHARS`.
+fn tool_result_content(output: &crate::mcp::ToolOutput) -> String {
+    let mut content = output.text.clone();
+    if let Some(structured) = &output.structured {
+        content.push('\n');
+        content.push_str(&structured.to_string());
+    }
+    if content.chars().count() > TOOL_RESULT_MAX_CHARS {
+        content = content.chars().take(TOOL_RESULT_MAX_CHARS).collect();
+        content.push_str(" … (resultado cortado)");
+    }
+    content
 }
 
 /// Session-only configuration & conversation history for the embedded assistant dock.
@@ -153,7 +387,9 @@ pub struct AssistantState {
     /// What the remote model has been told and has answered, sent back with
     /// each request so it can follow the conversation.
     transcript: Vec<Turn>,
-    pending: Option<mpsc::Receiver<Result<String, String>>>,
+    /// Rounds of tool calls the current message has started.
+    tool_rounds: usize,
+    pending: Option<mpsc::Receiver<Result<RemoteReply, String>>>,
 }
 
 impl Default for AssistantState {
@@ -174,6 +410,7 @@ impl Default for AssistantState {
             }],
             show_settings: false,
             transcript: Vec::new(),
+            tool_rounds: 0,
             pending: None,
         }
     }
@@ -230,12 +467,13 @@ fn call_remote_llm(
     api_key: &str,
     system_context: &str,
     turns: &[Turn],
-) -> Result<String, String> {
+    tools: &[Value],
+) -> Result<RemoteReply, String> {
     let endpoint = endpoint.trim();
     if endpoint.is_empty() {
         return Err("Informe a URL do endpoint nas configurações do assistente.".to_owned());
     }
-    let body = request_body(provider, model, system_context, turns);
+    let body = request_body(provider, model, system_context, turns, tools);
     let payload = serde_json::to_string(&body).map_err(|e| e.to_string())?;
 
     let raw_response = if let Some(rest) = endpoint.strip_prefix("http://") {
@@ -253,21 +491,7 @@ fn call_remote_llm(
         )
     })?;
 
-    if let Some(err_msg) = api_error_message(&parsed) {
-        return Err(format!("Erro da API: {err_msg}"));
-    }
-    // OpenAI-compatible format
-    if let Some(text) = parsed
-        .pointer("/choices/0/message/content")
-        .and_then(Value::as_str)
-    {
-        return Ok(text.trim().to_owned());
-    }
-    // Anthropic format
-    if let Some(text) = parsed.pointer("/content/0/text").and_then(Value::as_str) {
-        return Ok(text.trim().to_owned());
-    }
-    Err("A API respondeu sem conteúdo textual reconhecível.".to_owned())
+    parse_reply(&parsed)
 }
 
 /// The error a provider reports in its body: `{"error": {"message": …}}`
@@ -517,13 +741,9 @@ impl FloorPlanApp {
             self.assistant.pending = None;
             match res {
                 Ok(reply) => {
-                    self.assistant
-                        .transcript
-                        .push(Turn::Assistant(reply.clone()));
-                    self.assistant.messages.push(ChatMessage {
-                        role: ChatRole::Assistant,
-                        content: reply,
-                    });
+                    if self.take_remote_reply(reply) {
+                        self.send_to_remote_model();
+                    }
                 }
                 Err(err) => {
                     // The question went unanswered: asking again must not
@@ -571,24 +791,135 @@ impl FloorPlanApp {
             return;
         }
 
-        // Remote user-configured API provider: send deterministic model summary as system context.
+        // Remote user-configured API provider: the model may answer or call tools.
+        self.assistant.transcript.push(Turn::User(trimmed));
+        self.assistant.tool_rounds = 0;
+        self.send_to_remote_model();
+    }
+
+    /// The MCP tools the remote model may call: those `tools/list` offers
+    /// (the essential set in essential mode), only the read-only ones in
+    /// read-only mode.
+    fn assistant_tools(&self) -> Vec<Value> {
+        let read_only = self.mcp_mode == crate::mcp::McpAccessMode::ReadOnly;
+        crate::mcp::protocol::tools()
+            .into_iter()
+            .filter(|tool| {
+                !read_only || tool.pointer("/annotations/readOnlyHint") == Some(&Value::Bool(true))
+            })
+            .collect()
+    }
+
+    /// Sends the recent conversation, the MCP guidance, the current project
+    /// summary and the tools to the remote model on a background thread.
+    fn send_to_remote_model(&mut self) {
         let summary = self.plan_summary();
         let system_ctx = format!(
-            "Você é um assistente de arquitetura e engenharia integrado ao Trazo BIM. Responda em português de forma técnica e objetiva com base nos dados determinísticos do projeto atual:\n{}",
+            "{}\n\nVocê está no assistente integrado à janela do Trazo e pode chamar as ferramentas oferecidas; cada chamada roda no projeto aberto, com as mesmas validações e o mesmo desfazer de um assistente MCP. Responda em português. Resumo determinístico do projeto atual:\n{}",
+            crate::mcp::protocol::instructions(),
             serde_json::to_string(&summary).unwrap_or_default()
         );
+        let tools = self.assistant_tools();
         let provider = self.assistant.provider;
         let endpoint = self.assistant.endpoint.clone();
         let model = self.assistant.model.clone();
         let api_key = self.assistant.api_key.clone();
-        self.assistant.transcript.push(Turn::User(trimmed));
         let turns = recent_turns(&self.assistant.transcript, HISTORY_MAX_CHARS).to_vec();
         let (tx, rx) = mpsc::channel();
         self.assistant.pending = Some(rx);
         std::thread::spawn(move || {
-            let reply = call_remote_llm(provider, &endpoint, &model, &api_key, &system_ctx, &turns);
+            let reply = call_remote_llm(
+                provider,
+                &endpoint,
+                &model,
+                &api_key,
+                &system_ctx,
+                &turns,
+                &tools,
+            );
             let _ = tx.send(reply);
         });
+    }
+
+    /// Takes a remote reply in: shows its text, runs the tools it asked for
+    /// through the MCP runner (access mode, validation, undo and the AI
+    /// highlight included) and says whether the model must be asked again
+    /// with their results.
+    fn take_remote_reply(&mut self, reply: RemoteReply) -> bool {
+        let RemoteReply { text, calls } = reply;
+        if !text.is_empty() {
+            self.assistant.messages.push(ChatMessage {
+                role: ChatRole::Assistant,
+                content: text.clone(),
+            });
+        }
+        self.assistant.transcript.push(Turn::Assistant {
+            text,
+            calls: calls.clone(),
+        });
+        if calls.is_empty() {
+            return false;
+        }
+        if self.assistant.tool_rounds >= MAX_TOOL_ROUNDS {
+            // Every call still gets an answer, so the conversation stays valid.
+            let results = calls
+                .iter()
+                .map(|call| ToolResult {
+                    call_id: call.id.clone(),
+                    content:
+                        "Não executada: esta mensagem atingiu o limite de rodadas de ferramentas."
+                            .to_owned(),
+                    is_error: true,
+                })
+                .collect();
+            self.assistant.transcript.push(Turn::ToolResults(results));
+            self.assistant.messages.push(ChatMessage {
+                role: ChatRole::System,
+                content: format!(
+                    "Parei depois de {MAX_TOOL_ROUNDS} rodadas de ferramentas nesta mensagem. Envie outra mensagem para continuar."
+                ),
+            });
+            return false;
+        }
+        self.assistant.tool_rounds += 1;
+        let mut results = Vec::with_capacity(calls.len());
+        for call in &calls {
+            let (content, is_error) = if call.arguments.is_object() {
+                let output = self.run_mcp_tool(&call.name, &call.arguments);
+                (tool_result_content(&output), output.is_error)
+            } else {
+                (
+                    format!(
+                        "Os argumentos de {} não são um objeto JSON válido: {}",
+                        call.name,
+                        call.arguments_text()
+                    ),
+                    true,
+                )
+            };
+            let first_line: String = content
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(200)
+                .collect();
+            self.assistant.messages.push(ChatMessage {
+                role: ChatRole::System,
+                content: format!(
+                    "{}Ferramenta {}: {first_line}",
+                    if is_error { "[Erro] " } else { "" },
+                    call.name
+                ),
+            });
+            results.push(ToolResult {
+                call_id: call.id.clone(),
+                content,
+                is_error,
+            });
+        }
+        self.assistant.transcript.push(Turn::ToolResults(results));
+        true
     }
 
     /// Optional docked chat panel on the right side of the workspace (Phase 6.1 / T-49).
@@ -768,12 +1099,15 @@ mod tests {
     fn remote_requests_carry_the_recent_conversation() {
         let turns = vec![
             Turn::User("Crie um quarto de 3 × 4 m.".to_owned()),
-            Turn::Assistant("Criei o Quarto 1.".to_owned()),
+            Turn::Assistant {
+                text: "Criei o Quarto 1.".to_owned(),
+                calls: Vec::new(),
+            },
             Turn::User("Agora aumente aquele quarto.".to_owned()),
         ];
         // Both formats send every turn in order, the newest last, so "that
         // bedroom" can be resolved.
-        let openai = request_body(AssistantProvider::OpenAiCompatible, "m", "ctx", &turns);
+        let openai = request_body(AssistantProvider::OpenAiCompatible, "m", "ctx", &turns, &[]);
         let roles: Vec<&str> = openai["messages"]
             .as_array()
             .into_iter()
@@ -785,7 +1119,7 @@ mod tests {
             openai["messages"][3]["content"],
             "Agora aumente aquele quarto."
         );
-        let anthropic = request_body(AssistantProvider::Anthropic, "m", "ctx", &turns);
+        let anthropic = request_body(AssistantProvider::Anthropic, "m", "ctx", &turns, &[]);
         assert_eq!(anthropic["system"], "ctx");
         assert_eq!(anthropic["messages"].as_array().map(Vec::len), Some(3));
         assert_eq!(anthropic["messages"][1]["content"], "Criei o Quarto 1.");
@@ -793,9 +1127,15 @@ mod tests {
         // A long conversation keeps its latest turns, opening with the person.
         let long = vec![
             Turn::User("a".repeat(30)),
-            Turn::Assistant("b".repeat(30)),
+            Turn::Assistant {
+                text: "b".repeat(30),
+                calls: Vec::new(),
+            },
             Turn::User("c".repeat(10)),
-            Turn::Assistant("d".repeat(10)),
+            Turn::Assistant {
+                text: "d".repeat(10),
+                calls: Vec::new(),
+            },
             Turn::User("e".repeat(10)),
         ];
         assert_eq!(recent_turns(&long, 35), &long[2..]);
@@ -885,6 +1225,273 @@ mod tests {
             .find(|line| line.starts_with("data-raw = "))
             .expect("the body is in the configuration");
         assert_eq!(line, format!("data-raw = {}", curl_config_quote(&payload)));
+    }
+
+    #[test]
+    fn remote_tool_calls_and_results_use_each_providers_format() {
+        let call = ToolCall {
+            id: "call_1".to_owned(),
+            name: "criar_comodo".to_owned(),
+            arguments: json!({ "nome": "Sala" }),
+        };
+        let turns = vec![
+            Turn::User("Crie a sala.".to_owned()),
+            Turn::Assistant {
+                text: String::new(),
+                calls: vec![call],
+            },
+            Turn::ToolResults(vec![ToolResult {
+                call_id: "call_1".to_owned(),
+                content: "Cômodo criado.".to_owned(),
+                is_error: false,
+            }]),
+            Turn::Assistant {
+                text: "Pronto.".to_owned(),
+                calls: Vec::new(),
+            },
+        ];
+        let tools = crate::mcp::protocol::tools();
+        let criar = tools
+            .iter()
+            .find(|tool| tool["name"] == "criar_comodo")
+            .cloned()
+            .expect("criar_comodo is in the catalogue");
+
+        let openai = request_body(
+            AssistantProvider::OpenAiCompatible,
+            "m",
+            "ctx",
+            &turns,
+            std::slice::from_ref(&criar),
+        );
+        let messages = &openai["messages"];
+        assert_eq!(messages[2]["role"], "assistant");
+        assert_eq!(messages[2]["content"], Value::Null);
+        assert_eq!(
+            messages[2]["tool_calls"][0]["function"]["name"],
+            "criar_comodo"
+        );
+        let arguments = messages[2]["tool_calls"][0]["function"]["arguments"]
+            .as_str()
+            .expect("OpenAI arguments are JSON text");
+        assert_eq!(
+            serde_json::from_str::<Value>(arguments).ok(),
+            Some(json!({ "nome": "Sala" }))
+        );
+        assert_eq!(messages[3]["role"], "tool");
+        assert_eq!(messages[3]["tool_call_id"], "call_1");
+        assert_eq!(openai["tools"][0]["type"], "function");
+        assert_eq!(
+            openai["tools"][0]["function"]["parameters"],
+            criar["inputSchema"]
+        );
+
+        let anthropic = request_body(
+            AssistantProvider::Anthropic,
+            "m",
+            "ctx",
+            &turns,
+            std::slice::from_ref(&criar),
+        );
+        let messages = &anthropic["messages"];
+        assert_eq!(messages[1]["content"][0]["type"], "tool_use");
+        assert_eq!(
+            messages[1]["content"][0]["input"],
+            json!({ "nome": "Sala" })
+        );
+        assert_eq!(messages[2]["role"], "user");
+        assert_eq!(messages[2]["content"][0]["type"], "tool_result");
+        assert_eq!(messages[2]["content"][0]["tool_use_id"], "call_1");
+        assert_eq!(anthropic["tools"][0]["input_schema"], criar["inputSchema"]);
+    }
+
+    #[test]
+    fn remote_replies_are_read_with_their_tool_calls() {
+        let openai = json!({ "choices": [{ "message": {
+            "content": null,
+            "tool_calls": [
+                { "id": "a", "type": "function", "function": { "name": "obter_planta", "arguments": "{}" } },
+                { "id": "b", "type": "function", "function": { "name": "criar_comodo", "arguments": "{nome:" } },
+            ],
+        }}]});
+        let reply = parse_reply(&openai).expect("a reply with calls");
+        assert!(reply.text.is_empty());
+        assert_eq!(reply.calls.len(), 2);
+        assert_eq!(reply.calls[0].arguments, json!({}));
+        // Arguments that do not parse are kept as text and refused later.
+        assert_eq!(reply.calls[1].arguments, Value::String("{nome:".to_owned()));
+
+        let anthropic = json!({ "content": [
+            { "type": "text", "text": "Vou conferir." },
+            { "type": "tool_use", "id": "t1", "name": "revisar_projeto", "input": {} },
+        ], "stop_reason": "tool_use" });
+        let reply = parse_reply(&anthropic).expect("a reply with calls");
+        assert_eq!(reply.text, "Vou conferir.");
+        assert_eq!(reply.calls[0].id, "t1");
+        assert_eq!(reply.calls[0].name, "revisar_projeto");
+
+        assert!(parse_reply(&json!({ "choices": [{ "message": { "content": "" } }] })).is_err());
+        assert!(parse_reply(&json!({ "error": { "message": "chave inválida" } })).is_err());
+    }
+
+    #[test]
+    fn the_built_in_assistant_runs_the_tools_a_remote_model_calls() {
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        app.project = crate::domain::model::Project::default();
+        let criar = |id: &str| ToolCall {
+            id: id.to_owned(),
+            name: "criar_comodo".to_owned(),
+            arguments: json!({ "nome": "Sala", "x": 0.0, "y": 0.0, "largura": 4.0, "comprimento": 3.0 }),
+        };
+        app.assistant
+            .transcript
+            .push(Turn::User("Crie uma sala.".to_owned()));
+
+        // The model's call runs on the open project and its result goes back.
+        let ask_again = app.take_remote_reply(RemoteReply {
+            text: "Vou criar a sala.".to_owned(),
+            calls: vec![criar("c1")],
+        });
+        assert!(ask_again);
+        assert_eq!(app.project.rooms.len(), 1);
+        assert!(app.history.can_undo());
+        match app.assistant.transcript.last() {
+            Some(Turn::ToolResults(results)) => {
+                assert_eq!(results.len(), 1);
+                assert_eq!(results[0].call_id, "c1");
+                assert!(!results[0].is_error, "{}", results[0].content);
+            }
+            other => panic!("expected tool results, got {other:?}"),
+        }
+        assert!(
+            app.assistant
+                .messages
+                .iter()
+                .any(|m| m.content.contains("Ferramenta criar_comodo"))
+        );
+
+        // A text answer ends the exchange.
+        assert!(!app.take_remote_reply(RemoteReply {
+            text: "Pronto.".to_owned(),
+            calls: Vec::new(),
+        }));
+
+        // Read-only mode offers only reading tools and refuses an edit.
+        app.mcp_mode = crate::mcp::McpAccessMode::ReadOnly;
+        let offered = app.assistant_tools();
+        assert!(!offered.is_empty());
+        assert!(
+            offered
+                .iter()
+                .all(|t| t["annotations"]["readOnlyHint"] == true)
+        );
+        assert!(app.take_remote_reply(RemoteReply {
+            text: String::new(),
+            calls: vec![criar("c2")],
+        }));
+        assert_eq!(app.project.rooms.len(), 1);
+        assert!(matches!(
+            app.assistant.transcript.last(),
+            Some(Turn::ToolResults(results)) if results[0].is_error
+        ));
+
+        // After the round limit, calls are answered without running.
+        app.mcp_mode = crate::mcp::McpAccessMode::ReadWrite;
+        app.assistant.tool_rounds = MAX_TOOL_ROUNDS;
+        assert!(!app.take_remote_reply(RemoteReply {
+            text: String::new(),
+            calls: vec![criar("c3")],
+        }));
+        assert_eq!(app.project.rooms.len(), 1);
+        assert!(matches!(
+            app.assistant.transcript.last(),
+            Some(Turn::ToolResults(results)) if results[0].content.starts_with("Não executada")
+        ));
+    }
+
+    /// Reads one HTTP request from `stream` and returns its body.
+    fn read_request_body(stream: &mut TcpStream) -> String {
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 8192];
+        loop {
+            let n = stream.read(&mut buf).expect("read the request");
+            raw.extend_from_slice(&buf[..n]);
+            if let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&raw[..end]).to_ascii_lowercase();
+                let length: usize = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .and_then(|value| value.trim().parse().ok())
+                    .unwrap_or(0);
+                if raw.len() >= end + 4 + length {
+                    return String::from_utf8_lossy(&raw[end + 4..end + 4 + length]).into_owned();
+                }
+            }
+            assert!(n > 0, "the request ended early");
+        }
+    }
+
+    #[test]
+    fn a_local_model_calls_a_tool_and_answers_over_http() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let port = listener.local_addr().expect("its address").port();
+        let server = std::thread::spawn(move || {
+            let replies = [
+                json!({ "choices": [{ "message": { "content": null, "tool_calls": [{
+                    "id": "c1", "type": "function",
+                    "function": { "name": "criar_comodo", "arguments": "{\"nome\":\"Sala\",\"x\":0,\"y\":0,\"largura\":4,\"comprimento\":3}" },
+                }]}}]}),
+                json!({ "choices": [{ "message": { "content": "Criei a sala de 12 m²." } }] }),
+            ];
+            let mut requests = Vec::new();
+            for reply in replies {
+                let (mut stream, _) = listener.accept().expect("the assistant connects");
+                requests.push(read_request_body(&mut stream));
+                let body = reply.to_string();
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).expect("answer");
+            }
+            requests
+        });
+
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        app.project = crate::domain::model::Project::default();
+        app.assistant.provider = AssistantProvider::OpenAiCompatible;
+        app.assistant.endpoint = format!("http://127.0.0.1:{port}/v1/chat/completions");
+        app.submit_assistant_prompt("Crie uma sala de 4 × 3 m.".to_owned());
+        let ctx = egui::Context::default();
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while app.assistant.is_busy() && std::time::Instant::now() < deadline {
+            app.poll_assistant_reply(&ctx);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!app.assistant.is_busy(), "the exchange did not finish");
+        assert_eq!(app.project.rooms.len(), 1, "{:?}", app.assistant.messages);
+        assert!(
+            app.assistant
+                .messages
+                .last()
+                .is_some_and(|m| m.content == "Criei a sala de 12 m²."),
+            "{:?}",
+            app.assistant.messages
+        );
+
+        let requests = server.join().expect("the server finished");
+        let first: Value = serde_json::from_str(&requests[0]).expect("JSON request");
+        assert!(first["tools"].as_array().is_some_and(|tools| {
+            tools
+                .iter()
+                .any(|t| t["function"]["name"] == "criar_comodo")
+        }));
+        let second: Value = serde_json::from_str(&requests[1]).expect("JSON request");
+        let tool_message = second["messages"]
+            .as_array()
+            .and_then(|messages| messages.iter().find(|m| m["role"] == "tool"))
+            .expect("the tool result goes back to the model");
+        assert_eq!(tool_message["tool_call_id"], "c1");
     }
 
     #[test]

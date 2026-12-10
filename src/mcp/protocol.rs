@@ -2248,6 +2248,13 @@ fn catalogue() -> Vec<Tool> {
     tools
 }
 
+/// The guidance every assistant receives on `initialize`: how to work with
+/// the person and where Trazo's engineering boundaries are. The built-in
+/// assistant gives it to remote models too.
+pub fn instructions() -> &'static str {
+    INSTRUCTIONS
+}
+
 /// The tool definitions for `tools/list`.
 pub fn tools() -> Vec<Value> {
     let essential = essential_catalogue();

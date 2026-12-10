@@ -16,7 +16,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 1.4 | Medium | Generative design | Rooms that fail to be created are still scored | ✅ |
 | 1.5 | High | Generative design | Requested rooms can silently disappear from an option | ✅ |
 | 2.1 | Medium | Built-in assistant | Remote providers receive only the last message | ✅ |
-| 2.2 | Medium | Built-in assistant | Remote replies cannot call tools | ⬜ |
+| 2.2 | Medium | Built-in assistant | Remote replies cannot call tools | ✅ |
 | 2.3 | Medium | Built-in assistant | Chunked HTTP responses are not decoded | ✅ |
 | 2.4 | High | Built-in assistant | API keys are passed on the `curl` command line | ✅ |
 | 2.5 | Medium | Built-in assistant | The HTTPS request body is passed on the command line | ✅ |
@@ -119,7 +119,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/app/assistant.rs:196-217`
 - **Confirmed:** The reply parser reads only text (`/choices/0/message/content`, `/content/0/text`); no tools are offered and `tool_calls`/`tool_use` are ignored. Only the local mode and explicit `/tool` commands run MCP tools, so a remote model can describe an edit but not make it.
 - **Proposed fix:** Offer the tool catalogue, run returned tool calls through `run_mcp_tool` (with the access mode), and send the results back until the model answers.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: each request carries the MCP server guidance, the current project summary and the tools `tools/list` offers (the essential set in essential mode, only reading tools in read-only mode), in each provider's format; OpenAI `tool_calls` and Anthropic `tool_use` replies are run on the interface thread through `run_mcp_tool` (access mode, validation, undo and AI highlight included), shown in the chat, and their results sent back until the model answers in text, at most 8 rounds per message; arguments that are not a JSON object are refused; regression tests `remote_tool_calls_and_results_use_each_providers_format`, `remote_replies_are_read_with_their_tool_calls`, `the_built_in_assistant_runs_the_tools_a_remote_model_calls` and `a_local_model_calls_a_tool_and_answers_over_http` (a local server asks for `criar_comodo` over chunked HTTP, the room is created and the result goes back).
 
 ### 2.3 — Chunked HTTP responses are not decoded
 

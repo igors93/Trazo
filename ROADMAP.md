@@ -90,7 +90,7 @@ Engineering features follow these rules. They apply to milestones M0 and M3 to M
 
 **Shipped since the last update:** #38, #39, #40, #43, #44, #45, #63, #70, #77, #79, #81, #88, #89, #90, #91, #92, #93 and #95. They have left the tables below.
 
-**Shipped in 0.4.0:** #68, #74 and #75, marked ✅ in the tables below, together with the six phases of the [floor-plan implementation plan](docs/floor-plan-implementation-plan.md).
+**Shipped in 0.4.0:** #68, #74 and #75, marked ✅ in the tables below, together with the six phases of the [floor-plan implementation plan](docs/floor-plan-implementation-plan.md). **Shipped since 0.4.0:** #48.
 
 ## How to read this roadmap
 
@@ -700,7 +700,7 @@ Worth prototyping when the core is solid: #85, #86, #109, #139.
 | 49 | Plan validation with explanations and one-click fixes: unclosed rooms, overlaps, rooms without doors, unreachable spaces | P1 | M | M10 | 🟡 The circulation check (#25) covers clearances and door swings |
 | 73 | Building-code checks: minimum room areas and widths, lighting and ventilation ratios, door widths; rule sets configurable per municipality | P1 | L | M10 | ⬜ |
 | 148 | Boundary and neighbour rules: openings in walls less than 1.5 m from the boundary (Código Civil art. 1.301; only ventilation openings up to 10 × 20 cm above 2 m), roofs that drain onto a neighbour (art. 1.300) and municipal limits on boundary wall height, as traffic-light checks | P1 | M | M10 | ⬜ |
-| 48 | Built-in assistant panel: natural-language commands inside Trazo, using the user's own AI provider | P1 | L | M10 | 🟡 Embedded chat dock: offline commands and `/tool` calls, or text answers from an OpenAI-compatible endpoint (OpenAI, Ollama, LM Studio, OpenRouter) or Anthropic with a key kept only in session memory; remote models cannot run tools yet ([review 2.1–2.2](docs/review-register.md#2-built-in-assistant)) |
+| 48 | Built-in assistant panel: natural-language commands inside Trazo, using the user's own AI provider | P1 | L | M10 | ✅ Embedded chat dock: offline commands and `/tool` calls, or an OpenAI-compatible endpoint (OpenAI, Ollama, LM Studio, OpenRouter) or Anthropic with a key kept only in session memory, which follows the conversation and runs MCP tools in the open project under the access mode ([review 2.1–2.5](docs/review-register.md#2-built-in-assistant)) |
 | 76 | MCP prompts (for example "draw a house from this brief") and richer resources: sheet images, schedules | P0 | S | M0 | 🟡 Prompt `projetar_casa` (#166); richer resources remain |
 | 50 | Room layout proposals from a brief (rooms, areas, adjacencies), shown as alternatives the assistant compares with the project team | P1 | L | M0 | 🟡 The generative explorer (`design_generativo`) proposes ranked layouts from the lot, setbacks, adjacencies, daylight and spans, scored by Trazo's own checks |
 | 52 | An assistant that teaches the editor: context tips and guided exercises | P2 | M | M10 | ⬜ |
