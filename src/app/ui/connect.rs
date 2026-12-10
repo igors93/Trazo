@@ -559,9 +559,11 @@ impl FloorPlanApp {
                         if secondary_button(ui, "Liberar meus bloqueios").clicked() {
                             self.collab.release_all_local_locks();
                         }
-                        if secondary_button(ui, "Enviar estado atual").clicked() {
-                            self.collab
-                                .broadcast_project_sync(&self.project, None, "Sincronização manual");
+                        if secondary_button(ui, "Ressincronizar projeto")
+                            .on_hover_text("O host envia o projeto inteiro a todos; um participante pede o projeto ao host.")
+                            .clicked()
+                        {
+                            self.collab.request_resync(&self.project);
                         }
                     });
 

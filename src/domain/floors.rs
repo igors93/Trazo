@@ -271,6 +271,45 @@ impl Project {
         Ok(())
     }
 
+    /// Moves the open floor's live plan and height into its level, so every
+    /// floor is stored alike whichever one is open: LAN collaboration
+    /// compares projects in this form (review 5.1). Returns the floor that
+    /// was open; `restore_active_floor` opens it again.
+    pub fn store_active_floor(&mut self) -> Option<u64> {
+        let active = self.floors.active_floor_id?;
+        if !self.floors.levels.iter().any(|l| l.id == active) {
+            return None;
+        }
+        let data = self.take_live_floor_data();
+        let height = self.wall_height;
+        if let Some(level) = self.floors.levels.iter_mut().find(|l| l.id == active) {
+            level.data = data;
+            level.ceiling_height_m = height;
+        }
+        Some(active)
+    }
+
+    /// Opens floor `id` of a project stored by `store_active_floor`, or the
+    /// first floor when `id` is gone.
+    pub fn restore_active_floor(&mut self, id: u64) {
+        let target = if self.floors.levels.iter().any(|l| l.id == id) {
+            id
+        } else if let Some(first) = self.floors.levels.first() {
+            first.id
+        } else {
+            self.floors.active_floor_id = None;
+            return;
+        };
+        let Some(level) = self.floors.levels.iter_mut().find(|l| l.id == target) else {
+            return;
+        };
+        let data = std::mem::take(&mut level.data);
+        let height = level.ceiling_height_m.max(2.0);
+        self.install_live_floor_data(data);
+        self.wall_height = height;
+        self.floors.active_floor_id = Some(target);
+    }
+
     /// Adds a new storey above the highest floor or below the lowest floor and activates it.
     pub fn add_floor(&mut self, name: &str, above: bool, copy_walls_from_current: bool) -> u64 {
         let _active_id = self.ensure_default_floor();

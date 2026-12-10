@@ -1708,6 +1708,12 @@ impl Project {
         }
     }
 
+    /// Takes new ids from `base` on: in a LAN session each peer gets a range
+    /// of its own, so elements made at the same time never share an id.
+    pub fn reserve_ids_from(&mut self, base: u64) {
+        self.next_id = self.next_id.max(base);
+    }
+
     pub(crate) fn id(&mut self) -> u64 {
         // Imported counters may reach u64::MAX. Wrap safely and skip reserved
         // identities rather than panicking or assigning an existing GUID again.

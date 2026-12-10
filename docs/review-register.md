@@ -29,7 +29,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 4.3 | High | 3D clash detection | Walls are not part of the clash model | ✅ |
 | 4.4 | Medium | 3D clash detection | Beams not supported by two columns are skipped | 🟡 |
 | 4.5 | Medium | 3D clash detection | Fixed heights that differ from the 3D view | 🟡 |
-| 5.1 | Critical | LAN collaboration | Every edit sends and replaces the whole project | ⬜ |
+| 5.1 | Critical | LAN collaboration | Every edit sends and replaces the whole project | ✅ |
 | 5.2 | High | LAN collaboration | Stale revisions are not refused | ⬜ |
 | 5.3 | High | LAN collaboration | Simultaneous lock requests leave both peers as owners | ✅ |
 | 5.4 | High | LAN collaboration | Sessions listen on all interfaces without authentication | ✅ |
@@ -229,7 +229,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/collab/mod.rs:384-405`; `src/app/lifecycle.rs:473-482`
 - **Confirmed:** `broadcast_project_sync` serialises the whole project; the receiver replaces its project with it (`self.project = *project`). The only guard is the single element GUID named in the operation. Two people editing different elements overwrite each other's work.
 - **Proposed fix:** Send incremental operations by element GUID and merge them transactionally.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: `src/collab/merge.rs` sees a project, with every floor stored alike whichever is open, as its plan elements keyed by collection and GUID plus its other fields; an edit (also an undo or redo) travels as a `Delta` of element puts, removals and field puts, and the receiver applies it to its own project, keeping its other changes, the floor it has open and its id counter; a delta that would put elements outside their collections is refused. The host applies a client's delta, gives it the next revision and passes it on; a joining peer gets the host's project once, in its `Welcome`, with an id range of its own (2^40 ids per peer) so elements made at the same time never share an id; *Ressincronizar projeto* resends the whole project. Regression tests `concurrent_edits_of_different_elements_both_survive`, `removals_and_fields_travel_and_the_open_floor_does_not_matter`, `a_delta_cannot_slip_elements_in_through_a_field` and `host_and_client_share_cursors_locks_and_element_edits_over_loopback_tcp`.
 
 ### 5.2 — Stale revisions are not refused
 

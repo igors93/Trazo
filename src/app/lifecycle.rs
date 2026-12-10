@@ -451,7 +451,7 @@ impl FloorPlanApp {
         if !self.collab.is_active() {
             return;
         }
-        let events = self.collab.poll_incoming();
+        let events = self.collab.poll_incoming(&self.project);
         for ev in events {
             match ev {
                 crate::collab::CollabEvent::PeerJoined(peer) => {

@@ -11,6 +11,12 @@ impl FloorPlanApp {
         let before = self.project.clone();
         let label = self.history.next_undo_label().map(str::to_owned);
         if self.history.undo(&mut self.project) {
+            // Undoing is an edit for LAN peers too.
+            self.collab.broadcast_edit(
+                &before,
+                &self.project,
+                format!("Desfeito: {}", label.as_deref().unwrap_or("ação")),
+            );
             self.sync_report = crate::domain::dependencies::DependencySyncReport::default();
             self.note_plan_change(&before, false);
             self.dirty = true;
@@ -36,6 +42,11 @@ impl FloorPlanApp {
         let before = self.project.clone();
         let label = self.history.next_redo_label().map(str::to_owned);
         if self.history.redo(&mut self.project) {
+            self.collab.broadcast_edit(
+                &before,
+                &self.project,
+                format!("Refeito: {}", label.as_deref().unwrap_or("ação")),
+            );
             self.sync_report = crate::domain::dependencies::DependencySyncReport::default();
             self.note_plan_change(&before, false);
             self.dirty = true;
@@ -161,19 +172,17 @@ impl FloorPlanApp {
         self.note_plan_change(&previous, false);
         // An AI batch records itself as one step when it ends.
         let change_label = crate::domain::history::describe_change(&previous, &self.project);
-        if self.batch_depth == 0 {
-            self.history.record_labeled(previous, change_label.clone());
-        }
-        self.mark_edited_outside_history();
+        // LAN peers get the edit as operations on the elements it changed
+        // (review 5.1), worked out before `previous` goes to the history.
         if self.collab.is_active() {
             self.project.ensure_all_guids();
-            let target_guid = self
-                .selection
-                .and_then(|sel| self.project.guid_of(sel.id()))
-                .map(|g| g.to_string());
             self.collab
-                .broadcast_project_sync(&self.project, target_guid, change_label);
+                .broadcast_edit(&previous, &self.project, change_label.clone());
         }
+        if self.batch_depth == 0 {
+            self.history.record_labeled(previous, change_label);
+        }
+        self.mark_edited_outside_history();
         true
     }
 

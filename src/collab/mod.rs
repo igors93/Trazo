@@ -17,6 +17,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::{geometry::Point, model::Project};
 
+mod merge;
+
+/// Each peer takes new element ids from its own range of 2^40, so elements
+/// made at the same time on two computers never share an id (review 5.1).
+const ID_RANGE_BITS: u32 = 40;
+
 /// Role of the local Trazo instance in a LAN collaboration session.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum CollabRole {
@@ -71,7 +77,15 @@ pub enum CollabOpKind {
     LockDenied,
     /// The owner gives an element back; the host tells everyone.
     ReleaseLock,
-    ProjectSync,
+    /// One edit, as element and field operations by GUID (review 5.1):
+    /// from a client to the host, and from the host to everyone with the
+    /// session revision it got.
+    Delta,
+    /// The whole project, from the host to a peer that joins or must
+    /// catch up.
+    Snapshot,
+    /// A client asks the host for the whole project.
+    ResyncRequest,
     ConflictNotice,
     Bye,
 }
@@ -96,6 +110,14 @@ pub struct CollabOp {
     /// the host never passes it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pairing_code: Option<String>,
+    /// The session revision the host gave a `Delta` or `Snapshot`.
+    #[serde(default)]
+    pub revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta: Option<merge::ProjectDelta>,
+    /// The first id of the range the host gives a joining peer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id_base: Option<u64>,
     pub kind: CollabOpKind,
 }
 
@@ -172,6 +194,10 @@ pub struct CollabSession {
     welcomed: bool,
     /// Locks asked of the host and not answered yet.
     pending_locks: std::collections::BTreeSet<String>,
+    /// On a client: the first id of its range; on the host: the next range
+    /// to give.
+    id_base: Option<u64>,
+    next_id_range: u64,
     running: Arc<AtomicBool>,
     last_cursor_sent: Option<Point>,
 }
@@ -198,6 +224,8 @@ impl Default for CollabSession {
             pairing_code: None,
             welcomed: false,
             pending_locks: std::collections::BTreeSet::new(),
+            id_base: None,
+            next_id_range: 1,
             status_note: "Desconectado (modo local).".to_owned(),
             max_message_bytes: MAX_MESSAGE_BYTES,
             incoming: None,
@@ -325,6 +353,8 @@ impl CollabSession {
         self.role = CollabRole::Offline;
         self.pairing_code = None;
         self.welcomed = false;
+        self.id_base = None;
+        self.next_id_range = 1;
         self.peers.clear();
         self.locks.clear();
         self.last_cursor_sent = None;
@@ -513,33 +543,106 @@ impl CollabSession {
         self.broadcast_op(op);
     }
 
-    /// Broadcast a transactional project edit to all connected LAN peers.
-    pub fn broadcast_project_sync(
+    /// Sends one local edit, from `before` to `after`, as the operations
+    /// on the elements and fields it changed (review 5.1): the host gives
+    /// it the next revision and tells everyone; a client sends it to the
+    /// host, which checks it, applies it and passes it on.
+    pub fn broadcast_edit(
         &mut self,
-        project: &Project,
-        element_guid: Option<String>,
+        before: &Project,
+        after: &Project,
         summary: impl Into<String>,
     ) {
-        if !self.is_active() {
+        if !self.is_active() || (!self.is_host() && !self.welcomed) {
             return;
         }
-        let Ok(json) = serde_json::to_string(project) else {
+        let Ok(delta) = merge::delta_between(before, after) else {
             return;
         };
-        self.revision = self.revision.saturating_add(1);
-        let op = self.make_op(
-            CollabOpKind::ProjectSync,
-            element_guid,
-            None,
-            summary,
-            Some(json),
-        );
+        if delta.is_empty() {
+            return;
+        }
+        if self.is_host() {
+            self.revision = self.revision.saturating_add(1);
+        }
+        let mut op = self.make_op(CollabOpKind::Delta, None, None, summary, None);
+        op.delta = Some(delta);
         self.push_log(op.clone());
         self.broadcast_op(op);
     }
 
-    /// Drain all queued incoming peer operations without blocking the UI thread.
-    pub fn poll_incoming(&mut self) -> Vec<CollabEvent> {
+    /// Brings everyone to the same project: the host sends its whole
+    /// project to every peer; a client asks the host for it.
+    pub fn request_resync(&mut self, project: &Project) {
+        if self.is_host() {
+            if let Some(snapshot) = self.snapshot_op(project, None) {
+                self.broadcast_op(snapshot);
+            }
+        } else if self.welcomed {
+            let ask = self.make_op(CollabOpKind::ResyncRequest, None, None, "", None);
+            self.broadcast_op(ask);
+        }
+    }
+
+    /// The host's whole project as a `Snapshot`, or as the `Welcome` of a
+    /// peer joining with the id range `id_base`.
+    fn snapshot_op(&mut self, project: &Project, id_base: Option<u64>) -> Option<CollabOp> {
+        let text = merge::snapshot_text(project).ok()?;
+        let (kind, summary) = if id_base.is_some() {
+            (
+                CollabOpKind::Welcome,
+                format!("Bem-vindo à sessão de {}.", self.display_name),
+            )
+        } else {
+            (CollabOpKind::Snapshot, "Projeto da sessão".to_owned())
+        };
+        let mut op = self.make_op(kind, None, None, summary, Some(text));
+        op.id_base = id_base;
+        Some(op)
+    }
+
+    /// On the host: a client's edit. It is refused when it touches an
+    /// element someone else has checked out or does not apply; otherwise the
+    /// host applies it, gives it the next revision and tells everyone, the
+    /// sender included, which takes that as the acknowledgement.
+    fn host_delta(&mut self, mut op: CollabOp, current: &Project) -> Result<Project, String> {
+        let delta = op.delta.take().ok_or("Alteração vazia.")?;
+        if let Some(lock) = delta.element_keys().find_map(|key| {
+            let guid = merge::key_guid(key)?;
+            self.locks
+                .get(guid)
+                .filter(|lock| lock.owner_id != op.author_id)
+        }) {
+            return Err(format!(
+                "Alteração recusada: o elemento está com {} (checkout ativo).",
+                lock.owner_name
+            ));
+        }
+        let merged = merge::apply(current, &delta)?;
+        self.revision = self.revision.saturating_add(1);
+        op.revision = self.revision;
+        op.delta = Some(delta);
+        self.push_log(op.clone());
+        self.broadcast_op(op);
+        Ok(merged)
+    }
+
+    /// On the host: tells link `link_id` its edit was refused and sends it
+    /// the whole project, so it drops the edit and catches up.
+    fn refuse_delta(&mut self, link_id: u64, reason: &str, current: &Project) {
+        let notice = self.make_op(CollabOpKind::ConflictNotice, None, None, reason, None);
+        self.send_to(link_id, &notice);
+        if let Some(snapshot) = self.snapshot_op(current, None) {
+            self.send_to(link_id, &snapshot);
+        }
+    }
+
+    /// Drain all queued incoming peer operations without blocking the UI
+    /// thread. Edits from others are applied to `project` element by element;
+    /// a `ProjectUpdated` event carries the result.
+    pub fn poll_incoming(&mut self, project: &Project) -> Vec<CollabEvent> {
+        let mut working: Option<Project> = None;
+        let mut changed_by: Vec<(String, String)> = Vec::new();
         let mut received = Vec::new();
         if let Some(rx) = &self.incoming {
             while let Ok(item) = rx.try_recv() {
@@ -553,14 +656,36 @@ impl CollabSession {
                 // pairing code.
                 Incoming::Opened(link) => self.links.push(link),
                 Incoming::Message { link, op } => {
+                    // The project as the edits received so far left it,
+                    // borrowed: most messages (cursors) do not touch it.
+                    let current: &Project = working.as_ref().unwrap_or(project);
                     let op = if self.is_host() {
                         // Checked and bound to its connection's identity,
                         // then passed on to the other peers; lock requests
                         // and releases are the host's to decide and announce.
-                        let Some(op) = self.admit(link, op) else {
+                        let Some(op) = self.admit(link, op, current) else {
                             continue;
                         };
                         match op.kind {
+                            CollabOpKind::Delta => {
+                                let author = op.author_name.clone();
+                                let summary = op.summary.clone();
+                                match self.host_delta(op, current) {
+                                    Ok(merged) => {
+                                        working = Some(merged);
+                                        changed_by.push((author, summary));
+                                    }
+                                    Err(reason) => self.refuse_delta(link, &reason, current),
+                                }
+                                continue;
+                            }
+                            CollabOpKind::ResyncRequest => {
+                                if let Some(snapshot) = self.snapshot_op(current, None) {
+                                    self.send_to(link, &snapshot);
+                                }
+                                continue;
+                            }
+                            CollabOpKind::Snapshot => continue,
                             CollabOpKind::AcquireLock => {
                                 events.extend(self.host_lock_request(link, op));
                                 continue;
@@ -577,6 +702,21 @@ impl CollabSession {
                     } else if self.welcomed
                         || matches!(op.kind, CollabOpKind::Welcome | CollabOpKind::Denied)
                     {
+                        // From the host: its project when joining or catching
+                        // up, and every accepted edit in revision order.
+                        match self.client_receive(&op, current) {
+                            Ok(Some(updated)) => {
+                                working = Some(updated);
+                                changed_by.push((op.author_name.clone(), op.summary.clone()));
+                            }
+                            Ok(None) => {}
+                            Err(reason) => {
+                                // An edit that does not apply here: start
+                                // again from the host's project.
+                                self.status_note = reason;
+                                self.request_resync(current);
+                            }
+                        }
                         op
                     } else {
                         continue;
@@ -591,6 +731,28 @@ impl CollabSession {
                     }
                 }
             }
+        }
+        if let Some(updated) = working {
+            let author = changed_by
+                .iter()
+                .map(|(author, _)| author.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let summary = changed_by
+                .iter()
+                .map(|(_, summary)| summary.as_str())
+                .filter(|summary| !summary.is_empty())
+                .collect::<Vec<_>>()
+                .join("; ");
+            events.push(CollabEvent::ProjectUpdated {
+                author,
+                summary: if summary.is_empty() {
+                    "Sincronização recebida".to_owned()
+                } else {
+                    summary
+                },
+                project: Box::new(updated),
+            });
         }
         // A connection that has not given the code in time is closed.
         if self.is_host() {
@@ -608,11 +770,49 @@ impl CollabSession {
         matches!(self.role, CollabRole::Host { .. })
     }
 
+    /// On a client: what a message from the host does to the project. The
+    /// host's project arrives whole when joining or catching up (taking new
+    /// ids from this peer's range); an edit by someone else is applied
+    /// element by element; this peer's own edit coming back only advances
+    /// the revision.
+    fn client_receive(
+        &mut self,
+        op: &CollabOp,
+        current: &Project,
+    ) -> Result<Option<Project>, String> {
+        match op.kind {
+            CollabOpKind::Welcome | CollabOpKind::Snapshot => {
+                if op.kind == CollabOpKind::Welcome {
+                    self.id_base = op.id_base;
+                }
+                let Some(text) = op.snapshot_json.as_deref() else {
+                    return Ok(None);
+                };
+                let adopted = merge::adopt(text, current.floors.active_floor_id, self.id_base)?;
+                self.revision = op.revision;
+                Ok(Some(adopted))
+            }
+            CollabOpKind::Delta => {
+                if op.author_id == self.local_id {
+                    self.revision = self.revision.max(op.revision);
+                    return Ok(None);
+                }
+                let Some(delta) = &op.delta else {
+                    return Ok(None);
+                };
+                let merged = merge::apply(current, delta)?;
+                self.revision = op.revision;
+                Ok(Some(merged))
+            }
+            _ => Ok(None),
+        }
+    }
+
     /// On the host: what link `link_id` sent, if it may be taken in. Before
     /// the link has given the pairing code only its Hello counts, and a
     /// wrong code closes it; afterwards every message carries the link's
     /// own identity, whatever author it claims (review 5.4).
-    fn admit(&mut self, link_id: u64, mut op: CollabOp) -> Option<CollabOp> {
+    fn admit(&mut self, link_id: u64, mut op: CollabOp, project: &Project) -> Option<CollabOp> {
         let code = self.pairing_code.clone()?;
         let index = self.links.iter().position(|l| l.id == link_id)?;
         if let Some(identity) = self.links.get(index).and_then(|l| l.identity.clone()) {
@@ -659,13 +859,10 @@ impl CollabSession {
                 color: op.author_color,
             });
         }
-        let welcome = self.make_op(
-            CollabOpKind::Welcome,
-            None,
-            None,
-            format!("Bem-vindo à sessão de {}.", self.display_name),
-            None,
-        );
+        // The newcomer gets the host's project and an id range of its own.
+        let id_base = self.next_id_range << ID_RANGE_BITS;
+        self.next_id_range += 1;
+        let welcome = self.snapshot_op(project, Some(id_base))?;
         self.send_to(link_id, &welcome);
         // The newcomer meets the peers already here.
         let present: Vec<PeerInfo> = self.peers.values().cloned().collect();
@@ -718,6 +915,8 @@ impl CollabSession {
         self.role = CollabRole::Offline;
         self.pairing_code = None;
         self.welcomed = false;
+        self.id_base = None;
+        self.next_id_range = 1;
         self.peers.clear();
         self.locks.clear();
         self.last_cursor_sent = None;
@@ -840,49 +1039,9 @@ impl CollabSession {
                 }
                 None
             }
-            CollabOpKind::ProjectSync => {
-                if let Some(guid) = &op.element_guid
-                    && self
-                        .locks
-                        .get(guid)
-                        .is_some_and(|l| l.owner_id == self.local_id)
-                {
-                    let conflict = ConflictRecord {
-                        at_ms: now,
-                        element_guid: guid.clone(),
-                        local_owner: self.display_name.clone(),
-                        remote_author: op.author_name.clone(),
-                        resolution:
-                            "Alteração remota rejeitada: elemento bloqueado localmente (checkout ativo)."
-                                .to_owned(),
-                    };
-                    self.conflicts.push(conflict.clone());
-                    let notice = self.make_op(
-                        CollabOpKind::ConflictNotice,
-                        Some(guid.clone()),
-                        None,
-                        conflict.resolution.clone(),
-                        None,
-                    );
-                    self.broadcast_op(notice);
-                    return Some(CollabEvent::ConflictDetected(conflict));
-                }
-                let raw = op.snapshot_json.as_deref()?;
-                let parsed = serde_json::from_str::<Project>(raw).ok()?;
-                self.revision = self.revision.max(op.base_revision).saturating_add(1);
-                let author = op.author_name.clone();
-                let summary = if op.summary.is_empty() {
-                    "Sincronização recebida".to_owned()
-                } else {
-                    op.summary.clone()
-                };
-                self.push_log(op);
-                Some(CollabEvent::ProjectUpdated {
-                    author,
-                    summary,
-                    project: Box::new(parsed),
-                })
-            }
+            // Edits and whole projects are applied while polling, where the
+            // project is at hand.
+            CollabOpKind::Delta | CollabOpKind::Snapshot | CollabOpKind::ResyncRequest => None,
             CollabOpKind::ConflictNotice => {
                 let conflict = ConflictRecord {
                     at_ms: now,
@@ -918,6 +1077,9 @@ impl CollabSession {
             summary: summary.into(),
             snapshot_json,
             pairing_code: None,
+            revision: self.revision,
+            delta: None,
+            id_base: None,
             kind,
         }
     }
@@ -1256,7 +1418,7 @@ mod tests {
         raw.write_all(rest.as_bytes()).expect("rest");
         raw.write_all(b"\n").expect("newline");
         assert!(wait_until(|| {
-            host.poll_incoming();
+            host.poll_incoming(&Project::default());
             host.peers.contains_key("peer-slow")
         }));
         host.disconnect();
@@ -1285,7 +1447,7 @@ mod tests {
             ),
         };
         assert!(closed, "the host kept the connection open: {result:?}");
-        host.poll_incoming();
+        host.poll_incoming(&Project::default());
         assert!(host.peers.is_empty());
         host.disconnect();
     }
@@ -1314,8 +1476,8 @@ mod tests {
             .join_peer(&format!("127.0.0.1:{port}"), &code)
             .expect("client must connect to local host");
         assert!(wait_until(|| {
-            host.poll_incoming();
-            client.poll_incoming();
+            host.poll_incoming(&Project::default());
+            client.poll_incoming(&Project::default());
             host.peers.contains_key("peer-stuck")
                 && host.peers.contains_key("peer-client")
                 && client.peers.contains_key("peer-host")
@@ -1330,7 +1492,7 @@ mod tests {
             let op = host.make_op(CollabOpKind::CursorMove, None, None, big.clone(), None);
             host.broadcast_op(op);
             if i % 20 == 0 {
-                client.poll_incoming();
+                client.poll_incoming(&Project::default());
             }
         }
         let last = host.make_op(
@@ -1348,7 +1510,7 @@ mod tests {
         );
         // The reading peer still gets everything, the last move included.
         assert!(wait_until(|| {
-            client.poll_incoming();
+            client.poll_incoming(&Project::default());
             client
                 .peers
                 .get("peer-host")
@@ -1379,8 +1541,8 @@ mod tests {
             .expect("the connection itself opens");
         let mut refused = None;
         assert!(wait_until(|| {
-            host.poll_incoming();
-            for ev in intruder.poll_incoming() {
+            host.poll_incoming(&Project::default());
+            for ev in intruder.poll_incoming(&Project::default()) {
                 if let CollabEvent::Disconnected { reason } = ev {
                     refused = Some(reason);
                 }
@@ -1406,7 +1568,7 @@ mod tests {
         raw.write_all(format!("{}\n", serde_json::to_string(&early).expect("json")).as_bytes())
             .expect("send");
         thread::sleep(READ_POLL * 3);
-        host.poll_incoming();
+        host.poll_incoming(&Project::default());
         assert!(!host.peers.contains_key("peer-sneaky"));
 
         // With the code it joins, the code written in any case and spacing,
@@ -1416,7 +1578,7 @@ mod tests {
         raw.write_all(format!("{}\n", serde_json::to_string(&hello).expect("json")).as_bytes())
             .expect("hello");
         assert!(wait_until(|| {
-            host.poll_incoming();
+            host.poll_incoming(&Project::default());
             host.peers.contains_key("peer-sneaky")
         }));
         let mut forged = sneaky.make_op(
@@ -1430,7 +1592,7 @@ mod tests {
         raw.write_all(format!("{}\n", serde_json::to_string(&forged).expect("json")).as_bytes())
             .expect("forged cursor");
         assert!(wait_until(|| {
-            host.poll_incoming();
+            host.poll_incoming(&Project::default());
             host.peers
                 .get("peer-sneaky")
                 .and_then(|p| p.cursor)
@@ -1441,7 +1603,7 @@ mod tests {
         // When its connection closes, the host lets it go.
         drop(raw);
         assert!(wait_until(|| {
-            host.poll_incoming();
+            host.poll_incoming(&Project::default());
             !host.peers.contains_key("peer-sneaky")
         }));
         host.disconnect();
@@ -1465,9 +1627,9 @@ mod tests {
                 .expect("connect");
         }
         assert!(wait_until(|| {
-            host.poll_incoming();
-            ana.poll_incoming();
-            bruno.poll_incoming();
+            host.poll_incoming(&Project::default());
+            ana.poll_incoming(&Project::default());
+            bruno.poll_incoming(&Project::default());
             ana.welcomed && bruno.welcomed && host.peers.len() == 2
         }));
 
@@ -1486,9 +1648,9 @@ mod tests {
         );
         let owner_on = |s: &CollabSession| s.locks.get("guid-wall").map(|l| l.owner_id.clone());
         assert!(wait_until(|| {
-            host.poll_incoming();
-            ana.poll_incoming();
-            bruno.poll_incoming();
+            host.poll_incoming(&Project::default());
+            ana.poll_incoming(&Project::default());
+            bruno.poll_incoming(&Project::default());
             owner_on(&host).is_some()
                 && owner_on(&ana) == owner_on(&host)
                 && owner_on(&bruno) == owner_on(&host)
@@ -1513,7 +1675,7 @@ mod tests {
             Ok(LockAttempt::Held)
         );
         assert!(wait_until(|| {
-            ana.poll_incoming();
+            ana.poll_incoming(&Project::default());
             ana.is_locked_by_other("guid-door").is_some()
         }));
         ana.disconnect();
@@ -1521,91 +1683,121 @@ mod tests {
         host.disconnect();
     }
 
+    /// Polls `session`, applying the project it hands back.
+    fn pump(session: &mut CollabSession, project: &mut Project) {
+        for ev in session.poll_incoming(project) {
+            if let CollabEvent::ProjectUpdated {
+                project: updated, ..
+            } = ev
+            {
+                *project = *updated;
+            }
+        }
+    }
+
+    fn room_names(project: &Project) -> Vec<String> {
+        let mut names: Vec<String> = project.rooms.iter().map(|r| r.name.clone()).collect();
+        names.sort();
+        names
+    }
+
     #[test]
-    fn host_and_client_sync_cursors_locks_projects_and_resolve_conflicts_over_loopback_tcp() {
+    fn host_and_client_share_cursors_locks_and_element_edits_over_loopback_tcp() {
+        let mut host_project = Project::default();
+        host_project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Sala")
+            .unwrap();
+        host_project.ensure_all_guids();
         let mut host = CollabSession::default();
         host.local_id = "peer-host".to_owned();
         host.display_name = "Ana (Host)".to_owned();
-        host.local_color = [37, 99, 235];
         let port = host.start_host(0).expect("host must bind ephemeral port");
-
-        let mut client = CollabSession::default();
-        client.local_id = "peer-client".to_owned();
-        client.display_name = "Bruno (Peer)".to_owned();
-        client.local_color = [16, 163, 127];
         let code = host
             .pairing_code
             .clone()
             .expect("a hosting session has a code");
+
+        let mut client_project = Project::default();
+        let mut client = CollabSession::default();
+        client.local_id = "peer-client".to_owned();
+        client.display_name = "Bruno (Peer)".to_owned();
         client
             .join_peer(&format!("127.0.0.1:{port}"), &code)
             .expect("client must connect to local host");
 
-        // 1. Both peers discover each other via Hello.
+        // 1. Joining brings the host's project.
         assert!(wait_until(|| {
-            host.poll_incoming();
-            client.poll_incoming();
-            host.peers.contains_key("peer-client") && client.peers.contains_key("peer-host")
+            pump(&mut host, &mut host_project);
+            pump(&mut client, &mut client_project);
+            client.peers.contains_key("peer-host") && room_names(&client_project) == ["Sala"]
         }));
 
-        // 2. Cursor presence broadcasts from client -> host.
+        // 2. Cursor presence from client to host.
         client.broadcast_cursor(Point::new(3.5, 4.2), Some("guid-room-1".to_owned()));
         assert!(wait_until(|| {
-            host.poll_incoming();
+            pump(&mut host, &mut host_project);
             host.peers
                 .get("peer-client")
                 .and_then(|p| p.cursor)
                 .is_some_and(|c| (c.x - 3.5).abs() < 1e-6 && (c.y - 4.2).abs() < 1e-6)
         }));
 
-        // 3. Element checkout / locking and conflict resolution with lock-owner precedence.
-        host.try_acquire_lock("guid-wall-1", Some(Point::new(1.0, 2.0)))
+        // 3. Each adds a room at the same time: whole-project replacement
+        // used to keep only one of them.
+        let before = host_project.clone();
+        host_project
+            .add_room(Point::new(5.0, 0.0), Point::new(8.0, 3.0), "Cozinha")
             .unwrap();
-        assert!(wait_until(|| {
-            client.poll_incoming();
-            client.is_locked_by_other("guid-wall-1").is_some()
-        }));
+        host.broadcast_edit(&before, &host_project, "Cozinha");
+        let before = client_project.clone();
+        let quarto = client_project
+            .add_room(Point::new(0.0, 4.0), Point::new(3.0, 7.0), "Quarto")
+            .unwrap();
         assert!(
-            client.try_acquire_lock("guid-wall-1", None).is_err(),
-            "client must not steal active lock held by host"
+            quarto >= 1 << ID_RANGE_BITS,
+            "the peer makes ids in its own range"
         );
+        client.broadcast_edit(&before, &client_project, "Quarto");
+        assert!(wait_until(|| {
+            pump(&mut host, &mut host_project);
+            pump(&mut client, &mut client_project);
+            room_names(&host_project) == ["Cozinha", "Quarto", "Sala"]
+                && room_names(&client_project) == ["Cozinha", "Quarto", "Sala"]
+        }));
+        assert_eq!(host.revision, client.revision);
 
-        // Simulate a stale/racing remote ProjectSync targeting host's locked element.
-        let mut edited = Project::default();
-        edited
-            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Sala P2P")
+        // 4. An edit to an element the host has checked out is refused, and
+        // the peer catches up with the host's project.
+        let sala = host_project
+            .rooms
+            .iter()
+            .find(|r| r.name == "Sala")
+            .map(|r| r.id)
             .unwrap();
-        client.broadcast_project_sync(
-            &edited,
-            Some("guid-wall-1".to_owned()),
-            "Edição concorrente",
+        let sala_guid = host_project.guid_of(sala).unwrap().to_string();
+        assert_eq!(
+            host.try_acquire_lock(&sala_guid, None),
+            Ok(LockAttempt::Held)
         );
         assert!(wait_until(|| {
-            host.poll_incoming();
-            !host.conflicts.is_empty()
+            pump(&mut client, &mut client_project);
+            client.is_locked_by_other(&sala_guid).is_some()
         }));
-
-        // 4. After host releases lock, client acquires lock and syncs Project cleanly to host.
-        host.release_lock("guid-wall-1");
-        assert!(wait_until(|| {
-            client.poll_incoming();
-            client.is_locked_by_other("guid-wall-1").is_none()
-        }));
-        client
-            .try_acquire_lock("guid-wall-1", Some(Point::new(1.0, 2.0)))
+        let before = client_project.clone();
+        let renamed = client_project
+            .rooms
+            .iter()
+            .position(|r| r.id == sala)
             .unwrap();
-        client.broadcast_project_sync(&edited, Some("guid-wall-1".to_owned()), "Sala P2P criada");
-
-        let mut synced_project: Option<Project> = None;
+        client_project.rooms[renamed].name = "Sala renomeada".to_owned();
+        client.broadcast_edit(&before, &client_project, "Renomear sala");
         assert!(wait_until(|| {
-            for ev in host.poll_incoming() {
-                if let CollabEvent::ProjectUpdated { project, .. } = ev {
-                    synced_project = Some(*project);
-                }
-            }
-            synced_project.is_some()
+            pump(&mut host, &mut host_project);
+            pump(&mut client, &mut client_project);
+            !client.conflicts.is_empty()
+                && room_names(&client_project) == ["Cozinha", "Quarto", "Sala"]
         }));
-        assert_eq!(synced_project.unwrap().rooms.len(), 1);
+        assert_eq!(room_names(&host_project), ["Cozinha", "Quarto", "Sala"]);
 
         client.disconnect();
         host.disconnect();
