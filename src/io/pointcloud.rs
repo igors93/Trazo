@@ -255,6 +255,26 @@ pub fn import_point_cloud(
     }
 }
 
+/// The numbers of one XYZ/PTS line by position, or `None` when one does not
+/// parse: dropping it would shift every later column. With `;` the fields
+/// are separated by `;` and a comma is a decimal comma; with a decimal
+/// point a comma separates fields; with neither, a comma between fields
+/// separated by spaces is a decimal comma (`812,45 7394,12 10,5`).
+fn xyz_fields(line: &str) -> Option<Vec<f64>> {
+    let decimal_comma =
+        line.contains(';') || (!line.contains('.') && line.split_whitespace().count() >= 3);
+    line.split(|c: char| c == ';' || c.is_whitespace() || (c == ',' && !decimal_comma))
+        .filter(|token| !token.is_empty())
+        .map(|token| {
+            if decimal_comma {
+                token.replace(',', ".").parse::<f64>().ok()
+            } else {
+                token.parse::<f64>().ok()
+            }
+        })
+        .collect()
+}
+
 fn import_ascii_xyz_pts(
     path: &Path,
     format: PointCloudFormat,
@@ -276,11 +296,9 @@ fn import_ascii_xyz_pts(
         if format == PointCloudFormat::Pts && line_idx == 0 && trimmed.parse::<u64>().is_ok() {
             continue;
         }
-        let nums: Vec<f64> = trimmed
-            .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
-            .filter(|s| !s.is_empty())
-            .filter_map(|s| s.parse::<f64>().ok())
-            .collect();
+        let Some(nums) = xyz_fields(trimmed) else {
+            continue;
+        };
         if nums.len() < 3 {
             continue;
         }
@@ -389,22 +407,19 @@ fn import_ply(path: &Path, budget: PointCloudBudget) -> Result<PointCloudUnderla
             if reader.read_line(&mut line).unwrap_or(0) == 0 {
                 break;
             }
-            let vals: Vec<f64> = line
-                .split_whitespace()
-                .filter_map(|s| s.parse::<f64>().ok())
-                .collect();
-            if vals.len() <= ix.max(iy).max(iz) {
+            // By position: a token that does not parse must not shift the
+            // properties after it.
+            let tokens: Vec<&str> = line.split_whitespace().collect();
+            let field = |i: usize| tokens.get(i).and_then(|t| t.parse::<f64>().ok());
+            let (Some(x), Some(y), Some(z)) = (field(ix), field(iy), field(iz)) else {
                 continue;
-            }
-            let rgb = match (ir, ig, ib) {
-                (Some(r), Some(g), Some(b)) if vals.len() > r.max(g).max(b) => [
-                    vals[r].clamp(0.0, 255.0) as u8,
-                    vals[g].clamp(0.0, 255.0) as u8,
-                    vals[b].clamp(0.0, 255.0) as u8,
-                ],
-                _ => elevation_tint(vals[iz]),
             };
-            acc.push(vals[ix], vals[iy], vals[iz], rgb);
+            let channel = |i: Option<usize>| i.and_then(field).map(|v| v.clamp(0.0, 255.0) as u8);
+            let rgb = match (channel(ir), channel(ig), channel(ib)) {
+                (Some(r), Some(g), Some(b)) => [r, g, b],
+                _ => elevation_tint(z),
+            };
+            acc.push(x, y, z, rgb);
         }
     } else if is_binary_le {
         let prop_size = |ty: &str| -> Option<usize> {
@@ -684,6 +699,75 @@ mod tests {
         let mut found: Vec<[f32; 3]> = cloud.points.iter().map(|p| p.pos).collect();
         found.sort_by(|a, b| a[0].total_cmp(&b[0]));
         assert_eq!(found, [[-1500.0, 2500.0, 3000.0], [4000.0, -200.0, 0.0]]);
+        assert!(cloud.points.iter().any(|p| p.color == [10, 20, 30]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ascii_columns_keep_their_position_and_decimal_commas() {
+        // Each field is read by position: a value that does not parse
+        // rejects its line instead of shifting the columns after it.
+        assert_eq!(xyz_fields("1.0 2.0 3.0"), Some(vec![1.0, 2.0, 3.0]));
+        assert_eq!(
+            xyz_fields("812,45 7394,12 10,5"),
+            Some(vec![812.45, 7394.12, 10.5])
+        );
+        assert_eq!(
+            xyz_fields("812,55;7394,30;10,7"),
+            Some(vec![812.55, 7394.3, 10.7])
+        );
+        assert_eq!(
+            xyz_fields("812.50,7394.20,10.6"),
+            Some(vec![812.5, 7394.2, 10.6])
+        );
+        assert_eq!(xyz_fields("1.0, 2.0, 3.0"), Some(vec![1.0, 2.0, 3.0]));
+        assert_eq!(xyz_fields("1,2,3"), Some(vec![1.0, 2.0, 3.0]));
+        assert_eq!(xyz_fields("812.60 abc 10.8"), None);
+
+        let dir = std::env::temp_dir().join("trazo-ascii-review-3-3");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let xyz = dir.join("survey.xyz");
+        std::fs::write(
+            &xyz,
+            "# levantamento\n812,45 7394,12 10,5\n812.50,7394.20,10.6\n812.60 abc 10.8\n812.65 7394.40 10.9 255 0 0\n",
+        )
+        .unwrap();
+        let cloud = import_point_cloud(&xyz, PointCloudBudget::default()).unwrap();
+        assert_eq!(cloud.original_count, 3);
+        assert!(
+            (cloud.bounds.min.x - 812.45).abs() < 1e-3,
+            "{:?}",
+            cloud.bounds
+        );
+        assert!(
+            (cloud.bounds.max.y - 7394.4).abs() < 1e-3,
+            "{:?}",
+            cloud.bounds
+        );
+        assert!(cloud.points.iter().any(|p| p.color == [255, 0, 0]));
+
+        // ASCII PLY: a bad coordinate drops the vertex, a bad colour only
+        // its colour; neither moves the other values.
+        let ply = dir.join("scan.ply");
+        std::fs::write(
+            &ply,
+            "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n1.0 x 0.5 200 100 50\n3.0 4.0 2.5 50 ? 200\n5.0 6.0 1.0 10 20 30\n",
+        )
+        .unwrap();
+        let cloud = import_point_cloud(&ply, PointCloudBudget::default()).unwrap();
+        assert_eq!(cloud.original_count, 2);
+        assert!(
+            (cloud.bounds.max.z - 2.5).abs() < 1e-6,
+            "{:?}",
+            cloud.bounds
+        );
+        assert!(
+            cloud
+                .points
+                .iter()
+                .any(|p| p.pos == [3.0, 4.0, 2.5] && p.color == elevation_tint(2.5))
+        );
         assert!(cloud.points.iter().any(|p| p.color == [10, 20, 30]));
         let _ = std::fs::remove_dir_all(&dir);
     }

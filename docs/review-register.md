@@ -22,7 +22,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 2.5 | Medium | Built-in assistant | The HTTPS request body is passed on the command line | ✅ |
 | 3.1 | Medium | Point clouds | E57 import draws a 50-point envelope, read without page CRCs | ✅ |
 | 3.2 | Medium | Point clouds | PLY integer properties are accepted but never read | ✅ |
-| 3.3 | Low | Point clouds | Unparsable tokens shift the columns of ASCII PLY, XYZ and PTS | ⬜ |
+| 3.3 | Low | Point clouds | Unparsable tokens shift the columns of ASCII PLY, XYZ and PTS | ✅ |
 | 3.4 | High | Point clouds | Coordinates are cut to `f32` before any local origin | ⬜ |
 | 4.1 | Medium | 3D clash detection | Only the active floor is analysed (reported cause corrected) | ⬜ |
 | 4.2 | High | 3D clash detection | Room slabs are tested as their bounding boxes | ⬜ |
@@ -169,7 +169,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/io/pointcloud.rs:388-403` (ASCII PLY), `:277-281` (XYZ/PTS)
 - **Confirmed:** `filter_map(|s| s.parse::<f64>().ok())` drops a token that does not parse, so the following values move to the wrong property and colours or coordinates are swapped. The XYZ/PTS reader also splits on commas, so a file written with decimal commas (`812,45`) has every number split in two.
 - **Proposed fix:** Parse by position and reject the line when a required field does not parse; detect decimal commas before splitting.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: ASCII PLY reads each property by position, dropping a vertex whose coordinate does not parse and only the colour when a colour does not; XYZ/PTS lines are read by position and rejected when any field does not parse, and the decimal comma is recognised (`;` separators, or space-separated fields without a decimal point); regression test `ascii_columns_keep_their_position_and_decimal_commas`.
 
 ### 3.4 — Coordinates are cut to `f32` before any local origin
 
