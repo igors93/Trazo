@@ -421,8 +421,10 @@ fn curl_config_quote(value: &str) -> String {
 }
 
 /// One `curl` call: its arguments and the configuration it reads from
-/// standard input (`-K -`). The key goes only in the configuration: process
-/// command lines can be read by other processes.
+/// standard input (`-K -`). The key and the body go only in the
+/// configuration: process command lines can be read by other processes, and
+/// Windows limits them to 32,767 characters, which the project context and
+/// the tool catalogue exceed.
 struct CurlCall {
     args: Vec<String>,
     config: String,
@@ -440,10 +442,11 @@ fn curl_call(url: &str, provider: AssistantProvider, api_key: &str, payload: &st
             _ => format!("Authorization: Bearer {key}"),
         });
     }
-    let config: String = headers
+    let mut config: String = headers
         .iter()
         .map(|header| format!("header = {}\n", curl_config_quote(header)))
         .collect();
+    config.push_str(&format!("data-raw = {}\n", curl_config_quote(payload)));
     let args = [
         "-sS",
         "--max-time",
@@ -455,8 +458,6 @@ fn curl_call(url: &str, provider: AssistantProvider, api_key: &str, payload: &st
         "Content-Type: application/json",
         "-K",
         "-",
-        "--data-raw",
-        payload,
     ]
     .map(str::to_owned)
     .to_vec();
@@ -849,7 +850,7 @@ mod tests {
         assert!(call.args.windows(2).any(|pair| pair == ["-K", "-"]));
         assert_eq!(
             call.config,
-            "header = \"Authorization: Bearer sk-se\\\"cret\"\n"
+            "header = \"Authorization: Bearer sk-se\\\"cret\"\ndata-raw = \"{}\"\n"
         );
 
         let anthropic = curl_call(url, AssistantProvider::Anthropic, "k-123", "{}");
@@ -858,6 +859,32 @@ mod tests {
         assert!(anthropic.config.contains("anthropic-version: 2023-06-01"));
 
         assert_eq!(curl_config_quote("a\\b\"c\nd"), "\"a\\\\b\\\"c\\nd\"");
+    }
+
+    #[test]
+    fn the_request_body_never_reaches_the_curl_command_line() {
+        // The plan summary alone passes Windows' 32,767-character limit on
+        // a command line.
+        let payload = serde_json::to_string(&json!({
+            "messages": [{ "role": "system", "content": "x".repeat(40_000) }],
+            "nota": "aspas \" e barra \\",
+        }))
+        .expect("json");
+        let call = curl_call(
+            "https://api.example.com/v1",
+            AssistantProvider::OpenAiCompatible,
+            "",
+            &payload,
+        );
+        let command_line: usize = call.args.iter().map(String::len).sum();
+        assert!(command_line < 200, "{command_line} characters");
+        assert!(call.args.iter().all(|arg| !arg.contains("xxxx")));
+        let line = call
+            .config
+            .lines()
+            .find(|line| line.starts_with("data-raw = "))
+            .expect("the body is in the configuration");
+        assert_eq!(line, format!("data-raw = {}", curl_config_quote(&payload)));
     }
 
     #[test]
