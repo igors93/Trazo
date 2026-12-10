@@ -400,6 +400,27 @@ impl Obb3 {
     }
 }
 
+/// A service needs a wall penetration only when its run axis actually
+/// passes from one face to the other. Embedded runs and runs ending in a
+/// wall-mounted device are normal construction and need no sleeve.
+fn run_crosses_wall(wall: &Obb3, run: &Obb3) -> bool {
+    let normal = wall.axes[1];
+    let reach = [
+        run.axes[0][0] * run.half[0],
+        run.axes[0][1] * run.half[0],
+        run.axes[0][2] * run.half[0],
+    ];
+    let a = sub3(run.center, reach);
+    let b = [
+        run.center[0] + reach[0],
+        run.center[1] + reach[1],
+        run.center[2] + reach[2],
+    ];
+    let sa = dot3(sub3(a, wall.center), normal);
+    let sb = dot3(sub3(b, wall.center), normal);
+    sa.abs() > wall.half[1] && sb.abs() > wall.half[1] && sa.signum() != sb.signum()
+}
+
 struct ClashSolid {
     discipline: ClashDiscipline,
     element: Option<Element>,
@@ -503,15 +524,22 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
         .active_floor()
         .map(|floor| floor.ceiling_height_m)
         .unwrap_or(project.wall_height)
-        .max(2.0);
+        .max(0.5);
     let slab_h = project
         .active_floor()
         .map(|f| f.slab_thickness_m)
-        .unwrap_or(0.12)
-        .max(0.05);
+        .unwrap_or(0.15)
+        .clamp(0.05, 0.50);
+    let is_ground_floor = project.floors.levels.is_empty()
+        || project
+            .floors
+            .levels
+            .first()
+            .is_some_and(|level| Some(level.id) == project.floors.active_floor_id);
 
     // 1. Structure: columns, footings, legacy beams, floor slabs.
     for fix in &project.fixtures {
+        let (height, center_z) = fix.vertical_extent_3d(ceiling_h);
         match fix.kind {
             FixtureKind::Column | FixtureKind::TimberPost => {
                 let yaw =
@@ -522,62 +550,74 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
                     element: Some(Element::Fixture(fix.id)),
                     label: format!("{} #{}", fix.kind.label(), fix.id),
                     obb: Obb3::yaw_box(
-                        [fix.center.x, fix.center.y, ceiling_h * 0.5],
+                        [fix.center.x, fix.center.y, center_z],
                         yaw,
-                        fix.width * 0.5,
-                        fix.depth * 0.5,
-                        ceiling_h * 0.5,
+                        fix.width.max(0.08) * 0.5,
+                        fix.depth.max(0.08) * 0.5,
+                        height * 0.5,
                     ),
                 });
+                if fix.kind == FixtureKind::Column && is_ground_floor {
+                    solids.push(ClashSolid {
+                        discipline: ClashDiscipline::Structure,
+                        slab_triangles: None,
+                        element: Some(Element::Fixture(fix.id)),
+                        label: format!("Base do pilar #{}", fix.id),
+                        obb: Obb3::yaw_box(
+                            [fix.center.x, fix.center.y, -0.30],
+                            0.0,
+                            (fix.width * 3.0).clamp(0.70, 1.40) * 0.5,
+                            (fix.depth * 3.0).clamp(0.70, 1.40) * 0.5,
+                            0.35 * 0.5,
+                        ),
+                    });
+                }
             }
             FixtureKind::Footing | FixtureKind::PileCap => {
-                let yaw =
-                    fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
+                let yaw = f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
                 solids.push(ClashSolid {
                     discipline: ClashDiscipline::Structure,
                     slab_triangles: None,
                     element: Some(Element::Fixture(fix.id)),
                     label: format!("{} #{}", fix.kind.label(), fix.id),
                     obb: Obb3::yaw_box(
-                        [fix.center.x, fix.center.y, -0.35],
+                        [fix.center.x, fix.center.y, center_z],
                         yaw,
-                        fix.width * 0.5,
-                        fix.depth * 0.5,
-                        0.30,
+                        fix.width.max(0.08) * 0.5,
+                        fix.depth.max(0.08) * 0.5,
+                        height * 0.5,
                     ),
                 });
             }
-            FixtureKind::Panel | FixtureKind::TelecomRack => {
-                let yaw =
-                    fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
+            k if k.is_electrical() => {
+                let yaw = f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
                 solids.push(ClashSolid {
                     discipline: ClashDiscipline::Electrical,
                     slab_triangles: None,
                     element: Some(Element::Fixture(fix.id)),
                     label: format!("{} #{}", fix.kind.label(), fix.id),
                     obb: Obb3::yaw_box(
-                        [fix.center.x, fix.center.y, 1.45],
+                        [fix.center.x, fix.center.y, center_z],
                         yaw,
-                        fix.width * 0.5,
-                        fix.depth * 0.5,
-                        0.35,
+                        fix.width.max(0.08) * 0.5,
+                        fix.depth.max(0.08) * 0.5,
+                        height * 0.5,
                     ),
                 });
             }
             k if k.is_plumbing() => {
-                let yaw =
-                    fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
+                let yaw = f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
                 solids.push(ClashSolid {
                     discipline: ClashDiscipline::Plumbing,
                     slab_triangles: None,
                     element: Some(Element::Fixture(fix.id)),
                     label: format!("{} #{}", fix.kind.label(), fix.id),
                     obb: Obb3::yaw_box(
-                        [fix.center.x, fix.center.y, 0.45],
+                        [fix.center.x, fix.center.y, center_z],
                         yaw,
-                        fix.width * 0.5,
-                        fix.depth * 0.5,
-                        0.45,
+                        fix.width.max(0.08) * 0.5,
+                        fix.depth.max(0.08) * 0.5,
+                        height * 0.5,
                     ),
                 });
             }
@@ -891,13 +931,18 @@ pub fn detect_clashes_3d(project: &Project, rules: &[ClashRule]) -> ClashReport 
             {
                 continue;
             }
-            // Walls normally meet their supporting slabs, beams and columns.
-            // The wall bodies here diagnose MEP penetrations; structural
-            // clearances still use the opening and stair volumes below.
-            if (matches!(sa.element, Some(Element::Wall(_)))
-                && sb.discipline == ClashDiscipline::Structure)
-                || (matches!(sb.element, Some(Element::Wall(_)))
-                    && sa.discipline == ClashDiscipline::Structure)
+            // Only a service run crossing from one face to the other needs a
+            // sleeve. Walls intentionally meet structure and hold mounted or
+            // embedded equipment; openings and stairs retain their own rules.
+            let wall_pair = match (sa.element, sb.element) {
+                (Some(Element::Wall(_)), _) => Some((sa, sb)),
+                (_, Some(Element::Wall(_))) => Some((sb, sa)),
+                _ => None,
+            };
+            if let Some((wall, other)) = wall_pair
+                && (other.discipline == ClashDiscipline::Structure
+                    || !matches!(other.element, Some(Element::Run(_)))
+                    || !run_crosses_wall(&wall.obb, &other.obb))
             {
                 continue;
             }
@@ -1311,6 +1356,17 @@ mod tests {
     }
 
     #[test]
+    fn only_runs_that_pass_through_both_wall_faces_need_penetration() {
+        let wall = Obb3::from_segment([0.0, 2.0, 1.0], [4.0, 2.0, 1.0], 0.20, 2.0).unwrap();
+        let through = Obb3::from_segment([1.0, 1.0, 1.0], [1.0, 3.0, 1.0], 0.03, 0.03).unwrap();
+        let embedded = Obb3::from_segment([1.0, 2.0, 1.0], [3.0, 2.0, 1.0], 0.03, 0.03).unwrap();
+        let terminating = Obb3::from_segment([1.0, 1.0, 1.0], [1.0, 2.0, 1.0], 0.03, 0.03).unwrap();
+        assert!(run_crosses_wall(&wall, &through));
+        assert!(!run_crosses_wall(&wall, &embedded));
+        assert!(!run_crosses_wall(&wall, &terminating));
+    }
+
+    #[test]
     fn secondary_beams_supported_by_beams_enter_the_clash_model() {
         let mut p = Project::default();
         let columns: Vec<_> = [(0.0, 0.0), (4.0, 0.0), (0.0, 4.0), (4.0, 4.0)]
@@ -1343,5 +1399,50 @@ mod tests {
             .expect("secondary beam missing from clash solids");
         assert!(beam.obb.center[0] > 1.9 && beam.obb.center[0] < 2.1);
         assert!(beam.obb.center[1] > 1.9 && beam.obb.center[1] < 2.1);
+    }
+
+    #[test]
+    fn clash_fixture_heights_match_the_3d_view() {
+        let mut p = Project::default();
+        p.ensure_default_floor();
+        p.set_storey_height(3.2);
+        p.set_terrain(Point::new(-2.0, -2.0), Point::new(15.0, 5.0));
+        let cases = [
+            (FixtureKind::Column, 1.60, 3.20),
+            (FixtureKind::Footing, -0.30, 0.35),
+            (FixtureKind::Panel, 1.15, 0.22),
+            (FixtureKind::TelecomRack, 0.90, 1.80),
+            (FixtureKind::Washbasin, 0.38, 0.75),
+        ];
+        let ids: Vec<_> = cases
+            .iter()
+            .enumerate()
+            .map(|(index, (kind, _, _))| {
+                p.add_fixture(
+                    *kind,
+                    Point::new(2.0 + index as f64 * 2.0, 2.0),
+                    0.4,
+                    0.3,
+                    0,
+                )
+                .unwrap()
+            })
+            .collect();
+        let solids = collect_active_floor_solids(&p);
+        for ((kind, center_z, height), id) in cases.into_iter().zip(ids.iter().copied()) {
+            let label = format!("{} #{id}", kind.label());
+            let solid = solids.iter().find(|solid| solid.label == label).unwrap();
+            assert!((solid.obb.center[2] - center_z).abs() < 1e-9, "{label}");
+            assert!((solid.obb.half[2] * 2.0 - height).abs() < 1e-9, "{label}");
+        }
+
+        p.floors.levels[0].ceiling_height_m = 1.60;
+        let shorter = collect_active_floor_solids(&p);
+        let column = shorter
+            .iter()
+            .find(|solid| solid.label == format!("{} #{}", FixtureKind::Column.label(), ids[0]))
+            .unwrap();
+        assert!((column.obb.center[2] - 0.80).abs() < 1e-9);
+        assert!((column.obb.half[2] * 2.0 - 1.60).abs() < 1e-9);
     }
 }

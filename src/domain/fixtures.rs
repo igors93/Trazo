@@ -514,6 +514,28 @@ fn rotate(local: Point, turns: u8) -> Point {
 }
 
 impl Fixture {
+    /// Height and centre above this floor's datum used by both the 3D view
+    /// and clash solids. Keeping the two together prevents silent Z drift.
+    pub fn vertical_extent_3d(self, ceiling_h: f64) -> (f64, f64) {
+        match self.kind {
+            FixtureKind::Column | FixtureKind::TimberPost => (ceiling_h, ceiling_h * 0.5),
+            FixtureKind::Footing | FixtureKind::PileCap => (0.35, -0.30),
+            FixtureKind::TelecomRack => (1.80, 0.90),
+            FixtureKind::WifiAp => (0.07, (ceiling_h - 0.05).max(2.2)),
+            FixtureKind::DataPoint | FixtureKind::VoicePoint => {
+                let mount = self
+                    .electrical
+                    .map(|data| data.height_m)
+                    .filter(|height| *height > 0.05)
+                    .unwrap_or(0.30);
+                (0.14, mount)
+            }
+            kind if kind.is_electrical() => (0.22, 1.15),
+            kind if kind.is_plumbing() => (0.75, 0.38),
+            _ => (0.75, 0.38),
+        }
+    }
+
     /// Total clockwise rotation angle in radians (screen / plan coordinates).
     pub fn rotation_rad(self) -> f64 {
         f64::from(self.quarter_turns % 4) * std::f64::consts::FRAC_PI_2 + self.angle_rad

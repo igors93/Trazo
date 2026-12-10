@@ -793,12 +793,15 @@ pub(super) fn sync_scene(
 
         // GPU-instanced columns, footings, fixtures, electrical & plumbing equipment.
         for fix in st.fixtures {
-            let is_col = fix.kind == FixtureKind::Column;
+            let is_col = matches!(fix.kind, FixtureKind::Column | FixtureKind::TimberPost);
+            let is_footing = matches!(fix.kind, FixtureKind::Footing | FixtureKind::PileCap);
             let is_elec = fix.kind.is_electrical();
             let is_plumb = fix.kind.is_plumbing();
 
             let visible = if is_col {
                 show_struct || show_arch
+            } else if is_footing {
+                show_struct
             } else if is_elec {
                 show_elec
             } else if is_plumb {
@@ -810,7 +813,9 @@ pub(super) fn sync_scene(
                 continue;
             }
 
-            let (h, z_off, color, disc) = if is_col {
+            let (h, z_relative) = fix.vertical_extent_3d(st.ceiling_h);
+            let z_off = base_z + z_relative;
+            let (color, disc) = if is_col {
                 let col = if filter == DisciplineFilter3D::Structure {
                     column_lights
                         .get(&fix.id)
@@ -820,59 +825,21 @@ pub(super) fn sync_scene(
                 } else {
                     [0.62, 0.66, 0.72, 1.0]
                 };
-                (
-                    st.ceiling_h,
-                    base_z + st.ceiling_h * 0.5,
-                    col,
-                    DisciplineFilter3D::Structure,
-                )
+                (col, DisciplineFilter3D::Structure)
+            } else if is_footing {
+                ([0.52, 0.56, 0.60, 1.0], DisciplineFilter3D::Structure)
             } else if fix.kind == FixtureKind::TelecomRack {
-                (
-                    1.80,
-                    base_z + 0.90,
-                    [0.24, 0.22, 0.48, 1.0],
-                    DisciplineFilter3D::Electrical,
-                )
+                ([0.24, 0.22, 0.48, 1.0], DisciplineFilter3D::Electrical)
             } else if fix.kind == FixtureKind::WifiAp {
-                (
-                    0.07,
-                    base_z + (st.ceiling_h - 0.05).max(2.2),
-                    [0.36, 0.32, 0.78, 1.0],
-                    DisciplineFilter3D::Electrical,
-                )
+                ([0.36, 0.32, 0.78, 1.0], DisciplineFilter3D::Electrical)
             } else if matches!(fix.kind, FixtureKind::DataPoint | FixtureKind::VoicePoint) {
-                let h_mount = fix
-                    .electrical
-                    .map(|e| e.height_m)
-                    .filter(|v| *v > 0.05)
-                    .unwrap_or(0.30);
-                (
-                    0.14,
-                    base_z + h_mount,
-                    [0.44, 0.30, 0.78, 1.0],
-                    DisciplineFilter3D::Electrical,
-                )
+                ([0.44, 0.30, 0.78, 1.0], DisciplineFilter3D::Electrical)
             } else if is_elec {
-                (
-                    0.22,
-                    base_z + 1.15,
-                    [0.82, 0.20, 0.18, 1.0],
-                    DisciplineFilter3D::Electrical,
-                )
+                ([0.82, 0.20, 0.18, 1.0], DisciplineFilter3D::Electrical)
             } else if is_plumb {
-                (
-                    0.75,
-                    base_z + 0.38,
-                    [0.16, 0.52, 0.84, 1.0],
-                    DisciplineFilter3D::Plumbing,
-                )
+                ([0.16, 0.52, 0.84, 1.0], DisciplineFilter3D::Plumbing)
             } else {
-                (
-                    0.75,
-                    base_z + 0.38,
-                    [0.76, 0.69, 0.58, 1.0],
-                    DisciplineFilter3D::Architecture,
-                )
+                ([0.76, 0.69, 0.58, 1.0], DisciplineFilter3D::Architecture)
             };
 
             let yaw = if is_col {
@@ -937,7 +904,7 @@ pub(super) fn sync_scene(
                         0,
                     );
                 }
-            } else if !is_col && !is_elec && !is_plumb {
+            } else if !is_col && !is_footing && !is_elec && !is_plumb {
                 emit_architectural_fixture_instances(scene, fix, base_z, st.ceiling_h, yaw, disc);
             } else {
                 let center = Vec3::from_plan(fix.center, z_off);
@@ -959,7 +926,7 @@ pub(super) fn sync_scene(
             }
 
             // Structural footing pad beneath ground-floor columns in Structure mode.
-            if is_col && st.index == 0 && show_struct {
+            if fix.kind == FixtureKind::Column && st.index == 0 && show_struct {
                 let pad_center = Vec3::from_plan(fix.center, base_z - 0.30);
                 let pad_size = Vec3::new(
                     (fix.width * 3.0).clamp(0.70, 1.40) as f32,
