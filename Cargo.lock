@@ -3224,7 +3224,7 @@ checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 
 [[package]]
 name = "trazo"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "bytemuck",
@@ -3256,7 +3256,7 @@ dependencies = [
 
 [[package]]
 name = "trazo-documentation"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "pdf-writer",
  "svg2pdf",
@@ -3264,11 +3264,11 @@ dependencies = [
 
 [[package]]
 name = "trazo-engineering"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "trazo-geometry"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "proptest",
  "serde",
@@ -3276,7 +3276,7 @@ dependencies = [
 
 [[package]]
 name = "trazo-mcp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "serde_json",
@@ -3284,7 +3284,7 @@ dependencies = [
 
 [[package]]
 name = "trazo-plugins"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
