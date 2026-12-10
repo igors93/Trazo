@@ -25,6 +25,12 @@ Fixes from the [code review register](docs/review-register.md); the numbers refe
   - Binary PLY files with integer coordinates import their points (3.2).
   - ASCII PLY, XYZ and PTS values are read by position, so a bad value no longer shifts the columns after it, and decimal commas (`812,45`) are understood (3.3).
   - Survey coordinates keep their centimetres: points are placed in double precision, through the project's georeference when the cloud lies near its base point, before becoming single precision (3.4).
+- **LAN collaboration.**
+  - Edits travel as operations on the elements and fields they change, by GUID, and each computer applies them to its own project: two people editing different elements no longer overwrite each other, whatever floor each has open. A joining peer gets the host's project once, with an id range of its own (5.1).
+  - The host refuses an edit made on an older revision of something someone else changed since, and sends the whole project back to its author (5.2).
+  - The host decides every element lock, so two people asking together never both own it (5.3).
+  - Joining needs the pairing code the host shows; the host ties every message to the connection's identity, and a dropped connection frees its locks. The traffic is not encrypted (5.4).
+  - Messages are capped at 64 MB and queued in bounded queues; each connection sends through its own writer with a timeout, so a slow peer no longer stalls the others; and a message that arrives with pauses is no longer cut (5.5–5.7).
 
 ## [0.4.0] - 2026-12-10
 
