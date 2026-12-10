@@ -2,7 +2,7 @@
 
 This register records defects found by reviewing the code after the 0.4.0 release. Each finding was checked against the code before it was recorded; the entry says what was confirmed and, where the reported cause differed from the code, what the real defect is. File and line references describe the code at the time of review (commit `6ad4f2f`) and may have moved.
 
-Findings keep their number for life. When one is fixed, its row in the summary changes from ⬜ to ✅ and its **Status** line records the fix: `✅ Fixed in <commit>: <what changed>; regression test <name>`, as in the [roadmap's bug assessment](../ROADMAP.md#bug-assessment). Findings already in the [comfort and performance bug register](bug-register.md) keep their `BUG-` number; close them in both places.
+Findings keep their number for life. When one is fixed, its row in the summary changes from ⬜ to ✅ and its **Status** line records the fix: `✅ Fixed: <what changed>; regression test <name>`, as in the [roadmap's bug assessment](../ROADMAP.md#bug-assessment). The fixing commit names the finding in its subject, for example `(review 1.1)`. Findings already in the [comfort and performance bug register](bug-register.md) keep their `BUG-` number; close them in both places.
 
 **Severity:** **Critical** crashes Trazo or loses work through normal use · **High** gives a wrong engineering or coordination result, or weakens security · **Medium** gives a misleading or incomplete result with a workaround · **Low** cosmetic or rare.
 
@@ -10,7 +10,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 
 | # | Severity | Area | Finding | Status |
 | --- | --- | --- | --- | --- |
-| 1.1 | Critical | Generative design | `clamp(2.6, 2.5)` panics when the maximum span is 2.5 m | ⬜ |
+| 1.1 | Critical | Generative design | `clamp(2.6, 2.5)` panics when the maximum span is 2.5 m | ✅ |
 | 1.2 | Critical | Generative design | `clamp(2.8, max_span)` panics in the linear layout below 2.8 m | ⬜ |
 | 1.3 | High | Generative design | The buildable envelope is widened to 4 × 5 m beyond the lot | ⬜ |
 | 1.4 | Medium | Generative design | Rooms that fail to be created are still scored | ⬜ |
@@ -69,7 +69,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/domain/generative/mod.rs:284`, `:322`
 - **Confirmed:** `max_span = brief.max_span_m.clamp(2.5, 6.5)` allows 2.5 m, and the band packer then calls `raw_depth.clamp(2.6, max_d.min(max_span))`. `f64::clamp` panics when the minimum exceeds the maximum. Both the *Vão máx.* field of the explorer (`src/app/ui/whatif.rs:476`, range 2.5–6.5 m) and MCP `design_generativo` (`src/app/mcp_tools/protection.rs:276`) accept 2.5 m, and the first strategy always runs, so any span below 2.6 m closes Trazo.
 - **Proposed fix:** Validate the brief before generating (span, lot, setbacks and room minimums compatible), refuse with an explanation, and never call `clamp` with bounds that can cross.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: `generate_options` checks the brief first and refuses a span below the 2.60 m narrowest band, or a value that is not a number, with the reason, which the explorer and MCP `design_generativo` show; the band depth's upper bound can no longer drop below its lower bound, and the explorer's span field starts at 2.60 m; regression test `a_span_below_the_narrowest_band_is_refused_instead_of_panicking`.
 
 ### 1.2 — The linear layout panics below a 2.8 m span
 

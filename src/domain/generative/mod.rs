@@ -217,6 +217,36 @@ fn snap_grid(v: f64) -> f64 {
     (v * 20.0).round() / 20.0
 }
 
+/// The shallowest band of rooms the explorer lays out, metres. A maximum
+/// span below it leaves no strategy able to place a room.
+pub const MIN_BAND_DEPTH_M: f64 = 2.6;
+/// The longest structural span the explorer proposes, metres.
+pub const MAX_SPAN_LIMIT_M: f64 = 6.5;
+
+/// Refuses a brief that no strategy can lay out, before any geometry is
+/// built, with what to change.
+fn check_brief(brief: &GenerativeBrief) -> Result<(), String> {
+    let numbers = [
+        ("largura do lote", brief.lot_width_m),
+        ("profundidade do lote", brief.lot_depth_m),
+        ("recuo frontal", brief.front_setback_m),
+        ("recuo de fundos", brief.rear_setback_m),
+        ("recuo lateral", brief.side_setback_m),
+        ("vão máximo", brief.max_span_m),
+        ("iluminação mínima", brief.min_daylight_ratio),
+    ];
+    if let Some((name, _)) = numbers.iter().find(|(_, value)| !value.is_finite()) {
+        return Err(format!("O valor de {name} não é um número válido."));
+    }
+    if brief.max_span_m < MIN_BAND_DEPTH_M {
+        return Err(super::decimal::decimal_commas(&format!(
+            "O vão máximo de {:.2} m é menor que a faixa de cômodos mais estreita que o gerador monta ({MIN_BAND_DEPTH_M:.2} m). Aumente o vão máximo para pelo menos {MIN_BAND_DEPTH_M:.2} m.",
+            brief.max_span_m
+        )));
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug)]
 struct PlacedRect {
     brief: RoomBrief,
@@ -281,7 +311,7 @@ fn synthesize_rects(
 
     let env_w = (bx1 - bx0).max(4.0);
     let env_d = (by1 - by0).max(5.0);
-    let max_span = brief.max_span_m.clamp(2.5, 6.5);
+    let max_span = brief.max_span_m.clamp(MIN_BAND_DEPTH_M, MAX_SPAN_LIMIT_M);
 
     // Order rooms by zone so social+service stay near front and private at rear.
     let mut front_zone: Vec<RoomBrief> = brief
@@ -319,7 +349,9 @@ fn synthesize_rects(
         }
         let total_area: f64 = rooms.iter().map(|r| r.target_area_m2.max(3.5)).sum();
         let raw_depth = (total_area / band_w.max(3.0)) * jitter;
-        let band_d = snap_grid(raw_depth.clamp(2.6, max_d.min(max_span))).max(2.6);
+        // The upper bound never drops below the lower one: `clamp` panics then.
+        let deepest = max_d.min(max_span).max(MIN_BAND_DEPTH_M);
+        let band_d = snap_grid(raw_depth.clamp(MIN_BAND_DEPTH_M, deepest)).max(MIN_BAND_DEPTH_M);
 
         let weight_sum: f64 = rooms
             .iter()
@@ -634,8 +666,10 @@ fn build_and_score_option(
     }
 }
 
-/// Synthesizes and ranks `brief.option_count` candidate floor plans + structural grids.
-pub fn generate_options(brief: &GenerativeBrief) -> Vec<GenerativeOption> {
+/// Synthesizes and ranks `brief.option_count` candidate floor plans +
+/// structural grids, or says why the brief cannot be laid out.
+pub fn generate_options(brief: &GenerativeBrief) -> Result<Vec<GenerativeOption>, String> {
+    check_brief(brief)?;
     let count = brief.option_count.clamp(2, 8);
     let mut options = Vec::with_capacity(count);
     for idx in 0..count {
@@ -658,7 +692,7 @@ pub fn generate_options(brief: &GenerativeBrief) -> Vec<GenerativeOption> {
     for (idx, opt) in options.iter_mut().enumerate() {
         opt.rank = idx + 1;
     }
-    options
+    Ok(options)
 }
 
 #[cfg(test)]
@@ -668,7 +702,7 @@ mod tests {
     #[test]
     fn generative_explorer_produces_ranked_deterministic_options_with_structure_and_axes() {
         let brief = GenerativeBrief::default_residential();
-        let options = generate_options(&brief);
+        let options = generate_options(&brief).expect("the default brief fits");
         assert_eq!(options.len(), 4);
         assert_eq!(options[0].rank, 1);
         assert!(options[0].metrics.overall_score >= options[1].metrics.overall_score);
@@ -688,8 +722,23 @@ mod tests {
         }
 
         // Deterministic reproducibility for identical seed.
-        let repeat = generate_options(&brief);
+        let repeat = generate_options(&brief).expect("the default brief fits");
         assert_eq!(options[0].strategy_label, repeat[0].strategy_label);
         assert!((options[0].metrics.overall_score - repeat[0].metrics.overall_score).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_span_below_the_narrowest_band_is_refused_instead_of_panicking() {
+        let mut brief = GenerativeBrief::default_residential();
+        // 2.5 m is the lower end of the explorer's span field; the band
+        // packer used to call `clamp(2.6, 2.5)` and close Trazo.
+        for span in [2.5, 2.59] {
+            brief.max_span_m = span;
+            let refusal = generate_options(&brief).expect_err("no strategy fits the span");
+            assert!(refusal.contains("vão máximo"), "{refusal}");
+            assert!(refusal.contains("2,60 m"), "{refusal}");
+        }
+        brief.max_span_m = f64::NAN;
+        assert!(generate_options(&brief).is_err());
     }
 }

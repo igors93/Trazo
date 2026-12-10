@@ -273,7 +273,8 @@ impl FloorPlanApp {
             brief.side_setback_m = v.clamp(0.0, 8.0);
         }
         if let Some(v) = args.get("vao_maximo_m").and_then(Value::as_f64) {
-            brief.max_span_m = v.clamp(2.5, 6.5);
+            // A span too short for any layout is refused with the reason below.
+            brief.max_span_m = v.min(crate::domain::generative::MAX_SPAN_LIMIT_M);
         }
         if let Some(v) = args.get("semente").and_then(Value::as_u64) {
             brief.seed = v;
@@ -282,7 +283,7 @@ impl FloorPlanApp {
             brief.option_count = (v as usize).clamp(2, 8);
         }
 
-        let options = crate::domain::generative::generate_options(&brief);
+        let options = crate::domain::generative::generate_options(&brief)?;
         let applied_rank = args
             .get("aplicar_opcao")
             .and_then(Value::as_u64)
