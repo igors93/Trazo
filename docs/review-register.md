@@ -13,7 +13,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 1.1 | Critical | Generative design | `clamp(2.6, 2.5)` panics when the maximum span is 2.5 m | ✅ |
 | 1.2 | Critical | Generative design | `clamp(2.8, max_span)` panics in the linear layout below 2.8 m | ✅ |
 | 1.3 | High | Generative design | The buildable envelope is widened to 4 × 5 m beyond the lot | ✅ |
-| 1.4 | Medium | Generative design | Rooms that fail to be created are still scored | ⬜ |
+| 1.4 | Medium | Generative design | Rooms that fail to be created are still scored | ✅ |
 | 1.5 | High | Generative design | Requested rooms can silently disappear from an option | ⬜ |
 | 2.1 | Medium | Built-in assistant | Remote providers receive only the last message | ⬜ |
 | 2.2 | Medium | Built-in assistant | Remote replies cannot call tools | ⬜ |
@@ -93,7 +93,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/domain/generative/mod.rs:439-448`
 - **Confirmed:** `let _ = project.add_room(...)` discards the error, while the room's centre goes into `room_centers` (used by the adjacency score) and its edges into the structural axes and span measurement.
 - **Proposed fix:** Handle the result; drop or repair the option when a room cannot be created, and score only rooms that exist.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: each room is created through `add_polygon_room` with its result checked (a side under 0.50 m included); an option with a room that cannot be created is discarded and listed in `left_out` with the room and the reason, so no score counts a missing room; regression test `an_option_whose_room_cannot_be_created_is_discarded_not_scored`.
 
 ### 1.5 — Requested rooms can disappear from an option
 

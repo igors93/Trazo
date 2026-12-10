@@ -537,13 +537,14 @@ fn synthesize_rects(
 
 /// Builds a real Trazo `Project` (terrain, rooms, walls, windows/doors, structural
 /// axes, and structural frame) from synthesized rectangles, then evaluates it with
-/// Trazo's deterministic checks.
+/// Trazo's deterministic checks. An option with a room that cannot be created
+/// is discarded with the reason: it would be scored for a room it lacks.
 fn build_and_score_option(
     brief: &GenerativeBrief,
     strategy: LayoutStrategy,
     seed_used: u64,
     rects: &[PlacedRect],
-) -> GenerativeOption {
+) -> Result<GenerativeOption, String> {
     let mut project = Project::default();
     project.name = format!("Opção Generativa · {}", strategy.label());
     project.wall_height = 2.80;
@@ -557,11 +558,23 @@ fn build_and_score_option(
     let mut ys: Vec<f64> = Vec::new();
 
     for r in rects {
-        let _ = project.add_room(
-            Point::new(r.x0, r.y0),
-            Point::new(r.x1, r.y1),
-            &r.brief.name,
-        );
+        let min = Point::new(r.x0.min(r.x1), r.y0.min(r.y1));
+        let max = Point::new(r.x0.max(r.x1), r.y0.max(r.y1));
+        let created = if r.width() < 0.5 || r.depth() < 0.5 {
+            Err("um dos lados tem menos de 0,50 m.".to_owned())
+        } else {
+            let corners = [min, Point::new(max.x, min.y), max, Point::new(min.x, max.y)];
+            project
+                .add_polygon_room(&corners, &r.brief.name)
+                .map(|_| ())
+        };
+        if let Err(reason) = created {
+            return Err(format!(
+                "{} (semente {seed_used}) descartada: o cômodo {} não pôde ser criado: {reason}",
+                strategy.label(),
+                r.brief.name
+            ));
+        }
         room_centers.insert(r.brief.name.to_lowercase(), r.center());
         xs.push(r.x0);
         xs.push(r.x1);
@@ -724,7 +737,7 @@ fn build_and_score_option(
         project.construction.cost.format_money(cost.grand_total_brl),
     );
 
-    GenerativeOption {
+    Ok(GenerativeOption {
         rank: 0,
         seed_used,
         strategy_label: strategy.label().to_owned(),
@@ -746,7 +759,7 @@ fn build_and_score_option(
         },
         summary,
         project,
-    }
+    })
 }
 
 /// Synthesizes and ranks `brief.option_count` candidate floor plans +
@@ -762,7 +775,10 @@ pub fn generate_options(brief: &GenerativeBrief) -> Result<GenerativeRun, String
         let mut rng = SplitMix64(seed_used);
         let strategy = LayoutStrategy::for_index(idx);
         match synthesize_rects(brief, strategy, &mut rng) {
-            Ok(rects) => options.push(build_and_score_option(brief, strategy, seed_used, &rects)),
+            Ok(rects) => match build_and_score_option(brief, strategy, seed_used, &rects) {
+                Ok(option) => options.push(option),
+                Err(reason) => left_out.push(reason),
+            },
             Err(reason) => {
                 if !left_out.contains(&reason) {
                     left_out.push(reason);
@@ -895,5 +911,37 @@ mod tests {
         assert!(refusal.contains("não deixam área edificável"), "{refusal}");
         brief.side_setback_m = -1.0;
         assert!(generate_options(&brief).is_err());
+    }
+
+    #[test]
+    fn an_option_whose_room_cannot_be_created_is_discarded_not_scored() {
+        let brief = GenerativeBrief::default_residential();
+        let room = |name: &str, x0: f64, y0: f64, x1: f64, y1: f64| PlacedRect {
+            brief: RoomBrief {
+                name: name.to_owned(),
+                target_area_m2: 10.0,
+                min_width_m: 2.0,
+                needs_window: true,
+                zone: RoomZone::Social,
+            },
+            x0,
+            y0,
+            x1,
+            y1,
+        };
+        let fine = [room("Sala", 1.5, 4.0, 5.5, 8.0)];
+        assert!(
+            build_and_score_option(&brief, LayoutStrategy::CompactDoubleBand, 7, &fine).is_ok()
+        );
+        // A 30 cm deep room cannot be created; its centre used to feed the
+        // adjacency score and its edges the structural axes all the same.
+        let broken = [
+            room("Sala", 1.5, 4.0, 5.5, 8.0),
+            room("Cozinha", 5.5, 4.0, 8.5, 4.3),
+        ];
+        let reason = build_and_score_option(&brief, LayoutStrategy::CompactDoubleBand, 7, &broken)
+            .expect_err("Cozinha cannot be created");
+        assert!(reason.contains("Cozinha"), "{reason}");
+        assert!(reason.contains("descartada"), "{reason}");
     }
 }
