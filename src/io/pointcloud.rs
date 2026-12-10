@@ -159,6 +159,22 @@ impl Transform {
 }
 
 impl PointCloudUnderlay {
+    /// A sentence on where the cloud was placed, when it was moved.
+    pub fn placement_note(&self) -> Option<String> {
+        match &self.placement {
+            CloudPlacement::AsIs => None,
+            CloudPlacement::Georeferenced { site } => Some(format!(
+                "Posicionada pelo georreferenciamento do local {site}."
+            )),
+            CloudPlacement::Shifted { origin } => {
+                Some(crate::domain::decimal::decimal_commas(&format!(
+                    "Coordenadas distantes da origem: a nuvem foi trazida para perto dela subtraindo E {:.0}, N {:.0}, cota {:.0}; georreferencie o projeto para alinhá-la ao modelo.",
+                    origin[0], origin[1], origin[2]
+                )))
+            }
+        }
+    }
+
     /// Extracts a horizontal 2D plan slice (`z_min..=z_max`) for snapping/tracing in 2D.
     #[allow(dead_code)]
     pub fn slice_2d(&self, z_min: f32, z_max: f32) -> Vec<(Point, [u8; 3])> {
@@ -309,22 +325,6 @@ impl VoxelAccumulator {
             .transform
             .as_ref()
             .map_or(CloudPlacement::AsIs, Transform::placement);
-        let placement_note = match &placement {
-            CloudPlacement::AsIs => None,
-            CloudPlacement::Georeferenced { site } => Some(format!(
-                "Posicionada pelo georreferenciamento do local {site}."
-            )),
-            CloudPlacement::Shifted { origin } => {
-                Some(crate::domain::decimal::decimal_commas(&format!(
-                    "Coordenadas distantes da origem: a nuvem foi trazida para perto dela subtraindo E {:.0}, N {:.0}, cota {:.0}; georreferencie o projeto para alinhá-la ao modelo.",
-                    origin[0], origin[1], origin[2]
-                )))
-            }
-        };
-        let notes = match (notes, placement_note) {
-            (Some(a), Some(b)) => Some(format!("{a} {b}")),
-            (a, b) => a.or(b),
-        };
         Ok(PointCloudUnderlay {
             name,
             source_path: path.to_path_buf(),
@@ -926,8 +926,7 @@ mod tests {
         );
         assert!(
             cloud
-                .notes
-                .as_deref()
+                .placement_note()
                 .is_some_and(|n| n.contains("georreferencie"))
         );
 

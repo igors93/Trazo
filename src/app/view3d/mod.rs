@@ -612,11 +612,11 @@ impl FloorPlanApp {
                     self.project.georeference.site(),
                 ) {
                     Ok(cloud) => {
-                        let note_suffix = cloud
-                            .notes
-                            .as_deref()
+                        let note_suffix: String = [cloud.notes.clone(), cloud.placement_note()]
+                            .into_iter()
+                            .flatten()
                             .map(|n| format!(" [{n}]"))
-                            .unwrap_or_default();
+                            .collect();
                         let dims = cloud.bounds.size();
                         self.message = format!(
                             "Nuvem {} ({}, {}) carregada: {} pontos decimados de {} (voxel {:.0} cm, {:.1}×{:.1}×{:.1} m).{}",
