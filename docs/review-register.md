@@ -18,7 +18,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 2.1 | Medium | Built-in assistant | Remote providers receive only the last message | ✅ |
 | 2.2 | Medium | Built-in assistant | Remote replies cannot call tools | ⬜ |
 | 2.3 | Medium | Built-in assistant | Chunked HTTP responses are not decoded | ✅ |
-| 2.4 | High | Built-in assistant | API keys are passed on the `curl` command line | ⬜ |
+| 2.4 | High | Built-in assistant | API keys are passed on the `curl` command line | ✅ |
 | 2.5 | Medium | Built-in assistant | The HTTPS request body is passed on the command line | ⬜ |
 | 3.1 | Medium | Point clouds | E57 import draws a 50-point envelope, read without page CRCs | ⬜ |
 | 3.2 | Medium | Point clouds | PLY integer properties are accepted but never read | ⬜ |
@@ -135,7 +135,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/app/assistant.rs:273-294`
 - **Confirmed:** `Authorization: Bearer <key>` and `x-api-key: <key>` are `curl` arguments. Process command lines can be read by other processes of the same user on Windows and by every user on Linux (`/proc/<pid>/cmdline`).
 - **Proposed fix:** Use an in-process HTTPS client, or give `curl` its headers through standard input (`-K -` / `-H @-`).
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the headers that carry the key (and Anthropic's version header) go to `curl` in a configuration read from standard input (`-K -`), quoted for curl's syntax and written from a separate thread; the command line no longer holds the key; regression test `the_api_key_never_reaches_the_curl_command_line`.
 
 ### 2.5 — The HTTPS request body is passed on the command line
 

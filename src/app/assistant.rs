@@ -10,7 +10,7 @@
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -401,30 +401,93 @@ fn post_plain_http(
     Ok(body.trim().to_owned())
 }
 
+/// Quotes `value` for a curl configuration file: backslashes and double
+/// quotes escaped, line breaks and tabs written as escapes.
+fn curl_config_quote(value: &str) -> String {
+    let mut quoted = String::with_capacity(value.len() + 2);
+    quoted.push('"');
+    for c in value.chars() {
+        match c {
+            '\\' => quoted.push_str("\\\\"),
+            '"' => quoted.push_str("\\\""),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            _ => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// One `curl` call: its arguments and the configuration it reads from
+/// standard input (`-K -`). The key goes only in the configuration: process
+/// command lines can be read by other processes.
+struct CurlCall {
+    args: Vec<String>,
+    config: String,
+}
+
+fn curl_call(url: &str, provider: AssistantProvider, api_key: &str, payload: &str) -> CurlCall {
+    let mut headers: Vec<String> = Vec::new();
+    if provider == AssistantProvider::Anthropic {
+        headers.push("anthropic-version: 2023-06-01".to_owned());
+    }
+    let key = api_key.trim();
+    if !key.is_empty() {
+        headers.push(match provider {
+            AssistantProvider::Anthropic => format!("x-api-key: {key}"),
+            _ => format!("Authorization: Bearer {key}"),
+        });
+    }
+    let config: String = headers
+        .iter()
+        .map(|header| format!("header = {}\n", curl_config_quote(header)))
+        .collect();
+    let args = [
+        "-sS",
+        "--max-time",
+        "45",
+        "-X",
+        "POST",
+        url,
+        "-H",
+        "Content-Type: application/json",
+        "-K",
+        "-",
+        "--data-raw",
+        payload,
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    CurlCall { args, config }
+}
+
 fn post_via_curl(
     url: &str,
     provider: AssistantProvider,
     api_key: &str,
     payload: &str,
 ) -> Result<String, String> {
-    let mut cmd = Command::new("curl");
-    cmd.args(["-sS", "--max-time", "45", "-X", "POST", url]);
-    cmd.args(["-H", "Content-Type: application/json"]);
-    if !api_key.trim().is_empty() {
-        match provider {
-            AssistantProvider::Anthropic => {
-                cmd.args(["-H", &format!("x-api-key: {}", api_key.trim())]);
-                cmd.args(["-H", "anthropic-version: 2023-06-01"]);
-            }
-            _ => {
-                cmd.args(["-H", &format!("Authorization: Bearer {}", api_key.trim())]);
-            }
-        }
-    }
-    cmd.args(["--data-raw", payload]);
-    let output = cmd
-        .output()
+    let call = curl_call(url, provider, api_key, payload);
+    let mut child = Command::new("curl")
+        .args(&call.args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("Não foi possível executar curl para HTTPS: {e}"))?;
+    // Written from another thread, so a full pipe can never stall both sides.
+    let writer = child.stdin.take().map(|mut stdin| {
+        let config = call.config;
+        std::thread::spawn(move || stdin.write_all(config.as_bytes()))
+    });
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("Falha ao aguardar o curl: {e}"))?;
+    if let Some(writer) = writer {
+        let _ = writer.join();
+    }
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("Erro HTTPS (curl): {}", stderr.trim()));
@@ -767,6 +830,34 @@ mod tests {
         assert!(parse_http_response(b"HTTP/1.1 200 OK\r\n").is_err());
         let truncated = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\n{}";
         assert!(parse_http_response(truncated).is_err());
+    }
+
+    #[test]
+    fn the_api_key_never_reaches_the_curl_command_line() {
+        let url = "https://api.example.com/v1/chat/completions";
+        let call = curl_call(
+            url,
+            AssistantProvider::OpenAiCompatible,
+            " sk-se\"cret ",
+            "{}",
+        );
+        assert!(
+            call.args.iter().all(|arg| !arg.contains("sk-se")),
+            "{:?}",
+            call.args
+        );
+        assert!(call.args.windows(2).any(|pair| pair == ["-K", "-"]));
+        assert_eq!(
+            call.config,
+            "header = \"Authorization: Bearer sk-se\\\"cret\"\n"
+        );
+
+        let anthropic = curl_call(url, AssistantProvider::Anthropic, "k-123", "{}");
+        assert!(anthropic.args.iter().all(|arg| !arg.contains("k-123")));
+        assert!(anthropic.config.contains("header = \"x-api-key: k-123\"\n"));
+        assert!(anthropic.config.contains("anthropic-version: 2023-06-01"));
+
+        assert_eq!(curl_config_quote("a\\b\"c\nd"), "\"a\\\\b\\\"c\\nd\"");
     }
 
     #[test]
