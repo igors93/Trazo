@@ -23,7 +23,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 3.1 | Medium | Point clouds | E57 import draws a 50-point envelope, read without page CRCs | ✅ |
 | 3.2 | Medium | Point clouds | PLY integer properties are accepted but never read | ✅ |
 | 3.3 | Low | Point clouds | Unparsable tokens shift the columns of ASCII PLY, XYZ and PTS | ✅ |
-| 3.4 | High | Point clouds | Coordinates are cut to `f32` before any local origin | ⬜ |
+| 3.4 | High | Point clouds | Coordinates are cut to `f32` before any local origin | ✅ |
 | 4.1 | Medium | 3D clash detection | Only the active floor is analysed (reported cause corrected) | ⬜ |
 | 4.2 | High | 3D clash detection | Room slabs are tested as their bounding boxes | ⬜ |
 | 4.3 | High | 3D clash detection | Walls are not part of the clash model | ⬜ |
@@ -177,7 +177,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/io/pointcloud.rs:166-177`
 - **Confirmed:** `VoxelAccumulator::push` converts `x`, `y`, `z` to `f32` as they arrive. At UTM northings near 7,000,000 m an `f32` resolves only 0.5 m, so a georeferenced survey loses its centimetre precision.
 - **Proposed fix:** Keep `f64` until a local origin (the project base point or the cloud's first point) is subtracted, then convert for rendering.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: points are placed in double precision before becoming `f32`, by a placement chosen from the first point: survey coordinates within 20 km of the project's base point go through its georeference (`to_internal`), so the cloud meets the model; coordinates within 10 km of the origin stay as they are; any others are shifted by a whole-metre origin, with a note asking to georeference the project. The cloud records its `CloudPlacement`; regression test `survey_coordinates_keep_their_precision_and_meet_the_georeferenced_model`.
 
 ## 4. 3D clash detection
 

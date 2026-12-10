@@ -609,6 +609,7 @@ impl FloorPlanApp {
                 match crate::io::pointcloud::import_point_cloud(
                     &path,
                     crate::io::pointcloud::PointCloudBudget::default(),
+                    self.project.georeference.site(),
                 ) {
                     Ok(cloud) => {
                         let note_suffix = cloud

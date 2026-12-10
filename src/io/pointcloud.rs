@@ -8,6 +8,7 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use crate::domain::geometry::Point;
+use crate::domain::georef::GeoSite;
 use crate::domain::view3d::{Aabb3, LineVertex3D, Vec3};
 
 mod e57;
@@ -86,6 +87,75 @@ pub struct PointCloudUnderlay {
     pub voxel_size_m: f32,
     pub visible: bool,
     pub notes: Option<String>,
+    /// How the file's coordinates were placed in Trazo's 3D world.
+    pub placement: CloudPlacement,
+}
+
+/// How a cloud's own coordinates were placed in Trazo's 3D world.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CloudPlacement {
+    /// Kept as they were: near the project origin.
+    AsIs,
+    /// Survey coordinates (E, N, level) placed through the project's
+    /// georeference site, so the cloud meets the model.
+    Georeferenced { site: String },
+    /// Far coordinates with no georeference to place them: moved near the
+    /// origin by subtracting `origin` while still in double precision.
+    Shifted { origin: [f64; 3] },
+}
+
+/// Coordinates within this distance of the origin keep about a millimetre
+/// in `f32`, so they are kept as they are, metres.
+const LOCAL_REACH_M: f64 = 10_000.0;
+/// A cloud whose first point lies within this distance of the project's
+/// base point is taken as survey coordinates of the site, metres.
+const SITE_REACH_M: f64 = 20_000.0;
+
+/// How every point of one cloud is moved before it becomes `f32`.
+enum Transform {
+    AsIs,
+    Site(GeoSite),
+    Shift([f64; 3]),
+}
+
+impl Transform {
+    /// Chosen from the cloud's first point: survey coordinates near the
+    /// project's base point go through the georeference, coordinates near
+    /// the origin stay, and any others are shifted by a whole-metre origin.
+    fn for_first(first: [f64; 3], site: Option<&GeoSite>) -> Self {
+        if let Some(site) = site
+            && (first[0] - site.base_east).hypot(first[1] - site.base_north) <= SITE_REACH_M
+        {
+            return Self::Site(site.clone());
+        }
+        if first.iter().all(|v| v.abs() <= LOCAL_REACH_M) {
+            Self::AsIs
+        } else {
+            Self::Shift(first.map(f64::floor))
+        }
+    }
+
+    /// The point in Trazo's 3D world (Z-up, plan `y` flipped), still `f64`.
+    fn apply(&self, [x, y, z]: [f64; 3]) -> [f64; 3] {
+        match self {
+            Self::AsIs => [x, y, z],
+            Self::Site(site) => {
+                let plan = site.to_internal(x, y);
+                [plan.x, -plan.y, z - site.base_level]
+            }
+            Self::Shift([ox, oy, oz]) => [x - ox, y - oy, z - oz],
+        }
+    }
+
+    fn placement(&self) -> CloudPlacement {
+        match self {
+            Self::AsIs => CloudPlacement::AsIs,
+            Self::Site(site) => CloudPlacement::Georeferenced {
+                site: site.name.clone(),
+            },
+            Self::Shift(origin) => CloudPlacement::Shifted { origin: *origin },
+        }
+    }
 }
 
 impl PointCloudUnderlay {
@@ -152,16 +222,20 @@ struct VoxelAccumulator {
     voxels: HashMap<(i32, i32, i32), CloudPoint>,
     bounds: Aabb3,
     original_count: u64,
+    site: Option<GeoSite>,
+    transform: Option<Transform>,
 }
 
 impl VoxelAccumulator {
-    fn new(budget: PointCloudBudget) -> Self {
+    fn new(budget: PointCloudBudget, site: Option<&GeoSite>) -> Self {
         Self {
             inv_voxel: 1.0 / budget.voxel_size_m.max(0.005),
             max_points: budget.max_points.max(64),
             voxels: HashMap::new(),
             bounds: Aabb3::EMPTY,
             original_count: 0,
+            site: site.cloned(),
+            transform: None,
         }
     }
 
@@ -170,7 +244,14 @@ impl VoxelAccumulator {
             return;
         }
         self.original_count += 1;
-        let p = [x as f32, y as f32, z as f32];
+        // Placed in double precision first: survey coordinates in the
+        // millions keep only half a metre in `f32`.
+        let site = self.site.as_ref();
+        let [wx, wy, wz] = self
+            .transform
+            .get_or_insert_with(|| Transform::for_first([x, y, z], site))
+            .apply([x, y, z]);
+        let p = [wx as f32, wy as f32, wz as f32];
         self.bounds.expand_point(Vec3::new(p[0], p[1], p[2]));
         let key = (
             (p[0] * self.inv_voxel).floor() as i32,
@@ -224,6 +305,26 @@ impl VoxelAccumulator {
             .and_then(|s| s.to_str())
             .unwrap_or("Nuvem de Pontos")
             .to_owned();
+        let placement = self
+            .transform
+            .as_ref()
+            .map_or(CloudPlacement::AsIs, Transform::placement);
+        let placement_note = match &placement {
+            CloudPlacement::AsIs => None,
+            CloudPlacement::Georeferenced { site } => Some(format!(
+                "Posicionada pelo georreferenciamento do local {site}."
+            )),
+            CloudPlacement::Shifted { origin } => {
+                Some(crate::domain::decimal::decimal_commas(&format!(
+                    "Coordenadas distantes da origem: a nuvem foi trazida para perto dela subtraindo E {:.0}, N {:.0}, cota {:.0}; georreferencie o projeto para alinhá-la ao modelo.",
+                    origin[0], origin[1], origin[2]
+                )))
+            }
+        };
+        let notes = match (notes, placement_note) {
+            (Some(a), Some(b)) => Some(format!("{a} {b}")),
+            (a, b) => a.or(b),
+        };
         Ok(PointCloudUnderlay {
             name,
             source_path: path.to_path_buf(),
@@ -234,24 +335,31 @@ impl VoxelAccumulator {
             voxel_size_m: 1.0 / self.inv_voxel,
             visible: true,
             notes,
+            placement,
         })
     }
 }
 
 /// Imports a read-only point cloud (`PTS`, `XYZ`, `PLY`, `LAS`, `E57`) using
-/// streaming octree decimation bounded by `budget` (4.8).
+/// streaming octree decimation bounded by `budget` (4.8). Survey
+/// coordinates near `site`'s base point are placed through the project's
+/// georeference.
 pub fn import_point_cloud(
     path: &Path,
     budget: PointCloudBudget,
+    site: Option<&GeoSite>,
 ) -> Result<PointCloudUnderlay, String> {
     let format = PointCloudFormat::from_path(path).ok_or_else(|| {
         "Formato de nuvem de pontos não suportado. Use PTS, XYZ, PLY, LAS ou E57.".to_owned()
     })?;
+    let acc = VoxelAccumulator::new(budget, site);
     match format {
-        PointCloudFormat::Xyz | PointCloudFormat::Pts => import_ascii_xyz_pts(path, format, budget),
-        PointCloudFormat::Ply => import_ply(path, budget),
-        PointCloudFormat::Las => import_las(path, budget),
-        PointCloudFormat::E57 => import_e57(path, budget),
+        PointCloudFormat::Xyz | PointCloudFormat::Pts => {
+            import_ascii_xyz_pts(path, format, budget, acc)
+        }
+        PointCloudFormat::Ply => import_ply(path, budget, acc),
+        PointCloudFormat::Las => import_las(path, budget, acc),
+        PointCloudFormat::E57 => import_e57(path, budget, acc),
     }
 }
 
@@ -279,11 +387,11 @@ fn import_ascii_xyz_pts(
     path: &Path,
     format: PointCloudFormat,
     budget: PointCloudBudget,
+    mut acc: VoxelAccumulator,
 ) -> Result<PointCloudUnderlay, String> {
     let file =
         File::open(path).map_err(|e| format!("Não foi possível abrir {}: {e}", path.display()))?;
     let reader = BufReader::new(file);
-    let mut acc = VoxelAccumulator::new(budget);
     for (line_idx, line) in reader.lines().enumerate() {
         let Ok(line) = line else {
             break;
@@ -332,7 +440,11 @@ fn import_ascii_xyz_pts(
     acc.finish(path, format, None)
 }
 
-fn import_ply(path: &Path, budget: PointCloudBudget) -> Result<PointCloudUnderlay, String> {
+fn import_ply(
+    path: &Path,
+    budget: PointCloudBudget,
+    mut acc: VoxelAccumulator,
+) -> Result<PointCloudUnderlay, String> {
     let file = File::open(path)
         .map_err(|e| format!("Não foi possível abrir PLY {}: {e}", path.display()))?;
     let mut reader = BufReader::new(file);
@@ -398,7 +510,6 @@ fn import_ply(path: &Path, budget: PointCloudBudget) -> Result<PointCloudUnderla
     let ig = props.iter().position(|(_, n)| n == "green" || n == "g");
     let ib = props.iter().position(|(_, n)| n == "blue" || n == "b");
 
-    let mut acc = VoxelAccumulator::new(budget);
     let limit = vertex_count.min(budget.max_input_points);
 
     if is_ascii {
@@ -500,7 +611,11 @@ fn import_ply(path: &Path, budget: PointCloudBudget) -> Result<PointCloudUnderla
     acc.finish(path, PointCloudFormat::Ply, None)
 }
 
-fn import_las(path: &Path, budget: PointCloudBudget) -> Result<PointCloudUnderlay, String> {
+fn import_las(
+    path: &Path,
+    budget: PointCloudBudget,
+    mut acc: VoxelAccumulator,
+) -> Result<PointCloudUnderlay, String> {
     let mut file = File::open(path)
         .map_err(|e| format!("Não foi possível abrir LAS {}: {e}", path.display()))?;
     let mut hdr = [0u8; 227];
@@ -549,7 +664,6 @@ fn import_las(path: &Path, budget: PointCloudBudget) -> Result<PointCloudUnderla
         .map_err(|e| format!("Falha ao posicionar leitura LAS: {e}"))?;
     let mut reader = BufReader::new(file);
     let mut rec = vec![0u8; record_len];
-    let mut acc = VoxelAccumulator::new(budget);
     let limit = if legacy_count > 0 {
         legacy_count.min(budget.max_input_points)
     } else {
@@ -584,8 +698,11 @@ fn import_las(path: &Path, budget: PointCloudBudget) -> Result<PointCloudUnderla
 
 /// Reads every scan of an ASTM E57 file: its points, posed and coloured,
 /// through the same voxel budget as the other formats.
-fn import_e57(path: &Path, budget: PointCloudBudget) -> Result<PointCloudUnderlay, String> {
-    let mut acc = VoxelAccumulator::new(budget);
+fn import_e57(
+    path: &Path,
+    budget: PointCloudBudget,
+    mut acc: VoxelAccumulator,
+) -> Result<PointCloudUnderlay, String> {
     let summary = e57::read_points(path, |[x, y, z], color| {
         acc.push(x, y, z, color.unwrap_or_else(|| elevation_tint(z)));
         acc.original_count < budget.max_input_points
@@ -612,6 +729,7 @@ fn elevation_tint(z: f64) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::georef::Crs;
 
     #[test]
     fn imports_xyz_pts_ply_and_las_with_voxel_decimation() {
@@ -626,7 +744,7 @@ mod tests {
             "4\n0.0 0.0 0.0 120 255 0 0\n0.01 0.01 0.01 120 255 0 0\n2.0 1.0 1.5 180 0 255 0\n4.0 3.0 2.8 200 0 0 255\n",
         )
         .unwrap();
-        let cloud_pts = import_point_cloud(&pts_path, PointCloudBudget::default()).unwrap();
+        let cloud_pts = import_point_cloud(&pts_path, PointCloudBudget::default(), None).unwrap();
         assert_eq!(cloud_pts.original_count, 4);
         assert_eq!(
             cloud_pts.points.len(),
@@ -643,7 +761,7 @@ mod tests {
             "ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n1.0 2.0 0.5 200 100 50\n3.0 4.0 2.5 50 100 200\n",
         )
         .unwrap();
-        let cloud_ply = import_point_cloud(&ply_path, PointCloudBudget::default()).unwrap();
+        let cloud_ply = import_point_cloud(&ply_path, PointCloudBudget::default(), None).unwrap();
         assert_eq!(cloud_ply.points.len(), 2);
 
         // 3. Binary LAS 1.2 (format 2 with RGB).
@@ -666,7 +784,7 @@ mod tests {
         las[257..261].copy_from_slice(&6000i32.to_le_bytes());
         las[261..265].copy_from_slice(&1000i32.to_le_bytes());
         std::fs::write(&las_path, las).unwrap();
-        let cloud_las = import_point_cloud(&las_path, PointCloudBudget::default()).unwrap();
+        let cloud_las = import_point_cloud(&las_path, PointCloudBudget::default(), None).unwrap();
         assert_eq!(cloud_las.points.len(), 2);
         assert!((cloud_las.bounds.max.x - 5.0).abs() < 1e-3);
 
@@ -694,7 +812,7 @@ mod tests {
         }
         let path = dir.join("integers.ply");
         std::fs::write(&path, bytes).unwrap();
-        let cloud = import_point_cloud(&path, PointCloudBudget::default()).unwrap();
+        let cloud = import_point_cloud(&path, PointCloudBudget::default(), None).unwrap();
         assert_eq!(cloud.original_count, 2);
         let mut found: Vec<[f32; 3]> = cloud.points.iter().map(|p| p.pos).collect();
         found.sort_by(|a, b| a[0].total_cmp(&b[0]));
@@ -733,7 +851,7 @@ mod tests {
             "# levantamento\n812,45 7394,12 10,5\n812.50,7394.20,10.6\n812.60 abc 10.8\n812.65 7394.40 10.9 255 0 0\n",
         )
         .unwrap();
-        let cloud = import_point_cloud(&xyz, PointCloudBudget::default()).unwrap();
+        let cloud = import_point_cloud(&xyz, PointCloudBudget::default(), None).unwrap();
         assert_eq!(cloud.original_count, 3);
         assert!(
             (cloud.bounds.min.x - 812.45).abs() < 1e-3,
@@ -755,7 +873,7 @@ mod tests {
             "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n1.0 x 0.5 200 100 50\n3.0 4.0 2.5 50 ? 200\n5.0 6.0 1.0 10 20 30\n",
         )
         .unwrap();
-        let cloud = import_point_cloud(&ply, PointCloudBudget::default()).unwrap();
+        let cloud = import_point_cloud(&ply, PointCloudBudget::default(), None).unwrap();
         assert_eq!(cloud.original_count, 2);
         assert!(
             (cloud.bounds.max.z - 2.5).abs() < 1e-6,
@@ -769,6 +887,81 @@ mod tests {
                 .any(|p| p.pos == [3.0, 4.0, 2.5] && p.color == elevation_tint(2.5))
         );
         assert!(cloud.points.iter().any(|p| p.color == [10, 20, 30]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn survey_coordinates_keep_their_precision_and_meet_the_georeferenced_model() {
+        let dir = std::env::temp_dir().join("trazo-cloud-review-3-4");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // UTM coordinates: two points 2 cm apart, where `f32` resolves only
+        // 6 cm in easting and 0.5 m in northing.
+        let survey = dir.join("survey.xyz");
+        std::fs::write(
+            &survey,
+            "712345.120 7394567.340 810.000\n712345.140 7394567.340 810.000\n712346.000 7394568.000 811.500\n",
+        )
+        .unwrap();
+        let fine = PointCloudBudget {
+            voxel_size_m: 0.005,
+            ..PointCloudBudget::default()
+        };
+
+        // Without a georeference the cloud is brought near the origin,
+        // subtracting a whole-metre origin in double precision.
+        let cloud = import_point_cloud(&survey, fine, None).unwrap();
+        assert_eq!(
+            cloud.placement,
+            CloudPlacement::Shifted {
+                origin: [712_345.0, 7_394_567.0, 810.0]
+            }
+        );
+        assert_eq!(cloud.points.len(), 3, "the 2 cm apart points stay apart");
+        let mut xs: Vec<f32> = cloud.points.iter().map(|p| p.pos[0]).collect();
+        xs.sort_by(f32::total_cmp);
+        assert!(
+            (xs[0] - 0.12).abs() < 1e-4 && (xs[1] - 0.14).abs() < 1e-4,
+            "{xs:?}"
+        );
+        assert!(
+            cloud
+                .notes
+                .as_deref()
+                .is_some_and(|n| n.contains("georreferencie"))
+        );
+
+        // With the project's georeference the cloud lands on the model:
+        // E 712345.12, N 7394567.34 is 0.12 m east and 0.34 m north of the
+        // base point at plan (5, 5), so plan (5.12, 4.66), 3D (5.12, -4.66).
+        let site = GeoSite {
+            name: "Obra".to_owned(),
+            crs: Crs::utm_for(-23.55, -46.63),
+            base_internal: Point::new(5.0, 5.0),
+            base_east: 712_345.0,
+            base_north: 7_394_567.0,
+            base_level: 810.0,
+            grid_rotation_deg: 0.0,
+            survey: None,
+        };
+        let cloud = import_point_cloud(&survey, fine, Some(&site)).unwrap();
+        assert_eq!(
+            cloud.placement,
+            CloudPlacement::Georeferenced {
+                site: "Obra".to_owned()
+            }
+        );
+        let near = |p: [f32; 3], q: [f32; 3]| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-4);
+        assert!(cloud.points.iter().any(|p| near(p.pos, [5.12, -4.66, 0.0])));
+        // E 712346, N 7394568: 1 m east and 1 m north, plan (6, 4).
+        assert!(cloud.points.iter().any(|p| near(p.pos, [6.0, -4.0, 1.5])));
+
+        // A scan near the origin keeps its coordinates, even with a site.
+        let local = dir.join("room.xyz");
+        std::fs::write(&local, "1.0 2.0 0.5\n").unwrap();
+        let cloud = import_point_cloud(&local, fine, Some(&site)).unwrap();
+        assert_eq!(cloud.placement, CloudPlacement::AsIs);
+        assert_eq!(cloud.points[0].pos, [1.0, 2.0, 0.5]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -952,7 +1145,7 @@ mod tests {
         );
         assert!(seen.iter().any(|(p, _)| near(*p, [0.0, 1.0, 0.0])));
 
-        let cloud = import_point_cloud(&path, PointCloudBudget::default()).unwrap();
+        let cloud = import_point_cloud(&path, PointCloudBudget::default(), None).unwrap();
         assert_eq!(cloud.original_count, 501);
         assert!(
             cloud.points.len() > 400,
@@ -970,7 +1163,7 @@ mod tests {
         let mut bytes = std::fs::read(&path).unwrap();
         bytes[1500] ^= 0x40;
         std::fs::write(&path, bytes).unwrap();
-        let refusal = import_point_cloud(&path, PointCloudBudget::default()).unwrap_err();
+        let refusal = import_point_cloud(&path, PointCloudBudget::default(), None).unwrap_err();
         assert!(refusal.contains("checksum"), "{refusal}");
         let _ = std::fs::remove_dir_all(&dir);
     }
