@@ -1068,6 +1068,7 @@ mod tests {
     use super::*;
     use crate::domain::runs::{Justify, Run};
     use crate::domain::structure::BeamSupport;
+    use crate::domain::view3d::{DisciplineFilter3D, Scene3D};
 
     #[test]
     fn detects_hard_beam_vs_pipe_collision_and_electrical_clearance_violation() {
@@ -1511,6 +1512,24 @@ mod tests {
             let solid = solids.iter().find(|solid| solid.label == label).unwrap();
             assert!((solid.obb.center[2] - center_z).abs() < 1e-9, "{label}");
             assert!((solid.obb.half[2] * 2.0 - height).abs() < 1e-9, "{label}");
+        }
+
+        let scene = Scene3D::build(&p, DisciplineFilter3D::All);
+        for ((kind, center_z, height), id) in cases.iter().zip(&ids) {
+            let matches_view = scene.instance_meta.iter().any(|instance| {
+                instance.element == Some(Element::Fixture(*id))
+                    && ((f64::from(instance.bounds.min.z + instance.bounds.max.z) * 0.5)
+                        - *center_z)
+                        .abs()
+                        < 1e-4
+                    && ((f64::from(instance.bounds.max.z - instance.bounds.min.z)) - *height).abs()
+                        < 1e-4
+            });
+            assert!(
+                matches_view,
+                "{} #{id} differs from its 3D instance",
+                kind.label()
+            );
         }
 
         p.floors.levels[0].ceiling_height_m = 1.60;

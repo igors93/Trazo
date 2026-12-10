@@ -27,8 +27,8 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 4.1 | Medium | 3D clash detection | Only the active floor is analysed (reported cause corrected) | ✅ |
 | 4.2 | High | 3D clash detection | Room slabs are tested as their bounding boxes | ✅ |
 | 4.3 | High | 3D clash detection | Walls are not part of the clash model | ✅ |
-| 4.4 | Medium | 3D clash detection | Beams not supported by two columns are skipped | ⬜ |
-| 4.5 | Medium | 3D clash detection | Fixed heights that differ from the 3D view | ⬜ |
+| 4.4 | Medium | 3D clash detection | Beams not supported by two columns are skipped | 🟡 |
+| 4.5 | Medium | 3D clash detection | Fixed heights that differ from the 3D view | 🟡 |
 | 5.1 | Critical | LAN collaboration | Every edit sends and replaces the whole project | ⬜ |
 | 5.2 | High | LAN collaboration | Stale revisions are not refused | ⬜ |
 | 5.3 | High | LAN collaboration | Simultaneous lock requests leave both peers as owners | ⬜ |
@@ -211,7 +211,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/domain/clash3d.rs:487-490`
 - **Confirmed:** Beam ends are looked up in `col_centers` only (columns and timber posts). A beam resting on another beam (`BeamSupport::Beam`) is left out.
 - **Proposed fix:** Resolve beam ends from the structural model, including beam-on-beam supports.
-- **Status:** ⬜ Open.
+- **Status:** 🟡 Implemented, awaiting focused tests: clash solids use the structural `beam_endpoints` resolver for column and beam supports; the 3D view now resolves beam supports on each storey's own data, including inactive storeys. Regression tests `secondary_beams_supported_by_beams_enter_the_clash_model` and `beam_on_beam_supports_are_visible_on_inactive_storeys` are prepared.
 
 ### 4.5 — Fixed heights that differ from the 3D view
 
@@ -219,7 +219,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/domain/clash3d.rs:405-482`
 - **Confirmed:** Plumbing equipment is centred at 0.45 m, boards and racks at 1.45 m (±0.35 m), footings at −0.35 m and columns span `project.wall_height`; the 3D view draws plumbing at 0.38 m, racks 1.80 m tall from the floor and columns at the floor's own height (`src/domain/view3d/build.rs:810-875`). The clash model is not the model shown.
 - **Proposed fix:** Build clash solids from the same 3D geometry the view uses.
-- **Status:** ⬜ Open.
+- **Status:** 🟡 Implemented, awaiting focused tests: fixture height and centre come from `Fixture::vertical_extent_3d` in both the clash model and 3D view; storey height, footing position, electrical and plumbing equipment and ground-floor column pads are aligned. Regression test `clash_fixture_heights_match_the_3d_view` compares clash solids with the scene's actual fixture instance bounds.
 
 ## 5. LAN collaboration
 
