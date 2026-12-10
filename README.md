@@ -42,10 +42,11 @@ The same project drives the plan, engineering checks, material quantities, sheet
 
 | Work | What Trazo provides |
 | --- | --- |
-| **Plan and model** | Measured lots, rooms, walls, openings, floors, stairs, fixtures, drawing tools, and linked discipline views. |
-| **Preliminary engineering** | Structural, foundation, roof, electrical, plumbing, and comfort checks, with stated assumptions and applicability limits. |
+| **Plan and model** | Measured lots, rooms, walls, openings, floors, stairs, fixtures, CAD drawing and editing tools, structural axes, and linked discipline views. |
+| **3D and BIM** | A native 3D view with rendering, sections and elevations, parametric families, type catalogues, BIM classification, 3D clash detection, BCF coordination, and 4D/5D planning. |
+| **Preliminary engineering** | Structural (concrete, steel, and timber), foundation, roof, electrical, plumbing and fire, telecom, lightning protection, and comfort checks, with stated assumptions and applicability limits. |
 | **Construction information** | Quantity takeoffs, schedules, dimensioned sheets, and a preliminary calculation report for professional review. |
-| **Exchange and automation** | Project files, PDF/SVG/PNG/DXF/CSV output, and MCP tools that act on the open project. |
+| **Exchange and automation** | Project files, PDF/SVG/PNG/DXF/CSV output, IFC2x3/IFC4/IFC4.3, glTF/OBJ/STL, COBie and BCF, MCP tools that act on the open project, a built-in assistant, a headless command line, and plugins. |
 
 The [user guide](docs/user-guide.md) explains the workflows and the [engineering methods](docs/engineering.md) document the calculations and their limits.
 
@@ -93,7 +94,7 @@ The [sample projects](examples/README.md) provide files to explore before starti
 
 ### Build from source
 
-Install [Rust](https://rustup.rs) 1.85 or newer. Windows is the primary development platform. On Debian or Ubuntu, install `libxkbcommon-dev libgl1-mesa-dev libgtk-3-dev` before building.
+Install the current stable [Rust](https://rustup.rs) toolchain; CI builds with the latest stable release. Windows is the primary development platform. On Debian or Ubuntu, install `libxkbcommon-dev libgl1-mesa-dev libgtk-3-dev` before building.
 
 ```sh
 git clone https://github.com/igors93/Trazo.git
@@ -107,7 +108,7 @@ While Trazo is open, its local MCP server normally starts at `http://127.0.0.1:7
 
 > Develop two layout options for a two-bedroom home on a 5 × 25 m lot. Account for a future upper floor and identify assumptions that need verification.
 
-Every tool call reports its effect, including findings that became worse, and can be undone in the application. The assistant's guidance does not replace Trazo's calculations or a professional's review. The [MCP guide](docs/mcp.md) covers client setup, tools, project synchronization, and security. Trazo's drawing and checks also work without an assistant.
+Every tool call reports its effect, including findings that became worse, and can be undone in the application. A read-only mode limits an assistant to analysis, and a dry-run mode previews an edit without applying it. The assistant's guidance does not replace Trazo's calculations or a professional's review. The [MCP guide](docs/mcp.md) covers client setup, tools, project synchronization, and security. Trazo's drawing and checks also work without an assistant.
 
 ![An assistant adds a back porch: the new room is outlined in purple, selected in the browser and properties, and announced in the status bar](docs/images/ai-live-edit.png)
 

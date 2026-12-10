@@ -9,6 +9,7 @@ Everything the assistant does appears live in the window. Each tool call is one 
 - [MCP in the project workflow](#mcp-in-the-project-workflow)
 - [How Trazo contests the assistant](#how-trazo-contests-the-assistant)
 - [Optional and local assistants](#optional-and-local-assistants)
+- [Access modes, the built-in assistant and the command line](#access-modes-the-built-in-assistant-and-the-command-line)
 - [How it works](#how-it-works)
 - [Connecting a client](#connecting-a-client)
 - [Tools](#tools)
@@ -63,6 +64,22 @@ Instructions are not enough: an assistant can be wrong, and an assistant that de
 AI is optional (#167). Checks, refusals, review findings, the building guide and the project booklet work without an assistant connected. When an assistant is used, any MCP client can connect, including clients that run models locally.
 
 Small, free or local models get lost in a long tool list. **Modo essencial**, in *Conectar uma IA* (or `TRAZO_MCP_ESSENCIAL=1` before starting Trazo), makes `tools/list` offer only the 16 tools needed to design, have Trazo check and hand over the guide: `obter_planta`, `imagem_da_planta`, `definir_terreno`, `criar_comodo`, `editar_comodo`, `inserir_abertura`, `inserir_objeto`, `executar_lote`, `projeto_estrutural`, `projeto_eletrico`, `pre_dimensionamento`, `revisar_projeto`, `guia_de_obra`, `exportar_planta`, `desfazer` and `salvar_projeto`. The other tools still run when called. Reconnect the assistant after changing the mode.
+
+## Access modes, the built-in assistant and the command line
+
+*Conectar uma IA* sets the **Modo de acesso MCP** (MCP access mode) for every assistant connected to the window:
+
+| Mode | Effect |
+| --- | --- |
+| *Leitura e edição* (read-write, default) | Tools read and edit the project as described below. |
+| *Somente leitura* (read-only) | Read-only tools run; any tool that edits is refused with an explanation, so an assistant can only analyse. |
+| *Simulação (Dry-Run)* | An editing tool runs on a copy of the project, reports what it would add, remove and change (`dry_run`, `alteracoes_simuladas`) and is rolled back. The plan and the undo history stay as they were. |
+
+A client can also restrict its own requests with the `X-Trazo-Mode` HTTP header (`read-only` or `dry-run`), and a single editing call can pass `dry_run: true` to preview its effect. Neither can lift the mode chosen in the window.
+
+**Assistente Integrado** (the built-in chat dock, opened from *Conectar uma IA*) works without an external MCP client. With no key it runs Trazo's own checks and explicit `/tool <name> <json>` commands offline. It can also send the conversation, with the live project context, to an OpenAI-compatible endpoint (OpenAI, Ollama, LM Studio, OpenRouter) or to Anthropic with the person's own key. The key stays in session memory and is never written to the project file.
+
+`trazo --headless <file|sample:casa>` runs without a window: `--check` (safety summary), `--clashes` (3D clash detection), `--ids` (information audit) and `--cost` print their results, and `--export-ifc`, `--export-cobie`, `--export-bcf` and `--export-json` write the files given after them. For example: `trazo --headless sample:casa --check --clashes --export-ifc casa.ifc`.
 
 ## How it works
 
@@ -124,6 +141,7 @@ Trazo's tool catalogue is defined in `src/mcp/protocol.rs`. Tool names and messa
 | **Fixtures and drawing** | `inserir_objeto` and `editar_objeto` (position, 90° or free `angulo_graus`, size, optionally against the nearest wall), `desenhar` (lines, polylines, rectangles, arcs, circles, splines) |
 | **CAD editing** | `selecionar` (shows the person which elements the assistant means), `mover_elemento`, `transformar` (move, rotate, mirror or copy several elements), `alinhar`, `distribuir`, `agrupar`, `desagrupar`, `repetir` (grid or polar), `editar_geometria` (trim, extend, offset, divide), `unir`, `restringir`, `remover_restricao`, `excluir_elemento` |
 | **Project review and safeguards** | `revisar_projeto` (the project reviewed in clear language: the headline, what must not be built as it is, what is at the limit, contested hypotheses and proposals waiting for the person, unanswered site questions, where to get help), `exportar_planta` → `caderno_familia_pdf` (the project booklet), `guia_de_obra` (the checked house as ordered building instructions: site and setting out, foundation, columns and beams, walls, slab, roof, electrical, each with materials, the before-the-pour checklist and where a professional should look); `projeto_estrutural` → `riscos_terreno` and `etapas` |
+| **3D runs, coordination and generative design** | `trechos` (T-36: the unified 3D run for pipes, ducts, conduits, cable trays, conductors, SPDA and data cables, beams sloped up to 75° and strip footings glued to their walls; vertical MEP risers; creation by category or by IFC class `classe_ifc`/`tipo_predefinido_ifc`), `detectar_colisoes` (3D clashes between structure, plumbing, electrical and architecture: hard collisions and minimum-clearance violations with exact 3D coordinates), `design_generativo` (ranked floor-plan and structural-grid options from the lot, setbacks, adjacencies, daylight and maximum spans, scored by Trazo's own checks; `aplicar_opcao` applies one) |
 | **Batch** | `executar_lote`: up to 200 tool calls in one request, all or nothing, as a single undo step |
 | **History and view** | `desfazer`, `refazer`, `centralizar_planta` |
 | **Synced views, floors & dependencies** | `abas` (list projects and linked tabs, switch, open linked discipline views `nova_visao`, configure view, split side-by-side, close, duplicate), `pavimentos` (list, add or switch floors), `dependencias` (cross-discipline dependency graph, last auto-sync report and manual-review items) |
@@ -186,7 +204,7 @@ You and the assistant can edit the same plan at the same time without overwritin
 
 ## Security
 
-For ease of use, the local server has no authentication. It only listens on this computer (`127.0.0.1`).
+For ease of use, the local server has no authentication. It only listens on this computer (`127.0.0.1`). To let an assistant analyse without changing anything, choose the read-only access mode in *Conectar uma IA*.
 
 While a tunnel is open, anyone who knows its full address, including the secret token, can read and edit the open plan and save or export files. Close the tunnel when you are done. See [SECURITY.md](../SECURITY.md) for how to report a vulnerability.
 

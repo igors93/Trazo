@@ -28,7 +28,7 @@ For anything bigger than a small fix, open an issue first so we can agree on the
 
 ## Development setup
 
-1. Install the stable Rust toolchain with [rustup](https://rustup.rs) (edition 2024 needs Rust 1.85 or newer).
+1. Install the current stable Rust toolchain with [rustup](https://rustup.rs). CI builds with the latest stable release, and the code uses let chains, which need Rust 1.88 or newer.
 2. Clone and run:
 
    ```sh
@@ -52,7 +52,8 @@ To understand the code base, start with [docs/architecture.md](docs/architecture
 ### Language
 
 - Code, identifiers, comments, commit messages and documentation are in **English**. Issues in other languages are welcome.
-- The current interface, MCP tool names and messages, and MCP server instructions use **Portuguese**. Keep existing labels accurate and concise; quote exact labels when an English guide needs to identify a control.
+- Interface text is written in **Portuguese** in the source and translated through the catalogues in `data/i18n`; the interface shows English by default. When you add or change a label, add its English entry to `data/i18n/en.tsv`, keeping every `{}` placeholder.
+- MCP tool names and messages, and MCP server instructions, use **Portuguese**. Keep existing labels accurate and concise; quote exact labels when an English guide needs to identify a control.
 
 ### Code
 

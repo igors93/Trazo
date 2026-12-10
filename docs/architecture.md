@@ -13,7 +13,7 @@ Trazo connects architectural modelling, preliminary engineering, and project doc
 5. **One project model, one file.** Simple and advanced workflows edit the same project, with the same real measurements.
 6. **The domain has no UI.** Everything in `src/domain` is plain Rust with no egui types, so the canvas, the exporters and the AI tools share the same rules. The room-label placement in `domain/label_layout.rs` is an example: one rule serves both the screen and the PDF.
 7. **Every edit is transactional.** Changes run on a copy of the project; if a rule rejects the result (an overlap, a broken constraint, the buildable limit), the copy is dropped and the project is untouched.
-8. **English documentation, localized interface.** Identifiers, comments and documentation are in English. The current interface and MCP messages use Portuguese labels; English guides quote them where needed.
+8. **English documentation, localized interface.** Identifiers, comments and documentation are in English. Interface text is written in Portuguese in the source and translated through `src/i18n` (English by default, catalogues in `data/i18n`); MCP tool names and messages stay in Portuguese, and English guides quote them where needed.
 
 ## Layers
 
@@ -30,12 +30,16 @@ flowchart LR
     Domain --> Engineering["trazo-engineering"]
     IO --> Documentation["trazo-documentation"]
     MCP --> Protocol["trazo-mcp"]
+    APP --> Plugins["trazo-plugins"]
 ```
 
 - **`domain`** owns the `Project` and every architectural rule. It never touches files, windows or the network.
 - **`app`** is the egui application (`FloorPlanApp`): tools, interaction, selection, undo history and the canvas.
 - **`io`** reads and writes project files, the recovery draft, settings, and exports (SVG, then PDF and PNG).
-- **`mcp`** runs the MCP server on background threads. Tool calls reach the UI thread through a channel and run in `app/mcp_tools.rs`, so the AI edits exactly the project the person sees.
+- **`mcp`** runs the MCP server on background threads. Tool calls reach the UI thread through a channel and run in `app/mcp_tools.rs`, so the AI edits exactly the project the person sees. The access mode is enforced there: read-only refuses editing tools, and dry-run reports an edit's changes and then restores the project and its undo history.
+- **`collab`** shares edits with peers on the local network: a TCP JSON-lines transport, GUID element locks, presence cursors and conflict resolution.
+- **`headless`** runs checks, clash detection, IDS audits, cost and exports from the command line (`trazo --headless`) without opening a window.
+- **`i18n`** holds the language registry and looks up interface text in the per-language catalogues.
 
 ## Workspace libraries
 
@@ -45,6 +49,7 @@ flowchart LR
 | [`trazo-engineering`](../crates/engineering/src/lib.rs) | Continuous beam calculations and effective stiffness | `src/domain/structure` derives inputs from the project and applies engineering checks to the results. |
 | [`trazo-documentation`](../crates/documentation/src/lib.rs) | Vector PDF conversion and multi-page PDF assembly from SVG | `src/io` builds drawings and reports from the project, configures fonts and writes the files. |
 | [`trazo-mcp`](../crates/mcp/src/lib.rs) | JSON-RPC messages, tool-call validation and MCP results | `src/mcp` supplies the Trazo tool catalogue, sessions and transport. `src/app/mcp_tools` executes commands against the open project. |
+| [`trazo-plugins`](../crates/plugins/src/lib.rs) | Versioned plugin capability ABI, fuel-metered WASM sandbox and isolated Python bridge (`python -I`) | `src/app/lifecycle.rs` asks for read or write permission before a plugin runs; plugin commands appear in the command palette. |
 
 Each library can be tested with `cargo test -p <package>` without building the desktop app. Project edits, undo and validation are coordinated through the shared `Project` model.
 

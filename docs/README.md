@@ -22,6 +22,6 @@ Trazo's documentation follows a project from model creation through engineering 
 
 ## Project history and plans
 
-The [roadmap](../ROADMAP.md) tracks priorities and remaining work; the [changelog](../CHANGELOG.md) records shipped changes. The [BIMCraft implementation plan](bimcraft-implementation-plan.md) is a historical research and implementation record, not a description of the current release. Before relying on a planned capability, check the code or the user guide.
+The [roadmap](../ROADMAP.md) tracks priorities and remaining work; the [changelog](../CHANGELOG.md) records shipped changes. The [BIMCraft implementation plan](bimcraft-implementation-plan.md) and the [floor-plan implementation plan](floor-plan-implementation-plan.md), whose six phases shipped in 0.4.0, are historical research and implementation records, not descriptions of the current release. Before relying on a planned capability, check the code or the user guide.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for development conventions and [SECURITY.md](../SECURITY.md) for private vulnerability reporting.
