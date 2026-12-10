@@ -33,7 +33,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 5.2 | High | LAN collaboration | Stale revisions are not refused | ⬜ |
 | 5.3 | High | LAN collaboration | Simultaneous lock requests leave both peers as owners | ⬜ |
 | 5.4 | High | LAN collaboration | Sessions listen on all interfaces without authentication | ⬜ |
-| 5.5 | Medium | LAN collaboration | Incoming messages and queues have no size limit | ⬜ |
+| 5.5 | Medium | LAN collaboration | Incoming messages and queues have no size limit | ✅ |
 | 5.6 | Medium | LAN collaboration | Sending blocks under a shared lock with no write timeout | ⬜ |
 | 5.7 | High | LAN collaboration | A message that pauses for 120 ms is truncated and dropped | ✅ |
 | 6.1 | Medium | MCP dry-run | A simulation changes the undo and redo history | ⬜ |
@@ -261,7 +261,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/collab/mod.rs:627-660`
 - **Confirmed:** `read_line` grows the line until a newline arrives and the operation channel is unbounded.
 - **Proposed fix:** A maximum message size (with room for project snapshots while they exist) and a bounded queue.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: a connection whose unfinished message passes 64 MB (room for a whole-project snapshot) is shut down, and the operations waiting for the interface thread form a bounded queue of 1,024 where a full queue makes the reader wait and TCP hold the sender back; regression test `a_message_past_the_size_limit_closes_its_connection`.
 
 ### 5.6 — Sending blocks under a shared lock with no write timeout
 

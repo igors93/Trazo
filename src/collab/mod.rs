@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -129,6 +129,8 @@ pub struct CollabSession {
     pub host_port_input: String,
     pub join_addr_input: String,
     pub status_note: String,
+    /// The largest message a connection may send before it is closed.
+    pub max_message_bytes: usize,
     incoming_rx: Option<mpsc::Receiver<CollabOp>>,
     outgoing_writers: Arc<Mutex<Vec<TcpStream>>>,
     running: Arc<AtomicBool>,
@@ -154,6 +156,7 @@ impl Default for CollabSession {
             host_port_input: "7890".to_owned(),
             join_addr_input: "127.0.0.1:7890".to_owned(),
             status_note: "Desconectado (modo local).".to_owned(),
+            max_message_bytes: MAX_MESSAGE_BYTES,
             incoming_rx: None,
             outgoing_writers: Arc::new(Mutex::new(Vec::new())),
             running: Arc::new(AtomicBool::new(false)),
@@ -181,9 +184,10 @@ impl CollabSession {
             .set_nonblocking(true)
             .map_err(|e| format!("Falha ao configurar socket não-bloqueante: {e}"))?;
 
-        let (tx, rx) = mpsc::channel::<CollabOp>();
+        let (tx, rx) = mpsc::sync_channel::<CollabOp>(INCOMING_QUEUE);
         let writers: Arc<Mutex<Vec<TcpStream>>> = Arc::new(Mutex::new(Vec::new()));
         let running = Arc::new(AtomicBool::new(true));
+        let max_message = self.max_message_bytes;
 
         let accept_writers = Arc::clone(&writers);
         let accept_running = Arc::clone(&running);
@@ -206,6 +210,7 @@ impl CollabSession {
                             Arc::clone(&accept_writers),
                             Arc::clone(&accept_running),
                             true,
+                            max_message,
                         );
                     }
                     Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -237,7 +242,7 @@ impl CollabSession {
             .try_clone()
             .map_err(|e| format!("Falha ao duplicar conexão TCP: {e}"))?;
 
-        let (tx, rx) = mpsc::channel::<CollabOp>();
+        let (tx, rx) = mpsc::sync_channel::<CollabOp>(INCOMING_QUEUE);
         let writers = Arc::new(Mutex::new(vec![writer]));
         let running = Arc::new(AtomicBool::new(true));
 
@@ -247,6 +252,7 @@ impl CollabSession {
             Arc::clone(&writers),
             Arc::clone(&running),
             false,
+            self.max_message_bytes,
         );
 
         self.role = CollabRole::Client {
@@ -625,6 +631,12 @@ impl Drop for CollabSession {
 
 /// How long a read waits before the reader looks at `running` again.
 const READ_POLL: Duration = Duration::from_millis(120);
+/// The largest message a peer may send: a whole-project snapshot fits well
+/// below it (review 5.5).
+const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+/// Operations waiting for the interface thread; past it a reader waits,
+/// and TCP holds the sender back.
+const INCOMING_QUEUE: usize = 1024;
 
 /// The bytes received on one connection, cut into newline-ended messages.
 /// What arrived of an unfinished message stays here across read timeouts,
@@ -639,6 +651,11 @@ struct LineBuffer {
 impl LineBuffer {
     fn push(&mut self, chunk: &[u8]) {
         self.bytes.extend_from_slice(chunk);
+    }
+
+    /// Bytes of a message still waiting for its newline.
+    fn pending(&self) -> usize {
+        self.bytes.len()
     }
 
     /// The next whole message, without its newline.
@@ -662,10 +679,11 @@ impl LineBuffer {
 
 fn spawn_reader_thread(
     stream: TcpStream,
-    tx: mpsc::Sender<CollabOp>,
+    tx: mpsc::SyncSender<CollabOp>,
     writers: Arc<Mutex<Vec<TcpStream>>>,
     running: Arc<AtomicBool>,
     relay_to_others: bool,
+    max_message: usize,
 ) {
     let _ = stream.set_read_timeout(Some(READ_POLL));
     thread::spawn(move || {
@@ -693,6 +711,12 @@ fn spawn_reader_thread(
                                 return;
                             }
                         }
+                    }
+                    // A message longer than any Trazo sends: the peer is
+                    // misbehaving, and the connection closes.
+                    if received.pending() > max_message {
+                        let _ = stream.shutdown(Shutdown::Both);
+                        break;
                     }
                 }
                 Err(ref e)
@@ -790,6 +814,34 @@ mod tests {
             host.poll_incoming();
             host.peers.contains_key("peer-slow")
         }));
+        host.disconnect();
+    }
+
+    #[test]
+    fn a_message_past_the_size_limit_closes_its_connection() {
+        let mut host = CollabSession::default();
+        host.max_message_bytes = 1024;
+        let port = host.start_host(0).expect("host must bind ephemeral port");
+        let mut raw = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        raw.set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("timeout");
+        // 4 KiB with no newline: more than the host keeps for one message.
+        raw.write_all(&[b'x'; 4096]).expect("send");
+        raw.flush().expect("flush");
+        // The host closes the connection instead of growing its buffer:
+        // the read ends (end of stream or reset) well before its timeout.
+        let mut rest = Vec::new();
+        let result = raw.read_to_end(&mut rest);
+        let closed = match &result {
+            Ok(_) => true,
+            Err(e) => !matches!(
+                e.kind(),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            ),
+        };
+        assert!(closed, "the host kept the connection open: {result:?}");
+        host.poll_incoming();
+        assert!(host.peers.is_empty());
         host.disconnect();
     }
 
