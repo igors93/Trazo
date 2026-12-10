@@ -7,7 +7,6 @@
 //! (3D solid penetration) and **minimum-clearance violations**, and exports reports as
 //! CSV or BCF `.bcfzip` viewpoints.
 
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
@@ -512,11 +511,9 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
         .max(0.05);
 
     // 1. Structure: columns, footings, legacy beams, floor slabs.
-    let mut col_centers: BTreeMap<u64, Point> = BTreeMap::new();
     for fix in &project.fixtures {
         match fix.kind {
             FixtureKind::Column | FixtureKind::TimberPost => {
-                col_centers.insert(fix.id, fix.center);
                 let yaw =
                     fix.angle_rad + f64::from(fix.quarter_turns) * std::f64::consts::FRAC_PI_2;
                 solids.push(ClashSolid {
@@ -589,7 +586,7 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
     }
 
     for beam in &project.structure.beams {
-        let (Some(&a), Some(&b)) = (col_centers.get(&beam.from), col_centers.get(&beam.to)) else {
+        let Some((a, b)) = project.beam_endpoints(beam) else {
             continue;
         };
         let bw = beam.width_m.max(0.12);
@@ -1025,6 +1022,7 @@ impl Project {
 mod tests {
     use super::*;
     use crate::domain::runs::{Justify, Run};
+    use crate::domain::structure::BeamSupport;
 
     #[test]
     fn detects_hard_beam_vs_pipe_collision_and_electrical_clearance_violation() {
@@ -1310,5 +1308,40 @@ mod tests {
             "pipe through wall missed: {report:?}"
         );
         assert!(!meets_wall(gap_pipe), "gap is not solid: {report:?}");
+    }
+
+    #[test]
+    fn secondary_beams_supported_by_beams_enter_the_clash_model() {
+        let mut p = Project::default();
+        let columns: Vec<_> = [(0.0, 0.0), (4.0, 0.0), (0.0, 4.0), (4.0, 4.0)]
+            .into_iter()
+            .map(|(x, y)| {
+                p.add_fixture(FixtureKind::Column, Point::new(x, y), 0.3, 0.3, 0)
+                    .unwrap()
+            })
+            .collect();
+        let first = p.add_beam(columns[0], columns[1], 0.15, 0.40).unwrap();
+        let second = p.add_beam(columns[2], columns[3], 0.15, 0.40).unwrap();
+        let secondary = p
+            .add_beam_on_supports(
+                BeamSupport::Beam {
+                    beam_id: first,
+                    t: 0.5,
+                },
+                BeamSupport::Beam {
+                    beam_id: second,
+                    t: 0.5,
+                },
+                0.15,
+                0.35,
+            )
+            .unwrap();
+        let solids = collect_active_floor_solids(&p);
+        let beam = solids
+            .iter()
+            .find(|solid| solid.label == format!("Viga V{secondary}"))
+            .expect("secondary beam missing from clash solids");
+        assert!(beam.obb.center[0] > 1.9 && beam.obb.center[0] < 2.1);
+        assert!(beam.obb.center[1] > 1.9 && beam.obb.center[1] < 2.1);
     }
 }
