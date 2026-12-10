@@ -4,9 +4,9 @@
 //! - **Local Deterministic Mode**: runs Trazo's own MCP inspection, compliance, clash,
 //!   budget, and explicit `/tool <nome> <json>` commands offline with zero external API keys.
 //! - **User-Provided API Credentials** (OpenAI-compatible / Ollama / LM Studio / OpenRouter
-//!   and Anthropic Claude): sends the user's message alongside live deterministic project
-//!   context on a background thread without blocking the UI. API keys stay strictly in
-//!   session memory and are never persisted into `.trazo` project files.
+//!   and Anthropic Claude): sends the recent conversation alongside live deterministic
+//!   project context on a background thread without blocking the UI. API keys stay strictly
+//!   in session memory and are never persisted into `.trazo` project files.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -77,6 +77,69 @@ pub struct ChatMessage {
     pub content: String,
 }
 
+/// One turn of the conversation as the remote model sees it.
+#[derive(Clone, Debug, PartialEq)]
+enum Turn {
+    User(String),
+    Assistant(String),
+}
+
+impl Turn {
+    fn text(&self) -> &str {
+        match self {
+            Self::User(text) | Self::Assistant(text) => text,
+        }
+    }
+}
+
+/// How much of the conversation goes with each request, in characters.
+const HISTORY_MAX_CHARS: usize = 24_000;
+
+/// The latest turns that fit `max_chars` (the newest always goes), starting
+/// at a person's turn so every provider sees a conversation that opens with
+/// the person.
+fn recent_turns(turns: &[Turn], max_chars: usize) -> &[Turn] {
+    let mut start = turns.len();
+    let mut used = 0usize;
+    while let Some(turn) = start.checked_sub(1).and_then(|i| turns.get(i)) {
+        let len = turn.text().chars().count();
+        if used + len > max_chars && start < turns.len() {
+            break;
+        }
+        used += len;
+        start -= 1;
+    }
+    while turns
+        .get(start)
+        .is_some_and(|turn| !matches!(turn, Turn::User(_)))
+    {
+        start += 1;
+    }
+    turns.get(start..).unwrap_or_default()
+}
+
+/// The request body for `provider`: the system context and the turns.
+fn request_body(provider: AssistantProvider, model: &str, system: &str, turns: &[Turn]) -> Value {
+    let messages = turns.iter().map(|turn| match turn {
+        Turn::User(text) => json!({ "role": "user", "content": text }),
+        Turn::Assistant(text) => json!({ "role": "assistant", "content": text }),
+    });
+    match provider {
+        AssistantProvider::Anthropic => json!({
+            "model": model.trim(),
+            "max_tokens": 1024,
+            "system": system,
+            "messages": messages.collect::<Vec<_>>(),
+        }),
+        _ => {
+            let all: Vec<Value> = std::iter::once(json!({ "role": "system", "content": system }))
+                .chain(messages)
+                .collect();
+            json!({ "model": model.trim(), "messages": all })
+        }
+    }
+}
+
 /// Session-only configuration & conversation history for the embedded assistant dock.
 pub struct AssistantState {
     pub provider: AssistantProvider,
@@ -87,6 +150,9 @@ pub struct AssistantState {
     pub input: String,
     pub messages: Vec<ChatMessage>,
     pub show_settings: bool,
+    /// What the remote model has been told and has answered, sent back with
+    /// each request so it can follow the conversation.
+    transcript: Vec<Turn>,
     pending: Option<mpsc::Receiver<Result<String, String>>>,
 }
 
@@ -107,6 +173,7 @@ impl Default for AssistantState {
                 content: "Assistente Trazo pronto. Digite um comando (ex.: resumo, revisar, colisoes, normas, orcamento, guia ou /tool obter_planta {}) ou configure sua própria chave API (OpenAI / Ollama / Anthropic).".to_owned(),
             }],
             show_settings: false,
+            transcript: Vec::new(),
             pending: None,
         }
     }
@@ -162,27 +229,13 @@ fn call_remote_llm(
     model: &str,
     api_key: &str,
     system_context: &str,
-    user_prompt: &str,
+    turns: &[Turn],
 ) -> Result<String, String> {
     let endpoint = endpoint.trim();
     if endpoint.is_empty() {
         return Err("Informe a URL do endpoint nas configurações do assistente.".to_owned());
     }
-    let body = match provider {
-        AssistantProvider::Anthropic => json!({
-            "model": model.trim(),
-            "max_tokens": 1024,
-            "system": system_context,
-            "messages": [{ "role": "user", "content": user_prompt }],
-        }),
-        _ => json!({
-            "model": model.trim(),
-            "messages": [
-                { "role": "system", "content": system_context },
-                { "role": "user", "content": user_prompt }
-            ],
-        }),
-    };
+    let body = request_body(provider, model, system_context, turns);
     let payload = serde_json::to_string(&body).map_err(|e| e.to_string())?;
 
     let raw_response = if let Some(rest) = endpoint.strip_prefix("http://") {
@@ -321,14 +374,26 @@ impl FloorPlanApp {
         if let Some(res) = result {
             self.assistant.pending = None;
             match res {
-                Ok(reply) => self.assistant.messages.push(ChatMessage {
-                    role: ChatRole::Assistant,
-                    content: reply,
-                }),
-                Err(err) => self.assistant.messages.push(ChatMessage {
-                    role: ChatRole::System,
-                    content: format!("Erro: {err}"),
-                }),
+                Ok(reply) => {
+                    self.assistant
+                        .transcript
+                        .push(Turn::Assistant(reply.clone()));
+                    self.assistant.messages.push(ChatMessage {
+                        role: ChatRole::Assistant,
+                        content: reply,
+                    });
+                }
+                Err(err) => {
+                    // The question went unanswered: asking again must not
+                    // send it twice.
+                    if matches!(self.assistant.transcript.last(), Some(Turn::User(_))) {
+                        self.assistant.transcript.pop();
+                    }
+                    self.assistant.messages.push(ChatMessage {
+                        role: ChatRole::System,
+                        content: format!("Erro: {err}"),
+                    });
+                }
             }
         }
     }
@@ -374,11 +439,12 @@ impl FloorPlanApp {
         let endpoint = self.assistant.endpoint.clone();
         let model = self.assistant.model.clone();
         let api_key = self.assistant.api_key.clone();
+        self.assistant.transcript.push(Turn::User(trimmed));
+        let turns = recent_turns(&self.assistant.transcript, HISTORY_MAX_CHARS).to_vec();
         let (tx, rx) = mpsc::channel();
         self.assistant.pending = Some(rx);
         std::thread::spawn(move || {
-            let reply =
-                call_remote_llm(provider, &endpoint, &model, &api_key, &system_ctx, &trimmed);
+            let reply = call_remote_llm(provider, &endpoint, &model, &api_key, &system_ctx, &turns);
             let _ = tx.send(reply);
         });
     }
@@ -539,6 +605,7 @@ impl FloorPlanApp {
                 });
                 if secondary_button(ui, "Limpar conversa").clicked() {
                     self.assistant.messages.truncate(1);
+                    self.assistant.transcript.clear();
                 }
             });
 
@@ -554,6 +621,48 @@ impl FloorPlanApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_requests_carry_the_recent_conversation() {
+        let turns = vec![
+            Turn::User("Crie um quarto de 3 × 4 m.".to_owned()),
+            Turn::Assistant("Criei o Quarto 1.".to_owned()),
+            Turn::User("Agora aumente aquele quarto.".to_owned()),
+        ];
+        // Both formats send every turn in order, the newest last, so "that
+        // bedroom" can be resolved.
+        let openai = request_body(AssistantProvider::OpenAiCompatible, "m", "ctx", &turns);
+        let roles: Vec<&str> = openai["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m["role"].as_str())
+            .collect();
+        assert_eq!(roles, ["system", "user", "assistant", "user"]);
+        assert_eq!(
+            openai["messages"][3]["content"],
+            "Agora aumente aquele quarto."
+        );
+        let anthropic = request_body(AssistantProvider::Anthropic, "m", "ctx", &turns);
+        assert_eq!(anthropic["system"], "ctx");
+        assert_eq!(anthropic["messages"].as_array().map(Vec::len), Some(3));
+        assert_eq!(anthropic["messages"][1]["content"], "Criei o Quarto 1.");
+
+        // A long conversation keeps its latest turns, opening with the person.
+        let long = vec![
+            Turn::User("a".repeat(30)),
+            Turn::Assistant("b".repeat(30)),
+            Turn::User("c".repeat(10)),
+            Turn::Assistant("d".repeat(10)),
+            Turn::User("e".repeat(10)),
+        ];
+        assert_eq!(recent_turns(&long, 35), &long[2..]);
+        assert_eq!(recent_turns(&long, 45), &long[2..]);
+        // 25 characters reach back to an answer, which cannot open it.
+        assert_eq!(recent_turns(&long, 25), &long[4..]);
+        // The newest turn always goes, however long.
+        assert_eq!(recent_turns(&long, 5), &long[4..]);
+    }
 
     #[test]
     fn resolves_local_deterministic_commands_and_slash_tools() {

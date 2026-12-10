@@ -15,7 +15,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 1.3 | High | Generative design | The buildable envelope is widened to 4 × 5 m beyond the lot | ✅ |
 | 1.4 | Medium | Generative design | Rooms that fail to be created are still scored | ✅ |
 | 1.5 | High | Generative design | Requested rooms can silently disappear from an option | ✅ |
-| 2.1 | Medium | Built-in assistant | Remote providers receive only the last message | ⬜ |
+| 2.1 | Medium | Built-in assistant | Remote providers receive only the last message | ✅ |
 | 2.2 | Medium | Built-in assistant | Remote replies cannot call tools | ⬜ |
 | 2.3 | Medium | Built-in assistant | Chunked HTTP responses are not decoded | ⬜ |
 | 2.4 | High | Built-in assistant | API keys are passed on the `curl` command line | ⬜ |
@@ -111,7 +111,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/app/assistant.rs:159-185`, `:366-384`
 - **Confirmed:** `call_remote_llm` sends the system context and the latest prompt only; `assistant.messages` is kept for display. "Now make that bedroom larger" loses its referent.
 - **Proposed fix:** Send the recent conversation (bounded by size) with each request.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the assistant keeps a transcript of what the remote model was told and answered, and each request sends its latest turns up to 24,000 characters (the newest always), opening with a person's turn; a question that failed is not sent twice, and *Limpar conversa* clears the transcript; regression test `remote_requests_carry_the_recent_conversation`.
 
 ### 2.2 — Remote replies cannot call tools
 
