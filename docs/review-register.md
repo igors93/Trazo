@@ -24,7 +24,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 3.2 | Medium | Point clouds | PLY integer properties are accepted but never read | ✅ |
 | 3.3 | Low | Point clouds | Unparsable tokens shift the columns of ASCII PLY, XYZ and PTS | ✅ |
 | 3.4 | High | Point clouds | Coordinates are cut to `f32` before any local origin | ✅ |
-| 4.1 | Medium | 3D clash detection | Only the active floor is analysed (reported cause corrected) | ⬜ |
+| 4.1 | Medium | 3D clash detection | Only the active floor is analysed (reported cause corrected) | ✅ |
 | 4.2 | High | 3D clash detection | Room slabs are tested as their bounding boxes | ⬜ |
 | 4.3 | High | 3D clash detection | Walls are not part of the clash model | ⬜ |
 | 4.4 | Medium | 3D clash detection | Beams not supported by two columns are skipped | ⬜ |
@@ -187,7 +187,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/domain/clash3d.rs:405`, `:531`
 - **Reported cause not confirmed; real defect recorded:** Floors keep their elements apart and only the active floor's are in `project.fixtures`, `runs`, `rooms`, etc. (`src/domain/floors.rs:160-200`). `collect_clash_solids` therefore sees one floor, all in local coordinates, so the `0.0` base of `RunGeom::of` matches columns, slabs and openings and runs of different floors are never compared at the same height. The real defect is that elements of other floors, risers crossing between storeys and the slab between them are never checked, and columns use `project.wall_height` instead of the active floor's height.
 - **Proposed fix:** Collect every floor at its absolute elevation (as the 3D view does), report clash coordinates in absolute height, and use each floor's own height.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: clash solids are collected from every floor snapshot and translated to its absolute elevation, with the floor's own ceiling height; regression test `clashes_include_inactive_storeys_at_absolute_elevation`.
 
 ### 4.2 — Room slabs are tested as their bounding boxes
 

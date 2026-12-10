@@ -143,7 +143,7 @@ pub struct Clash3D {
     pub element_b: Option<Element>,
     pub label_a: String,
     pub label_b: String,
-    /// Conflict midpoint `[x, y, z]` in Trazo plan metres (Z upwards from storey base).
+    /// Conflict midpoint `[x, y, z]` in Trazo plan metres (Z at absolute floor elevation).
     pub center_3d: [f64; 3],
     /// Overlap depth in metres (`> 0` for hard collisions, `0` for clearance violations).
     pub penetration_m: f64,
@@ -261,6 +261,12 @@ fn norm3(v: [f64; 3]) -> Option<[f64; 3]> {
 }
 
 impl Obb3 {
+    fn translate_z(&mut self, elevation_m: f64) {
+        self.center[2] += elevation_m;
+        self.aabb_min[2] += elevation_m;
+        self.aabb_max[2] += elevation_m;
+    }
+
     fn from_center_axes_half(center: [f64; 3], axes: [[f64; 3]; 3], half: [f64; 3]) -> Self {
         let mut ext = [0.0; 3];
         for (coord, e) in ext.iter_mut().enumerate() {
@@ -402,9 +408,13 @@ struct ClashSolid {
     obb: Obb3,
 }
 
-fn collect_clash_solids(project: &Project) -> Vec<ClashSolid> {
+fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
     let mut solids = Vec::new();
-    let ceiling_h = project.wall_height.max(2.0);
+    let ceiling_h = project
+        .active_floor()
+        .map(|floor| floor.ceiling_height_m)
+        .unwrap_or(project.wall_height)
+        .max(2.0);
     let slab_h = project
         .active_floor()
         .map(|f| f.slab_thickness_m)
@@ -626,6 +636,33 @@ fn collect_clash_solids(project: &Project) -> Vec<ClashSolid> {
         }
     }
 
+    solids
+}
+
+fn collect_clash_solids(project: &Project) -> Vec<ClashSolid> {
+    if project.floors.levels.is_empty() {
+        return collect_active_floor_solids(project);
+    }
+
+    // Switching on a single snapshot gives every inactive storey the same live
+    // project context (run types, room polygons, beam supports) as the active one.
+    let mut snapshot = project.clone();
+    let floor_ids: Vec<u64> = snapshot.floors.levels.iter().map(|floor| floor.id).collect();
+    let mut solids = Vec::new();
+    for floor_id in floor_ids {
+        if snapshot.switch_floor(floor_id).is_err() {
+            continue;
+        }
+        let elevation_m = snapshot
+            .active_floor()
+            .map(|floor| floor.elevation_m)
+            .unwrap_or(0.0);
+        let mut floor_solids = collect_active_floor_solids(&snapshot);
+        for solid in &mut floor_solids {
+            solid.obb.translate_z(elevation_m);
+        }
+        solids.extend(floor_solids);
+    }
     solids
 }
 
@@ -909,5 +946,45 @@ mod tests {
             "unexpected clashes: {:?}",
             report.clashes
         );
+    }
+
+    #[test]
+    fn clashes_include_inactive_storeys_at_absolute_elevation() {
+        let mut p = Project::default();
+        p.ensure_default_floor();
+        p.set_storey_height(3.0);
+        let ground_id = p.floors.active_floor_id.unwrap();
+        let column_id = p
+            .add_fixture(FixtureKind::Column, Point::new(2.0, 2.0), 0.3, 0.3, 0)
+            .unwrap();
+        let upper_id = p.add_floor("Upper", true, false);
+        let pipe_id = p
+            .add_run(Run {
+                id: 0,
+                kind: RunKind::Pipe,
+                type_name: "PVC 25 mm".to_owned(),
+                start: Point::new(1.5, 2.0),
+                end: Point::new(2.5, 2.0),
+                offset_m: -0.25,
+                end_offset_m: None,
+                justify: Justify::Centre,
+                join: true,
+                system: "Água".to_owned(),
+                layer_id: None,
+                params: Default::default(),
+            })
+            .unwrap();
+        p.switch_floor(ground_id).unwrap();
+
+        let report = p.detect_clashes_3d();
+        let clash = report.clashes.iter().find(|c| {
+            [c.element_a, c.element_b].contains(&Some(Element::Fixture(column_id)))
+                && [c.element_a, c.element_b].contains(&Some(Element::Run(pipe_id)))
+        });
+        assert!(clash.is_some(), "missing cross-storey clash: {report:?}");
+        let clash = clash.unwrap();
+        assert!(clash.center_3d[2] > 2.8 && clash.center_3d[2] < 3.0);
+        assert_eq!(p.floors.active_floor_id, Some(ground_id));
+        assert!(p.floors.levels.iter().any(|floor| floor.id == upper_id));
     }
 }
