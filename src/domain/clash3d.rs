@@ -681,6 +681,87 @@ fn collect_active_floor_solids(project: &Project) -> Vec<ClashSolid> {
     }
 
     // 3. Architecture: openings (clear passage volumes) and stairs/ramps (headroom clearance volumes).
+    for wall in &project.walls {
+        if wall.shape.curtain.is_some() {
+            continue;
+        }
+        let line = wall.centerline();
+        if line.len() < 2 {
+            continue;
+        }
+        let wall_label = format!("Parede #{}", wall.id);
+        let mut add_piece = |a: Point, b: Point, z_bottom: f64, z_top: f64| {
+            if z_top - z_bottom < 0.005 {
+                return;
+            }
+            if let Some(obb) = Obb3::from_segment(
+                [a.x, a.y, (z_bottom + z_top) * 0.5],
+                [b.x, b.y, (z_bottom + z_top) * 0.5],
+                wall.thickness(),
+                z_top - z_bottom,
+            ) {
+                solids.push(ClashSolid {
+                    discipline: ClashDiscipline::Architecture,
+                    element: Some(Element::Wall(wall.id)),
+                    label: wall_label.clone(),
+                    obb,
+                    slab_triangles: None,
+                });
+            }
+        };
+        if wall.is_arc() {
+            for pair in line.windows(2) {
+                let midpoint = pair[0].midpoint(pair[1]);
+                let height = wall.height_at(ceiling_h, midpoint).max(0.0);
+                add_piece(pair[0], pair[1], 0.0, height);
+            }
+            continue;
+        }
+
+        let length = wall.length();
+        if length < 0.05 {
+            continue;
+        }
+        let dir = wall.end.minus(wall.start).scaled(1.0 / length);
+        let at = |s: f64| wall.start.translated(dir.scaled(s));
+        let top_at = |s: f64| wall.height_at(ceiling_h, at(s)).max(0.0);
+        let mut openings: Vec<_> = project
+            .openings
+            .iter()
+            .filter(|opening| opening.wall_id == wall.id)
+            .map(|opening| {
+                let center = opening.t * length;
+                let half = opening.width() * 0.5;
+                (
+                    (center - half).max(0.0),
+                    (center + half).min(length),
+                    opening,
+                )
+            })
+            .filter(|(start, end, _)| end - start > 0.05)
+            .collect();
+        openings.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut cursor = 0.0;
+        for (start, end, opening) in openings {
+            if start > cursor + 0.005 {
+                add_piece(at(cursor), at(start), 0.0, top_at((cursor + start) * 0.5));
+            }
+            let mid_top = top_at((start + end) * 0.5);
+            let sill = opening.sill().max(0.0).min(mid_top);
+            if sill > 0.005 {
+                add_piece(at(start), at(end), 0.0, sill);
+            }
+            let head = (sill + opening.height().unwrap_or(mid_top)).min(mid_top);
+            if mid_top - head > 0.005 {
+                add_piece(at(start), at(end), head, mid_top);
+            }
+            cursor = cursor.max(end);
+        }
+        if length > cursor + 0.005 {
+            add_piece(at(cursor), at(length), 0.0, top_at((cursor + length) * 0.5));
+        }
+    }
+
     for op in &project.openings {
         let Some(wall) = project.walls.iter().find(|w| w.id == op.wall_id) else {
             continue;
@@ -810,6 +891,16 @@ pub fn detect_clashes_3d(project: &Project, rules: &[ClashRule]) -> ClashReport 
     for (i, sa) in solids.iter().enumerate() {
         for sb in &solids[i + 1..] {
             if sa.discipline == sb.discipline || (sa.element.is_some() && sa.element == sb.element)
+            {
+                continue;
+            }
+            // Walls normally meet their supporting slabs, beams and columns.
+            // The wall bodies here diagnose MEP penetrations; structural
+            // clearances still use the opening and stair volumes below.
+            if (matches!(sa.element, Some(Element::Wall(_)))
+                && sb.discipline == ClashDiscipline::Structure)
+                || (matches!(sb.element, Some(Element::Wall(_)))
+                    && sa.discipline == ClashDiscipline::Structure)
             {
                 continue;
             }
@@ -1177,5 +1268,47 @@ mod tests {
             c.element_a != Some(Element::Room(room_id))
                 && c.element_b != Some(Element::Room(room_id))
         }));
+    }
+
+    #[test]
+    fn wall_body_clashes_with_pipe_but_explicit_gap_is_void() {
+        let mut p = Project::default();
+        let wall_id = p
+            .add_wall(Point::new(0.0, 2.0), Point::new(4.0, 2.0))
+            .unwrap();
+        p.add_opening_sized(wall_id, OpeningKind::Gap, 0.75, Some(1.0))
+            .unwrap();
+        let add_pipe = |project: &mut Project, x: f64| {
+            project
+                .add_run(Run {
+                    id: 0,
+                    kind: RunKind::Pipe,
+                    type_name: "PVC 25 mm".to_owned(),
+                    start: Point::new(x, 1.0),
+                    end: Point::new(x, 3.0),
+                    offset_m: 1.0,
+                    end_offset_m: None,
+                    justify: Justify::Centre,
+                    join: true,
+                    system: "Água".to_owned(),
+                    layer_id: None,
+                    params: Default::default(),
+                })
+                .unwrap()
+        };
+        let wall_pipe = add_pipe(&mut p, 1.0);
+        let gap_pipe = add_pipe(&mut p, 3.0);
+        let report = p.detect_clashes_3d();
+        let meets_wall = |id| {
+            report.clashes.iter().any(|c| {
+                [c.element_a, c.element_b].contains(&Some(Element::Run(id)))
+                    && [c.element_a, c.element_b].contains(&Some(Element::Wall(wall_id)))
+            })
+        };
+        assert!(
+            meets_wall(wall_pipe),
+            "pipe through wall missed: {report:?}"
+        );
+        assert!(!meets_wall(gap_pipe), "gap is not solid: {report:?}");
     }
 }
