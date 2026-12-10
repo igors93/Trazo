@@ -159,8 +159,8 @@ pub fn solve_frame_3d(nodes: &[Node3D], members: &[Member3D]) -> Result<Frame3DR
     // Partition free DOFs.
     let mut free_indices = Vec::new();
     for (ni, node) in nodes.iter().enumerate() {
-        for d in 0..6 {
-            if !node.fixed[d] {
+        for (d, &fixed) in node.fixed.iter().enumerate() {
+            if !fixed {
                 free_indices.push(ni * 6 + d);
             }
         }
