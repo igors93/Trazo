@@ -12,7 +12,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | --- | --- | --- | --- | --- |
 | 1.1 | Critical | Generative design | `clamp(2.6, 2.5)` panics when the maximum span is 2.5 m | ✅ |
 | 1.2 | Critical | Generative design | `clamp(2.8, max_span)` panics in the linear layout below 2.8 m | ✅ |
-| 1.3 | High | Generative design | The buildable envelope is widened to 4 × 5 m beyond the lot | ⬜ |
+| 1.3 | High | Generative design | The buildable envelope is widened to 4 × 5 m beyond the lot | ✅ |
 | 1.4 | Medium | Generative design | Rooms that fail to be created are still scored | ⬜ |
 | 1.5 | High | Generative design | Requested rooms can silently disappear from an option | ⬜ |
 | 2.1 | Medium | Built-in assistant | Remote providers receive only the last message | ⬜ |
@@ -85,7 +85,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/domain/generative/mod.rs:277-283`
 - **Confirmed:** `bx1 = (lot_width - side_setback).max(bx0 + 4.0)`, `by1 = (lot_depth - rear_setback).max(by0 + 5.0)` and `env_w`/`env_d` force at least 4 × 5 m, and the setbacks themselves are cut to 30 % and 40 % of the lot. A lot or setbacks that leave less room still receive options. Scoring later sets `setbacks_ok = false` (`:526-528`), but the option is ranked, shown and can be applied.
 - **Proposed fix:** Use the real envelope, and report that the brief does not fit instead of generating options outside it.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the explorer lays rooms out in the real lot less its setbacks (no 4 × 5 m minimum, no cut setbacks) on a terrain of the lot's own size; a brief whose setbacks are negative or leave no buildable area is refused, and a strategy with any room outside the area is left out naming the room and the area's size; regression test `options_stay_inside_the_lot_less_its_setbacks`.
 
 ### 1.4 — Rooms that fail to be created are still scored
 

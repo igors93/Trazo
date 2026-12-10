@@ -249,6 +249,24 @@ fn check_brief(brief: &GenerativeBrief) -> Result<(), String> {
     if let Some((name, _)) = numbers.iter().find(|(_, value)| !value.is_finite()) {
         return Err(format!("O valor de {name} não é um número válido."));
     }
+    let setbacks = [
+        ("recuo frontal", brief.front_setback_m),
+        ("recuo de fundos", brief.rear_setback_m),
+        ("recuo lateral", brief.side_setback_m),
+    ];
+    if let Some((name, _)) = setbacks.iter().find(|(_, value)| *value < 0.0) {
+        return Err(format!("O {name} não pode ser negativo."));
+    }
+    let envelope = Envelope::of(brief);
+    if envelope.width() <= 0.0 || envelope.depth() <= 0.0 {
+        return Err(super::decimal::decimal_commas(&format!(
+            "Os recuos não deixam área edificável no lote de {:.2} × {:.2} m: sobram {:.2} × {:.2} m. Reduza os recuos ou aumente o lote.",
+            brief.lot_width_m,
+            brief.lot_depth_m,
+            envelope.width().max(0.0),
+            envelope.depth().max(0.0)
+        )));
+    }
     if brief.max_span_m < MIN_BAND_DEPTH_M {
         return Err(super::decimal::decimal_commas(&format!(
             "O vão máximo de {:.2} m é menor que a faixa de cômodos mais estreita que o gerador monta ({MIN_BAND_DEPTH_M:.2} m). Aumente o vão máximo para pelo menos {MIN_BAND_DEPTH_M:.2} m.",
@@ -256,6 +274,45 @@ fn check_brief(brief: &GenerativeBrief) -> Result<(), String> {
         )));
     }
     Ok(())
+}
+
+/// The buildable area: the lot less its front, rear and side setbacks.
+#[derive(Clone, Copy, Debug)]
+struct Envelope {
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+}
+
+impl Envelope {
+    /// Rooms are snapped to a 5 cm grid, so an edge may land this far out.
+    const TOLERANCE_M: f64 = 0.05;
+
+    fn of(brief: &GenerativeBrief) -> Self {
+        Self {
+            x0: brief.side_setback_m,
+            y0: brief.front_setback_m,
+            x1: brief.lot_width_m - brief.side_setback_m,
+            y1: brief.lot_depth_m - brief.rear_setback_m,
+        }
+    }
+
+    fn width(self) -> f64 {
+        self.x1 - self.x0
+    }
+
+    fn depth(self) -> f64 {
+        self.y1 - self.y0
+    }
+
+    fn holds(self, rect: &PlacedRect) -> bool {
+        let t = Self::TOLERANCE_M;
+        rect.x0.min(rect.x1) >= self.x0 - t
+            && rect.x0.max(rect.x1) <= self.x1 + t
+            && rect.y0.min(rect.y1) >= self.y0 - t
+            && rect.y0.max(rect.y1) <= self.y1 + t
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -316,13 +373,13 @@ fn synthesize_rects(
     strategy: LayoutStrategy,
     rng: &mut SplitMix64,
 ) -> Result<Vec<PlacedRect>, String> {
-    let bx0 = brief.side_setback_m.clamp(0.0, brief.lot_width_m * 0.3);
-    let bx1 = (brief.lot_width_m - brief.side_setback_m).max(bx0 + 4.0);
-    let by0 = brief.front_setback_m.clamp(0.0, brief.lot_depth_m * 0.4);
-    let by1 = (brief.lot_depth_m - brief.rear_setback_m).max(by0 + 5.0);
+    // The real buildable area: a brief that does not fit is left out below,
+    // never laid out over the setbacks.
+    let envelope = Envelope::of(brief);
+    let (bx0, by0, by1) = (envelope.x0, envelope.y0, envelope.y1);
 
-    let env_w = (bx1 - bx0).max(4.0);
-    let env_d = (by1 - by0).max(5.0);
+    let env_w = envelope.width();
+    let env_d = envelope.depth();
     let max_span = brief.max_span_m.clamp(MIN_BAND_DEPTH_M, MAX_SPAN_LIMIT_M);
 
     // Order rooms by zone so social+service stay near front and private at rear.
@@ -466,6 +523,15 @@ fn synthesize_rects(
             }
         }
     }
+    if let Some(outside) = all.iter().find(|rect| !envelope.holds(rect)) {
+        return Err(super::decimal::decimal_commas(&format!(
+            "{}: {} não cabe na área edificável de {:.2} × {:.2} m (lote menos recuos).",
+            strategy.label(),
+            outside.brief.name,
+            env_w,
+            env_d
+        )));
+    }
     Ok(all)
 }
 
@@ -483,7 +549,7 @@ fn build_and_score_option(
     project.wall_height = 2.80;
     project.set_terrain(
         Point::new(0.0, 0.0),
-        Point::new(brief.lot_width_m.max(5.0), brief.lot_depth_m.max(6.0)),
+        Point::new(brief.lot_width_m, brief.lot_depth_m),
     );
 
     let mut room_centers: BTreeMap<String, Point> = BTreeMap::new();
@@ -573,13 +639,8 @@ fn build_and_score_option(
     let cost = project.cost_estimate();
 
     // Check setbacks & structural bay spans.
-    let bx0 = brief.side_setback_m;
-    let bx1 = brief.lot_width_m - brief.side_setback_m;
-    let by0 = brief.front_setback_m;
-    let by1 = brief.lot_depth_m - brief.rear_setback_m;
-    let setbacks_ok = rects.iter().all(|r| {
-        r.x0 >= bx0 - 0.05 && r.x1 <= bx1 + 0.05 && r.y0 >= by0 - 0.05 && r.y1 <= by1 + 0.05
-    });
+    let envelope = Envelope::of(brief);
+    let setbacks_ok = rects.iter().all(|r| envelope.holds(r));
     let max_span_m = rects
         .iter()
         .map(|r| r.width().min(r.depth()))
@@ -791,5 +852,48 @@ mod tests {
         assert_eq!(run.left_out.len(), 1, "{:?}", run.left_out);
         assert!(run.left_out[0].starts_with(linear), "{}", run.left_out[0]);
         assert!(run.left_out[0].contains("2,80 m"), "{}", run.left_out[0]);
+    }
+
+    #[test]
+    fn options_stay_inside_the_lot_less_its_setbacks() {
+        let mut brief = GenerativeBrief::default_residential();
+        // 6 m less two 1.5 m setbacks leaves 3 m: the explorer used to widen
+        // it to 4 m and lay rooms over the side setback.
+        brief.lot_width_m = 6.0;
+        brief.side_setback_m = 1.5;
+        let refusal = generate_options(&brief).expect_err("six rooms do not fit 3 m");
+        assert!(refusal.contains("área edificável de 3,00 ×"), "{refusal}");
+
+        // Whatever is offered for a tighter lot lies inside its envelope.
+        brief.lot_width_m = 9.0;
+        brief.lot_depth_m = 16.0;
+        let envelope = Envelope::of(&brief);
+        if let Ok(run) = generate_options(&brief) {
+            for option in &run.options {
+                for room in &option.project.rooms {
+                    let outline = option.project.room_polygon(room).expect("a closed room");
+                    for p in outline {
+                        assert!(
+                            p.x >= envelope.x0 - 0.05
+                                && p.x <= envelope.x1 + 0.05
+                                && p.y >= envelope.y0 - 0.05
+                                && p.y <= envelope.y1 + 0.05,
+                            "{} of {} at ({}, {})",
+                            room.name,
+                            option.strategy_label,
+                            p.x,
+                            p.y
+                        );
+                    }
+                }
+            }
+        }
+
+        // Setbacks that leave nothing are refused before any layout.
+        brief.side_setback_m = 4.5;
+        let refusal = generate_options(&brief).expect_err("no buildable area");
+        assert!(refusal.contains("não deixam área edificável"), "{refusal}");
+        brief.side_setback_m = -1.0;
+        assert!(generate_options(&brief).is_err());
     }
 }
