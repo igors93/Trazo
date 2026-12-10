@@ -6,7 +6,7 @@
 //! - Monotonic operation log and deterministic lock-precedence conflict resolution.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -623,6 +623,43 @@ impl Drop for CollabSession {
     }
 }
 
+/// How long a read waits before the reader looks at `running` again.
+const READ_POLL: Duration = Duration::from_millis(120);
+
+/// The bytes received on one connection, cut into newline-ended messages.
+/// What arrived of an unfinished message stays here across read timeouts,
+/// however long the sender pauses (review 5.7); only the bytes received
+/// since the last look are searched for the newline.
+#[derive(Default)]
+struct LineBuffer {
+    bytes: Vec<u8>,
+    scanned: usize,
+}
+
+impl LineBuffer {
+    fn push(&mut self, chunk: &[u8]) {
+        self.bytes.extend_from_slice(chunk);
+    }
+
+    /// The next whole message, without its newline.
+    fn next_line(&mut self) -> Option<Vec<u8>> {
+        let found = self
+            .bytes
+            .get(self.scanned..)?
+            .iter()
+            .position(|b| *b == b'\n');
+        let Some(offset) = found else {
+            self.scanned = self.bytes.len();
+            return None;
+        };
+        let end = self.scanned + offset;
+        let mut line: Vec<u8> = self.bytes.drain(..=end).collect();
+        line.pop();
+        self.scanned = 0;
+        Some(line)
+    }
+}
+
 fn spawn_reader_thread(
     stream: TcpStream,
     tx: mpsc::Sender<CollabOp>,
@@ -630,32 +667,40 @@ fn spawn_reader_thread(
     running: Arc<AtomicBool>,
     relay_to_others: bool,
 ) {
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(120)));
+    let _ = stream.set_read_timeout(Some(READ_POLL));
     thread::spawn(move || {
-        let mut reader = BufReader::new(stream);
-        let mut line = String::new();
+        let mut stream = stream;
+        let mut received = LineBuffer::default();
+        let mut chunk = vec![0u8; 64 * 1024];
         while running.load(Ordering::Relaxed) {
-            line.clear();
-            match reader.read_line(&mut line) {
+            match stream.read(&mut chunk) {
                 Ok(0) => break, // EOF
-                Ok(_) => {
-                    let trimmed = line.trim();
-                    if trimmed.is_empty() {
-                        continue;
-                    }
-                    if let Ok(op) = serde_json::from_str::<CollabOp>(trimmed) {
-                        if relay_to_others {
-                            broadcast_to_writers(&writers, &op);
+                Ok(n) => {
+                    received.push(chunk.get(..n).unwrap_or_default());
+                    while let Some(line) = received.next_line() {
+                        let Ok(text) = std::str::from_utf8(&line) else {
+                            continue;
+                        };
+                        let trimmed = text.trim();
+                        if trimmed.is_empty() {
+                            continue;
                         }
-                        if tx.send(op).is_err() {
-                            break;
+                        if let Ok(op) = serde_json::from_str::<CollabOp>(trimmed) {
+                            if relay_to_others {
+                                broadcast_to_writers(&writers, &op);
+                            }
+                            if tx.send(op).is_err() {
+                                return;
+                            }
                         }
                     }
                 }
                 Err(ref e)
                     if matches!(
                         e.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                        std::io::ErrorKind::WouldBlock
+                            | std::io::ErrorKind::TimedOut
+                            | std::io::ErrorKind::Interrupted
                     ) => {}
                 Err(_) => break,
             }
@@ -712,6 +757,40 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
         false
+    }
+
+    #[test]
+    fn a_message_split_by_a_long_pause_arrives_whole() {
+        let mut buffer = LineBuffer::default();
+        buffer.push(b"{\"a\":");
+        assert_eq!(buffer.next_line(), None);
+        buffer.push(b"1}\n{\"b\"");
+        assert_eq!(buffer.next_line().as_deref(), Some(&b"{\"a\":1}"[..]));
+        assert_eq!(buffer.next_line(), None);
+        buffer.push(b":2}\n");
+        assert_eq!(buffer.next_line().as_deref(), Some(&b"{\"b\":2}"[..]));
+
+        // Over a real socket: the first part of a message, a pause well
+        // past the read timeout, then the rest. The reader used to drop the
+        // first part and lose the message.
+        let mut host = CollabSession::default();
+        let port = host.start_host(0).expect("host must bind ephemeral port");
+        let mut raw = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        let mut hello = CollabSession::default();
+        hello.local_id = "peer-slow".to_owned();
+        let op = hello.make_op(CollabOpKind::Hello, None, None, "Peer lento", None);
+        let line = serde_json::to_string(&op).expect("json");
+        let (first, rest) = line.split_at(line.len() / 2);
+        raw.write_all(first.as_bytes()).expect("first part");
+        raw.flush().expect("flush");
+        thread::sleep(READ_POLL * 4);
+        raw.write_all(rest.as_bytes()).expect("rest");
+        raw.write_all(b"\n").expect("newline");
+        assert!(wait_until(|| {
+            host.poll_incoming();
+            host.peers.contains_key("peer-slow")
+        }));
+        host.disconnect();
     }
 
     #[test]

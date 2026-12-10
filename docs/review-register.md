@@ -35,7 +35,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 5.4 | High | LAN collaboration | Sessions listen on all interfaces without authentication | ⬜ |
 | 5.5 | Medium | LAN collaboration | Incoming messages and queues have no size limit | ⬜ |
 | 5.6 | Medium | LAN collaboration | Sending blocks under a shared lock with no write timeout | ⬜ |
-| 5.7 | High | LAN collaboration | A message that pauses for 120 ms is truncated and dropped | ⬜ |
+| 5.7 | High | LAN collaboration | A message that pauses for 120 ms is truncated and dropped | ✅ |
 | 6.1 | Medium | MCP dry-run | A simulation changes the undo and redo history | ⬜ |
 | 6.2 | High | MCP dry-run | A simulation runs file, tab and history side effects for real | ⬜ |
 | 6.3 | High | MCP files | File paths are not confined to Trazo's folder | ⬜ |
@@ -277,7 +277,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/collab/mod.rs:633-660`
 - **Confirmed (found during this review):** The reader sets a 120 ms read timeout and clears `line` at the start of each loop. When a long message, such as a whole-project snapshot, arrives in parts with a gap of 120 ms or more, `read_line` returns the timeout with the first part already in `line`; the loop clears it, the rest arrives as an invalid line, and the update is lost without notice.
 - **Proposed fix:** Keep partial data across timeouts (clear the buffer only after a complete line) or use a length-prefixed framing.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the reader reads raw chunks into a `LineBuffer` that keeps an unfinished message across read timeouts and hands out a message only at its newline, searching just the bytes received since its last look; regression test `a_message_split_by_a_long_pause_arrives_whole` (a message split by a pause four times the read timeout, over a real socket).
 
 ## 6. MCP dry-run and files
 
