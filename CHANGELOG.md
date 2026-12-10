@@ -4,6 +4,23 @@ All notable changes to Trazo are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+Fixes from the [code review register](docs/review-register.md); the numbers refer to its findings.
+
+### Added
+
+- **The built-in assistant runs tools for remote models (review 2.2).** Requests to an OpenAI-compatible endpoint or to Anthropic carry the MCP server guidance, the project summary and the tools `tools/list` offers (the essential set in essential mode, only reading tools in read-only mode). The tools the model calls run in the open project through the MCP runner, with the access mode, validation, undo and the AI highlight, and their results go back to the model until it answers, at most 8 rounds per message.
+
+### Fixed
+
+- **Generative design.**
+  - A maximum span below 2.60 m closed Trazo; it is refused with the reason (1.1). The linear layout, which panicked below 2.80 m, is left out with the reason, and MCP `design_generativo` lists what was left out in `deixadas_de_fora` (1.2).
+  - Options were laid out over the setbacks of narrow lots; rooms now stay inside the lot less its setbacks, and a brief that does not fit is refused or its strategy left out, naming the room (1.3).
+  - An option whose room could not be created was still scored (1.4), and a layout that dropped a requested room was offered (1.5); both are left out with the reason.
+- **Built-in assistant.**
+  - Remote providers now receive the recent conversation, not only the last message (2.1).
+  - Chunked responses from local servers such as Ollama are decoded, and an error status is reported with the provider's message (2.3).
+  - The API key and the request body reach `curl` through its standard input: they no longer appear on a command line other processes can read, and large projects no longer pass Windows' command-line limit (2.4, 2.5).
+
 ## [0.4.0] - 2026-12-10
 
 Trazo becomes a full BIM workspace. The interface is in English by default, with Brazilian Portuguese selectable. All six phases of the [floor-plan implementation plan](docs/floor-plan-implementation-plan.md) are complete: CAD drafting essentials, architectural plan tools, professional CAD and sheets, 3D modelling and rendering, BIM (parameters, families, classification, IFC, schedules, costs, coordination and 3D clash detection) and an advanced platform with MCP read-only and dry-run modes, an embedded assistant, a headless command line, generative layouts, international code packs, LAN collaboration, 4D/5D planning, plugins and 6D/7D lifecycle records. Engineering adds unified 3D runs, NBR 8800 steel and wood/LSF framing, 3D reinforcement detailing, IT-22 fire hydrants, connected 3D plumbing and fire networks, editable distribution boards with power trays, NBR 14565 structured cabling, BIM classification and IFC2x3/IFC4/IFC4.3 exchange. The MCP catalogue grows from 99 to 107 tools. Portable archives for Windows, Linux and macOS remain unsigned community builds with SHA-256 checksums.
