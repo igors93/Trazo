@@ -742,7 +742,7 @@ pub fn export_project(
     let app_dev = w.emit("IFCORGANIZATION", "$,'Trazo','Trazo CAD/BIM',$,$");
     let app = w.emit(
         "IFCAPPLICATION",
-        &format!("#{app_dev},'0.3.0','Trazo','Trazo'"),
+        &format!("#{app_dev},'{}','Trazo','Trazo'", env!("CARGO_PKG_VERSION")),
     );
     w.owner_history = w.emit(
         "IFCOWNERHISTORY",
@@ -2375,10 +2375,11 @@ pub fn export_project(
     );
     let _ = writeln!(
         out,
-        "FILE_NAME({},'2026-12-06T12:00:00',({}),({}),'Trazo 0.3.0','Trazo CAD/BIM','');",
+        "FILE_NAME({},'2026-12-06T12:00:00',({}),({}),'Trazo {}','Trazo CAD/BIM','');",
         encode_step_string(&format!("{proj_name}.ifc")),
         encode_step_string(author_name),
-        encode_step_string(org_name)
+        encode_step_string(org_name),
+        env!("CARGO_PKG_VERSION")
     );
     let _ = writeln!(out, "FILE_SCHEMA(('{}'));", schema.file_schema());
     out.push_str("ENDSEC;\nDATA;\n");
