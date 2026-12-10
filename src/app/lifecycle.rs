@@ -487,6 +487,9 @@ impl FloorPlanApp {
                         conflict.element_guid, conflict.resolution
                     );
                 }
+                crate::collab::CollabEvent::Disconnected { reason } => {
+                    self.message = reason;
+                }
             }
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(120));

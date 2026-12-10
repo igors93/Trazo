@@ -487,6 +487,15 @@ impl FloorPlanApp {
                             Some((true, "Sessão de colaboração LAN encerrada.".to_owned()));
                     }
                 });
+                if let Some(code) = &self.collab.pairing_code {
+                    ui.label(
+                        RichText::new(format!(
+                            "Código de pareamento: {code} · passe-o a quem vai entrar. Sem ele ninguém entra; a rede local ainda vê o tráfego, que não é cifrado."
+                        ))
+                        .size(11.5)
+                        .color(TEXT_2),
+                    );
+                }
 
                 if !self.collab.is_active() {
                     ui.add_space(4.0);
@@ -496,12 +505,21 @@ impl FloorPlanApp {
                             egui::TextEdit::singleline(&mut self.collab.join_addr_input)
                                 .desired_width(170.0),
                         );
+                        ui.label("Código:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.collab.join_code_input)
+                                .hint_text("ABCD-EFGH")
+                                .desired_width(90.0),
+                        );
                         if secondary_button(ui, "Entrar na sessão").clicked() {
                             let addr = self.collab.join_addr_input.clone();
-                            match self.collab.join_peer(&addr) {
+                            let code = self.collab.join_code_input.clone();
+                            match self.collab.join_peer(&addr, &code) {
                                 Ok(()) => {
-                                    self.mcp_feedback =
-                                        Some((true, format!("Conectado ao peer {addr}.")));
+                                    self.mcp_feedback = Some((
+                                        true,
+                                        format!("Conectando a {addr}: aguardando o host aceitar o código."),
+                                    ));
                                 }
                                 Err(err) => {
                                     self.mcp_feedback = Some((false, err));

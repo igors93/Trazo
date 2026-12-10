@@ -56,7 +56,12 @@ pub struct ElementLock {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CollabOpKind {
+    /// A peer introduces itself; to the host it carries the pairing code.
     Hello,
+    /// The host admits a peer whose code matched (review 5.4).
+    Welcome,
+    /// The host refuses a peer: wrong code or a name already in use.
+    Denied,
     CursorMove,
     AcquireLock,
     ReleaseLock,
@@ -81,6 +86,10 @@ pub struct CollabOp {
     pub summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapshot_json: Option<String>,
+    /// The session's pairing code, in a peer's `Hello` to the host only;
+    /// the host never passes it on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pairing_code: Option<String>,
     pub kind: CollabOpKind,
 }
 
@@ -112,6 +121,11 @@ pub enum CollabEvent {
         project: Box<Project>,
     },
     ConflictDetected(ConflictRecord),
+    /// The session ended on this side: the host refused the code or the
+    /// connection to it closed.
+    Disconnected {
+        reason: String,
+    },
 }
 
 /// Active peer-to-peer / LAN collaboration session controller.
@@ -128,6 +142,10 @@ pub struct CollabSession {
     pub conflicts: Vec<ConflictRecord>,
     pub host_port_input: String,
     pub join_addr_input: String,
+    /// The pairing code typed to join a session.
+    pub join_code_input: String,
+    /// The code peers must give to join this host's session (review 5.4).
+    pub pairing_code: Option<String>,
     pub status_note: String,
     /// The largest message a connection may send before it is closed.
     pub max_message_bytes: usize,
@@ -135,6 +153,8 @@ pub struct CollabSession {
     /// The open connections, owned by the interface thread: sending only
     /// queues a line for a connection's own writer thread (review 5.6).
     links: Vec<Link>,
+    /// On a client: the host admitted this peer.
+    welcomed: bool,
     running: Arc<AtomicBool>,
     last_cursor_sent: Option<Point>,
 }
@@ -157,6 +177,9 @@ impl Default for CollabSession {
             conflicts: Vec::new(),
             host_port_input: "7890".to_owned(),
             join_addr_input: "127.0.0.1:7890".to_owned(),
+            join_code_input: String::new(),
+            pairing_code: None,
+            welcomed: false,
             status_note: "Desconectado (modo local).".to_owned(),
             max_message_bytes: MAX_MESSAGE_BYTES,
             incoming: None,
@@ -176,6 +199,7 @@ impl CollabSession {
     /// to let the OS choose an ephemeral port).
     pub fn start_host(&mut self, port: u16) -> Result<u16, String> {
         self.disconnect();
+        let code = new_pairing_code()?;
         let listener = TcpListener::bind(("0.0.0.0", port))
             .map_err(|e| format!("Não foi possível abrir porta LAN {port}: {e}"))?;
         let bound_port = listener
@@ -230,13 +254,20 @@ impl CollabSession {
         self.role = CollabRole::Host { port: bound_port };
         self.incoming = Some(rx);
         self.running = running;
-        self.status_note = format!("Hospedando sessão LAN na porta {bound_port}.");
+        self.status_note =
+            format!("Hospedando sessão LAN na porta {bound_port} · código de pareamento {code}.");
+        self.pairing_code = Some(code);
         Ok(bound_port)
     }
 
-    /// Connect as a peer to an existing Trazo host at `host:port`.
-    pub fn join_peer(&mut self, addr: &str) -> Result<(), String> {
+    /// Connect as a peer to an existing Trazo host at `host:port`, giving
+    /// the pairing code the host shows.
+    pub fn join_peer(&mut self, addr: &str, code: &str) -> Result<(), String> {
         self.disconnect();
+        let code = normalize_code(code);
+        if code.is_empty() {
+            return Err("Informe o código de pareamento que o host mostra.".to_owned());
+        }
         let trimmed = addr.trim();
         let stream = TcpStream::connect(trimmed)
             .map_err(|e| format!("Não foi possível conectar ao peer '{trimmed}': {e}"))?;
@@ -254,9 +285,10 @@ impl CollabSession {
         self.incoming = Some(rx);
         self.links = vec![link];
         self.running = running;
-        self.status_note = format!("Conectado ao peer {trimmed}.");
+        self.status_note = format!("Conectando a {trimmed}: aguardando o host aceitar o código.");
 
-        let hello = self.make_op(CollabOpKind::Hello, None, None, "Peer conectado", None);
+        let mut hello = self.make_op(CollabOpKind::Hello, None, None, "Peer conectado", None);
+        hello.pairing_code = Some(code);
         self.broadcast_op(hello);
         Ok(())
     }
@@ -273,6 +305,8 @@ impl CollabSession {
         self.links.clear();
         self.incoming = None;
         self.role = CollabRole::Offline;
+        self.pairing_code = None;
+        self.welcomed = false;
         self.peers.clear();
         self.locks.clear();
         self.last_cursor_sent = None;
@@ -415,28 +449,166 @@ impl CollabSession {
         let mut events = Vec::new();
         for item in received {
             match item {
-                Incoming::Opened(link) => {
-                    let id = link.id;
-                    self.links.push(link);
-                    let hello =
-                        self.make_op(CollabOpKind::Hello, None, None, "Host conectado", None);
-                    self.send_to(id, &hello);
-                }
+                // A new connection says nothing until its Hello carries the
+                // pairing code.
+                Incoming::Opened(link) => self.links.push(link),
                 Incoming::Message { link, op } => {
-                    // The host passes what one peer says on to the others.
-                    if matches!(self.role, CollabRole::Host { .. }) {
+                    let op = if self.is_host() {
+                        // Checked and bound to its connection's identity,
+                        // then passed on to the other peers.
+                        let Some(op) = self.admit(link, op) else {
+                            continue;
+                        };
                         self.send_except(link, &op);
-                    }
+                        op
+                    } else if self.welcomed
+                        || matches!(op.kind, CollabOpKind::Welcome | CollabOpKind::Denied)
+                    {
+                        op
+                    } else {
+                        continue;
+                    };
                     if let Some(ev) = self.apply_incoming_op(op) {
                         events.push(ev);
                     }
                 }
                 Incoming::Closed { link } => {
-                    self.links.retain(|l| l.id != link);
+                    if let Some(ev) = self.link_closed(link) {
+                        events.push(ev);
+                    }
                 }
             }
         }
+        // A connection that has not given the code in time is closed.
+        if self.is_host() {
+            let now = now_ms();
+            self.links.retain(|link| {
+                link.identity.is_some()
+                    || now.saturating_sub(link.opened_ms) < AUTH_TIMEOUT_MS
+                    || link.close()
+            });
+        }
         events
+    }
+
+    fn is_host(&self) -> bool {
+        matches!(self.role, CollabRole::Host { .. })
+    }
+
+    /// On the host: what link `link_id` sent, if it may be taken in. Before
+    /// the link has given the pairing code only its Hello counts, and a
+    /// wrong code closes it; afterwards every message carries the link's
+    /// own identity, whatever author it claims (review 5.4).
+    fn admit(&mut self, link_id: u64, mut op: CollabOp) -> Option<CollabOp> {
+        let code = self.pairing_code.clone()?;
+        let index = self.links.iter().position(|l| l.id == link_id)?;
+        if let Some(identity) = self.links.get(index).and_then(|l| l.identity.clone()) {
+            if matches!(
+                op.kind,
+                CollabOpKind::Hello | CollabOpKind::Welcome | CollabOpKind::Denied
+            ) {
+                return None;
+            }
+            op.author_id = identity.id;
+            op.author_name = identity.name;
+            op.author_color = identity.color;
+            op.pairing_code = None;
+            return Some(op);
+        }
+        if op.kind != CollabOpKind::Hello {
+            return None;
+        }
+        let offered = normalize_code(&op.pairing_code.take().unwrap_or_default());
+        let taken = op.author_id == self.local_id
+            || self
+                .links
+                .iter()
+                .any(|l| l.identity.as_ref().is_some_and(|i| i.id == op.author_id));
+        if !same_code(&offered, &normalize_code(&code)) || taken {
+            let reason = if taken {
+                "Já há alguém com esse identificador na sessão."
+            } else {
+                "Código de pareamento incorreto."
+            };
+            let denied = self.make_op(CollabOpKind::Denied, None, None, reason, None);
+            self.send_to(link_id, &denied);
+            // Reading stops at once; the writer still sends the refusal.
+            if let Some(link) = self.links.iter().find(|l| l.id == link_id) {
+                let _ = link.stream.shutdown(Shutdown::Read);
+            }
+            self.links.retain(|l| l.id != link_id);
+            return None;
+        }
+        if let Some(link) = self.links.get_mut(index) {
+            link.identity = Some(PeerIdentity {
+                id: op.author_id.clone(),
+                name: op.author_name.clone(),
+                color: op.author_color,
+            });
+        }
+        let welcome = self.make_op(
+            CollabOpKind::Welcome,
+            None,
+            None,
+            format!("Bem-vindo à sessão de {}.", self.display_name),
+            None,
+        );
+        self.send_to(link_id, &welcome);
+        // The newcomer meets the peers already here.
+        let present: Vec<PeerInfo> = self.peers.values().cloned().collect();
+        for peer in present {
+            let mut hello = self.make_op(CollabOpKind::Hello, None, peer.cursor, "", None);
+            hello.author_id = peer.id;
+            hello.author_name = peer.name;
+            hello.author_color = peer.color;
+            self.send_to(link_id, &hello);
+        }
+        Some(op)
+    }
+
+    /// A link ended: on the host its peer leaves and the others are told;
+    /// on a client the session is over.
+    fn link_closed(&mut self, link_id: u64) -> Option<CollabEvent> {
+        let identity = self
+            .links
+            .iter()
+            .find(|l| l.id == link_id)
+            .and_then(|l| l.identity.clone());
+        self.links.retain(|l| l.id != link_id);
+        if self.is_host() {
+            let identity = identity?;
+            // Already gone if it said goodbye before closing.
+            self.peers.remove(&identity.id)?;
+            self.locks.retain(|_, l| l.owner_id != identity.id);
+            let mut bye = self.make_op(CollabOpKind::Bye, None, None, "Conexão encerrada", None);
+            bye.author_id = identity.id;
+            bye.author_name = identity.name.clone();
+            bye.author_color = identity.color;
+            self.broadcast_op(bye);
+            return Some(CollabEvent::PeerLeft {
+                name: identity.name,
+            });
+        }
+        if !self.is_active() {
+            return None;
+        }
+        let reason = "A conexão com o host foi encerrada.".to_owned();
+        self.reset_offline(&reason);
+        Some(CollabEvent::Disconnected { reason })
+    }
+
+    /// Back to working alone, without telling anyone.
+    fn reset_offline(&mut self, note: &str) {
+        self.running.store(false, Ordering::Relaxed);
+        self.links.clear();
+        self.incoming = None;
+        self.role = CollabRole::Offline;
+        self.pairing_code = None;
+        self.welcomed = false;
+        self.peers.clear();
+        self.locks.clear();
+        self.last_cursor_sent = None;
+        self.status_note = note.to_owned();
     }
 
     /// Apply one received operation with deterministic lock-owner conflict resolution.
@@ -457,6 +629,25 @@ impl CollabSession {
                 };
                 self.peers.insert(op.author_id.clone(), info.clone());
                 Some(CollabEvent::PeerJoined(info))
+            }
+            CollabOpKind::Welcome => {
+                self.welcomed = true;
+                self.status_note = format!("Conectado à sessão de {}.", op.author_name);
+                let info = PeerInfo {
+                    id: op.author_id.clone(),
+                    name: op.author_name.clone(),
+                    color: op.author_color,
+                    cursor: op.cursor,
+                    selected_guid: None,
+                    last_seen_ms: now,
+                };
+                self.peers.insert(op.author_id.clone(), info.clone());
+                Some(CollabEvent::PeerJoined(info))
+            }
+            CollabOpKind::Denied => {
+                let reason = format!("O host recusou a entrada: {}", op.summary);
+                self.reset_offline(&reason);
+                Some(CollabEvent::Disconnected { reason })
             }
             CollabOpKind::Bye => {
                 self.peers.remove(&op.author_id);
@@ -617,6 +808,7 @@ impl CollabSession {
             cursor,
             summary: summary.into(),
             snapshot_json,
+            pairing_code: None,
             kind,
         }
     }
@@ -639,8 +831,11 @@ impl CollabSession {
         let Some(line) = encode(op) else {
             return;
         };
-        self.links
-            .retain(|link| link.id == skip || link.send(&line) || link.close());
+        // The host speaks only to peers that gave the code.
+        let host = self.is_host();
+        self.links.retain(|link| {
+            link.id == skip || (host && link.identity.is_none()) || link.send(&line) || link.close()
+        });
     }
 
     /// Queues `op` on link `id` alone.
@@ -729,6 +924,60 @@ struct Link {
     id: u64,
     outbox: mpsc::SyncSender<Arc<str>>,
     stream: TcpStream,
+    /// On the host: who this link is, once it gave the pairing code.
+    identity: Option<PeerIdentity>,
+    opened_ms: u64,
+}
+
+/// The identity a peer gave with the right code; the host stamps it on
+/// everything that link sends.
+#[derive(Clone, Debug)]
+struct PeerIdentity {
+    id: String,
+    name: String,
+    color: [u8; 3],
+}
+
+/// How long a new connection may take to give the pairing code.
+const AUTH_TIMEOUT_MS: u64 = 15_000;
+
+/// A pairing code: 8 characters from an alphabet without look-alikes
+/// (`0/O`, `1/I/L`), shown as `ABCD-EFGH`.
+fn new_pairing_code() -> Result<String, String> {
+    const ALPHABET: &[u8; 31] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    let mut chars = String::with_capacity(8);
+    while chars.len() < 8 {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes)
+            .map_err(|e| format!("Sem fonte aleatória para o código de pareamento: {e}"))?;
+        // Bytes past the last whole multiple of 31 are skipped, so every
+        // character is equally likely.
+        for byte in bytes {
+            let value = usize::from(byte);
+            if chars.len() < 8 && value < 31 * 8 {
+                chars.push(char::from(ALPHABET[value % 31]));
+            }
+        }
+    }
+    Ok(format!("{}-{}", &chars[..4], &chars[4..]))
+}
+
+/// A code as typed: letters upper-cased, separators and spaces dropped.
+fn normalize_code(code: &str) -> String {
+    code.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+/// Compares two codes in time that does not depend on where they differ.
+fn same_code(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && !a.is_empty()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
 impl Link {
@@ -759,6 +1008,8 @@ impl Link {
             id,
             outbox,
             stream: duplicate()?,
+            identity: None,
+            opened_ms: now_ms(),
         })
     }
 
@@ -886,7 +1137,8 @@ mod tests {
         let mut raw = TcpStream::connect(("127.0.0.1", port)).expect("connect");
         let mut hello = CollabSession::default();
         hello.local_id = "peer-slow".to_owned();
-        let op = hello.make_op(CollabOpKind::Hello, None, None, "Peer lento", None);
+        let mut op = hello.make_op(CollabOpKind::Hello, None, None, "Peer lento", None);
+        op.pairing_code = host.pairing_code.clone();
         let line = serde_json::to_string(&op).expect("json");
         let (first, rest) = line.split_at(line.len() / 2);
         raw.write_all(first.as_bytes()).expect("first part");
@@ -934,17 +1186,30 @@ mod tests {
         let mut host = CollabSession::default();
         host.local_id = "peer-host".to_owned();
         let port = host.start_host(0).expect("host must bind ephemeral port");
-        // A peer that connects and never reads a byte.
-        let stuck = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        let code = host
+            .pairing_code
+            .clone()
+            .expect("a hosting session has a code");
+        // A peer that gives the code and then never reads a byte.
+        let mut stuck = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        let mut stuck_hello = CollabSession::default();
+        stuck_hello.local_id = "peer-stuck".to_owned();
+        let mut hello = stuck_hello.make_op(CollabOpKind::Hello, None, None, "", None);
+        hello.pairing_code = Some(code.clone());
+        stuck
+            .write_all(format!("{}\n", serde_json::to_string(&hello).expect("json")).as_bytes())
+            .expect("hello");
         let mut client = CollabSession::default();
         client.local_id = "peer-client".to_owned();
         client
-            .join_peer(&format!("127.0.0.1:{port}"))
+            .join_peer(&format!("127.0.0.1:{port}"), &code)
             .expect("client must connect to local host");
         assert!(wait_until(|| {
             host.poll_incoming();
             client.poll_incoming();
-            host.links.len() == 2 && client.peers.contains_key("peer-host")
+            host.peers.contains_key("peer-stuck")
+                && host.peers.contains_key("peer-client")
+                && client.peers.contains_key("peer-host")
         }));
 
         // 30 MB of messages, fewer than a link's queue holds: the stuck
@@ -987,6 +1252,93 @@ mod tests {
     }
 
     #[test]
+    fn peers_join_only_with_the_pairing_code_and_cannot_pose_as_others() {
+        let mut host = CollabSession::default();
+        host.local_id = "peer-host".to_owned();
+        let port = host.start_host(0).expect("host must bind ephemeral port");
+        let code = host
+            .pairing_code
+            .clone()
+            .expect("a hosting session has a code");
+        assert_eq!(normalize_code(&code).len(), 8);
+
+        // A wrong code is refused and the peer is told why.
+        let mut intruder = CollabSession::default();
+        intruder.local_id = "peer-intruder".to_owned();
+        intruder
+            .join_peer(&format!("127.0.0.1:{port}"), "AAAA-AAAA")
+            .expect("the connection itself opens");
+        let mut refused = None;
+        assert!(wait_until(|| {
+            host.poll_incoming();
+            for ev in intruder.poll_incoming() {
+                if let CollabEvent::Disconnected { reason } = ev {
+                    refused = Some(reason);
+                }
+            }
+            refused.is_some()
+        }));
+        assert!(refused.unwrap_or_default().contains("incorreto"));
+        assert!(!intruder.is_active());
+        assert!(!host.peers.contains_key("peer-intruder"));
+
+        // Before the code nothing counts: a cursor from a raw connection is
+        // neither taken in nor passed on.
+        let mut raw = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        let mut sneaky = CollabSession::default();
+        sneaky.local_id = "peer-sneaky".to_owned();
+        let early = sneaky.make_op(
+            CollabOpKind::CursorMove,
+            None,
+            Some(Point::new(1.0, 1.0)),
+            "",
+            None,
+        );
+        raw.write_all(format!("{}\n", serde_json::to_string(&early).expect("json")).as_bytes())
+            .expect("send");
+        thread::sleep(READ_POLL * 3);
+        host.poll_incoming();
+        assert!(!host.peers.contains_key("peer-sneaky"));
+
+        // With the code it joins, the code written in any case and spacing,
+        // and what it sends carries its own identity, whatever it claims.
+        let mut hello = sneaky.make_op(CollabOpKind::Hello, None, None, "", None);
+        hello.pairing_code = Some(code.to_lowercase().replace('-', " "));
+        raw.write_all(format!("{}\n", serde_json::to_string(&hello).expect("json")).as_bytes())
+            .expect("hello");
+        assert!(wait_until(|| {
+            host.poll_incoming();
+            host.peers.contains_key("peer-sneaky")
+        }));
+        let mut forged = sneaky.make_op(
+            CollabOpKind::CursorMove,
+            None,
+            Some(Point::new(5.0, 5.0)),
+            "",
+            None,
+        );
+        forged.author_id = "peer-victim".to_owned();
+        raw.write_all(format!("{}\n", serde_json::to_string(&forged).expect("json")).as_bytes())
+            .expect("forged cursor");
+        assert!(wait_until(|| {
+            host.poll_incoming();
+            host.peers
+                .get("peer-sneaky")
+                .and_then(|p| p.cursor)
+                .is_some_and(|c| (c.x - 5.0).abs() < 1e-9)
+        }));
+        assert!(!host.peers.contains_key("peer-victim"));
+
+        // When its connection closes, the host lets it go.
+        drop(raw);
+        assert!(wait_until(|| {
+            host.poll_incoming();
+            !host.peers.contains_key("peer-sneaky")
+        }));
+        host.disconnect();
+    }
+
+    #[test]
     fn host_and_client_sync_cursors_locks_projects_and_resolve_conflicts_over_loopback_tcp() {
         let mut host = CollabSession::default();
         host.local_id = "peer-host".to_owned();
@@ -998,8 +1350,12 @@ mod tests {
         client.local_id = "peer-client".to_owned();
         client.display_name = "Bruno (Peer)".to_owned();
         client.local_color = [16, 163, 127];
+        let code = host
+            .pairing_code
+            .clone()
+            .expect("a hosting session has a code");
         client
-            .join_peer(&format!("127.0.0.1:{port}"))
+            .join_peer(&format!("127.0.0.1:{port}"), &code)
             .expect("client must connect to local host");
 
         // 1. Both peers discover each other via Hello.

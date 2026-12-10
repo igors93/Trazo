@@ -32,7 +32,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 5.1 | Critical | LAN collaboration | Every edit sends and replaces the whole project | ⬜ |
 | 5.2 | High | LAN collaboration | Stale revisions are not refused | ⬜ |
 | 5.3 | High | LAN collaboration | Simultaneous lock requests leave both peers as owners | ⬜ |
-| 5.4 | High | LAN collaboration | Sessions listen on all interfaces without authentication | ⬜ |
+| 5.4 | High | LAN collaboration | Sessions listen on all interfaces without authentication | ✅ |
 | 5.5 | Medium | LAN collaboration | Incoming messages and queues have no size limit | ✅ |
 | 5.6 | Medium | LAN collaboration | Sending blocks under a shared lock with no write timeout | ✅ |
 | 5.7 | High | LAN collaboration | A message that pauses for 120 ms is truncated and dropped | ✅ |
@@ -253,7 +253,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/collab/mod.rs:172-227`
 - **Confirmed:** The host binds `0.0.0.0` and accepts any connection; any computer that reaches the port can join, read the whole project and send a replacement.
 - **Proposed fix:** A session secret or pairing code, authorisation of participants and validation of every operation received.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: hosting draws an 8-character pairing code (uniform over an alphabet without look-alikes) that the window shows; a peer joins only with a `Hello` carrying it, compared in constant time, and is refused (`Denied`) for a wrong code or an identifier already in use. Nothing a connection sends counts or is passed on before its code, a connection that gives none within 15 s is closed, and afterwards the host stamps the connection's own identity on everything it sends, so no peer can speak for another; a peer whose connection drops leaves and its locks are freed. The traffic is not encrypted, which the window says; regression test `peers_join_only_with_the_pairing_code_and_cannot_pose_as_others`.
 
 ### 5.5 — Incoming messages and queues have no size limit
 
