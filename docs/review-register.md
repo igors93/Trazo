@@ -17,7 +17,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 1.5 | High | Generative design | Requested rooms can silently disappear from an option | ✅ |
 | 2.1 | Medium | Built-in assistant | Remote providers receive only the last message | ✅ |
 | 2.2 | Medium | Built-in assistant | Remote replies cannot call tools | ⬜ |
-| 2.3 | Medium | Built-in assistant | Chunked HTTP responses are not decoded | ⬜ |
+| 2.3 | Medium | Built-in assistant | Chunked HTTP responses are not decoded | ✅ |
 | 2.4 | High | Built-in assistant | API keys are passed on the `curl` command line | ⬜ |
 | 2.5 | Medium | Built-in assistant | The HTTPS request body is passed on the command line | ⬜ |
 | 3.1 | Medium | Point clouds | E57 import draws a 50-point envelope, read without page CRCs | ⬜ |
@@ -127,7 +127,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/app/assistant.rs:220-271`
 - **Confirmed:** The plain-HTTP client sends `HTTP/1.1`, reads to EOF and splits headers at the first blank line without decoding `Transfer-Encoding: chunked` or checking the status line. A local server that answers chunked returns chunk sizes inside the JSON, and parsing fails.
 - **Proposed fix:** Use a complete HTTP client, or at least request `HTTP/1.0` and decode chunked bodies.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the plain-HTTP client reads the response as bytes and parses the status line and headers, decodes `Transfer-Encoding: chunked` (with chunk extensions) or cuts the body at `Content-Length`, refuses truncated bodies, and reports a non-2xx status with the provider's error message (`{"error": {"message"}}` or Ollama's `{"error": "…"}`); regression test `http_responses_are_read_by_status_length_and_chunks`.
 
 ### 2.4 — API keys are passed on the `curl` command line
 

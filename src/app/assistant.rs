@@ -253,7 +253,7 @@ fn call_remote_llm(
         )
     })?;
 
-    if let Some(err_msg) = parsed.pointer("/error/message").and_then(Value::as_str) {
+    if let Some(err_msg) = api_error_message(&parsed) {
         return Err(format!("Erro da API: {err_msg}"));
     }
     // OpenAI-compatible format
@@ -268,6 +268,80 @@ fn call_remote_llm(
         return Ok(text.trim().to_owned());
     }
     Err("A API respondeu sem conteúdo textual reconhecível.".to_owned())
+}
+
+/// The error a provider reports in its body: `{"error": {"message": …}}`
+/// (OpenAI, Anthropic) or `{"error": "…"}` (Ollama's native API).
+fn api_error_message(body: &Value) -> Option<&str> {
+    body.pointer("/error/message")
+        .and_then(Value::as_str)
+        .or_else(|| body.get("error").and_then(Value::as_str))
+}
+
+/// Reads an HTTP/1.x response: the status code and the body, decoded from
+/// `Transfer-Encoding: chunked` or cut at `Content-Length` when given.
+fn parse_http_response(raw: &[u8]) -> Result<(u16, String), String> {
+    let header_end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or("Resposta HTTP sem cabeçalhos completos.")?;
+    let head = String::from_utf8_lossy(raw.get(..header_end).unwrap_or_default());
+    let rest = raw.get(header_end + 4..).unwrap_or_default();
+    let mut lines = head.split("\r\n");
+    let status = lines
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|code| code.parse::<u16>().ok())
+        .ok_or("Linha de status HTTP inválida.")?;
+    let mut chunked = false;
+    let mut length: Option<usize> = None;
+    for line in lines {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let (name, value) = (name.trim().to_ascii_lowercase(), value.trim());
+        if name == "transfer-encoding" && value.to_ascii_lowercase().contains("chunked") {
+            chunked = true;
+        } else if name == "content-length" {
+            length = value.parse().ok();
+        }
+    }
+    let body = if chunked {
+        decode_chunked(rest)?
+    } else if let Some(len) = length {
+        rest.get(..len)
+            .ok_or("Resposta HTTP incompleta: o corpo é menor que o Content-Length.")?
+            .to_vec()
+    } else {
+        rest.to_vec()
+    };
+    let body = String::from_utf8(body).map_err(|_| "Resposta HTTP com texto inválido (UTF-8).")?;
+    Ok((status, body))
+}
+
+/// Joins the chunks of a `Transfer-Encoding: chunked` body.
+fn decode_chunked(mut rest: &[u8]) -> Result<Vec<u8>, String> {
+    let mut body = Vec::new();
+    loop {
+        let line_end = rest
+            .windows(2)
+            .position(|w| w == b"\r\n")
+            .ok_or("Bloco HTTP chunked sem fim de linha.")?;
+        let size_line = String::from_utf8_lossy(rest.get(..line_end).unwrap_or_default());
+        let size_hex = size_line.split(';').next().unwrap_or_default().trim();
+        let size = usize::from_str_radix(size_hex, 16)
+            .map_err(|_| format!("Tamanho de bloco HTTP chunked inválido: {size_hex:?}."))?;
+        rest = rest.get(line_end + 2..).unwrap_or_default();
+        if size == 0 {
+            return Ok(body);
+        }
+        let chunk = rest
+            .get(..size)
+            .ok_or("Resposta HTTP chunked incompleta.")?;
+        body.extend_from_slice(chunk);
+        rest = rest.get(size..).unwrap_or_default();
+        rest = rest.strip_prefix(b"\r\n").unwrap_or(rest);
+    }
 }
 
 fn post_plain_http(
@@ -312,14 +386,18 @@ fn post_plain_http(
     stream
         .write_all(req.as_bytes())
         .map_err(|e| format!("Falha ao enviar requisição HTTP: {e}"))?;
-    let mut response = String::new();
+    let mut response = Vec::new();
     stream
-        .read_to_string(&mut response)
+        .read_to_end(&mut response)
         .map_err(|e| format!("Falha ao ler resposta HTTP: {e}"))?;
-    let body = response
-        .split_once("\r\n\r\n")
-        .map(|(_, b)| b)
-        .unwrap_or(&response);
+    let (status, body) = parse_http_response(&response)?;
+    if !(200..300).contains(&status) {
+        let detail = serde_json::from_str::<Value>(&body)
+            .ok()
+            .and_then(|json| api_error_message(&json).map(str::to_owned))
+            .unwrap_or_else(|| body.trim().chars().take(240).collect());
+        return Err(format!("Erro HTTP {status} do endpoint: {detail}"));
+    }
     Ok(body.trim().to_owned())
 }
 
@@ -662,6 +740,33 @@ mod tests {
         assert_eq!(recent_turns(&long, 25), &long[4..]);
         // The newest turn always goes, however long.
         assert_eq!(recent_turns(&long, 5), &long[4..]);
+    }
+
+    #[test]
+    fn http_responses_are_read_by_status_length_and_chunks() {
+        // A chunked body (Ollama and other local servers) used to come back
+        // with the chunk sizes inside the JSON.
+        let chunked = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n6\r\n{\"a\": \r\n4;ext=1\r\n\"b\"}\r\n0\r\n\r\n";
+        let (status, body) = parse_http_response(chunked).expect("a chunked response");
+        assert_eq!(status, 200);
+        assert_eq!(body, "{\"a\": \"b\"}");
+        assert!(serde_json::from_str::<Value>(&body).is_ok());
+
+        let sized = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}trailing";
+        assert_eq!(
+            parse_http_response(sized).expect("a sized response"),
+            (200, "{}".to_owned())
+        );
+
+        let failed = b"HTTP/1.1 404 Not Found\r\nContent-Length: 31\r\n\r\n{\"error\":\"model 'x' not found\"}  ";
+        let (status, body) = parse_http_response(failed).expect("a response");
+        assert_eq!(status, 404);
+        let json: Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(api_error_message(&json), Some("model 'x' not found"));
+
+        assert!(parse_http_response(b"HTTP/1.1 200 OK\r\n").is_err());
+        let truncated = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\n{}";
+        assert!(parse_http_response(truncated).is_err());
     }
 
     #[test]
