@@ -1,0 +1,492 @@
+# Code review register
+
+This register records defects found by reviewing the code after the 0.4.0 release. Each finding was checked against the code before it was recorded; the entry says what was confirmed and, where the reported cause differed from the code, what the real defect is. File and line references describe the code at the time of review (commit `6ad4f2f`) and may have moved.
+
+Findings keep their number for life. When one is fixed, its row in the summary changes from ⬜ to ✅ and its **Status** line records the fix: `✅ Fixed in <commit>: <what changed>; regression test <name>`, as in the [roadmap's bug assessment](../ROADMAP.md#bug-assessment). Findings already in the [comfort and performance bug register](bug-register.md) keep their `BUG-` number; close them in both places.
+
+**Severity:** **Critical** crashes Trazo or loses work through normal use · **High** gives a wrong engineering or coordination result, or weakens security · **Medium** gives a misleading or incomplete result with a workaround · **Low** cosmetic or rare.
+
+## Summary
+
+| # | Severity | Area | Finding | Status |
+| --- | --- | --- | --- | --- |
+| 1.1 | Critical | Generative design | `clamp(2.6, 2.5)` panics when the maximum span is 2.5 m | ⬜ |
+| 1.2 | Critical | Generative design | `clamp(2.8, max_span)` panics in the linear layout below 2.8 m | ⬜ |
+| 1.3 | High | Generative design | The buildable envelope is widened to 4 × 5 m beyond the lot | ⬜ |
+| 1.4 | Medium | Generative design | Rooms that fail to be created are still scored | ⬜ |
+| 1.5 | High | Generative design | Requested rooms can silently disappear from an option | ⬜ |
+| 2.1 | Medium | Built-in assistant | Remote providers receive only the last message | ⬜ |
+| 2.2 | Medium | Built-in assistant | Remote replies cannot call tools | ⬜ |
+| 2.3 | Medium | Built-in assistant | Chunked HTTP responses are not decoded | ⬜ |
+| 2.4 | High | Built-in assistant | API keys are passed on the `curl` command line | ⬜ |
+| 2.5 | Medium | Built-in assistant | The HTTPS request body is passed on the command line | ⬜ |
+| 3.1 | Medium | Point clouds | E57 import draws a 50-point envelope, read without page CRCs | ⬜ |
+| 3.2 | Medium | Point clouds | PLY integer properties are accepted but never read | ⬜ |
+| 3.3 | Low | Point clouds | Unparsable tokens shift the columns of ASCII PLY, XYZ and PTS | ⬜ |
+| 3.4 | High | Point clouds | Coordinates are cut to `f32` before any local origin | ⬜ |
+| 4.1 | Medium | 3D clash detection | Only the active floor is analysed (reported cause corrected) | ⬜ |
+| 4.2 | High | 3D clash detection | Room slabs are tested as their bounding boxes | ⬜ |
+| 4.3 | High | 3D clash detection | Walls are not part of the clash model | ⬜ |
+| 4.4 | Medium | 3D clash detection | Beams not supported by two columns are skipped | ⬜ |
+| 4.5 | Medium | 3D clash detection | Fixed heights that differ from the 3D view | ⬜ |
+| 5.1 | Critical | LAN collaboration | Every edit sends and replaces the whole project | ⬜ |
+| 5.2 | High | LAN collaboration | Stale revisions are not refused | ⬜ |
+| 5.3 | High | LAN collaboration | Simultaneous lock requests leave both peers as owners | ⬜ |
+| 5.4 | High | LAN collaboration | Sessions listen on all interfaces without authentication | ⬜ |
+| 5.5 | Medium | LAN collaboration | Incoming messages and queues have no size limit | ⬜ |
+| 5.6 | Medium | LAN collaboration | Sending blocks under a shared lock with no write timeout | ⬜ |
+| 5.7 | High | LAN collaboration | A message that pauses for 120 ms is truncated and dropped | ⬜ |
+| 6.1 | Medium | MCP dry-run | A simulation changes the undo and redo history | ⬜ |
+| 6.2 | High | MCP dry-run | A simulation runs file, tab and history side effects for real | ⬜ |
+| 6.3 | High | MCP files | File paths are not confined to Trazo's folder | ⬜ |
+| 7.1 | High | 3D space frame | Fixed 18 kN nodal and 12 kN/m beam loads | ⬜ |
+| 7.2 | High | 3D space frame | Every storey uses the active floor's height | ⬜ |
+| 7.3 | High | 3D space frame | Beams the project does not have are added silently | ⬜ |
+| 7.4 | High | 3D space frame | The active floor's columns and beams are repeated on every storey | ⬜ |
+| 7.5 | High | 3D space frame | Every member gets the concrete modulus | ⬜ |
+| 7.6 | Medium | 3D space frame | The analysis is solved again on every frame of the window | ⬜ |
+| 8.1 | High | Python plugins | No timeout; the plugin runs on the interface thread | ⬜ |
+| 8.2 | High | Python plugins | Cutting the error preview at byte 200 can panic | ⬜ |
+| 8.3 | High | Python plugins | `python -I` is not a security sandbox | ⬜ |
+| 9.1 | Medium | Georeference and sun | The north arrow ignores its rotation (BUG-001) | ⬜ |
+| 9.2 | Medium | Georeference and sun | A second city leaves the georeference behind (BUG-002) | ⬜ |
+| 9.3 | Medium | Georeference and sun | Photovoltaic orientation ignores true north (BUG-003) | ⬜ |
+| 9.4 | Medium | Georeference and sun | Photovoltaic orientation assumes the southern hemisphere (BUG-003) | ⬜ |
+| 9.5 | Low | Georeference and sun | Lighting uses the project ceiling height (BUG-005) | ⬜ |
+| 10.1 | Medium | Fire hydrants | The report states two jets whatever was calculated | ⬜ |
+| 10.2 | High | Fire hydrants | The pressure check never compares the available pressure | ⬜ |
+| 11.1 | Low | 3D export | Each fragment is exported with its first vertex's material | ⬜ |
+| 12.1 | Medium | 7D assets | A 24-month warranty is invented for every asset | ⬜ |
+| 12.2 | Low | 7D assets | At most 24 assets per run, from every fixture kind | ⬜ |
+| 13.1 | High | Model protection | The independent cross-check vanishes with real upper floors | ⬜ |
+| 13.2 | Medium | Model protection | Any non-empty text is accepted as evidence | ⬜ |
+
+## 1. Generative design
+
+### 1.1 — A 2.5 m maximum span panics
+
+- **Severity:** Critical
+- **Location:** `src/domain/generative/mod.rs:284`, `:322`
+- **Confirmed:** `max_span = brief.max_span_m.clamp(2.5, 6.5)` allows 2.5 m, and the band packer then calls `raw_depth.clamp(2.6, max_d.min(max_span))`. `f64::clamp` panics when the minimum exceeds the maximum. Both the *Vão máx.* field of the explorer (`src/app/ui/whatif.rs:476`, range 2.5–6.5 m) and MCP `design_generativo` (`src/app/mcp_tools/protection.rs:276`) accept 2.5 m, and the first strategy always runs, so any span below 2.6 m closes Trazo.
+- **Proposed fix:** Validate the brief before generating (span, lot, setbacks and room minimums compatible), refuse with an explanation, and never call `clamp` with bounds that can cross.
+- **Status:** ⬜ Open.
+
+### 1.2 — The linear layout panics below a 2.8 m span
+
+- **Severity:** Critical
+- **Location:** `src/domain/generative/mod.rs:383-384`
+- **Confirmed:** `LinearSplitWing` computes both wing widths with `.clamp(2.8, max_span)`; a span from 2.6 m to 2.8 m passes 1.1 and panics here.
+- **Proposed fix:** Skip the strategy, with a reason, when its minimum wing width cannot fit the span.
+- **Status:** ⬜ Open.
+
+### 1.3 — The buildable envelope is widened beyond the lot
+
+- **Severity:** High
+- **Location:** `src/domain/generative/mod.rs:277-283`
+- **Confirmed:** `bx1 = (lot_width - side_setback).max(bx0 + 4.0)`, `by1 = (lot_depth - rear_setback).max(by0 + 5.0)` and `env_w`/`env_d` force at least 4 × 5 m, and the setbacks themselves are cut to 30 % and 40 % of the lot. A lot or setbacks that leave less room still receive options. Scoring later sets `setbacks_ok = false` (`:526-528`), but the option is ranked, shown and can be applied.
+- **Proposed fix:** Use the real envelope, and report that the brief does not fit instead of generating options outside it.
+- **Status:** ⬜ Open.
+
+### 1.4 — Rooms that fail to be created are still scored
+
+- **Severity:** Medium
+- **Location:** `src/domain/generative/mod.rs:439-448`
+- **Confirmed:** `let _ = project.add_room(...)` discards the error, while the room's centre goes into `room_centers` (used by the adjacency score) and its edges into the structural axes and span measurement.
+- **Proposed fix:** Handle the result; drop or repair the option when a room cannot be created, and score only rooms that exist.
+- **Status:** ⬜ Open.
+
+### 1.5 — Requested rooms can disappear from an option
+
+- **Severity:** High
+- **Location:** `src/domain/generative/mod.rs:385-414`
+- **Confirmed:** In the linear layout a room that does not fit the remaining depth is skipped (`if y_left + d <= by1 + 0.05`). Nothing checks afterwards that every requested room is present, so a three-bedroom brief can yield a two-bedroom option with a good score.
+- **Proposed fix:** Check the option against the brief and mark it ineligible, with the missing rooms named, when any is absent.
+- **Status:** ⬜ Open.
+
+## 2. Built-in assistant
+
+### 2.1 — Remote providers receive only the last message
+
+- **Severity:** Medium
+- **Location:** `src/app/assistant.rs:159-185`, `:366-384`
+- **Confirmed:** `call_remote_llm` sends the system context and the latest prompt only; `assistant.messages` is kept for display. "Now make that bedroom larger" loses its referent.
+- **Proposed fix:** Send the recent conversation (bounded by size) with each request.
+- **Status:** ⬜ Open.
+
+### 2.2 — Remote replies cannot call tools
+
+- **Severity:** Medium
+- **Location:** `src/app/assistant.rs:196-217`
+- **Confirmed:** The reply parser reads only text (`/choices/0/message/content`, `/content/0/text`); no tools are offered and `tool_calls`/`tool_use` are ignored. Only the local mode and explicit `/tool` commands run MCP tools, so a remote model can describe an edit but not make it.
+- **Proposed fix:** Offer the tool catalogue, run returned tool calls through `run_mcp_tool` (with the access mode), and send the results back until the model answers.
+- **Status:** ⬜ Open.
+
+### 2.3 — Chunked HTTP responses are not decoded
+
+- **Severity:** Medium
+- **Location:** `src/app/assistant.rs:220-271`
+- **Confirmed:** The plain-HTTP client sends `HTTP/1.1`, reads to EOF and splits headers at the first blank line without decoding `Transfer-Encoding: chunked` or checking the status line. A local server that answers chunked returns chunk sizes inside the JSON, and parsing fails.
+- **Proposed fix:** Use a complete HTTP client, or at least request `HTTP/1.0` and decode chunked bodies.
+- **Status:** ⬜ Open.
+
+### 2.4 — API keys are passed on the `curl` command line
+
+- **Severity:** High
+- **Location:** `src/app/assistant.rs:273-294`
+- **Confirmed:** `Authorization: Bearer <key>` and `x-api-key: <key>` are `curl` arguments. Process command lines can be read by other processes of the same user on Windows and by every user on Linux (`/proc/<pid>/cmdline`).
+- **Proposed fix:** Use an in-process HTTPS client, or give `curl` its headers through standard input (`-K -` / `-H @-`).
+- **Status:** ⬜ Open.
+
+### 2.5 — The HTTPS request body is passed on the command line
+
+- **Severity:** Medium
+- **Location:** `src/app/assistant.rs:293`, `:366-371`
+- **Confirmed (found during this review):** The whole request, including the JSON plan summary sent as system context, goes to `curl` as `--data-raw`. Windows limits a command line to 32,767 characters, so HTTPS requests fail once the plan summary grows past that size, and the project data is exposed like the key in 2.4.
+- **Proposed fix:** Send the body through standard input (`--data-binary @-`) or an in-process client.
+- **Status:** ⬜ Open.
+
+## 3. Point clouds
+
+### 3.1 — E57 import draws a 50-point envelope
+
+- **Severity:** Medium
+- **Location:** `src/io/pointcloud.rs:554-611`
+- **Confirmed:** The importer reads only `cartesianBounds` from the XML section and draws a 5 × 5 × 2 lattice inside them; no scan points are read. The import message does say an envelope was loaded and suggests converting to LAS/PLY/XYZ, but the 0.4.0 changelog lists E57 among the imported formats. In addition, the XML is read from its physical offset for its logical length without removing the 4-byte CRC that ends each 1,024-byte E57 page, so the bounds themselves can be corrupted.
+- **Proposed fix:** Read E57 binary sections and point records (with page CRCs), or name the feature an envelope preview everywhere it is offered.
+- **Status:** ⬜ Open.
+
+### 3.2 — PLY integer properties are accepted but never read
+
+- **Severity:** Medium
+- **Location:** `src/io/pointcloud.rs:408-456`
+- **Confirmed:** `prop_size` accepts `char`, `short`, `int`, `uint`, `int8`, `int16`, `int32` and `uint32`, but `read_val` decodes only `float`, `double`, `uchar` and `ushort`; a binary PLY with integer coordinates imports with every point skipped.
+- **Proposed fix:** Decode every type the header accepts (signed and unsigned, 8 to 32 bits).
+- **Status:** ⬜ Open.
+
+### 3.3 — Unparsable tokens shift the columns of ASCII files
+
+- **Severity:** Low
+- **Location:** `src/io/pointcloud.rs:388-403` (ASCII PLY), `:277-281` (XYZ/PTS)
+- **Confirmed:** `filter_map(|s| s.parse::<f64>().ok())` drops a token that does not parse, so the following values move to the wrong property and colours or coordinates are swapped. The XYZ/PTS reader also splits on commas, so a file written with decimal commas (`812,45`) has every number split in two.
+- **Proposed fix:** Parse by position and reject the line when a required field does not parse; detect decimal commas before splitting.
+- **Status:** ⬜ Open.
+
+### 3.4 — Coordinates are cut to `f32` before any local origin
+
+- **Severity:** High
+- **Location:** `src/io/pointcloud.rs:166-177`
+- **Confirmed:** `VoxelAccumulator::push` converts `x`, `y`, `z` to `f32` as they arrive. At UTM northings near 7,000,000 m an `f32` resolves only 0.5 m, so a georeferenced survey loses its centimetre precision.
+- **Proposed fix:** Keep `f64` until a local origin (the project base point or the cloud's first point) is subtracted, then convert for rendering.
+- **Status:** ⬜ Open.
+
+## 4. 3D clash detection
+
+### 4.1 — Only the active floor is analysed
+
+- **Severity:** Medium
+- **Location:** `src/domain/clash3d.rs:405`, `:531`
+- **Reported cause not confirmed; real defect recorded:** Floors keep their elements apart and only the active floor's are in `project.fixtures`, `runs`, `rooms`, etc. (`src/domain/floors.rs:160-200`). `collect_clash_solids` therefore sees one floor, all in local coordinates, so the `0.0` base of `RunGeom::of` matches columns, slabs and openings and runs of different floors are never compared at the same height. The real defect is that elements of other floors, risers crossing between storeys and the slab between them are never checked, and columns use `project.wall_height` instead of the active floor's height.
+- **Proposed fix:** Collect every floor at its absolute elevation (as the 3D view does), report clash coordinates in absolute height, and use each floor's own height.
+- **Status:** ⬜ Open.
+
+### 4.2 — Room slabs are tested as their bounding boxes
+
+- **Severity:** High
+- **Location:** `src/domain/clash3d.rs:504-525`, `:653-656`
+- **Confirmed:** Every room becomes an axis-aligned box around its polygon, and the pair test is OBB against OBB only. A pipe outside an L-shaped slab but inside its bounding box is reported as a clash; open-air rooms get a slab too.
+- **Proposed fix:** Use the box only as a broad phase and confirm against the slab polygon extruded by its thickness, for rooms that have a slab.
+- **Status:** ⬜ Open.
+
+### 4.3 — Walls are not part of the clash model
+
+- **Severity:** High
+- **Location:** `src/domain/clash3d.rs:552-630`
+- **Confirmed:** Architecture contributes opening volumes and stair headroom only; wall bodies are not solids. A pipe running through a wall is not reported, while one crossing a door opening is.
+- **Proposed fix:** Add walls with their openings as voids, and tell an allowed crossing (sleeve, shaft) from an interference.
+- **Status:** ⬜ Open.
+
+### 4.4 — Beams not supported by two columns are skipped
+
+- **Severity:** Medium
+- **Location:** `src/domain/clash3d.rs:487-490`
+- **Confirmed:** Beam ends are looked up in `col_centers` only (columns and timber posts). A beam resting on another beam (`BeamSupport::Beam`) is left out.
+- **Proposed fix:** Resolve beam ends from the structural model, including beam-on-beam supports.
+- **Status:** ⬜ Open.
+
+### 4.5 — Fixed heights that differ from the 3D view
+
+- **Severity:** Medium
+- **Location:** `src/domain/clash3d.rs:405-482`
+- **Confirmed:** Plumbing equipment is centred at 0.45 m, boards and racks at 1.45 m (±0.35 m), footings at −0.35 m and columns span `project.wall_height`; the 3D view draws plumbing at 0.38 m, racks 1.80 m tall from the floor and columns at the floor's own height (`src/domain/view3d/build.rs:810-875`). The clash model is not the model shown.
+- **Proposed fix:** Build clash solids from the same 3D geometry the view uses.
+- **Status:** ⬜ Open.
+
+## 5. LAN collaboration
+
+### 5.1 — Every edit sends and replaces the whole project
+
+- **Severity:** Critical
+- **Location:** `src/collab/mod.rs:384-405`; `src/app/lifecycle.rs:473-482`
+- **Confirmed:** `broadcast_project_sync` serialises the whole project; the receiver replaces its project with it (`self.project = *project`). The only guard is the single element GUID named in the operation. Two people editing different elements overwrite each other's work.
+- **Proposed fix:** Send incremental operations by element GUID and merge them transactionally.
+- **Status:** ⬜ Open.
+
+### 5.2 — Stale revisions are not refused
+
+- **Severity:** High
+- **Location:** `src/collab/mod.rs:553-556`
+- **Confirmed:** `self.revision = self.revision.max(op.base_revision).saturating_add(1)` advances the counter, but a snapshot based on an older revision is still applied.
+- **Proposed fix:** Refuse, or rebase, an operation whose base revision is older than the elements it changes.
+- **Status:** ⬜ Open.
+
+### 5.3 — Simultaneous lock requests leave both peers as owners
+
+- **Severity:** High
+- **Location:** `src/collab/mod.rs:470-508`
+- **Confirmed:** On a remote `AcquireLock`, a peer that already holds the element locally keeps its own lock and sends a conflict notice. When two peers ask at the same time, each keeps its own lock and both believe they own the element.
+- **Proposed fix:** Let the host grant locks and have peers wait for its answer.
+- **Status:** ⬜ Open.
+
+### 5.4 — Sessions listen on all interfaces without authentication
+
+- **Severity:** High
+- **Location:** `src/collab/mod.rs:172-227`
+- **Confirmed:** The host binds `0.0.0.0` and accepts any connection; any computer that reaches the port can join, read the whole project and send a replacement.
+- **Proposed fix:** A session secret or pairing code, authorisation of participants and validation of every operation received.
+- **Status:** ⬜ Open.
+
+### 5.5 — Incoming messages and queues have no size limit
+
+- **Severity:** Medium
+- **Location:** `src/collab/mod.rs:627-660`
+- **Confirmed:** `read_line` grows the line until a newline arrives and the operation channel is unbounded.
+- **Proposed fix:** A maximum message size (with room for project snapshots while they exist) and a bounded queue.
+- **Status:** ⬜ Open.
+
+### 5.6 — Sending blocks under a shared lock with no write timeout
+
+- **Severity:** Medium
+- **Location:** `src/collab/mod.rs:667-680`
+- **Confirmed:** `broadcast_to_writers` writes to every peer with `write_all` while holding the writers' mutex, on the interface thread for local edits; the sockets have no write timeout. One slow peer stalls the others and the window.
+- **Proposed fix:** One sending queue and thread per peer, with a timeout that drops a stuck peer.
+- **Status:** ⬜ Open.
+
+### 5.7 — A message that pauses for 120 ms is truncated and dropped
+
+- **Severity:** High
+- **Location:** `src/collab/mod.rs:633-660`
+- **Confirmed (found during this review):** The reader sets a 120 ms read timeout and clears `line` at the start of each loop. When a long message, such as a whole-project snapshot, arrives in parts with a gap of 120 ms or more, `read_line` returns the timeout with the first part already in `line`; the loop clears it, the rest arrives as an invalid line, and the update is lost without notice.
+- **Proposed fix:** Keep partial data across timeouts (clear the buffer only after a complete line) or use a length-prefixed framing.
+- **Status:** ⬜ Open.
+
+## 6. MCP dry-run and files
+
+### 6.1 — A simulation changes the undo and redo history
+
+- **Severity:** Medium
+- **Location:** `src/app/mcp_tools.rs:124-150`
+- **Confirmed:** `before_history_len` holds `can_undo()`, a boolean. With history present, the simulated edit's undo step stays (an undo that changes nothing) and the redo stack it cleared is lost. With nothing to undo, `history.clear()` also empties the redo stack.
+- **Proposed fix:** Run the simulation on an isolated copy of the project and history and restore both exactly.
+- **Status:** ⬜ Open.
+
+### 6.2 — A simulation runs file, tab and history side effects for real
+
+- **Severity:** High
+- **Location:** `src/app/mcp_tools.rs:144-185`
+- **Confirmed:** Every tool not marked read-only runs normally and only the project and selection are restored afterwards. `salvar_projeto`, `exportar_planta`, `publicar`, `ifc`, `abrir_projeto`, `novo_projeto`, `abas`, `desfazer` and `refazer` are all mutations, so a dry run writes files, opens projects, switches tabs or moves through the history. The simulated edit is also recorded in the plan log and announced to subscribers, and the rollback is not, so `mudancas_desde` reports elements that do not exist.
+- **Proposed fix:** Separate preparing an operation from applying it; in dry-run refuse tools with external effects and keep the plan log untouched.
+- **Status:** ⬜ Open.
+
+### 6.3 — File paths are not confined to Trazo's folder
+
+- **Severity:** High
+- **Location:** `src/app/mcp_tools/paths.rs:69-79`
+- **Confirmed:** `resolve_path` accepts absolute paths and relative paths with `..`; only paths without a folder land in `Documents\Trazo`. An assistant, including one connected through the tunnel, can read and write anywhere the user can.
+- **Proposed fix:** Canonicalise the final path and require it to stay inside the documents folder, or ask the person before reaching any other folder.
+- **Status:** ⬜ Open.
+
+## 7. 3D space frame
+
+The 3D frame is shown in the *Simulações avançadas* tab of the comfort window; it does not feed the safety verdicts.
+
+### 7.1 — Fixed loads, whatever the project
+
+- **Severity:** High
+- **Location:** `src/domain/frame2d/frame3d.rs:369-389`, `:444`, `:483`
+- **Confirmed:** Every upper node gets −18 kN, every beam 12 kN/m (10 kN/m for the fallback beams) and every column top the same wind force; wall, slab and equipment loads do not reach the analysis.
+- **Proposed fix:** Feed the frame from Trazo's load cases and combinations.
+- **Status:** ⬜ Open.
+
+### 7.2 — Every storey uses the active floor's height
+
+- **Severity:** High
+- **Location:** `src/domain/frame2d/frame3d.rs:332-336`, `:376`
+- **Confirmed:** `z = level × storey_h`, where `storey_h` is the active floor's ceiling height.
+- **Proposed fix:** Use each floor's own elevation.
+- **Status:** ⬜ Open.
+
+### 7.3 — Beams the project does not have are added silently
+
+- **Severity:** High
+- **Location:** `src/domain/frame2d/frame3d.rs:451-490`
+- **Confirmed:** With no beam joining two columns, every pair of aligned columns up to 8 m apart is joined by a 15 × 40 cm beam, which can also jump over a column between them.
+- **Proposed fix:** Offer such beams as modelling suggestions; analyse only what was modelled.
+- **Status:** ⬜ Open.
+
+### 7.4 — The active floor's columns and beams are repeated on every storey
+
+- **Severity:** High
+- **Location:** `src/domain/frame2d/frame3d.rs:369-449`
+- **Confirmed:** The columns of the active floor are stacked over all `floors.levels` and each beam is repeated at every level; the other floors' own structures are not read.
+- **Proposed fix:** Build each level from the elements of that floor and connect them where they line up.
+- **Status:** ⬜ Open.
+
+### 7.5 — Every member gets the concrete modulus
+
+- **Severity:** High
+- **Location:** `src/domain/frame2d/frame3d.rs:327-330`
+- **Confirmed:** `E` and `G` come from `fck` and are used for all columns and beams, including steel profiles, timber posts and LSF members.
+- **Proposed fix:** Resolve material, section and stiffness per member.
+- **Status:** ⬜ Open.
+
+### 7.6 — The analysis is solved again on every frame of the window
+
+- **Severity:** Medium
+- **Location:** `src/app/ui/comfort.rs:1531-1535`
+- **Confirmed (found during this review):** The tab calls `analyze_spda`, the insolation heatmap, the airflow builder and `analyze_project_frame_3d` each time it is drawn. The frame solver builds a dense `nf × nf` matrix and eliminates it in O(n³), so the window repeats that work at every repaint.
+- **Proposed fix:** Cache the results by project revision and compute them off the interface thread.
+- **Status:** ⬜ Open.
+
+## 8. Python plugins
+
+### 8.1 — No timeout; the plugin runs on the interface thread
+
+- **Severity:** High
+- **Location:** `crates/plugins/src/python_bridge.rs:56-65`; `src/app/lifecycle.rs:514-522`
+- **Confirmed:** The bridge writes the request and waits with `wait_with_output()` with no time limit, and `execute_approved_plugin` calls it on the interface thread. A plugin in an endless loop freezes Trazo; a plugin that writes a large output before reading its input can deadlock on the pipes.
+- **Proposed fix:** Run plugins off the interface thread with a deadline, cancellation and process termination, writing input and reading output concurrently.
+- **Status:** ⬜ Open.
+
+### 8.2 — Cutting the error preview at byte 200 can panic
+
+- **Severity:** High
+- **Location:** `crates/plugins/src/python_bridge.rs:78-84`
+- **Confirmed:** `&trimmed[..trimmed.len().min(200)]` slices bytes; when byte 200 falls inside an accented character the slice panics, and because the bridge runs on the interface thread (8.1) Trazo closes.
+- **Proposed fix:** `trimmed.chars().take(200).collect::<String>()`.
+- **Status:** ⬜ Open.
+
+### 8.3 — `python -I` is not a security sandbox
+
+- **Severity:** High
+- **Location:** `crates/plugins/src/python_bridge.rs:43-54`
+- **Confirmed:** `-I` only ignores the user's Python environment and site packages; the script can still use files, the network and processes. The read/write permission prompt governs only the tool calls the plugin returns.
+- **Proposed fix:** Say so in the permission prompt and documentation, and run untrusted plugins with real OS isolation (or only as WASM).
+- **Status:** ⬜ Open.
+
+## 9. Georeference and sun
+
+These were recorded during #130–#134 in the [bug register](bug-register.md) and are still present.
+
+### 9.1 — The north arrow ignores its rotation (BUG-001)
+
+- **Severity:** Medium
+- **Location:** `src/app/canvas/notes.rs:268-285`; `src/io/export.rs:1488-1499`
+- **Confirmed:** The canvas and the SVG export draw a fixed upward triangle.
+- **Proposed fix:** Rotate by the note's rotation or the project's true north.
+- **Status:** ⬜ Open.
+
+### 9.2 — A second city leaves the georeference behind (BUG-002)
+
+- **Severity:** Medium
+- **Location:** `src/app/ui/location_map.rs:102-120`
+- **Confirmed:** The georeference site is written only when the list is empty, yet the status bar says climate and georeference were both updated.
+- **Proposed fix:** Update the active site, keeping a custom survey only when the person chooses to.
+- **Status:** ⬜ Open.
+
+### 9.3 — Photovoltaic orientation ignores true north (BUG-003)
+
+- **Severity:** Medium
+- **Location:** `src/domain/electrical/photovoltaic.rs:539-578`
+- **Confirmed:** `north_component = -downhill.y` treats the plan's −Y as north.
+- **Proposed fix:** Rotate the plane's downhill direction by the project's true north first.
+- **Status:** ⬜ Open.
+
+### 9.4 — Photovoltaic orientation assumes the southern hemisphere (BUG-003)
+
+- **Severity:** Medium
+- **Location:** `src/domain/electrical/photovoltaic.rs:568-576`
+- **Confirmed:** North-facing planes get the best factor whatever the latitude's sign (Boa Vista, Macapá).
+- **Proposed fix:** Favour the equator-facing orientation from the latitude, flattening the difference near the equator.
+- **Status:** ⬜ Open.
+
+### 9.5 — Lighting uses the project ceiling height (BUG-005)
+
+- **Severity:** Low
+- **Location:** `src/domain/electrical/lighting.rs:314`
+- **Confirmed:** `hm = project.wall_height - work_plane` for every room.
+- **Proposed fix:** Resolve the mounting height per room and floor.
+- **Status:** ⬜ Open.
+
+## 10. Fire hydrants
+
+### 10.1 — The report states two jets whatever was calculated
+
+- **Severity:** Medium
+- **Location:** `src/domain/plumbing/hydrant.rs:251-252`, `:322`; `src/domain/verdict/plumbing.rs:551`
+- **Confirmed:** `jets = hydrant_count.clamp(1, rules.jets)`, so one hydrant gives a one-jet flow, while the notes and the verdict always say "2 jatos".
+- **Proposed fix:** Print the jets used, and check separately that the system provides the jets the rule requires.
+- **Status:** ⬜ Open.
+
+### 10.2 — The pressure check never compares the available pressure
+
+- **Severity:** High
+- **Location:** `src/domain/verdict/plumbing.rs:531-563`
+- **Confirmed:** The check divides the specified nozzle pressure by the maximum allowed, which is green for every table value. The case where an elevated reserve cannot supply the required head is only a warning in the design (`hydrant.rs:311-316`) and does not reach the verdict.
+- **Proposed fix:** Compare the residual pressure available at the worst hydrant (gravity head or modelled pump) with the minimum and maximum.
+- **Status:** ⬜ Open.
+
+## 11. 3D export
+
+### 11.1 — Each fragment is exported with its first vertex's material
+
+- **Severity:** Low
+- **Location:** `src/io/mesh_export.rs:124-155`
+- **Confirmed:** `material_id` and `base_rgba` come from `verts[0]` for the whole chunk although vertices carry their own.
+- **Proposed fix:** Split each fragment's triangles by material into separate primitives or groups.
+- **Status:** ⬜ Open.
+
+## 12. 7D assets
+
+### 12.1 — A 24-month warranty is invented for every asset
+
+- **Severity:** Medium
+- **Location:** `src/domain/lifecycle.rs:481-514`
+- **Confirmed:** Every generated asset gets `warranty_months = 24`; the field is a plain `u32`, so "unknown" cannot be stored.
+- **Proposed fix:** Make the warranty optional and leave it empty until the person enters it.
+- **Status:** ⬜ Open.
+
+### 12.2 — At most 24 assets per run, from every fixture kind
+
+- **Severity:** Low
+- **Location:** `src/domain/lifecycle.rs:494`
+- **Confirmed:** `.take(24)` stops after 24 records, silently. The candidates are every fixture of the active floor, furniture, columns and footings included, not only equipment.
+- **Proposed fix:** Register every eligible equipment item on every floor, or report how many remain.
+- **Status:** ⬜ Open.
+
+## 13. Model protection
+
+### 13.1 — The independent cross-check vanishes with real upper floors
+
+- **Severity:** High
+- **Location:** `src/domain/protection/cross_checks.rs:32-38`; `src/domain/verdict/cross_checks.rs:22-28`
+- **Confirmed:** `simple_weight_kn` returns `None` when any floor has its own beams or slabs, and the verdict is then omitted without a word. Multi-storey projects, where the check matters most, lose rule #172 silently.
+- **Proposed fix:** Check per floor, or show the cross-check as not verified (yellow) with the reason.
+- **Status:** ⬜ Open.
+
+### 13.2 — Any non-empty text is accepted as evidence
+
+- **Severity:** Medium
+- **Location:** `src/domain/protection/hypotheses.rs:622-686`
+- **Confirmed:** `confirm_proposal` and `give_evidence` accept any non-empty text and record it as `HypothesisSource::Person` evidence. Only the window calls them (MCP cannot), but "ok" and a soil survey report count the same.
+- **Proposed fix:** Distinguish declared evidence, attached documents and professional review, and show which one backs each value.
+- **Status:** ⬜ Open.

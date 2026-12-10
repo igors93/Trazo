@@ -19,6 +19,7 @@ Trazo's documentation follows a project from model creation through engineering 
 | [MCP guide](mcp.md) | Assistant connections, available operations, live synchronization, and security. |
 | [Performance baseline](performance.md) | Reproducible benchmark commands, machine context, and measured timings. |
 | [Bug register](bug-register.md) | Recorded comfort and performance defects, their status, and proposed fixes. |
+| [Code review register](review-register.md) | Defects confirmed in the post-0.4.0 code review, their severity, proposed fixes, and status. |
 
 ## Project history and plans
 
