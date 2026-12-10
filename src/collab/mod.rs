@@ -63,7 +63,13 @@ pub enum CollabOpKind {
     /// The host refuses a peer: wrong code or a name already in use.
     Denied,
     CursorMove,
+    /// A peer asks the host for an element (review 5.3).
     AcquireLock,
+    /// The host gives an element to the peer named as author, to everyone.
+    LockGranted,
+    /// The host refuses an element to the peer that asked.
+    LockDenied,
+    /// The owner gives an element back; the host tells everyone.
     ReleaseLock,
     ProjectSync,
     ConflictNotice,
@@ -91,6 +97,15 @@ pub struct CollabOp {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pairing_code: Option<String>,
     pub kind: CollabOpKind,
+}
+
+/// What asking for an element's lock did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LockAttempt {
+    /// The lock is this peer's.
+    Held,
+    /// The host was asked; the lock is this peer's when it grants it.
+    Requested,
 }
 
 /// Recorded conflict resolved deterministically by lock-owner precedence.
@@ -155,6 +170,8 @@ pub struct CollabSession {
     links: Vec<Link>,
     /// On a client: the host admitted this peer.
     welcomed: bool,
+    /// Locks asked of the host and not answered yet.
+    pending_locks: std::collections::BTreeSet<String>,
     running: Arc<AtomicBool>,
     last_cursor_sent: Option<Point>,
 }
@@ -180,6 +197,7 @@ impl Default for CollabSession {
             join_code_input: String::new(),
             pairing_code: None,
             welcomed: false,
+            pending_locks: std::collections::BTreeSet::new(),
             status_note: "Desconectado (modo local).".to_owned(),
             max_message_bytes: MAX_MESSAGE_BYTES,
             incoming: None,
@@ -320,20 +338,36 @@ impl CollabSession {
             .filter(|lock| lock.owner_id != self.local_id)
     }
 
-    /// Acquire a checkout lock on an element GUID before editing it.
+    /// Acquire a checkout lock on an element GUID before editing it. The
+    /// host decides every lock (review 5.3): it takes a free one at once,
+    /// while a client asks the host and holds the lock only once the host
+    /// grants it, so two peers asking together never both own it.
     pub fn try_acquire_lock(
         &mut self,
         element_guid: &str,
         world_pos: Option<Point>,
-    ) -> Result<(), String> {
+    ) -> Result<LockAttempt, String> {
         if let Some(existing) = self.locks.get(element_guid) {
             if existing.owner_id == self.local_id {
-                return Ok(());
+                return Ok(LockAttempt::Held);
             }
             return Err(format!(
                 "Elemento bloqueado por {} (checkout ativo).",
                 existing.owner_name
             ));
+        }
+        if matches!(self.role, CollabRole::Client { .. }) {
+            if self.pending_locks.insert(element_guid.to_owned()) {
+                let request = self.make_op(
+                    CollabOpKind::AcquireLock,
+                    Some(element_guid.to_owned()),
+                    world_pos,
+                    format!("Checkout pedido em {element_guid}"),
+                    None,
+                );
+                self.broadcast_op(request);
+            }
+            return Ok(LockAttempt::Requested);
         }
         let lock = ElementLock {
             element_guid: element_guid.to_owned(),
@@ -345,16 +379,16 @@ impl CollabSession {
         };
         self.locks.insert(element_guid.to_owned(), lock);
         if self.is_active() {
-            let op = self.make_op(
-                CollabOpKind::AcquireLock,
+            let grant = self.make_op(
+                CollabOpKind::LockGranted,
                 Some(element_guid.to_owned()),
                 world_pos,
                 format!("Checkout em {element_guid}"),
                 None,
             );
-            self.broadcast_op(op);
+            self.broadcast_op(grant);
         }
-        Ok(())
+        Ok(LockAttempt::Held)
     }
 
     /// Release a checkout lock held by the local peer.
@@ -377,6 +411,72 @@ impl CollabSession {
             );
             self.broadcast_op(op);
         }
+    }
+
+    /// On the host: a peer asks for an element. The first to ask gets it and
+    /// everyone hears so; a later asker is refused, alone.
+    fn host_lock_request(&mut self, link_id: u64, op: CollabOp) -> Option<CollabEvent> {
+        let guid = op.element_guid.clone()?;
+        if let Some(existing) = self.locks.get(&guid)
+            && existing.owner_id != op.author_id
+        {
+            let resolution = format!("Checkout negado: {} já é de {}.", guid, existing.owner_name);
+            let conflict = ConflictRecord {
+                at_ms: now_ms(),
+                element_guid: guid.clone(),
+                local_owner: existing.owner_name.clone(),
+                remote_author: op.author_name.clone(),
+                resolution: resolution.clone(),
+            };
+            self.conflicts.push(conflict.clone());
+            let denied = self.make_op(CollabOpKind::LockDenied, Some(guid), None, resolution, None);
+            self.send_to(link_id, &denied);
+            return Some(CollabEvent::ConflictDetected(conflict));
+        }
+        self.locks.insert(
+            guid.clone(),
+            ElementLock {
+                element_guid: guid.clone(),
+                owner_id: op.author_id.clone(),
+                owner_name: op.author_name.clone(),
+                owner_color: op.author_color,
+                acquired_ms: now_ms(),
+                world_pos: op.cursor,
+            },
+        );
+        let mut grant = self.make_op(
+            CollabOpKind::LockGranted,
+            Some(guid.clone()),
+            op.cursor,
+            "",
+            None,
+        );
+        grant.author_id = op.author_id;
+        grant.author_name = op.author_name.clone();
+        grant.author_color = op.author_color;
+        self.broadcast_op(grant);
+        Some(CollabEvent::LockChanged {
+            element_guid: guid,
+            owner: Some(op.author_name),
+        })
+    }
+
+    /// On the host: an owner gives an element back, and everyone hears so.
+    fn host_lock_release(&mut self, op: CollabOp) -> Option<CollabEvent> {
+        let guid = op.element_guid.clone()?;
+        if !self
+            .locks
+            .get(&guid)
+            .is_some_and(|l| l.owner_id == op.author_id)
+        {
+            return None;
+        }
+        self.locks.remove(&guid);
+        self.broadcast_op(op);
+        Some(CollabEvent::LockChanged {
+            element_guid: guid,
+            owner: None,
+        })
     }
 
     /// Release every lock currently owned by the local peer (e.g. when clearing selection).
@@ -455,10 +555,23 @@ impl CollabSession {
                 Incoming::Message { link, op } => {
                     let op = if self.is_host() {
                         // Checked and bound to its connection's identity,
-                        // then passed on to the other peers.
+                        // then passed on to the other peers; lock requests
+                        // and releases are the host's to decide and announce.
                         let Some(op) = self.admit(link, op) else {
                             continue;
                         };
+                        match op.kind {
+                            CollabOpKind::AcquireLock => {
+                                events.extend(self.host_lock_request(link, op));
+                                continue;
+                            }
+                            CollabOpKind::ReleaseLock => {
+                                events.extend(self.host_lock_release(op));
+                                continue;
+                            }
+                            CollabOpKind::LockGranted | CollabOpKind::LockDenied => continue,
+                            _ => {}
+                        }
                         self.send_except(link, &op);
                         op
                     } else if self.welcomed
@@ -613,7 +726,9 @@ impl CollabSession {
 
     /// Apply one received operation with deterministic lock-owner conflict resolution.
     pub fn apply_incoming_op(&mut self, op: CollabOp) -> Option<CollabEvent> {
-        if op.author_id == self.local_id {
+        // An echo of this peer's own message is ignored, except the host's
+        // grant of a lock it asked for, which names it as author.
+        if op.author_id == self.local_id && op.kind != CollabOpKind::LockGranted {
             return None;
         }
         let now = now_ms();
@@ -675,31 +790,12 @@ impl CollabSession {
                 entry.last_seen_ms = now;
                 Some(CollabEvent::CursorUpdated)
             }
-            CollabOpKind::AcquireLock => {
+            // Only the host grants; a client never takes a lock from a
+            // request.
+            CollabOpKind::AcquireLock => None,
+            CollabOpKind::LockGranted => {
                 let guid = op.element_guid.clone()?;
-                if let Some(existing) = self.locks.get(&guid)
-                    && existing.owner_id == self.local_id
-                {
-                    let conflict = ConflictRecord {
-                        at_ms: now,
-                        element_guid: guid.clone(),
-                        local_owner: self.display_name.clone(),
-                        remote_author: op.author_name.clone(),
-                        resolution:
-                            "Checkout local preservado (precedência do detentor do bloqueio)."
-                                .to_owned(),
-                    };
-                    self.conflicts.push(conflict.clone());
-                    let notice = self.make_op(
-                        CollabOpKind::ConflictNotice,
-                        Some(guid),
-                        None,
-                        conflict.resolution.clone(),
-                        None,
-                    );
-                    self.broadcast_op(notice);
-                    return Some(CollabEvent::ConflictDetected(conflict));
-                }
+                self.pending_locks.remove(&guid);
                 self.locks.insert(
                     guid.clone(),
                     ElementLock {
@@ -715,6 +811,19 @@ impl CollabSession {
                     element_guid: guid,
                     owner: Some(op.author_name),
                 })
+            }
+            CollabOpKind::LockDenied => {
+                let guid = op.element_guid.clone()?;
+                self.pending_locks.remove(&guid);
+                let conflict = ConflictRecord {
+                    at_ms: now,
+                    element_guid: guid,
+                    local_owner: self.display_name.clone(),
+                    remote_author: op.author_name,
+                    resolution: op.summary,
+                };
+                self.conflicts.push(conflict.clone());
+                Some(CollabEvent::ConflictDetected(conflict))
             }
             CollabOpKind::ReleaseLock => {
                 let guid = op.element_guid?;
@@ -1335,6 +1444,80 @@ mod tests {
             host.poll_incoming();
             !host.peers.contains_key("peer-sneaky")
         }));
+        host.disconnect();
+    }
+
+    #[test]
+    fn two_peers_asking_for_one_element_together_never_both_own_it() {
+        let mut host = CollabSession::default();
+        host.local_id = "peer-host".to_owned();
+        let port = host.start_host(0).expect("host must bind ephemeral port");
+        let code = host
+            .pairing_code
+            .clone()
+            .expect("a hosting session has a code");
+        let mut ana = CollabSession::default();
+        ana.local_id = "peer-ana".to_owned();
+        let mut bruno = CollabSession::default();
+        bruno.local_id = "peer-bruno".to_owned();
+        for peer in [&mut ana, &mut bruno] {
+            peer.join_peer(&format!("127.0.0.1:{port}"), &code)
+                .expect("connect");
+        }
+        assert!(wait_until(|| {
+            host.poll_incoming();
+            ana.poll_incoming();
+            bruno.poll_incoming();
+            ana.welcomed && bruno.welcomed && host.peers.len() == 2
+        }));
+
+        // Both ask before hearing anything: each used to keep its own lock.
+        assert_eq!(
+            ana.try_acquire_lock("guid-wall", None),
+            Ok(LockAttempt::Requested)
+        );
+        assert_eq!(
+            bruno.try_acquire_lock("guid-wall", None),
+            Ok(LockAttempt::Requested)
+        );
+        assert!(
+            ana.locks.is_empty() && bruno.locks.is_empty(),
+            "nothing is held before the host decides"
+        );
+        let owner_on = |s: &CollabSession| s.locks.get("guid-wall").map(|l| l.owner_id.clone());
+        assert!(wait_until(|| {
+            host.poll_incoming();
+            ana.poll_incoming();
+            bruno.poll_incoming();
+            owner_on(&host).is_some()
+                && owner_on(&ana) == owner_on(&host)
+                && owner_on(&bruno) == owner_on(&host)
+                && ana.pending_locks.is_empty()
+                && bruno.pending_locks.is_empty()
+        }));
+        let owner = owner_on(&host).unwrap_or_default();
+        assert!(owner == "peer-ana" || owner == "peer-bruno", "{owner}");
+        // The other one was told no, and cannot take it.
+        let (loser, winner) = if owner == "peer-ana" {
+            (&mut bruno, "peer-ana")
+        } else {
+            (&mut ana, "peer-bruno")
+        };
+        assert!(!loser.conflicts.is_empty());
+        assert!(loser.try_acquire_lock("guid-wall", None).is_err());
+        assert_eq!(owner_on(loser).as_deref(), Some(winner));
+
+        // The host's own lock is immediate and wins over a later request.
+        assert_eq!(
+            host.try_acquire_lock("guid-door", None),
+            Ok(LockAttempt::Held)
+        );
+        assert!(wait_until(|| {
+            ana.poll_incoming();
+            ana.is_locked_by_other("guid-door").is_some()
+        }));
+        ana.disconnect();
+        bruno.disconnect();
         host.disconnect();
     }
 

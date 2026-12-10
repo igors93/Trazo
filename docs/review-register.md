@@ -31,7 +31,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 4.5 | Medium | 3D clash detection | Fixed heights that differ from the 3D view | 🟡 |
 | 5.1 | Critical | LAN collaboration | Every edit sends and replaces the whole project | ⬜ |
 | 5.2 | High | LAN collaboration | Stale revisions are not refused | ⬜ |
-| 5.3 | High | LAN collaboration | Simultaneous lock requests leave both peers as owners | ⬜ |
+| 5.3 | High | LAN collaboration | Simultaneous lock requests leave both peers as owners | ✅ |
 | 5.4 | High | LAN collaboration | Sessions listen on all interfaces without authentication | ✅ |
 | 5.5 | Medium | LAN collaboration | Incoming messages and queues have no size limit | ✅ |
 | 5.6 | Medium | LAN collaboration | Sending blocks under a shared lock with no write timeout | ✅ |
@@ -245,7 +245,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/collab/mod.rs:470-508`
 - **Confirmed:** On a remote `AcquireLock`, a peer that already holds the element locally keeps its own lock and sends a conflict notice. When two peers ask at the same time, each keeps its own lock and both believe they own the element.
 - **Proposed fix:** Let the host grant locks and have peers wait for its answer.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the host decides every lock. It takes a free one at once; a client's `AcquireLock` only asks, leaves the lock pending and is not passed on, and the host answers in arrival order with a `LockGranted` to everyone or a `LockDenied` to the asker alone. A client's lock table changes only by what the host announces, so two peers asking together end with the same single owner; regression test `two_peers_asking_for_one_element_together_never_both_own_it`.
 
 ### 5.4 — Sessions listen on all interfaces without authentication
 

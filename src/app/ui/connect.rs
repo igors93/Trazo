@@ -540,10 +540,16 @@ impl FloorPlanApp {
                                     .elements_bounds(&[sel])
                                     .map(|(a, b)| a.midpoint(b));
                                 match self.collab.try_acquire_lock(&guid.to_string(), pos) {
-                                    Ok(()) => {
+                                    Ok(crate::collab::LockAttempt::Held) => {
                                         self.mcp_feedback = Some((
                                             true,
                                             format!("Checkout adquirido em {guid}."),
+                                        ));
+                                    }
+                                    Ok(crate::collab::LockAttempt::Requested) => {
+                                        self.mcp_feedback = Some((
+                                            true,
+                                            format!("Checkout de {guid} pedido ao host; vale quando ele confirmar."),
                                         ));
                                     }
                                     Err(err) => self.mcp_feedback = Some((false, err)),
