@@ -30,7 +30,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 4.4 | Medium | 3D clash detection | Beams not supported by two columns are skipped | 🟡 |
 | 4.5 | Medium | 3D clash detection | Fixed heights that differ from the 3D view | 🟡 |
 | 5.1 | Critical | LAN collaboration | Every edit sends and replaces the whole project | ✅ |
-| 5.2 | High | LAN collaboration | Stale revisions are not refused | ⬜ |
+| 5.2 | High | LAN collaboration | Stale revisions are not refused | ✅ |
 | 5.3 | High | LAN collaboration | Simultaneous lock requests leave both peers as owners | ✅ |
 | 5.4 | High | LAN collaboration | Sessions listen on all interfaces without authentication | ✅ |
 | 5.5 | Medium | LAN collaboration | Incoming messages and queues have no size limit | ✅ |
@@ -237,7 +237,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/collab/mod.rs:553-556`
 - **Confirmed:** `self.revision = self.revision.max(op.base_revision).saturating_add(1)` advances the counter, but a snapshot based on an older revision is still applied.
 - **Proposed fix:** Refuse, or rebase, an operation whose base revision is older than the elements it changes.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the host keeps, for every element key and field path, the revision and author of its last change; a delta whose base revision is older than a change someone else made to what it touches is refused, and the sender gets the reason and the whole project to start again from, while a peer's own consecutive edits and edits to untouched elements still go through, and a base revision the host never gave is refused. Peers ignore any edit numbered no later than the revision they hold; regression test `an_edit_on_an_older_revision_cannot_undo_a_later_change`.
 
 ### 5.3 — Simultaneous lock requests leave both peers as owners
 

@@ -198,6 +198,9 @@ pub struct CollabSession {
     /// to give.
     id_base: Option<u64>,
     next_id_range: u64,
+    /// On the host: for each element key and field path an edit touched,
+    /// the revision and author of the last change (review 5.2).
+    last_change: BTreeMap<String, (u64, String)>,
     running: Arc<AtomicBool>,
     last_cursor_sent: Option<Point>,
 }
@@ -226,6 +229,7 @@ impl Default for CollabSession {
             pending_locks: std::collections::BTreeSet::new(),
             id_base: None,
             next_id_range: 1,
+            last_change: BTreeMap::new(),
             status_note: "Desconectado (modo local).".to_owned(),
             max_message_bytes: MAX_MESSAGE_BYTES,
             incoming: None,
@@ -355,6 +359,7 @@ impl CollabSession {
         self.welcomed = false;
         self.id_base = None;
         self.next_id_range = 1;
+        self.last_change.clear();
         self.peers.clear();
         self.locks.clear();
         self.last_cursor_sent = None;
@@ -564,6 +569,8 @@ impl CollabSession {
         }
         if self.is_host() {
             self.revision = self.revision.saturating_add(1);
+            let (revision, author) = (self.revision, self.local_id.clone());
+            self.note_changes(&delta, revision, &author);
         }
         let mut op = self.make_op(CollabOpKind::Delta, None, None, summary, None);
         op.delta = Some(delta);
@@ -607,6 +614,20 @@ impl CollabSession {
     /// sender included, which takes that as the acknowledgement.
     fn host_delta(&mut self, mut op: CollabOp, current: &Project) -> Result<Project, String> {
         let delta = op.delta.take().ok_or("Alteração vazia.")?;
+        // An edit made on an older revision must not undo what someone else
+        // changed since (review 5.2); the same peer's own later edits may.
+        if op.base_revision > self.revision {
+            return Err("Alteração recusada: revisão desconhecida pelo host.".to_owned());
+        }
+        if let Some((touched, (revision, _))) = changed_keys(&delta).into_iter().find_map(|key| {
+            let last = self.last_change.get(&key)?;
+            (last.0 > op.base_revision && last.1 != op.author_id).then(|| (key, last.clone()))
+        }) {
+            return Err(format!(
+                "Alteração recusada: feita sobre a revisão {}, mas {touched} mudou depois (revisão {revision}).",
+                op.base_revision
+            ));
+        }
         if let Some(lock) = delta.element_keys().find_map(|key| {
             let guid = merge::key_guid(key)?;
             self.locks
@@ -620,11 +641,21 @@ impl CollabSession {
         }
         let merged = merge::apply(current, &delta)?;
         self.revision = self.revision.saturating_add(1);
-        op.revision = self.revision;
+        let revision = self.revision;
+        self.note_changes(&delta, revision, &op.author_id);
+        op.revision = revision;
         op.delta = Some(delta);
         self.push_log(op.clone());
         self.broadcast_op(op);
         Ok(merged)
+    }
+
+    /// On the host: records who changed each element and field of `delta`,
+    /// at `revision`.
+    fn note_changes(&mut self, delta: &merge::ProjectDelta, revision: u64, author: &str) {
+        for key in changed_keys(delta) {
+            self.last_change.insert(key, (revision, author.to_owned()));
+        }
     }
 
     /// On the host: tells link `link_id` its edit was refused and sends it
@@ -797,6 +828,11 @@ impl CollabSession {
                     self.revision = self.revision.max(op.revision);
                     return Ok(None);
                 }
+                // An edit the host numbered no later than what this peer
+                // already has is old news (review 5.2).
+                if op.revision <= self.revision {
+                    return Ok(None);
+                }
                 let Some(delta) = &op.delta else {
                     return Ok(None);
                 };
@@ -917,6 +953,7 @@ impl CollabSession {
         self.welcomed = false;
         self.id_base = None;
         self.next_id_range = 1;
+        self.last_change.clear();
         self.peers.clear();
         self.locks.clear();
         self.last_cursor_sent = None;
@@ -1295,6 +1332,21 @@ impl Link {
         let _ = self.stream.shutdown(Shutdown::Both);
         false
     }
+}
+
+/// The element keys and field paths an edit touches, as the host tracks
+/// them.
+fn changed_keys(delta: &merge::ProjectDelta) -> Vec<String> {
+    delta
+        .element_keys()
+        .map(str::to_owned)
+        .chain(
+            delta
+                .fields
+                .iter()
+                .map(|field| format!("field:{}", field.path.join("."))),
+        )
+        .collect()
 }
 
 fn encode(op: &CollabOp) -> Option<Arc<str>> {
@@ -1680,6 +1732,86 @@ mod tests {
         }));
         ana.disconnect();
         bruno.disconnect();
+        host.disconnect();
+    }
+
+    #[test]
+    fn an_edit_on_an_older_revision_cannot_undo_a_later_change() {
+        let mut host_project = Project::default();
+        host_project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Sala")
+            .unwrap();
+        host_project.ensure_all_guids();
+        let mut host = CollabSession::default();
+        host.local_id = "peer-host".to_owned();
+        let port = host.start_host(0).expect("host must bind ephemeral port");
+        let code = host.pairing_code.clone().expect("code");
+        let mut client_project = Project::default();
+        let mut client = CollabSession::default();
+        client.local_id = "peer-client".to_owned();
+        client
+            .join_peer(&format!("127.0.0.1:{port}"), &code)
+            .expect("connect");
+        assert!(wait_until(|| {
+            pump(&mut host, &mut host_project);
+            pump(&mut client, &mut client_project);
+            room_names(&client_project) == ["Sala"]
+        }));
+        let sala = host_project.rooms[0].id;
+
+        // Both rename the room from the same revision; the host's goes
+        // first. The client's late rename used to win, undoing it.
+        let before = host_project.clone();
+        host_project.rooms[0].name = "Sala de estar".to_owned();
+        host.broadcast_edit(&before, &host_project, "Renomear");
+        let before = client_project.clone();
+        let index = client_project
+            .rooms
+            .iter()
+            .position(|r| r.id == sala)
+            .unwrap();
+        client_project.rooms[index].name = "Living".to_owned();
+        client.broadcast_edit(&before, &client_project, "Renomear");
+        assert!(wait_until(|| {
+            pump(&mut host, &mut host_project);
+            pump(&mut client, &mut client_project);
+            room_names(&client_project) == ["Sala de estar"] && !client.conflicts.is_empty()
+        }));
+        assert_eq!(room_names(&host_project), ["Sala de estar"]);
+        assert!(
+            client
+                .conflicts
+                .iter()
+                .any(|c| c.resolution.contains("mudou depois"))
+        );
+
+        // Edits to other elements on an old revision still go through, and
+        // the same peer may follow up its own change.
+        let before = client_project.clone();
+        client_project
+            .add_room(Point::new(5.0, 0.0), Point::new(8.0, 3.0), "Cozinha")
+            .unwrap();
+        client.broadcast_edit(&before, &client_project, "Cozinha");
+        let before = client_project.clone();
+        let cozinha = client_project
+            .rooms
+            .iter()
+            .position(|r| r.name == "Cozinha")
+            .unwrap();
+        client_project.rooms[cozinha].name = "Copa".to_owned();
+        client.broadcast_edit(&before, &client_project, "Renomear cozinha");
+        assert!(wait_until(|| {
+            pump(&mut host, &mut host_project);
+            pump(&mut client, &mut client_project);
+            room_names(&host_project) == ["Copa", "Sala de estar"]
+        }));
+
+        // A peer ignores an edit numbered no later than what it has.
+        let mut stale = host.make_op(CollabOpKind::Delta, None, None, "velha", None);
+        stale.revision = client.revision;
+        stale.delta = Some(merge::ProjectDelta::default());
+        assert_eq!(client.client_receive(&stale, &client_project), Ok(None));
+        client.disconnect();
         host.disconnect();
     }
 
