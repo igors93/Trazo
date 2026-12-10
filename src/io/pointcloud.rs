@@ -435,10 +435,24 @@ fn import_ply(path: &Path, budget: PointCloudBudget) -> Result<PointCloudUnderla
                     Some(f64::from_le_bytes(b))
                 }
                 "uchar" | "uint8" => Some(f64::from(*buf.get(off)?)),
+                "char" | "int8" => Some(f64::from(i8::from_le_bytes([*buf.get(off)?]))),
                 "ushort" | "uint16" => {
                     let b: [u8; 2] = buf.get(off..off + 2)?.try_into().ok()?;
                     Some(f64::from(u16::from_le_bytes(b)))
                 }
+                "short" | "int16" => {
+                    let b: [u8; 2] = buf.get(off..off + 2)?.try_into().ok()?;
+                    Some(f64::from(i16::from_le_bytes(b)))
+                }
+                "uint" | "uint32" => {
+                    let b: [u8; 4] = buf.get(off..off + 4)?.try_into().ok()?;
+                    Some(f64::from(u32::from_le_bytes(b)))
+                }
+                "int" | "int32" => {
+                    let b: [u8; 4] = buf.get(off..off + 4)?.try_into().ok()?;
+                    Some(f64::from(i32::from_le_bytes(b)))
+                }
+                // `prop_size` accepts no other type, so none reaches here.
                 _ => None,
             }
         };
@@ -641,6 +655,36 @@ mod tests {
         assert_eq!(cloud_las.points.len(), 2);
         assert!((cloud_las.bounds.max.x - 5.0).abs() < 1e-3);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn binary_ply_reads_every_integer_type_its_header_accepts() {
+        let dir = std::env::temp_dir().join("trazo-ply-review-3-2");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Coordinates in millimetres as int32 / int16 / uint32, a signed
+        // char and an 8-bit colour: integer coordinates used to be skipped.
+        let header = "ply\nformat binary_little_endian 1.0\nelement vertex 2\nproperty int x\nproperty short y\nproperty uint z\nproperty char flag\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n";
+        let mut bytes = header.as_bytes().to_vec();
+        for (x, y, z, flag, rgb) in [
+            (-1500i32, 2500i16, 3000u32, -1i8, [10u8, 20, 30]),
+            (4000, -200, 0, 5, [200, 100, 50]),
+        ] {
+            bytes.extend_from_slice(&x.to_le_bytes());
+            bytes.extend_from_slice(&y.to_le_bytes());
+            bytes.extend_from_slice(&z.to_le_bytes());
+            bytes.extend_from_slice(&flag.to_le_bytes());
+            bytes.extend_from_slice(&rgb);
+        }
+        let path = dir.join("integers.ply");
+        std::fs::write(&path, bytes).unwrap();
+        let cloud = import_point_cloud(&path, PointCloudBudget::default()).unwrap();
+        assert_eq!(cloud.original_count, 2);
+        let mut found: Vec<[f32; 3]> = cloud.points.iter().map(|p| p.pos).collect();
+        found.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        assert_eq!(found, [[-1500.0, 2500.0, 3000.0], [4000.0, -200.0, 0.0]]);
+        assert!(cloud.points.iter().any(|p| p.color == [10, 20, 30]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

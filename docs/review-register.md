@@ -21,7 +21,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 2.4 | High | Built-in assistant | API keys are passed on the `curl` command line | ✅ |
 | 2.5 | Medium | Built-in assistant | The HTTPS request body is passed on the command line | ✅ |
 | 3.1 | Medium | Point clouds | E57 import draws a 50-point envelope, read without page CRCs | ✅ |
-| 3.2 | Medium | Point clouds | PLY integer properties are accepted but never read | ⬜ |
+| 3.2 | Medium | Point clouds | PLY integer properties are accepted but never read | ✅ |
 | 3.3 | Low | Point clouds | Unparsable tokens shift the columns of ASCII PLY, XYZ and PTS | ⬜ |
 | 3.4 | High | Point clouds | Coordinates are cut to `f32` before any local origin | ⬜ |
 | 4.1 | Medium | 3D clash detection | Only the active floor is analysed (reported cause corrected) | ⬜ |
@@ -161,7 +161,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/io/pointcloud.rs:408-456`
 - **Confirmed:** `prop_size` accepts `char`, `short`, `int`, `uint`, `int8`, `int16`, `int32` and `uint32`, but `read_val` decodes only `float`, `double`, `uchar` and `ushort`; a binary PLY with integer coordinates imports with every point skipped.
 - **Proposed fix:** Decode every type the header accepts (signed and unsigned, 8 to 32 bits).
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the binary reader decodes every type `prop_size` accepts: `char`/`int8`, `uchar`/`uint8`, `short`/`int16`, `ushort`/`uint16`, `int`/`int32`, `uint`/`uint32`, `float` and `double`; regression test `binary_ply_reads_every_integer_type_its_header_accepts`.
 
 ### 3.3 — Unparsable tokens shift the columns of ASCII files
 
