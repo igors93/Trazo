@@ -1449,6 +1449,33 @@ mod tests {
             .expect("secondary beam missing from clash solids");
         assert!(beam.obb.center[0] > 1.9 && beam.obb.center[0] < 2.1);
         assert!(beam.obb.center[1] > 1.9 && beam.obb.center[1] < 2.1);
+
+        let pipe_z = p.wall_height - 0.20;
+        let pipe_id = p
+            .add_run(Run {
+                id: 0,
+                kind: RunKind::Pipe,
+                type_name: "PVC 25 mm".to_owned(),
+                start: Point::new(1.5, 2.0),
+                end: Point::new(2.5, 2.0),
+                offset_m: pipe_z,
+                end_offset_m: None,
+                justify: Justify::Centre,
+                join: true,
+                system: "Água".to_owned(),
+                layer_id: None,
+                params: Default::default(),
+            })
+            .unwrap();
+        let report = p.detect_clashes_3d();
+        let beam_label = format!("Viga V{secondary}");
+        assert!(
+            report.clashes.iter().any(|clash| {
+                [clash.label_a.as_str(), clash.label_b.as_str()].contains(&beam_label.as_str())
+                    && [clash.element_a, clash.element_b].contains(&Some(Element::Run(pipe_id)))
+            }),
+            "secondary beam vs pipe clash missing: {report:?}"
+        );
     }
 
     #[test]

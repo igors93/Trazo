@@ -25,7 +25,7 @@ use crate::domain::{
     roof::{Roof, SkeletonRoof},
     runs::{self, Run, RunGeom, RunType},
     shafts::Shaft,
-    structure::{Beam, ColumnPosition, StructureReport},
+    structure::{Beam, BeamSupport, ColumnPosition, StructureReport},
     verdict::Light,
 };
 
@@ -141,6 +141,44 @@ fn collect_storeys(project: &Project) -> Vec<StoreySlice<'_>> {
         .collect();
     list.sort_by(|a, b| a.elevation_m.total_cmp(&b.elevation_m));
     list
+}
+
+/// Resolve supports from the storey's own fixtures and beams. Inactive
+/// storeys are borrowed from floor data, so Project::beam_endpoints would
+/// resolve against the active storey instead.
+fn storey_beam_endpoints(
+    beam: &Beam,
+    columns: &HashMap<u64, Point>,
+    beams: &HashMap<u64, &Beam>,
+    visited: &mut HashSet<u64>,
+) -> Option<(Point, Point)> {
+    fn support_point(
+        support: BeamSupport,
+        columns: &HashMap<u64, Point>,
+        beams: &HashMap<u64, &Beam>,
+        visited: &mut HashSet<u64>,
+    ) -> Option<Point> {
+        match support {
+            BeamSupport::Column { id } => columns.get(&id).copied(),
+            BeamSupport::Beam { beam_id, t } => {
+                if !t.is_finite() || !(0.0..=1.0).contains(&t) || visited.len() >= 64 {
+                    return None;
+                }
+                let host = beams.get(&beam_id)?;
+                if !visited.insert(beam_id) {
+                    return None;
+                }
+                let endpoints = storey_beam_endpoints(host, columns, beams, visited);
+                visited.remove(&beam_id);
+                let (a, b) = endpoints?;
+                Some(a.lerp(b, t))
+            }
+        }
+    }
+
+    let a = support_point(beam.start_support(), columns, beams, visited)?;
+    let b = support_point(beam.end_support(), columns, beams, visited)?;
+    (a.distance(b) >= 1e-4).then_some((a, b))
 }
 
 fn light_rgba(light: Light) -> [f32; 4] {
@@ -722,8 +760,11 @@ pub(super) fn sync_scene(
                 .filter(|f| f.kind == FixtureKind::Column)
                 .map(|f| (f.id, f.center))
                 .collect();
+            let beam_map: HashMap<u64, &Beam> = st.beams.iter().map(|b| (b.id, b)).collect();
             for beam in st.beams {
-                let (Some(&a), Some(&b)) = (col_map.get(&beam.from), col_map.get(&beam.to)) else {
+                let Some((a, b)) =
+                    storey_beam_endpoints(beam, &col_map, &beam_map, &mut HashSet::from([beam.id]))
+                else {
                     continue;
                 };
                 let key = FragmentKey::Beam(st.index, beam.id);
@@ -4576,6 +4617,48 @@ mod geometry_tests {
     use super::*;
     use crate::domain::circulation::StairShape;
     use crate::domain::roof::{RoofSide, RoofStyle};
+
+    #[test]
+    fn beam_on_beam_supports_are_visible_on_inactive_storeys() {
+        let mut project = Project::default();
+        project.ensure_default_floor();
+        let columns: Vec<_> = [(0.0, 0.0), (4.0, 0.0), (0.0, 4.0), (4.0, 4.0)]
+            .into_iter()
+            .map(|(x, y)| {
+                project
+                    .add_fixture(FixtureKind::Column, Point::new(x, y), 0.3, 0.3, 0)
+                    .unwrap()
+            })
+            .collect();
+        let first = project
+            .add_beam(columns[0], columns[1], 0.15, 0.40)
+            .unwrap();
+        let second = project
+            .add_beam(columns[2], columns[3], 0.15, 0.40)
+            .unwrap();
+        let secondary = project
+            .add_beam_on_supports(
+                BeamSupport::Beam {
+                    beam_id: first,
+                    t: 0.5,
+                },
+                BeamSupport::Beam {
+                    beam_id: second,
+                    t: 0.5,
+                },
+                0.15,
+                0.35,
+            )
+            .unwrap();
+        project.add_floor("Upper", true, false);
+
+        let scene = Scene3D::build(&project, DisciplineFilter3D::Structure);
+        assert!(
+            scene
+                .fragments
+                .contains_key(&FragmentKey::Beam(0, secondary))
+        );
+    }
 
     #[test]
     fn gable_roof_and_stairs_have_upward_normals_and_tight_instance_aabbs() {
