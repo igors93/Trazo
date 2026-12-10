@@ -366,6 +366,23 @@ impl LayoutStrategy {
     }
 }
 
+/// The requested rooms a layout lacks, by name, once for each one missing.
+fn missing_rooms(requested: &[RoomBrief], placed: &[PlacedRect]) -> Vec<String> {
+    let mut placed_names: Vec<&str> = placed.iter().map(|r| r.brief.name.as_str()).collect();
+    requested
+        .iter()
+        .filter_map(
+            |room| match placed_names.iter().position(|name| *name == room.name) {
+                Some(found) => {
+                    placed_names.swap_remove(found);
+                    None
+                }
+                None => Some(room.name.clone()),
+            },
+        )
+        .collect()
+}
+
 /// Packs rooms into two or three structural bays strictly inside the
 /// buildable envelope, or says why `strategy` cannot lay out the brief.
 fn synthesize_rects(
@@ -522,6 +539,15 @@ fn synthesize_rects(
                 }
             }
         }
+    }
+    // A layout that drops a requested room is not an option for the brief.
+    let missing = missing_rooms(&brief.rooms, &all);
+    if !missing.is_empty() {
+        return Err(format!(
+            "{}: faltariam {}, que não couberam na área edificável.",
+            strategy.label(),
+            missing.join(", ")
+        ));
     }
     if let Some(outside) = all.iter().find(|rect| !envelope.holds(rect)) {
         return Err(super::decimal::decimal_commas(&format!(
@@ -943,5 +969,40 @@ mod tests {
             .expect_err("Cozinha cannot be created");
         assert!(reason.contains("Cozinha"), "{reason}");
         assert!(reason.contains("descartada"), "{reason}");
+    }
+
+    #[test]
+    fn a_layout_that_drops_a_requested_room_is_left_out() {
+        let mut brief = GenerativeBrief::default_residential();
+        brief.lot_depth_m = 12.0;
+        brief.front_setback_m = 2.0;
+        brief.rear_setback_m = 1.0;
+        for name in ["Quarto 2", "Quarto 3"] {
+            brief.rooms.push(RoomBrief {
+                name: name.to_owned(),
+                target_area_m2: 12.0,
+                min_width_m: 2.8,
+                needs_window: true,
+                zone: RoomZone::Private,
+            });
+        }
+        // The linear layout stacks the private wing in 9 m of depth and
+        // used to skip the bedrooms that did not fit.
+        let reason = synthesize_rects(&brief, LayoutStrategy::LinearSplitWing, &mut SplitMix64(1))
+            .expect_err("the private wing is deeper than the lot");
+        assert!(reason.contains("faltariam"), "{reason}");
+        assert!(reason.contains("Quarto 3"), "{reason}");
+
+        // Every option offered has every requested room.
+        if let Ok(run) = generate_options(&brief) {
+            for option in &run.options {
+                assert_eq!(
+                    option.project.rooms.len(),
+                    brief.rooms.len(),
+                    "{}",
+                    option.strategy_label
+                );
+            }
+        }
     }
 }

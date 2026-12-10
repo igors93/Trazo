@@ -14,7 +14,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 1.2 | Critical | Generative design | `clamp(2.8, max_span)` panics in the linear layout below 2.8 m | ✅ |
 | 1.3 | High | Generative design | The buildable envelope is widened to 4 × 5 m beyond the lot | ✅ |
 | 1.4 | Medium | Generative design | Rooms that fail to be created are still scored | ✅ |
-| 1.5 | High | Generative design | Requested rooms can silently disappear from an option | ⬜ |
+| 1.5 | High | Generative design | Requested rooms can silently disappear from an option | ✅ |
 | 2.1 | Medium | Built-in assistant | Remote providers receive only the last message | ⬜ |
 | 2.2 | Medium | Built-in assistant | Remote replies cannot call tools | ⬜ |
 | 2.3 | Medium | Built-in assistant | Chunked HTTP responses are not decoded | ⬜ |
@@ -101,7 +101,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/domain/generative/mod.rs:385-414`
 - **Confirmed:** In the linear layout a room that does not fit the remaining depth is skipped (`if y_left + d <= by1 + 0.05`). Nothing checks afterwards that every requested room is present, so a three-bedroom brief can yield a two-bedroom option with a good score.
 - **Proposed fix:** Check the option against the brief and mark it ineligible, with the missing rooms named, when any is absent.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: every layout is checked against the brief, counting repeated names, and a layout that lacks a requested room is left out with the missing rooms named, so no option is offered without them; regression test `a_layout_that_drops_a_requested_room_is_left_out`.
 
 ## 2. Built-in assistant
 
