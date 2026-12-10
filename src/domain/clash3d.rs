@@ -1356,6 +1356,56 @@ mod tests {
     }
 
     #[test]
+    fn runs_embedded_in_a_wall_or_ending_in_it_are_not_wall_clashes() {
+        let mut p = Project::default();
+        let wall_id = p
+            .add_wall(Point::new(0.0, 2.0), Point::new(4.0, 2.0))
+            .unwrap();
+        let mut add_run = |kind: RunKind, a: Point, b: Point, z: f64| {
+            p.add_run(Run {
+                id: 0,
+                kind,
+                type_name: kind.default_type_name().to_owned(),
+                start: a,
+                end: b,
+                offset_m: z,
+                end_offset_m: None,
+                justify: Justify::Centre,
+                join: true,
+                system: String::new(),
+                layer_id: None,
+                params: Default::default(),
+            })
+            .unwrap()
+        };
+        // A conduit running inside the masonry, as Brazilian walls carry
+        // them, and a pipe coming to an outlet in the wall: the whole
+        // detection, not only the geometry, must leave them out.
+        let embedded = add_run(
+            RunKind::Conduit,
+            Point::new(0.5, 2.0),
+            Point::new(3.5, 2.0),
+            1.3,
+        );
+        let ending = add_run(
+            RunKind::Pipe,
+            Point::new(2.0, 1.0),
+            Point::new(2.0, 2.0),
+            0.6,
+        );
+        let report = p.detect_clashes_3d();
+        for id in [embedded, ending] {
+            assert!(
+                !report.clashes.iter().any(|c| {
+                    [c.element_a, c.element_b].contains(&Some(Element::Run(id)))
+                        && [c.element_a, c.element_b].contains(&Some(Element::Wall(wall_id)))
+                }),
+                "run {id} is not a wall clash: {report:?}"
+            );
+        }
+    }
+
+    #[test]
     fn only_runs_that_pass_through_both_wall_faces_need_penetration() {
         let wall = Obb3::from_segment([0.0, 2.0, 1.0], [4.0, 2.0, 1.0], 0.20, 2.0).unwrap();
         let through = Obb3::from_segment([1.0, 1.0, 1.0], [1.0, 3.0, 1.0], 0.03, 0.03).unwrap();

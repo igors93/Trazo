@@ -26,7 +26,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 3.4 | High | Point clouds | Coordinates are cut to `f32` before any local origin | ✅ |
 | 4.1 | Medium | 3D clash detection | Only the active floor is analysed (reported cause corrected) | ✅ |
 | 4.2 | High | 3D clash detection | Room slabs are tested as their bounding boxes | ✅ |
-| 4.3 | High | 3D clash detection | Walls are not part of the clash model | ⬜ |
+| 4.3 | High | 3D clash detection | Walls are not part of the clash model | ✅ |
 | 4.4 | Medium | 3D clash detection | Beams not supported by two columns are skipped | ⬜ |
 | 4.5 | Medium | 3D clash detection | Fixed heights that differ from the 3D view | ⬜ |
 | 5.1 | Critical | LAN collaboration | Every edit sends and replaces the whole project | ⬜ |
@@ -203,7 +203,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/domain/clash3d.rs:552-630`
 - **Confirmed:** Architecture contributes opening volumes and stair headroom only; wall bodies are not solids. A pipe running through a wall is not reported, while one crossing a door opening is.
 - **Proposed fix:** Add walls with their openings as voids, and tell an allowed crossing (sleeve, shaft) from an interference.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: each wall (curtain walls aside) becomes solid pieces between its openings, with sill and head pieces under and over windows and arc walls by segments, at the wall's own height. A run is a wall clash only when its axis passes through the wall from face to face, a penetration that needs a sleeve; conduits and pipes embedded in the masonry or ending in it, fixtures and boards on walls, and the structure walls bear on are not; regression tests `wall_body_clashes_with_pipe_but_explicit_gap_is_void`, `only_runs_that_pass_through_both_wall_faces_need_penetration` and `runs_embedded_in_a_wall_or_ending_in_it_are_not_wall_clashes`.
 
 ### 4.4 — Beams not supported by two columns are skipped
 
