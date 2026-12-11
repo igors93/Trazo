@@ -45,6 +45,14 @@ Fixes from the [code review register](docs/review-register.md); the numbers refe
   - A plugin runs off the interface thread, with a *Cancelar* button while it runs, and its process is ended after 60 s. Its request and output travel on separate threads, so a plugin that writes before reading can no longer deadlock Trazo, and its changes apply only to the project it started on (8.1).
   - An unreadable reply with an accented character at the cut no longer closes Trazo (8.2).
   - Python plugins are no longer called isolated: the permission prompt warns that they run with full access to the computer, and `SECURITY.md` says so (8.3, partly: real OS isolation is still open; WASM plugins remain the sandboxed option).
+- **Georeference and sun.**
+  - The north arrow on the plan and in exports points where the sun study takes north (an explicit north, the georeference or the arrow's own rotation), and the annotations dialog edits its bearing (9.1).
+  - A georeference made from a city follows the next city picked on the map, in the climate panel or through MCP; one with the person's own coordinates or survey is kept, and the map asks before replacing it (9.2).
+  - Photovoltaic roof planes are classified from true north, and their factor favours the side facing the equator of the site's hemisphere, less near the equator (9.3, 9.4).
+  - Lighting takes each room's mounting height from its own walls or the floor's ceiling height (9.5).
+- **Fire hydrants.**
+  - The notes, sheets, report and verdict state the jets the flow was worked out for, and a new check is red when there are fewer hydrants than the simultaneous jets IT-22 requires (10.1).
+  - The pressure check compares the pressure that reaches the worst and best nozzles (reserve height over the valve plus a modelled fire pump that covers the flow, less losses) with IT-22's minimum and maximum (10.2).
 
 ## [0.4.0] - 2026-12-10
 
