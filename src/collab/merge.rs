@@ -42,6 +42,15 @@ fn is_map(collection: &str) -> bool {
     matches!(collection, "steel_members" | "slab_framing")
 }
 
+/// An empty `collection`: a list, or a map for the map collections.
+fn empty_container(collection: &str) -> Value {
+    if is_map(collection) {
+        Value::Object(Map::new())
+    } else {
+        Value::Array(Vec::new())
+    }
+}
+
 fn top_level_path(collection: &str) -> Option<&'static [&'static str]> {
     COLLECTIONS
         .iter()
@@ -380,13 +389,7 @@ fn container<'a>(
     floor: Option<u64>,
     collection: &str,
 ) -> Option<&'a mut Value> {
-    let empty = || {
-        if is_map(collection) {
-            Value::Object(Map::new())
-        } else {
-            Value::Array(Vec::new())
-        }
-    };
+    let empty = || empty_container(collection);
     match floor {
         None => {
             let (last, parents) = top_level_path(collection)?.split_last()?;
@@ -434,6 +437,22 @@ fn assemble(snapshot: Snapshot) -> Value {
             map.insert(item.id.to_string(), item.value);
         } else if let Some(list) = holder.as_array_mut() {
             list.push(item.value);
+        }
+    }
+    // A project must carry some lists even when they are empty (walls,
+    // rooms, openings): put back, empty, every top-level collection the
+    // snapshot took out and no element filled again.
+    for (collection, path) in COLLECTIONS {
+        let Some((last, parents)) = path.split_last() else {
+            continue;
+        };
+        let mut node = Some(&mut rest);
+        for key in parents {
+            node = node.and_then(|node| node.get_mut(*key));
+        }
+        if let Some(map) = node.and_then(Value::as_object_mut) {
+            map.entry((*last).to_owned())
+                .or_insert_with(|| empty_container(collection));
         }
     }
     rest
