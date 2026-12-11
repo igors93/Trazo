@@ -57,7 +57,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 10.2 | High | Fire hydrants | The pressure check never compares the available pressure | ✅ |
 | 11.1 | Low | 3D export | Each fragment is exported with its first vertex's material | ✅ |
 | 12.1 | Medium | 7D assets | A 24-month warranty is invented for every asset | ✅ |
-| 12.2 | Low | 7D assets | At most 24 assets per run, from every fixture kind | ⬜ |
+| 12.2 | Low | 7D assets | At most 24 assets per run, from every fixture kind | ✅ |
 | 13.1 | High | Model protection | The independent cross-check vanishes with real upper floors | ⬜ |
 | 13.2 | Medium | Model protection | Any non-empty text is accepted as evidence | ⬜ |
 
@@ -471,7 +471,7 @@ These were recorded during #130–#134 in the [bug register](bug-register.md) an
 - **Location:** `src/domain/lifecycle.rs:494`
 - **Confirmed:** `.take(24)` stops after 24 records, silently. The candidates are every fixture of the active floor, furniture, columns and footings included, not only equipment.
 - **Proposed fix:** Register every eligible equipment item on every floor, or report how many remain.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the register takes every piece of equipment not yet in it, with no cap. That means the equipment fixtures of every floor (air conditioners and condensers, distribution boards, telecom racks, Wi-Fi access points, water tanks and heavy equipment), linked to their GUIDs and located on their floor, and the plumbing pumps and reservoirs. Furniture, household appliances, outlets, lights and structure are left out, and nothing is registered twice; regression test `every_piece_of_equipment_on_every_floor_is_registered_and_nothing_else`.
 
 ## 13. Model protection
 

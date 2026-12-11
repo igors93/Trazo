@@ -478,55 +478,115 @@ pub fn default_nbr5674_maintenance_plan(project: &Project) -> Vec<MaintenanceTas
     tasks
 }
 
-/// Populates starter As-Built asset records linked to stable element GUIDs in `project`.
+/// Fixtures worth an O&M record: the building's equipment, not its
+/// furniture, the household's appliances, outlets and lights, or its
+/// structure (review 12.2).
+fn is_equipment(kind: crate::domain::fixtures::FixtureKind) -> bool {
+    use crate::domain::fixtures::FixtureKind;
+    matches!(
+        kind,
+        FixtureKind::AcSplit
+            | FixtureKind::HvacCondenser
+            | FixtureKind::Panel
+            | FixtureKind::TelecomRack
+            | FixtureKind::WifiAp
+            | FixtureKind::WaterTank
+            | FixtureKind::HeavyEquipment
+    )
+}
+
+/// Registers every piece of equipment of the model not yet in the As-Built
+/// asset register (review 12.2): the equipment fixtures of every floor,
+/// linked to their GUIDs, and the plumbing pumps and reservoirs. Nothing is
+/// left out for a count, and nothing is registered twice.
 pub fn populate_default_assets(project: &mut Project) -> usize {
     project.ensure_all_guids();
-    let mut added = 0usize;
-    let existing_guids: std::collections::HashSet<String> = project
-        .construction
-        .lifecycle
+    let lifecycle = &project.construction.lifecycle;
+    let registered_guids: std::collections::HashSet<String> = lifecycle
         .assets
         .iter()
         .filter_map(|a| a.element_guid.clone())
         .collect();
-
-    let candidates: Vec<(String, String, String, Option<u32>)> = project
+    let registered_names: std::collections::HashSet<String> =
+        lifecycle.assets.iter().map(|a| a.name.clone()).collect();
+    let several_floors = project.floors.levels.len() > 1;
+    let open_floor = project.active_floor().map(|f| f.name.clone());
+    let mut fixtures: Vec<(&crate::domain::fixtures::Fixture, Option<String>)> = project
         .fixtures
         .iter()
-        .filter_map(|f| {
-            let guid = project.guid_of(f.id)?.to_string();
-            if existing_guids.contains(&guid) {
-                return None;
-            }
-            let cat = f.kind.label().to_owned();
-            let name = format!("{cat} #{}", f.id);
-            Some((guid, name, cat, None))
-        })
-        .take(24)
+        .map(|f| (f, open_floor.clone()))
         .collect();
+    for level in &project.floors.levels {
+        if Some(level.id) != project.floors.active_floor_id {
+            fixtures.extend(
+                level
+                    .data
+                    .fixtures
+                    .iter()
+                    .map(|f| (f, Some(level.name.clone()))),
+            );
+        }
+    }
+    // (GUID, name, category, location)
+    let mut candidates: Vec<(Option<String>, String, String, String)> = Vec::new();
+    for (fixture, floor) in fixtures {
+        if !is_equipment(fixture.kind) {
+            continue;
+        }
+        let Some(guid) = project.guid_of(fixture.id).map(|g| g.to_string()) else {
+            continue;
+        };
+        if registered_guids.contains(&guid) {
+            continue;
+        }
+        let category = fixture.kind.label().to_owned();
+        let location = match floor {
+            Some(floor) if several_floors => floor,
+            _ => project.name.clone(),
+        };
+        candidates.push((
+            Some(guid),
+            format!("{category} #{}", fixture.id),
+            category,
+            location,
+        ));
+    }
+    for equipment in &project.plumbing.equipment {
+        if !(equipment.kind.is_pump() || equipment.kind.is_tank()) {
+            continue;
+        }
+        let category = equipment.kind.label().to_owned();
+        let name = if equipment.label.trim().is_empty() {
+            format!("{category} #{}", equipment.id)
+        } else {
+            format!("{category} {}", equipment.label.trim())
+        };
+        if registered_names.contains(&name) {
+            continue;
+        }
+        candidates.push((None, name, category, project.name.clone()));
+    }
 
-    for (guid, name, category, warranty_months) in candidates {
+    let install_date = project
+        .construction
+        .lifecycle
+        .handover_date
+        .clone()
+        .unwrap_or_else(|| "As-Built".to_owned());
+    let added = candidates.len();
+    for (element_guid, name, category, location) in candidates {
         let id = project.construction.lifecycle.next_asset_id();
         project.construction.lifecycle.assets.push(AssetRecord {
             id,
-            element_guid: Some(guid),
+            element_guid,
             name,
             category,
-            manufacturer: String::new(),
-            model: String::new(),
-            serial_number: String::new(),
-            install_date: project
-                .construction
-                .lifecycle
-                .handover_date
-                .clone()
-                .unwrap_or_else(|| "As-Built".to_owned()),
-            warranty_months,
+            install_date: install_date.clone(),
+            warranty_months: None,
             manual_ref: "Manual do Proprietário (NBR 14037)".to_owned(),
-            location: project.name.clone(),
-            notes: String::new(),
+            location,
+            ..AssetRecord::default()
         });
-        added += 1;
     }
     added
 }
@@ -624,9 +684,93 @@ mod tests {
     }
 
     #[test]
+    fn every_piece_of_equipment_on_every_floor_is_registered_and_nothing_else() {
+        use crate::domain::fixtures::FixtureKind;
+        use crate::domain::geometry::Point;
+        use crate::domain::plumbing::equipment::{EquipmentKind, PlumbingEquipment, SystemClass};
+        let mut p = Project::default();
+        p.add_fixture(FixtureKind::Sofa, Point::new(0.0, 0.0), 2.0, 0.9, 0)
+            .unwrap();
+        p.add_fixture(FixtureKind::Column, Point::new(3.0, 0.0), 0.2, 0.2, 0)
+            .unwrap();
+        for i in 0..30 {
+            p.add_fixture(
+                FixtureKind::AcSplit,
+                Point::new(f64::from(i) * 1.5, 5.0),
+                0.9,
+                0.3,
+                0,
+            )
+            .unwrap();
+        }
+        // A board on another floor.
+        let ground = p.ensure_default_floor();
+        p.add_floor("Superior", true, false);
+        p.add_fixture(FixtureKind::Panel, Point::new(1.0, 1.0), 0.4, 0.15, 0)
+            .unwrap();
+        p.switch_floor(ground).unwrap();
+        // A pump and a valve in the plumbing.
+        let equipment = |id: u64, kind: EquipmentKind| PlumbingEquipment {
+            id,
+            kind,
+            at: Point::new(8.0, 8.0),
+            z_m: 0.0,
+            system: SystemClass::Cold,
+            dn_mm: None,
+            volume_l: None,
+            height_m: None,
+            flow_l_s: None,
+            head_m: None,
+            label: String::new(),
+        };
+        p.plumbing.equipment = vec![
+            equipment(9001, EquipmentKind::SupplyPump),
+            equipment(9002, EquipmentKind::GateValve),
+        ];
+
+        // All 30 air conditioners, the board upstairs and the pump: it used
+        // to stop at 24 records taken from any fixture.
+        assert_eq!(populate_default_assets(&mut p), 32);
+        let assets = &p.construction.lifecycle.assets;
+        let category = |kind: FixtureKind| kind.label();
+        assert!(
+            !assets
+                .iter()
+                .any(|a| a.category == category(FixtureKind::Sofa))
+        );
+        assert!(
+            !assets
+                .iter()
+                .any(|a| a.category == category(FixtureKind::Column))
+        );
+        assert!(
+            assets
+                .iter()
+                .any(|a| a.category == category(FixtureKind::Panel) && a.location == "Superior")
+        );
+        assert!(
+            assets
+                .iter()
+                .any(|a| a.category == EquipmentKind::SupplyPump.label())
+        );
+        assert!(
+            !assets
+                .iter()
+                .any(|a| a.category == EquipmentKind::GateValve.label())
+        );
+        // Nothing twice.
+        assert_eq!(populate_default_assets(&mut p), 0);
+    }
+
+    #[test]
     fn lifecycle_6d_lca_assets_nbr5674_maintenance_and_csv_work() {
         let mut p = SampleProject::CasaTerrea.build();
         p.generate_structure();
+        // The sample house has no equipment of its own: give it a board.
+        let mut board = p.fixtures[0];
+        board.id = p.id();
+        board.kind = crate::domain::fixtures::FixtureKind::Panel;
+        p.fixtures.push(board);
 
         let added = populate_default_assets(&mut p);
         assert!(added > 0);
