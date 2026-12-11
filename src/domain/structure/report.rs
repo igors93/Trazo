@@ -145,7 +145,82 @@ fn preliminary_column_actions(
         .collect()
 }
 
+/// One floor of the building on its own, for the 3D space frame (review
+/// 7.2, 7.4): where it stands and its own elements.
+pub struct StoreyStructure {
+    pub name: String,
+    /// Elevation of the floor, and of the top of its columns, m.
+    pub base_z: f64,
+    pub top_z: f64,
+    /// The floor's elements, in the active slots.
+    pub plan: Project,
+}
+
 impl Project {
+    /// Every floor on its own, lowest first. A floor's columns rise from
+    /// its elevation to the next floor's, or by its ceiling height at the
+    /// top; a project without floors is one storey as tall as its columns.
+    pub fn storey_structures(&self) -> Vec<StoreyStructure> {
+        let mut levels: Vec<&crate::domain::floors::FloorLevel> =
+            self.floors.levels.iter().collect();
+        levels.sort_by(|a, b| a.elevation_m.total_cmp(&b.elevation_m));
+        if levels.is_empty() {
+            let plan = self.open_floor_snapshot();
+            let report = plan.structure_report_with_incoming(&[], false, false);
+            let top_z = report
+                .columns
+                .iter()
+                .map(|column| column.height_m)
+                .fold(self.wall_height, f64::max)
+                .max(2.0);
+            return vec![StoreyStructure {
+                name: "Térreo".to_owned(),
+                base_z: 0.0,
+                top_z,
+                plan,
+            }];
+        }
+        levels
+            .iter()
+            .enumerate()
+            .map(|(index, level)| {
+                let plan = if Some(level.id) == self.floors.active_floor_id {
+                    self.open_floor_snapshot()
+                } else {
+                    self.floor_snapshot(level)
+                };
+                let top_z = levels.get(index + 1).map_or(
+                    level.elevation_m + level.ceiling_height_m.max(2.0),
+                    |next| next.elevation_m,
+                );
+                StoreyStructure {
+                    name: level.name.clone(),
+                    base_z: level.elevation_m,
+                    top_z,
+                    plan,
+                }
+            })
+            .collect()
+    }
+
+    /// The open floor alone, as [`Project::floor_snapshot`] gives any other.
+    fn open_floor_snapshot(&self) -> Project {
+        let mut snap = Project::default();
+        snap.wall_height = self.wall_height.max(2.0);
+        snap.walls = self.walls.clone();
+        snap.rooms = self.rooms.clone();
+        snap.openings = self.openings.clone();
+        snap.fixtures = self.fixtures.clone();
+        snap.structure.settings = self.structure.settings;
+        snap.structure.settings.floors = 1;
+        snap.structure.beams = self.structure.beams.clone();
+        snap.structure.slabs = self.structure.slabs.clone();
+        snap.structure.roofs = self.structure.roofs.clone();
+        snap.structure.steel_members = self.structure.steel_members.clone();
+        snap.structure.slab_framing = self.structure.slab_framing.clone();
+        snap
+    }
+
     fn floor_snapshot(&self, level: &crate::domain::floors::FloorLevel) -> Project {
         let mut snap = Project::default();
         snap.wall_height = level.ceiling_height_m.max(2.0);

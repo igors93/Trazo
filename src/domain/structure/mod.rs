@@ -29,6 +29,7 @@ pub use model::{
     StructureSettings, room_live_load_kn_m2,
 };
 pub use output::{beam_diagrams_svg, build_columns_schedule};
+pub use report::StoreyStructure;
 #[cfg(test)]
 pub use results::footing_uplift_resistance_kn;
 pub use results::{

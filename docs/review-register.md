@@ -40,9 +40,9 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 6.2 | High | MCP dry-run | A simulation runs file, tab and history side effects for real | ✅ |
 | 6.3 | High | MCP files | File paths are not confined to Trazo's folder | ✅ |
 | 7.1 | High | 3D space frame | Fixed 18 kN nodal and 12 kN/m beam loads | ⬜ |
-| 7.2 | High | 3D space frame | Every storey uses the active floor's height | ⬜ |
+| 7.2 | High | 3D space frame | Every storey uses the active floor's height | ✅ |
 | 7.3 | High | 3D space frame | Beams the project does not have are added silently | ✅ |
-| 7.4 | High | 3D space frame | The active floor's columns and beams are repeated on every storey | ⬜ |
+| 7.4 | High | 3D space frame | The active floor's columns and beams are repeated on every storey | ✅ |
 | 7.5 | High | 3D space frame | Every member gets the concrete modulus | ✅ |
 | 7.6 | Medium | 3D space frame | The analysis is solved again on every frame of the window | ⬜ |
 | 8.1 | High | Python plugins | No timeout; the plugin runs on the interface thread | ⬜ |
@@ -323,7 +323,7 @@ The 3D frame is shown in the *Simulações avançadas* tab of the comfort window
 - **Location:** `src/domain/frame2d/frame3d.rs:332-336`, `:376`
 - **Confirmed:** `z = level × storey_h`, where `storey_h` is the active floor's ceiling height.
 - **Proposed fix:** Use each floor's own elevation.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed with 7.4: each floor is a storey from its own elevation to the next floor's, or up its own ceiling height at the top; a project without floors is one storey as tall as its tallest column; regression test `each_floor_stands_at_its_own_height_with_its_own_elements`.
 
 ### 7.3 — Beams the project does not have are added silently
 
@@ -339,7 +339,7 @@ The 3D frame is shown in the *Simulações avançadas* tab of the comfort window
 - **Location:** `src/domain/frame2d/frame3d.rs:369-449`
 - **Confirmed:** The columns of the active floor are stacked over all `floors.levels` and each beam is repeated at every level; the other floors' own structures are not read.
 - **Proposed fix:** Build each level from the elements of that floor and connect them where they line up.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: `Project::storey_structures` gives every floor on its own, lowest first, and the frame builds each storey from that floor's columns and beams. A column stands on the column under it or on the beam under it, within the pre-sizing's limits (0,15 m and 0,20 m), and that beam is cut there. A beam resting on another cuts it too; before, beams were joined only column to column. A column with nothing under it hangs from its beams, with a note. Members that nothing holds up are left out with a note, since they would make the analysis singular. Floors given only by the *pavimentos* count and not drawn are not invented; a note says so; regression test `each_floor_stands_at_its_own_height_with_its_own_elements`.
 
 ### 7.5 — Every member gets the concrete modulus
 

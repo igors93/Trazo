@@ -10,8 +10,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{
-    fixtures::Fixture, geometry::Point, model::Project, steel_profiles, structure::Beam,
+    fixtures::Fixture,
+    geometry::Point,
+    model::Project,
+    steel_profiles,
+    structure::{Beam, CONCRETE_KN_M3},
 };
+
+mod project;
 
 /// 3D nodal coordinates and boundary fixity (`[ux, uy, uz, rx, ry, rz]`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -330,6 +336,8 @@ struct Section {
     iz_m4: f64,
     iy_m4: f64,
     j_m4: f64,
+    /// Self-weight, kN/m.
+    weight_kn_m: f64,
 }
 
 impl Section {
@@ -363,6 +371,9 @@ fn concrete_moduli(project: &Project) -> (f64, f64) {
     (e, e / (2.0 * (1.0 + 0.2)))
 }
 
+/// Unit weight of structural steel, kN/m³.
+const STEEL_KN_M3: f64 = steel_profiles::STEEL_DENSITY_KG_M3 * 9.81e-3;
+
 /// Steel modulus and shear modulus (NBR 8800: `E` = 200 GPa, `ν` = 0,3).
 fn steel_moduli() -> (f64, f64) {
     let e = steel_profiles::STEEL_E_KN_M2;
@@ -380,13 +391,14 @@ fn column_section(project: &Project, column: &Fixture) -> Section {
         .and_then(|spec| spec.resolve());
     // `strong` resists movement along the fixture's depth, `weak` along
     // its width.
-    let ((e, g), area, strong, weak, j) = match profile {
+    let ((e, g), area, strong, weak, j, unit_weight) = match profile {
         Some(profile) => (
             steel_moduli(),
             profile.area_m2(),
             profile.ix_m4(),
             profile.iy_m4(),
             profile.torsion_j_mm4() * 1e-12,
+            STEEL_KN_M3,
         ),
         None => {
             let (w, d) = (column.width.max(0.10), column.depth.max(0.10));
@@ -396,6 +408,7 @@ fn column_section(project: &Project, column: &Fixture) -> Section {
                 w * d.powi(3) / 12.0,
                 d * w.powi(3) / 12.0,
                 rectangle_torsion_m4(w, d),
+                CONCRETE_KN_M3,
             )
         }
     };
@@ -410,6 +423,7 @@ fn column_section(project: &Project, column: &Fixture) -> Section {
         iz_m4: along_y,
         iy_m4: along_x,
         j_m4: j,
+        weight_kn_m: unit_weight * area,
     }
 }
 
@@ -432,6 +446,7 @@ fn beam_section(project: &Project, beam: &Beam) -> Section {
                 iz_m4: profile.iy_m4(),
                 iy_m4: profile.ix_m4(),
                 j_m4: profile.torsion_j_mm4() * 1e-12,
+                weight_kn_m: STEEL_KN_M3 * profile.area_m2(),
             }
         }
         None => {
@@ -444,133 +459,69 @@ fn beam_section(project: &Project, beam: &Beam) -> Section {
                 iz_m4: h * b.powi(3) / 12.0,
                 iy_m4: b * h.powi(3) / 12.0,
                 j_m4: rectangle_torsion_m4(b, h),
+                weight_kn_m: CONCRETE_KN_M3 * b * h,
             }
         }
     }
 }
 
-/// Automatically builds and solves a 3D structural space frame from `project`
-/// columns, beams, storey elevations, concrete modulus, gravity loads, and lateral wind.
+/// Builds and solves the 3D space frame of `project`: every floor's own
+/// columns and beams at its own elevation (review 7.2, 7.4), stacked where
+/// they line up.
 pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, String> {
-    let report = project.cached_structure_report();
-    if report.columns.is_empty() {
+    let storeys = project.storey_structures();
+    if storeys
+        .iter()
+        .all(|storey| storey.plan.structural_columns().next().is_none())
+    {
         return Err(
             "Gere ou posicione pilares estruturais para montar o pórtico espacial 3D.".to_owned(),
         );
     }
-
-    let storey_h = project
-        .active_floor()
-        .map(|f| f.ceiling_height_m)
-        .unwrap_or(project.wall_height)
-        .max(2.6);
-    let n_storeys = project.floors.levels.len().max(1);
-
-    // Resolve XY coordinates of each structural column from its fixture.
-    let col_coords: Vec<(u64, crate::domain::geometry::Point, Section)> = report
-        .columns
-        .iter()
-        .filter_map(|col| {
-            let fix = project.fixtures.iter().find(|f| f.id == col.id)?;
-            Some((col.id, fix.center, column_section(project, fix)))
-        })
-        .collect();
-    if col_coords.is_empty() {
-        return Err(
-            "Nenhum pilar com posição válida encontrado para montar o pórtico espacial 3D."
-                .to_owned(),
-        );
+    let settings = project.structure.settings;
+    let base = if settings.frame_fixed_bases {
+        [true; 6]
+    } else {
+        [true, true, true, false, false, false]
+    };
+    let mut builder = project::FrameBuilder::new(&storeys);
+    builder.columns(base);
+    builder.beam_ends();
+    builder.beam_segments();
+    let mut frame = builder.finish();
+    if project.floors.levels.len() <= 1 && settings.floors > 1 {
+        frame.notes.push(format!(
+            "O projeto indica {} pavimentos, mas só o desenhado entra no pórtico 3D: desenhe os outros para analisá-los.",
+            settings.floors
+        ));
     }
 
-    // Build vertical grid of nodes for each column across all storeys.
-    let mut nodes: Vec<Node3D> = Vec::new();
-    let mut members: Vec<Member3D> = Vec::new();
-    let mut col_nodes: Vec<Vec<usize>> = Vec::with_capacity(col_coords.len());
-    let mut col_id_to_idx: std::collections::HashMap<u64, usize> =
-        std::collections::HashMap::with_capacity(col_coords.len());
-
-    // Lateral wind nodal force per top column proportional to V0^2.
+    // Provisional loads, one storey at a time.
     let v0 = project
         .codes
         .site
         .wind_v0_ms
         .unwrap_or(project.structure.wind.v0_ms);
     let q_wind_kn_m2 = 0.613 * v0 * v0 * 1e-3;
-    let wind_per_col_kn = (q_wind_kn_m2 * storey_h * 2.5).clamp(1.0, 25.0);
-
-    for (ci, &(col_id, pos, section)) in col_coords.iter().enumerate() {
-        col_id_to_idx.insert(col_id, ci);
-        let mut stack = Vec::with_capacity(n_storeys + 1);
-        for level in 0..=n_storeys {
-            let id = nodes.len();
-            let z = level as f64 * storey_h;
-            let fixed = if level == 0 { [true; 6] } else { [false; 6] };
-            let fx = if level > 0 { wind_per_col_kn } else { 0.0 };
-            let fz = if level > 0 { -18.0 } else { 0.0 };
-            nodes.push(Node3D {
-                id,
-                x: pos.x,
-                y: pos.y,
-                z,
-                fixed,
-                load: [fx, 0.0, fz, 0.0, 0.0, 0.0],
-            });
-            stack.push(id);
-        }
-
-        for level in 0..n_storeys {
-            members.push(section.member(
-                members.len() + 1,
-                format!("P{}-L{}", ci + 1, level + 1),
-                stack[level],
-                stack[level + 1],
-                0.0,
-            ));
-        }
-        col_nodes.push(stack);
-    }
-
-    // Connect columns with beams on each upper storey via explicit `beam.from`/`beam.to` IDs.
-    let mut connected_pairs = std::collections::HashSet::new();
-    for beam in &project.structure.beams {
-        if let (Some(&ia), Some(&ib)) = (col_id_to_idx.get(&beam.from), col_id_to_idx.get(&beam.to))
-            && ia != ib
-        {
-            let pair = (ia.min(ib), ia.max(ib));
-            if connected_pairs.insert(pair) {
-                let section = beam_section(project, beam);
-                for (level, (&start_node, &end_node)) in
-                    col_nodes[ia].iter().zip(&col_nodes[ib]).enumerate().skip(1)
-                {
-                    members.push(section.member(
-                        members.len() + 1,
-                        format!("V{}-L{}", beam.id, level),
-                        start_node,
-                        end_node,
-                        12.0,
-                    ));
-                }
-            }
+    for (storey, tops) in storeys.iter().zip(&frame.storey_tops) {
+        let height = storey.top_z - storey.base_z;
+        let wind_per_column = (q_wind_kn_m2 * height * 2.5).clamp(1.0, 25.0);
+        for &top in tops {
+            frame.nodes[top].load = [wind_per_column, 0.0, -18.0, 0.0, 0.0, 0.0];
         }
     }
-
-    // Only what was modelled is analysed (review 7.3): columns with no beam
-    // stand alone, and the beams that would join them are only suggested.
-    let mut notes = Vec::new();
-    if connected_pairs.is_empty() && col_coords.len() >= 2 {
-        let labels = project.structure_labels();
-        let columns: Vec<(String, Point)> = col_coords
-            .iter()
-            .map(|&(id, center, _)| {
-                let label = labels.get(&id).cloned().unwrap_or_else(|| format!("#{id}"));
-                (label, center)
-            })
-            .collect();
-        notes.extend(beam_suggestions("Planta", &columns));
+    for (member, part) in frame.members.iter_mut().zip(&frame.parts) {
+        member.qz_kn_m = match *part {
+            project::Part::Column { weight_kn_m } => weight_kn_m,
+            project::Part::Beam => 12.0,
+        };
+    }
+    if frame.members.is_empty() {
+        return Err("Nenhum pilar ou viga apoiado para montar o pórtico espacial 3D.".to_owned());
     }
 
-    let mut result = solve_frame_3d(&nodes, &members)?;
-    result.notes = notes;
+    let mut result = solve_frame_3d(&frame.nodes, &frame.members)?;
+    result.notes = frame.notes;
     Ok(result)
 }
 
@@ -940,6 +891,129 @@ mod tests {
         );
         // A beam would pass over the middle column: not suggested.
         assert!(!notes.contains(&pair(0, 2)), "{notes}");
+    }
+
+    #[test]
+    fn each_floor_stands_at_its_own_height_with_its_own_elements() {
+        use crate::domain::{fixtures::FixtureKind, geometry::nearest_point_on_segment};
+        let mut project = SampleProject::CasaTerrea.build();
+        project.generate_structure();
+        let ground = project.ensure_default_floor();
+        let upper = project.add_floor("Superior", true, true);
+        project.generate_structure();
+        for level in &mut project.floors.levels {
+            if level.id == upper {
+                level.elevation_m = 3.2;
+                level.ceiling_height_m = 2.7;
+            } else {
+                level.elevation_m = 0.0;
+            }
+        }
+        // On the upper floor: a column bearing on a ground-floor beam, and
+        // one over a room, with nothing under it.
+        let below = project.storey_structures();
+        let ground_plan = &below[0].plan;
+        let beams: Vec<(u64, Point, Point)> = ground_plan
+            .valid_beams()
+            .filter_map(|beam| {
+                let (a, b) = ground_plan.beam_endpoints(beam)?;
+                Some((beam.id, a, b))
+            })
+            .collect();
+        let (host, a, b) = *beams
+            .iter()
+            .max_by(|x, y| x.1.distance(x.2).total_cmp(&y.1.distance(y.2)))
+            .unwrap();
+        let clear = |p: Point| {
+            beams
+                .iter()
+                .all(|(_, a, b)| nearest_point_on_segment(p, *a, *b).0.distance(p) > 0.5)
+                && ground_plan
+                    .structural_columns()
+                    .all(|c| c.center.distance(p) > 0.5)
+        };
+        let open = ground_plan
+            .rooms
+            .iter()
+            .filter_map(|room| ground_plan.room_centroid(room))
+            .find(|p| clear(*p))
+            .expect("a room centre away from the structure");
+        project
+            .add_fixture(FixtureKind::Column, a.lerp(b, 0.5), 0.20, 0.20, 0)
+            .unwrap();
+        let floating = project
+            .add_fixture(FixtureKind::Column, open, 0.20, 0.20, 0)
+            .unwrap();
+        let floating_label = project.structure_labels()[&floating].clone();
+        project.switch_floor(ground).unwrap();
+
+        let storeys = project.storey_structures();
+        assert_eq!(storeys.len(), 2);
+        // Each floor at its own elevation, up to the next one or its own
+        // ceiling height: not every storey at the open floor's height.
+        let mm = |z: f64| (z * 1000.0).round() as i64;
+        let heights: Vec<(i64, i64)> = storeys
+            .iter()
+            .map(|s| (mm(s.base_z), mm(s.top_z)))
+            .collect();
+        assert_eq!(heights, [(0, 3200), (3200, 5900)]);
+
+        let mut builder = project::FrameBuilder::new(&storeys);
+        builder.columns([true; 6]);
+        builder.beam_ends();
+        builder.beam_segments();
+        let frame = builder.finish();
+        let mut levels: Vec<i64> = frame
+            .members
+            .iter()
+            .flat_map(|m| [m.start_node, m.end_node])
+            .map(|node| (frame.nodes[node].z * 1000.0).round() as i64)
+            .collect();
+        levels.sort_unstable();
+        levels.dedup();
+        assert_eq!(levels, [0, 3200, 5900]);
+
+        // Each floor's own beams, once: the ground floor's are not repeated
+        // upstairs.
+        for storey in &storeys {
+            let labels = storey.plan.structure_labels();
+            let suffix = format!(" · {}", storey.name);
+            let mut built: Vec<&str> = frame
+                .members
+                .iter()
+                .filter_map(|m| m.label.strip_suffix(&suffix))
+                .map(|label| label.split(" (").next().unwrap_or(label))
+                .filter(|label| label.starts_with('V'))
+                .collect();
+            built.sort_unstable();
+            built.dedup();
+            let mut own: Vec<&str> = storey
+                .plan
+                .valid_beams()
+                .map(|beam| labels[&beam.id].as_str())
+                .collect();
+            own.sort_unstable();
+            assert_eq!(built, own, "{}", storey.name);
+        }
+        // The ground beam under the upper column is cut where it bears.
+        let host_label = &storeys[0].plan.structure_labels()[&host];
+        assert!(
+            frame
+                .members
+                .iter()
+                .any(|m| m.label.starts_with(&format!("{host_label} (1/"))),
+            "{:?}",
+            frame.members.iter().map(|m| &m.label).collect::<Vec<_>>()
+        );
+        // The column with nothing under it and no beam on it is left out.
+        let notes = frame.notes.join(" ");
+        assert!(notes.contains(&floating_label), "{notes}");
+        assert!(
+            !frame
+                .members
+                .iter()
+                .any(|m| m.label == format!("{floating_label} · Superior"))
+        );
     }
 
     #[test]
