@@ -62,7 +62,7 @@ impl FloorPlanApp {
             if path.exists() && !flag(args, "sobrescrever") {
                 return Err("Arquivo já existe; use sobrescrever: true.".into());
             }
-            super::super::ensure_parent(&path)?;
+            self.prepare_output(&path)?;
             std::fs::write(
                 &path,
                 crate::domain::compare::export_diff_svg(baseline, &self.project, &diff),

@@ -4,8 +4,7 @@
 use serde_json::{Value, json};
 
 use super::{
-    Change, documents_dir, element_id, ensure_parent, file_stem, number, resolve_path, text,
-    to_model, unique_path,
+    Change, documents_dir, element_id, file_stem, number, resolve_path, text, to_model, unique_path,
 };
 use crate::{
     app::FloorPlanApp,
@@ -70,7 +69,7 @@ impl FloorPlanApp {
                     Some(input) => resolve_path(&input, "pat"),
                     None => unique_path(documents_dir().join(format!("{}-hachuras.pat", file_stem(&self.project.name)))),
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 std::fs::write(&path, content).map_err(|e| format!("Não foi possível gravar: {e}"))?;
                 Ok(ToolOutput::ok(format!("Padrões salvos em {}", path.display()))
                     .with_structured(json!({ "caminho": path.display().to_string() })))

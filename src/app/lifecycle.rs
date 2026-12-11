@@ -308,6 +308,7 @@ impl FloorPlanApp {
             mcp_events,
             plan_log: plan_sync::PlanLog::default(),
             mcp_running: None,
+            mcp_simulating: false,
             constraint_pick: None,
             constraint_texts: std::collections::HashMap::new(),
             tabs: vec![None],

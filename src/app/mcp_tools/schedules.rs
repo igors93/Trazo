@@ -2,10 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{
-    Change, documents_dir, element_id, ensure_parent, file_stem, flag, resolve_path, text,
-    unique_path,
-};
+use super::{Change, documents_dir, element_id, file_stem, flag, resolve_path, text, unique_path};
 use crate::{
     app::FloorPlanApp,
     domain::{
@@ -288,7 +285,7 @@ impl FloorPlanApp {
                         file_stem(&schedule.name)
                     ))),
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 std::fs::write(&path, bytes)
                     .map_err(|error| format!("Não foi possível gravar: {error}"))?;
                 Ok(
@@ -317,7 +314,7 @@ impl FloorPlanApp {
                             .join(format!("{}-documento.odt", file_stem(&self.project.name))),
                     ),
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 std::fs::write(&path, document)
                     .map_err(|error| format!("Não foi possível gravar: {error}"))?;
                 Ok(ToolOutput::ok(format!(

@@ -75,7 +75,7 @@ use args::{
     element_id, flag, from_model, number, quarter_turns, required_number, round, square_metres,
     text, to_model, xy,
 };
-use paths::{documents_dir, ensure_parent, file_stem, resolve_path, unique_path};
+use paths::{documents_dir, file_stem, resolve_path, unique_path};
 
 /// What a successful change reports.
 struct Change {
@@ -528,7 +528,7 @@ impl FloorPlanApp {
                         ),
                     },
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 if self.write_project(path.clone()) {
                     Ok(
                         ToolOutput::ok(format!("Projeto salvo em {}", path.display()))

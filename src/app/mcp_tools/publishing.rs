@@ -87,6 +87,7 @@ impl FloorPlanApp {
                     Some(path) => std::path::PathBuf::from(path.trim()),
                     None => documents_dir().join(format!("{}-publicacao-{}", file_stem(&self.project.name), publish::file_date())),
                 };
+                self.forbid_in_simulation(&format!("a pasta {}", folder.display()))?;
                 let snapshot = self.project.clone();
                 let files = publish::publish(&snapshot, &set, &folder, &publish::file_date(), &CancelToken::new(), &mut |_, _, _| {})?;
                 Ok(ToolOutput::ok(format!("{} arquivo(s) publicados em {}", files.len(), folder.display()))
@@ -98,7 +99,7 @@ impl FloorPlanApp {
                     Some(input) => super::resolve_path(&input, "xml"),
                     None => super::unique_path(documents_dir().join(format!("{}-conjuntos.xml", file_stem(&self.project.name)))),
                 };
-                super::ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 publish::atomic_write(&path, xml.as_bytes())?;
                 Ok(ToolOutput::ok(format!("Presets salvos em {}", path.display())))
             }
@@ -137,7 +138,7 @@ impl FloorPlanApp {
                     Some(input) => super::resolve_path(&input, &format),
                     None => super::unique_path(documents_dir().join(format!("{}-regiao.{format}", file_stem(&self.project.name)))),
                 };
-                super::ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 match format.as_str() {
                     "svg" => crate::io::export::svg_for_view(&cropped, &view, &path)?,
                     "dxf" => publish::atomic_write(&path, crate::io::dxf::to_dxf_string(&cropped).as_bytes())?,

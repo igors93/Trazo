@@ -1355,6 +1355,7 @@ impl FloorPlanApp {
                 )?;
                 if let Some(raw_path) = text(args, "caminho") {
                     let path = std::path::PathBuf::from(raw_path);
+                    self.prepare_output(&path)?;
                     let pdf = text(args, "formato")
                         .as_deref()
                         .is_some_and(|f| f.eq_ignore_ascii_case("pdf"));

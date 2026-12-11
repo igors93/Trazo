@@ -3,9 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{
-    Change, ToolOutput, element_id, ensure_parent, number, resolve_path, round, text, unique_path,
-};
+use super::{Change, ToolOutput, element_id, number, resolve_path, round, text, unique_path};
 use crate::app::FloorPlanApp;
 use crate::domain::telecom::{CableCategory, TelecomReport, telecom_diagram_svg};
 
@@ -265,7 +263,7 @@ impl FloorPlanApp {
                     Some(raw) => resolve_path(&raw, "csv"),
                     None => unique_path(resolve_path("cabeamento-estruturado", "csv")),
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 let csv = self.project.telecom_report_csv();
                 std::fs::write(&path, csv).map_err(|e| format!("Não foi possível salvar CSV: {e}"))?;
                 Ok(ToolOutput::ok(format!(
@@ -284,7 +282,7 @@ impl FloorPlanApp {
                     Some(raw) => resolve_path(&raw, ext),
                     None => unique_path(resolve_path("cabeamento-estruturado", ext)),
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 let svg = telecom_diagram_svg(&self.project);
                 if is_svg {
                     crate::domain::views::export_view_svg(&svg, &path)?;

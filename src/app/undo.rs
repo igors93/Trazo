@@ -173,8 +173,9 @@ impl FloorPlanApp {
         // An AI batch records itself as one step when it ends.
         let change_label = crate::domain::history::describe_change(&previous, &self.project);
         // LAN peers get the edit as operations on the elements it changed
-        // (review 5.1), worked out before `previous` goes to the history.
-        if self.collab.is_active() {
+        // (review 5.1), worked out before `previous` goes to the history;
+        // a dry run's edit is taken back, so they never hear of it.
+        if self.collab.is_active() && !self.mcp_simulating {
             self.project.ensure_all_guids();
             self.collab
                 .broadcast_edit(&previous, &self.project, change_label.clone());

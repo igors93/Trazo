@@ -3,8 +3,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    Change, documents_dir, element_id, ensure_parent, file_stem, flag, number, optional_count,
-    resolve_path, round, text, unique_path,
+    Change, documents_dir, element_id, file_stem, flag, number, optional_count, resolve_path,
+    round, text, unique_path,
 };
 use crate::{
     app::FloorPlanApp,
@@ -156,7 +156,7 @@ impl FloorPlanApp {
                     Some(input) => resolve_path(&input, "svg"),
                     None => unique_path(documents_dir().join(format!("{}-fachada-cortina-{id}.svg", file_stem(&self.project.name)))),
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 crate::io::publish::atomic_write(&path, svg.as_bytes())?;
                 Ok(ToolOutput::ok(format!("Elevação salva em {}", path.display())))
             }

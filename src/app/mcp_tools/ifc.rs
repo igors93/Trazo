@@ -10,7 +10,7 @@ use crate::io::ifc::{
 };
 use crate::mcp::ToolOutput;
 
-use super::{documents_dir, ensure_parent, file_stem, resolve_path, text, unique_path};
+use super::{documents_dir, file_stem, resolve_path, text, unique_path};
 
 impl FloorPlanApp {
     pub(super) fn tool_ifc(&mut self, args: &Value) -> Result<ToolOutput, String> {
@@ -42,7 +42,7 @@ impl FloorPlanApp {
                 schema.key()
             ))),
         };
-        ensure_parent(&path)?;
+        self.prepare_output(&path)?;
 
         let mut opts = IfcExportOptions {
             schema,

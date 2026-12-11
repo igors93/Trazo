@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{documents_dir, ensure_parent, file_stem, number, resolve_path, text, unique_path};
+use super::{documents_dir, file_stem, number, resolve_path, text, unique_path};
 use crate::app::FloorPlanApp;
 use crate::domain::view3d::{
     Camera3D, DisciplineFilter3D, Projection3D, RasterOptions, Ray3, Scene3D, Vec3,
@@ -151,7 +151,7 @@ impl FloorPlanApp {
                         documents_dir().join(format!("{}-3d.png", file_stem(&self.project.name))),
                     ),
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 std::fs::write(&path, &png).map_err(|e| format!("Falha ao salvar PNG 3D: {e}"))?;
                 Ok(
                     ToolOutput::ok(format!("Renderização 3D salva em {}.", path.display()))
@@ -246,7 +246,7 @@ impl FloorPlanApp {
                         file_stem(&cam.name)
                     ))),
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 crate::domain::views::export_view_pdf(&svg, &path)?;
                 Ok(ToolOutput::ok(format!(
                     "Câmera 3D '{}' exportada em PDF: {}",

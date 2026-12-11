@@ -510,6 +510,9 @@ pub struct FloorPlanApp {
     plan_log: plan_sync::PlanLog,
     /// The assistant's tool running now, if any.
     mcp_running: Option<String>,
+    /// That tool runs as a dry run: it may not write files nor tell LAN
+    /// peers about its edit (review 6.2).
+    mcp_simulating: bool,
     /// The first pick of a constraint tool.
     constraint_pick: Option<tools::ConstraintPick>,
     /// The distances of the constraints, as typed in the properties panel.

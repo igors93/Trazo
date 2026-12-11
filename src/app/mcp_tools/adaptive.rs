@@ -3,8 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{
-    Change, documents_dir, element_id, ensure_parent, file_stem, resolve_path, round, text,
-    to_model, unique_path,
+    Change, documents_dir, element_id, file_stem, resolve_path, round, text, to_model, unique_path,
 };
 use crate::{
     app::FloorPlanApp,
@@ -169,7 +168,7 @@ impl FloorPlanApp {
                             .join(format!("{}-adaptativos.obj", file_stem(&self.project.name))),
                     ),
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 crate::io::publish::atomic_write(&path, obj.as_bytes())?;
                 Ok(ToolOutput::ok(format!(
                     "Componentes salvos em {}",

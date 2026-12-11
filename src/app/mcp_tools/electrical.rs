@@ -6,8 +6,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    Change, ToolOutput, element_id, ensure_parent, number, quarter_turns, required_number,
-    resolve_path, text, to_model, unique_path, xy,
+    Change, ToolOutput, element_id, number, quarter_turns, required_number, resolve_path, text,
+    to_model, unique_path, xy,
 };
 use crate::app::{FloorPlanApp, Selection};
 use crate::domain::conduits::ConduitRun;
@@ -366,19 +366,19 @@ impl FloorPlanApp {
                 let mut exported: Option<String> = None;
                 if let Some(raw) = text(args, "salvar_csv") {
                     let path = unique_path(resolve_path(&raw, "csv"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     std::fs::write(&path, electrical_shopping_list_csv(&self.project, waste))
                         .map_err(|e| format!("Não foi possível salvar o CSV: {e}"))?;
                     exported = Some(path.display().to_string());
                 } else if let Some(raw) = text(args, "salvar_svg") {
                     let path = unique_path(resolve_path(&raw, "svg"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     let svg = electrical_shopping_list_svg(&self.project, waste);
                     crate::domain::views::export_view_svg(&svg, &path)?;
                     exported = Some(path.display().to_string());
                 } else if let Some(raw) = text(args, "salvar_pdf") {
                     let path = unique_path(resolve_path(&raw, "pdf"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     let svg = electrical_shopping_list_svg(&self.project, waste);
                     crate::domain::views::export_view_pdf(&svg, &path)?;
                     exported = Some(path.display().to_string());
@@ -449,19 +449,19 @@ impl FloorPlanApp {
                 let mut exported: Option<String> = None;
                 if let Some(raw) = text(args, "salvar_csv") {
                     let path = unique_path(resolve_path(&raw, "csv"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     std::fs::write(&path, lighting_report_csv(&self.project))
                         .map_err(|e| format!("Não foi possível salvar o CSV: {e}"))?;
                     exported = Some(path.display().to_string());
                 } else if let Some(raw) = text(args, "salvar_svg") {
                     let path = unique_path(resolve_path(&raw, "svg"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     let svg = lighting_report_svg(&self.project);
                     crate::domain::views::export_view_svg(&svg, &path)?;
                     exported = Some(path.display().to_string());
                 } else if let Some(raw) = text(args, "salvar_pdf") {
                     let path = unique_path(resolve_path(&raw, "pdf"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     let svg = lighting_report_svg(&self.project);
                     crate::domain::views::export_view_pdf(&svg, &path)?;
                     exported = Some(path.display().to_string());
@@ -592,19 +592,19 @@ impl FloorPlanApp {
                 let mut exported: Option<String> = None;
                 if let Some(raw) = text(args, "salvar_csv") {
                     let path = unique_path(resolve_path(&raw, "csv"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     std::fs::write(&path, photovoltaic_csv(&self.project))
                         .map_err(|e| format!("Não foi possível salvar o CSV: {e}"))?;
                     exported = Some(path.display().to_string());
                 } else if let Some(raw) = text(args, "salvar_svg") {
                     let path = unique_path(resolve_path(&raw, "svg"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     let svg = photovoltaic_sheet_svg(&self.project);
                     crate::domain::views::export_view_svg(&svg, &path)?;
                     exported = Some(path.display().to_string());
                 } else if let Some(raw) = text(args, "salvar_pdf") {
                     let path = unique_path(resolve_path(&raw, "pdf"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     let svg = photovoltaic_sheet_svg(&self.project);
                     crate::domain::views::export_view_pdf(&svg, &path)?;
                     exported = Some(path.display().to_string());
@@ -735,19 +735,19 @@ impl FloorPlanApp {
                 let mut exported: Option<String> = None;
                 if let Some(raw) = text(args, "salvar_csv") {
                     let path = unique_path(resolve_path(&raw, "csv"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     std::fs::write(&path, short_circuit_csv(&self.project))
                         .map_err(|e| format!("Não foi possível salvar o CSV: {e}"))?;
                     exported = Some(path.display().to_string());
                 } else if let Some(raw) = text(args, "salvar_svg") {
                     let path = unique_path(resolve_path(&raw, "svg"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     let svg = short_circuit_sheet_svg(&self.project);
                     crate::domain::views::export_view_svg(&svg, &path)?;
                     exported = Some(path.display().to_string());
                 } else if let Some(raw) = text(args, "salvar_pdf") {
                     let path = unique_path(resolve_path(&raw, "pdf"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     let svg = short_circuit_sheet_svg(&self.project);
                     crate::domain::views::export_view_pdf(&svg, &path)?;
                     exported = Some(path.display().to_string());
@@ -887,13 +887,13 @@ impl FloorPlanApp {
                 let mut exported: Option<String> = None;
                 if let Some(raw) = text(args, "salvar_svg") {
                     let path = unique_path(resolve_path(&raw, "svg"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     let svg = earthing_spda_sheet_svg(&self.project);
                     crate::domain::views::export_view_svg(&svg, &path)?;
                     exported = Some(path.display().to_string());
                 } else if let Some(raw) = text(args, "salvar_pdf") {
                     let path = unique_path(resolve_path(&raw, "pdf"));
-                    ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     let svg = earthing_spda_sheet_svg(&self.project);
                     crate::domain::views::export_view_pdf(&svg, &path)?;
                     exported = Some(path.display().to_string());

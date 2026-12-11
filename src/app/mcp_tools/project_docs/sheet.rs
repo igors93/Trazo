@@ -3,8 +3,7 @@
 use serde_json::{Value, json};
 
 use super::super::{
-    Change, documents_dir, element_id, ensure_parent, file_stem, required_number, resolve_path,
-    text, unique_path,
+    Change, documents_dir, element_id, file_stem, required_number, resolve_path, text, unique_path,
 };
 use super::{parse_scale, round2};
 use crate::{
@@ -124,7 +123,7 @@ impl FloorPlanApp {
                     Some(input) => resolve_path(&input, &format),
                     None => unique_path(documents_dir().join(format!("{}-{}.{}", file_stem(&self.project.name), item.code.to_lowercase(), format))),
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 if format == "pdf" {
                     crate::io::export::sheet::export_sheet_item_pdf(&self.project, item, &path)?;
                 } else {

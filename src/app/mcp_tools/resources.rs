@@ -112,6 +112,7 @@ impl FloorPlanApp {
             let item = item.ok_or("Item não encontrado.")?;
             let mut personal = self.personal_library.clone();
             let id = personal.add_item(item);
+            self.forbid_in_simulation("a biblioteca pessoal")?;
             crate::io::personal_library::save(&personal)?;
             self.personal_library = personal;
             return Ok(ToolOutput::ok("Item salvo na biblioteca pessoal.")
@@ -193,6 +194,7 @@ impl FloorPlanApp {
                     );
                 }
             };
+            self.forbid_in_simulation("a biblioteca pessoal")?;
             crate::io::personal_library::save(&personal)?;
             self.personal_library = personal;
             return Ok(ToolOutput::ok("Biblioteca pessoal atualizada.")
@@ -368,6 +370,7 @@ impl FloorPlanApp {
             "compartilhar" => {
                 let mut personal = self.personal_library.clone();
                 let id = personal.add_block(block);
+                self.forbid_in_simulation("a biblioteca pessoal")?;
                 crate::io::personal_library::save(&personal)?;
                 self.personal_library = personal;
                 Ok(ToolOutput::ok("Bloco salvo na biblioteca pessoal.")
@@ -376,6 +379,7 @@ impl FloorPlanApp {
             "excluir" if source == "pessoal" => {
                 let mut personal = self.personal_library.clone();
                 personal.remove_block(id);
+                self.forbid_in_simulation("a biblioteca pessoal")?;
                 crate::io::personal_library::save(&personal)?;
                 self.personal_library = personal;
                 Ok(ToolOutput::ok("Bloco pessoal excluído."))
@@ -403,7 +407,7 @@ impl FloorPlanApp {
             if path.exists() && !flag(args, "sobrescrever") {
                 return Err("Arquivo já existe; use sobrescrever: true.".into());
             }
-            super::ensure_parent(&path)?;
+            self.prepare_output(&path)?;
             crate::io::project_file::save(&self.project, &path)?;
             self.user_templates.pick(&path);
             self.user_templates.save()?;

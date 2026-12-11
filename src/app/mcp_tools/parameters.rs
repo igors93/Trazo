@@ -2,9 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{
-    Change, documents_dir, element_id, ensure_parent, file_stem, resolve_path, text, unique_path,
-};
+use super::{Change, documents_dir, element_id, file_stem, resolve_path, text, unique_path};
 use crate::{
     app::FloorPlanApp,
     domain::{
@@ -44,7 +42,7 @@ impl FloorPlanApp {
                 file_stem(&self.project.name)
             ))),
         };
-        ensure_parent(&path)?;
+        self.prepare_output(&path)?;
         Ok(path)
     }
 

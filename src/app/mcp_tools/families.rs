@@ -3,8 +3,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    Change, documents_dir, element_id, ensure_parent, file_stem, flag, number, resolve_path, round,
-    text, to_model, unique_path, xy,
+    Change, documents_dir, element_id, file_stem, flag, number, resolve_path, round, text,
+    to_model, unique_path, xy,
 };
 use crate::{
     app::FloorPlanApp,
@@ -192,7 +192,7 @@ impl FloorPlanApp {
                     Some(input) => resolve_path(&input, "obj"),
                     None => unique_path(documents_dir().join(format!("{}-familias.obj", file_stem(&self.project.name)))),
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 crate::io::publish::atomic_write(&path, obj.as_bytes())?;
                 Ok(ToolOutput::ok(format!("Modelo 3D das famílias salvo em {}", path.display())))
             }
@@ -203,7 +203,7 @@ impl FloorPlanApp {
                     Some(input) => resolve_path(&input, "trazof"),
                     None => unique_path(documents_dir().join(format!("{}.trazof", file_stem(&family.name)))),
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 crate::io::publish::atomic_write(&path, family.to_trazof()?.as_bytes())?;
                 Ok(ToolOutput::ok(format!("Família salva em {}", path.display())))
             }
@@ -268,6 +268,7 @@ impl FloorPlanApp {
             }
             "favorito" => {
                 let name = text(args, "familia").ok_or("Informe 'familia'.")?;
+                self.forbid_in_simulation("a lista de famílias favoritas")?;
                 let list = set_favourite(&name, args.get("valor").and_then(Value::as_bool).unwrap_or(true))?;
                 Ok(ToolOutput::ok(format!("{} favorita(s).", list.len())).with_structured(json!({ "favoritas": list })))
             }

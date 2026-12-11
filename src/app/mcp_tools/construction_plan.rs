@@ -61,7 +61,7 @@ impl FloorPlanApp {
                         }
                     };
                     let path = self.construction_export_path(args, "catalogo-materiais", ext);
-                    super::ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     match ext {
                         "csv" => std::fs::write(&path, materials_catalogue_csv(&self.project))
                             .map_err(|e| e.to_string())?,
@@ -194,7 +194,7 @@ impl FloorPlanApp {
                         }
                     };
                     let path = self.construction_export_path(args, "lista-compras-etapas", ext);
-                    super::ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     match ext {
                         "csv" => std::fs::write(&path, stage_shopping_list_csv(&self.project))
                             .map_err(|e| e.to_string())?,
@@ -298,7 +298,7 @@ impl FloorPlanApp {
                         }
                     };
                     let path = self.construction_export_path(args, "orcamento", ext);
-                    super::ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     match ext {
                         "csv" => std::fs::write(&path, cost_estimate_csv(&self.project))
                             .map_err(|e| e.to_string())?,
@@ -478,7 +478,7 @@ impl FloorPlanApp {
                         }
                     };
                     let path = self.construction_export_path(args, "cronograma", ext);
-                    super::ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     match ext {
                         "csv" => std::fs::write(&path, construction_schedule_csv(&self.project))
                             .map_err(|e| e.to_string())?,
@@ -606,7 +606,7 @@ impl FloorPlanApp {
                         }
                     };
                     let path = self.construction_export_path(args, "seguranca-nr18-licencas", ext);
-                    super::ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     let svg = safety_permits_svg(&self.project);
                     if ext == "pdf" {
                         crate::domain::views::export_view_pdf(&svg, &path)?;
@@ -707,7 +707,7 @@ impl FloorPlanApp {
             }
             "pacote_obra" => {
                 let path = self.construction_export_path(args, "pacote-obra", "pdf");
-                super::ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 let pages = export_construction_bundle_pdf(&self.project, &path)?;
                 Ok(ToolOutput::ok(format!(
                     "Pacote completo de planejamento de obra ({pages} páginas A3: catálogo de materiais, compras por etapa, orçamento SINAPI, cronograma Gantt e guia NR-18/licenças) exportado em {}.",
@@ -749,7 +749,7 @@ impl FloorPlanApp {
                 let report = self.project.progress_report();
                 let exported = if let Some(ext) = export_ext {
                     let path = self.construction_export_path(args, "diario-obra", ext);
-                    super::ensure_parent(&path)?;
+                    self.prepare_output(&path)?;
                     match ext {
                         "csv" => std::fs::write(&path, progress_log_csv(&self.project))
                             .map_err(|e| e.to_string())?,

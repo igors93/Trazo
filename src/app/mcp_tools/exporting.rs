@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{documents_dir, ensure_parent, file_stem, resolve_path, text, unique_path};
+use super::{documents_dir, file_stem, resolve_path, text, unique_path};
 use crate::app::FloorPlanApp;
 use crate::{io::export, mcp::ToolOutput};
 
@@ -70,7 +70,7 @@ impl FloorPlanApp {
                 documents_dir().join(format!("{}{suffix}.{ext}", file_stem(&self.project.name))),
             ),
         };
-        ensure_parent(&path)?;
+        self.prepare_output(&path)?;
         let view = if explicit_discipline.is_none() {
             self.active_export_view()
         } else {

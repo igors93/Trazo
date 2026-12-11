@@ -37,7 +37,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 5.6 | Medium | LAN collaboration | Sending blocks under a shared lock with no write timeout | ✅ |
 | 5.7 | High | LAN collaboration | A message that pauses for 120 ms is truncated and dropped | ✅ |
 | 6.1 | Medium | MCP dry-run | A simulation changes the undo and redo history | ✅ |
-| 6.2 | High | MCP dry-run | A simulation runs file, tab and history side effects for real | ⬜ |
+| 6.2 | High | MCP dry-run | A simulation runs file, tab and history side effects for real | ✅ |
 | 6.3 | High | MCP files | File paths are not confined to Trazo's folder | ⬜ |
 | 7.1 | High | 3D space frame | Fixed 18 kN nodal and 12 kN/m beam loads | ⬜ |
 | 7.2 | High | 3D space frame | Every storey uses the active floor's height | ⬜ |
@@ -295,7 +295,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/app/mcp_tools.rs:144-185`
 - **Confirmed:** Every tool not marked read-only runs normally and only the project and selection are restored afterwards. `salvar_projeto`, `exportar_planta`, `publicar`, `ifc`, `abrir_projeto`, `novo_projeto`, `abas`, `desfazer` and `refazer` are all mutations, so a dry run writes files, opens projects, switches tabs or moves through the history. The simulated edit is also recorded in the plan log and announced to subscribers, and the rollback is not, so `mudancas_desde` reports elements that do not exist.
 - **Proposed fix:** Separate preparing an operation from applying it; in dry-run refuse tools with external effects and keep the plan log untouched.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: a dry run refuses `novo_projeto`, `abrir_projeto`, `salvar_projeto`, `desfazer`, `refazer` and every `abas` action except `listar`, because a simulation cannot take back what they do. File writes now go through one gate, `prepare_output`, which replaced the 44 `ensure_parent` calls and also covers the rebar sheet export; it refuses while a tool is being simulated. The personal library, the favourite families and publishing to a folder check the same flag. Afterwards the plan log (so `mudancas_desde` and the subscribers never hear of the simulated edit), the unsaved mark, the recovery draft, the dependency report, the edit notice and the tab's floor are restored, and LAN peers are not sent the simulated edit; regression test `a_dry_run_writes_nothing_and_leaves_projects_tabs_and_the_log_alone`.
 
 ### 6.3 — File paths are not confined to Trazo's folder
 

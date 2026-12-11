@@ -3,8 +3,8 @@
 use serde_json::{Value, json};
 
 use super::super::{
-    Change, documents_dir, element_id, ensure_parent, file_stem, number, required_number,
-    resolve_path, text, to_model, unique_path, xy,
+    Change, documents_dir, element_id, file_stem, number, required_number, resolve_path, text,
+    to_model, unique_path, xy,
 };
 use super::{parse_elevation_side, parse_scale, round2};
 use crate::{
@@ -221,7 +221,7 @@ impl FloorPlanApp {
                         file_stem(&label)
                     ))),
                 };
-                ensure_parent(&path)?;
+                self.prepare_output(&path)?;
                 if format == "pdf" {
                     export_view_pdf(&markup, &path)?;
                 } else {
