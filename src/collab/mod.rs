@@ -1431,14 +1431,19 @@ fn palette_color_for(id: &str) -> [u8; 3] {
 mod tests {
     use super::*;
 
+    /// Whether `pred` comes true within 15 s: generous, since the whole
+    /// suite runs at once, and only spent in full by a test that fails.
     fn wait_until<F: FnMut() -> bool>(mut pred: F) -> bool {
-        for _ in 0..80 {
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        loop {
             if pred() {
                 return true;
             }
+            if std::time::Instant::now() >= deadline {
+                return false;
+            }
             thread::sleep(Duration::from_millis(20));
         }
-        false
     }
 
     #[test]
@@ -1537,12 +1542,19 @@ mod tests {
 
         // 30 MB of messages, fewer than a link's queue holds: the stuck
         // peer's socket fills long before. The sends used to write under a
-        // shared lock and block on it.
+        // shared lock and block on it. Each send is timed alone: the client
+        // reading in between is slow in a debug build under load, but a
+        // blocked send would stall one call for good.
         let big = "x".repeat(150_000);
-        let started = std::time::Instant::now();
+        let mut slowest = Duration::ZERO;
+        let mut send = |host: &mut CollabSession, op: CollabOp| {
+            let started = std::time::Instant::now();
+            host.broadcast_op(op);
+            slowest = slowest.max(started.elapsed());
+        };
         for i in 0..200 {
             let op = host.make_op(CollabOpKind::CursorMove, None, None, big.clone(), None);
-            host.broadcast_op(op);
+            send(&mut host, op);
             if i % 20 == 0 {
                 client.poll_incoming(&Project::default());
             }
@@ -1554,11 +1566,10 @@ mod tests {
             "fim",
             None,
         );
-        host.broadcast_op(last);
+        send(&mut host, last);
         assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "sending blocked for {:?}",
-            started.elapsed()
+            slowest < Duration::from_secs(2),
+            "one send blocked for {slowest:?}"
         );
         // The reading peer still gets everything, the last move included.
         assert!(wait_until(|| {
