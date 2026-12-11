@@ -282,14 +282,17 @@ impl FloorPlanApp {
                 })?;
                 self.apply_change(None, |project| {
                     let preset = project.apply_site_preset(&city)?;
+                    // The georeference follows the city too (review 9.2).
+                    let georeference = project.georeference_city(preset, false, false);
                     Ok(Change::new(format!(
-                        "Local/clima aplicado: {} / {} (ZB{}, V0={:.0} m/s, I={:.0} mm/h, {}).",
+                        "Local/clima aplicado: {} / {} (ZB{}, V0={:.0} m/s, I={:.0} mm/h, {}).{}",
                         preset.city,
                         preset.state_uf,
                         preset.bioclimatic_zone,
                         preset.wind_v0_ms,
                         preset.rain_intensity_mm_h,
-                        preset.thunderstorms.code()
+                        preset.thunderstorms.code(),
+                        georeference.note()
                     )))
                 })
             }

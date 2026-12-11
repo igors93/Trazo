@@ -273,6 +273,7 @@ impl FloorPlanApp {
             },
             pending_plugin_prompt: None,
             plugin_run: None,
+            pending_city_georeference: None,
             mcp_feedback: None,
             tunnel: None,
             tunnel_token,

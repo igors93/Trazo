@@ -49,7 +49,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 8.2 | High | Python plugins | Cutting the error preview at byte 200 can panic | ✅ |
 | 8.3 | High | Python plugins | `python -I` is not a security sandbox | 🟡 |
 | 9.1 | Medium | Georeference and sun | The north arrow ignores its rotation (BUG-001) | ✅ |
-| 9.2 | Medium | Georeference and sun | A second city leaves the georeference behind (BUG-002) | ⬜ |
+| 9.2 | Medium | Georeference and sun | A second city leaves the georeference behind (BUG-002) | ✅ |
 | 9.3 | Medium | Georeference and sun | Photovoltaic orientation ignores true north (BUG-003) | ⬜ |
 | 9.4 | Medium | Georeference and sun | Photovoltaic orientation assumes the southern hemisphere (BUG-003) | ⬜ |
 | 9.5 | Low | Georeference and sun | Lighting uses the project ceiling height (BUG-005) | ⬜ |
@@ -401,7 +401,7 @@ These were recorded during #130–#134 in the [bug register](bug-register.md) an
 - **Location:** `src/app/ui/location_map.rs:102-120`
 - **Confirmed:** The georeference site is written only when the list is empty, yet the status bar says climate and georeference were both updated.
 - **Proposed fix:** Update the active site, keeping a custom survey only when the person chooses to.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: `Project::georeference_city` points the active site at the picked city. Its base point stays where it is on the plan, and so does the plan's grid rotation. A site made from an earlier city follows the new one. A site with the person's own coordinates or survey is kept: the map then asks whether to replace it with the city, and the status line says it was kept instead of claiming both were updated. The map, the city list of the climate panel and MCP `aplicar_cidade` all use it; the two others only moved the climate before. Only the map makes a georeference when there is none, as before; regression test `a_second_city_moves_the_georeference_made_from_the_first`.
 
 ### 9.3 — Photovoltaic orientation ignores true north (BUG-003)
 

@@ -286,6 +286,95 @@ impl GeoSite {
     }
 }
 
+/// What picking a city did to the georeference (review 9.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CityGeoreference {
+    /// There is no georeference, and none was asked for.
+    Absent,
+    /// A georeference was made at the city.
+    Created,
+    /// The georeference made from an earlier city moved to this one.
+    Moved,
+    /// The georeference holds the person's own coordinates or survey and
+    /// was kept; it is replaced only when they choose to.
+    KeptCustom,
+}
+
+impl CityGeoreference {
+    /// A sentence for the status line about the georeference, or nothing.
+    pub fn note(self) -> &'static str {
+        match self {
+            Self::Absent | Self::Created => "",
+            Self::Moved => " O georreferenciamento acompanhou a cidade.",
+            Self::KeptCustom => {
+                " O georreferenciamento tem coordenadas próprias e foi mantido; troque-o em Local da obra se quiser."
+            }
+        }
+    }
+}
+
+/// Whether `site` is one a city pick made: no survey, and its base point
+/// at a bundled city's own coordinates.
+fn site_from_city(site: &GeoSite) -> bool {
+    site.survey.is_none()
+        && super::codes::data::builtin_site_presets()
+            .iter()
+            .any(|city| {
+                let crs = Crs::utm_for(city.latitude, city.longitude);
+                let (east, north) = to_grid(crs, city.latitude, city.longitude);
+                crs == site.crs && (east - site.base_east).hypot(north - site.base_north) < 1.0
+            })
+}
+
+impl Project {
+    /// Points the active georeference at `city` (review 9.2), so the site
+    /// climate, the UTM coordinates and true north name the same place. A
+    /// georeference made from an earlier city follows; one with the
+    /// person's own coordinates or survey is kept unless `replace_custom`.
+    /// With none, one is made only when `create`. The base point stays
+    /// where it is on the plan, and so does the plan's grid rotation.
+    pub fn georeference_city(
+        &mut self,
+        city: &super::codes::SitePreset,
+        create: bool,
+        replace_custom: bool,
+    ) -> CityGeoreference {
+        let crs = Crs::utm_for(city.latitude, city.longitude);
+        let (east, north) = to_grid(crs, city.latitude, city.longitude);
+        let active = self
+            .georeference
+            .active
+            .min(self.georeference.sites.len().saturating_sub(1));
+        let Some(site) = self.georeference.sites.get_mut(active) else {
+            if !create {
+                return CityGeoreference::Absent;
+            }
+            self.georeference.sites.push(GeoSite {
+                name: city.city.clone(),
+                crs,
+                base_internal: Point::ORIGIN,
+                base_east: east,
+                base_north: north,
+                base_level: city.altitude_m,
+                grid_rotation_deg: 0.0,
+                survey: None,
+            });
+            self.georeference.active = 0;
+            return CityGeoreference::Created;
+        };
+        if !replace_custom && !site_from_city(site) {
+            return CityGeoreference::KeptCustom;
+        }
+        site.name.clone_from(&city.city);
+        site.crs = crs;
+        site.base_east = east;
+        site.base_north = north;
+        site.base_level = city.altitude_m;
+        site.survey = None;
+        CityGeoreference::Moved
+    }
+}
+
 impl Project {
     /// The active georeferenced site, if any.
     pub fn geo_site(&self) -> Option<&GeoSite> {
@@ -345,6 +434,63 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_city_moves_the_georeference_made_from_the_first() {
+        let city = |id: &str| {
+            crate::domain::codes::data::builtin_site_presets()
+                .iter()
+                .find(|p| p.id == id)
+                .unwrap()
+        };
+        let at = |project: &Project| {
+            let site = project.geo_site().unwrap();
+            let spot = site.spot(site.base_internal, 0.0);
+            (spot.lat, spot.lon)
+        };
+        let mut project = Project::default();
+        let curitiba = city("curitiba_pr");
+        project.apply_site_preset("curitiba_pr").unwrap();
+        assert_eq!(
+            project.georeference_city(curitiba, false, false),
+            CityGeoreference::Absent
+        );
+        assert_eq!(
+            project.georeference_city(curitiba, true, false),
+            CityGeoreference::Created
+        );
+        project.georeference.sites[0].grid_rotation_deg = 12.0;
+
+        // A second city: the georeference made from the first follows it,
+        // as the climate does; it used to stay in Curitiba.
+        let recife = city("recife_pe");
+        project.apply_site_preset("recife_pe").unwrap();
+        assert_eq!(
+            project.georeference_city(recife, true, false),
+            CityGeoreference::Moved
+        );
+        let (lat, lon) = at(&project);
+        assert!((lat - recife.latitude).abs() < 1e-6 && (lon - recife.longitude).abs() < 1e-6);
+        let site = project.geo_site().unwrap();
+        assert_eq!(
+            (site.name.as_str(), site.grid_rotation_deg),
+            ("Recife", 12.0)
+        );
+
+        // The person's own survey stays unless they choose to replace it.
+        project.georeference.sites[0].survey = Some((Point::ORIGIN, 1.0, 2.0, 3.0));
+        let manaus = city("manaus_am");
+        assert_eq!(
+            project.georeference_city(manaus, true, false),
+            CityGeoreference::KeptCustom
+        );
+        assert!((at(&project).0 - recife.latitude).abs() < 1e-6);
+        assert_eq!(
+            project.georeference_city(manaus, true, true),
+            CityGeoreference::Moved
+        );
+        assert!((at(&project).0 - manaus.latitude).abs() < 1e-6);
+    }
 
     #[test]
     fn utm_round_trips_to_the_millimetre_and_hits_known_values() {

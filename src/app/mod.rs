@@ -431,6 +431,9 @@ pub struct FloorPlanApp {
     pending_plugin_prompt: Option<(String, String)>,
     /// The plugin command running off the interface thread, if any.
     plugin_run: Option<lifecycle::PluginRun>,
+    /// A city picked on the map while the georeference holds the person's
+    /// own coordinates: they choose whether it replaces them (review 9.2).
+    pending_city_georeference: Option<String>,
     /// The outcome of the last action in the "Conectar uma IA" window.
     mcp_feedback: Option<(bool, String)>,
     /// The public tunnel for cloud assistants, while it runs.

@@ -502,10 +502,15 @@ impl FloorPlanApp {
             let previous = self.project.clone();
             match self.project.apply_site_preset(&id) {
                 Ok(p) => {
+                    // The georeference follows the city too (review 9.2).
+                    let georeference = self.project.georeference_city(p, false, false);
                     self.record_change(previous);
                     self.message = format!(
-                        "Local atualizado para {} / {} (V0 = {:.0} m/s sincronizado com vento estrutural).",
-                        p.city, p.state_uf, p.wind_v0_ms
+                        "Local atualizado para {} / {} (V0 = {:.0} m/s sincronizado com vento estrutural).{}",
+                        p.city,
+                        p.state_uf,
+                        p.wind_v0_ms,
+                        georeference.note()
                     );
                 }
                 Err(err) => self.message = err,

@@ -21,7 +21,8 @@ This record was created during work on roadmap items #130–#134. It preserves t
 - **Observed:** Selecting a city updates `project.codes.site`, but `project.georeference.sites` is written only when the list is empty. Selecting another city changes the climate site while leaving the original georeference in place.
 - **Impact:** Climate, photovoltaic, and solar calculations can use one city while UTM coordinates and true-north convergence use another.
 - **Proposed fix:** Update the active georeference when a new city is selected, with a clear policy for sites containing a custom survey.
-- **Recorded status:** Open.
+- **Fix recorded in [review 9.2](review-register.md#92--a-second-city-leaves-the-georeference-behind-bug-002):** a georeference made from a city follows the next city picked (map, climate panel or MCP); one with the person's own coordinates or survey is kept, and the map asks whether to replace it.
+- **Recorded status:** Fixed in review 9.2; retained for audit history.
 
 ## BUG-003 — Photovoltaic orientation assumes an unrotated southern-hemisphere plan
 

@@ -9,7 +9,7 @@ use super::icons::Icon;
 use super::widgets::primary_button;
 use crate::domain::{
     codes::data::builtin_site_presets,
-    georef::{Crs, GeoSite, to_grid},
+    georef::{CityGeoreference, Crs},
 };
 
 impl FloorPlanApp {
@@ -19,6 +19,13 @@ impl FloorPlanApp {
         }
         let mut close = false;
         let mut picked: Option<String> = None;
+        // A city picked while the georeference holds the person's own
+        // coordinates: replace them only if they say so (review 9.2).
+        let pending = self
+            .pending_city_georeference
+            .as_ref()
+            .and_then(|id| builtin_site_presets().iter().find(|p| &p.id == id));
+        let mut replace: Option<bool> = None;
         let presets = builtin_site_presets();
         let current = (
             self.project.codes.site.latitude,
@@ -86,6 +93,25 @@ impl FloorPlanApp {
                 if let (Some(lat), Some(lon)) = current {
                     ui.label(RichText::new(format!("Local atual: {lat:.4}°, {lon:.4}° — {}", Crs::utm_for(lat, lon).label())).size(12.0).color(TEXT_2));
                 }
+                if let Some(city) = pending {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "O georreferenciamento tem coordenadas ou levantamento próprios. Trocar pelas coordenadas de {}?",
+                            city.city
+                        ))
+                        .size(12.0)
+                        .color(WARNING),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui.button(format!("Usar {}", city.city)).clicked() {
+                            replace = Some(true);
+                        }
+                        if ui.button("Manter o meu").clicked() {
+                            replace = Some(false);
+                        }
+                    });
+                }
                 ui.add_space(6.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if primary_button(ui, "Fechar").clicked() {
@@ -93,29 +119,33 @@ impl FloorPlanApp {
                     }
                 });
             });
+        if let (Some(city), Some(choice)) = (pending, replace) {
+            self.pending_city_georeference = None;
+            if choice {
+                let previous = self.project.clone();
+                self.project.georeference_city(city, true, true);
+                self.record_change(previous);
+                self.message = format!("Georreferenciamento trocado para {}.", city.city);
+            } else {
+                self.message = "Georreferenciamento próprio mantido.".to_owned();
+            }
+        }
         if let Some(id) = picked {
             let previous = self.project.clone();
             match self.project.apply_site_preset(&id) {
                 Ok(p) => {
-                    let (lat, lon) = (p.latitude, p.longitude);
                     let city = p.city.clone();
-                    if self.project.georeference.sites.is_empty() {
-                        let crs = Crs::utm_for(lat, lon);
-                        let (east, north) = to_grid(crs, lat, lon);
-                        self.project.georeference.sites.push(GeoSite {
-                            name: city.clone(),
-                            crs,
-                            base_internal: crate::domain::geometry::Point::ORIGIN,
-                            base_east: east,
-                            base_north: north,
-                            base_level: p.altitude_m,
-                            grid_rotation_deg: 0.0,
-                            survey: None,
-                        });
-                    }
+                    let georeference = self.project.georeference_city(p, true, false);
                     self.record_change(previous);
-                    self.message =
-                        format!("Local da obra: {city}. Clima e georreferenciamento atualizados.");
+                    self.pending_city_georeference = None;
+                    self.message = if georeference == CityGeoreference::KeptCustom {
+                        self.pending_city_georeference = Some(id);
+                        format!(
+                            "Local da obra: {city}. Clima atualizado; o georreferenciamento tem coordenadas próprias e foi mantido."
+                        )
+                    } else {
+                        format!("Local da obra: {city}. Clima e georreferenciamento atualizados.")
+                    };
                 }
                 Err(e) => self.message = e,
             }
