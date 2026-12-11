@@ -456,8 +456,12 @@ fn draw_fire_tab(
     };
     ui.label(
         RichText::new(format!(
-            "Tipo {} (Tabela 2) · Área {:.0} m² · RTI = {:.0} m³ · 2 jatos = {:.0} L/min",
-            fire.system_type, fire.built_area_m2, fire.reserve_m3, fire.design_flow_l_min
+            "Tipo {} (Tabela 2) · Área {:.0} m² · RTI = {:.0} m³ · {} = {:.0} L/min",
+            fire.system_type,
+            fire.built_area_m2,
+            fire.reserve_m3,
+            crate::domain::plumbing::hydrant::jets_text(fire.jets),
+            fire.design_flow_l_min
         ))
         .font(strong(12.5)),
     );

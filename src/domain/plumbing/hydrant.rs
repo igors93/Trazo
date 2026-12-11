@@ -105,6 +105,15 @@ pub fn flow_velocity_m_s(flow_l_min: f64, inner_mm: f64) -> f64 {
     (flow_l_min / 60_000.0) / area
 }
 
+/// "1 jato" or "2 jatos": the jets a design flow was worked out for.
+pub fn jets_text(jets: u32) -> String {
+    if jets == 1 {
+        "1 jato".to_owned()
+    } else {
+        format!("{jets} jatos")
+    }
+}
+
 /// Hydrant cabinet placed in plan, with coordinates and hydraulic sizing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HydrantNode {
@@ -127,7 +136,13 @@ pub struct HydrantDesign {
     pub nozzle_dn: f64,
     pub hose_dn: f64,
     pub hose_length_m: f64,
+    /// Jets the design flow is worked out for: one per hydrant, up to the
+    /// rule's simultaneous jets.
     pub jets: u32,
+    /// Simultaneous jets the rule asks of the system (review 10.1).
+    pub required_jets: u32,
+    /// Hydrants in the system.
+    pub hydrant_count: usize,
     pub design_flow_l_min: f64,
     pub pipe_material: String,
     pub hazen_c: f64,
@@ -249,6 +264,7 @@ pub fn hydrant_design(project: &Project) -> Option<HydrantDesign> {
     }
 
     let jets = (hydrant_pts.len() as u32).clamp(1, rules.jets);
+    let mut warnings_jets = Vec::new();
     let design_flow_l_min = spec.jet_flow * f64::from(jets);
     let main_dn_mm = candidate_dns
         .iter()
@@ -293,9 +309,17 @@ pub fn hydrant_design(project: &Project) -> Option<HydrantDesign> {
         });
     }
 
+    if (hydrant_pts.len() as u32) < rules.jets {
+        warnings_jets.push(format!(
+            "Hidrantes IT-22: {} hidrante(s) para os {} jatos simultâneos exigidos; o cálculo considerou {}.",
+            hydrant_pts.len(),
+            rules.jets,
+            jets_text(jets)
+        ));
+    }
     let speed_ok = velocity_m_s <= rules.max_speed + 1e-9;
     let nozzle_head_ok = spec.nozzle_head <= rules.max_nozzle_head + 1e-9;
-    let mut warnings = Vec::new();
+    let mut warnings = warnings_jets;
     if !speed_ok {
         warnings.push(format!(
             "Hidrantes IT-22: velocidade de {velocity_m_s:.2} m/s excede o limite de {:.1} m/s.",
@@ -319,7 +343,8 @@ pub fn hydrant_design(project: &Project) -> Option<HydrantDesign> {
             "CBPMESP IT-22/2025 · Tipo {sys_type} (col. ocupação {occupation_col}, área {built_m2:.0} m²): RTI = {reserve_m3:.0} m³."
         ),
         format!(
-            "2 jatos desfavoráveis simultâneos = {design_flow_l_min:.0} L/min · Tubo DN {main_dn_mm:.0} ({pipe_material}, C = {hazen_c:.0}, v = {velocity_m_s:.2} m/s)."
+            "{} desfavorável(is) simultâneo(s) = {design_flow_l_min:.0} L/min · Tubo DN {main_dn_mm:.0} ({pipe_material}, C = {hazen_c:.0}, v = {velocity_m_s:.2} m/s).",
+            jets_text(jets)
         ),
         format!(
             "Esguicho Ø{:.0} mm / Mangueira Ø{:.0} mm × {:.0} m · Pressão mínima no esguicho {:.0} mca.",
@@ -337,6 +362,8 @@ pub fn hydrant_design(project: &Project) -> Option<HydrantDesign> {
         hose_dn: spec.hose_dn,
         hose_length_m: spec.hose_length,
         jets,
+        required_jets: rules.jets,
+        hydrant_count: nodes.len(),
         design_flow_l_min,
         pipe_material,
         hazen_c,

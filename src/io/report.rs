@@ -2210,10 +2210,11 @@ pub fn report_pages(project: &Project, date: &str) -> Vec<String> {
         if let Some(fire) = crate::domain::plumbing::hydrant::hydrant_design(project) {
             pages.paragraph(
                 &format!(
-                    "Incêndio · Hidrantes (CBPMESP IT-22): Tipo {} (col. {}) · RTI {} m³ · 2 jatos = {} L/min · DN {} ({}, C = {}, v = {} m/s, alt. manom. {} mca).",
+                    "Incêndio · Hidrantes (CBPMESP IT-22): Tipo {} (col. {}) · RTI {} m³ · {} = {} L/min · DN {} ({}, C = {}, v = {} m/s, alt. manom. {} mca).",
                     fire.system_type,
                     fire.occupation_col,
                     decimal(fire.reserve_m3, 0),
+                    crate::domain::plumbing::hydrant::jets_text(fire.jets),
                     decimal(fire.design_flow_l_min, 0),
                     decimal(fire.main_dn_mm, 0),
                     fire.pipe_material,

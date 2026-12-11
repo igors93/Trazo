@@ -73,8 +73,9 @@ pub(crate) fn fire_drawing(project: &Project) -> Option<Drawn> {
             fire.system_type, fire.occupation_col, fire.built_area_m2
         ),
         format!(
-            "RTI: {} m³ · 2 jatos: {} L/min",
+            "RTI: {} m³ · {}: {} L/min",
             decimal(fire.reserve_m3, 0),
+            crate::domain::plumbing::hydrant::jets_text(fire.jets),
             decimal(fire.design_flow_l_min, 0)
         ),
         format!(

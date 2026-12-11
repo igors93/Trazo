@@ -182,9 +182,10 @@ impl FloorPlanApp {
         let fire = hydrant_design(project);
         if let Some(fire) = &fire {
             text.push_str(&format!(
-                "\nIncêndio (CBPMESP IT-22): Tipo {} · RTI {} m³ · 2 jatos {} L/min · DN {} ({}, v = {} m/s, {} mca).",
+                "\nIncêndio (CBPMESP IT-22): Tipo {} · RTI {} m³ · {} {} L/min · DN {} ({}, v = {} m/s, {} mca).",
                 fire.system_type,
                 round(fire.reserve_m3),
+                crate::domain::plumbing::hydrant::jets_text(fire.jets),
                 round(fire.design_flow_l_min),
                 round(fire.main_dn_mm),
                 fire.pipe_material,

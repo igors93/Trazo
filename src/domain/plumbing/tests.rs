@@ -242,3 +242,45 @@ fn bedrooms_on_another_floor_count_for_the_residents() {
     project.switch_floor(ground).unwrap();
     assert_eq!(cold_water::bedroom_count(&project), 2);
 }
+
+#[test]
+fn the_hydrant_report_states_the_jets_it_counted_and_checks_those_required() {
+    use super::hydrant::hydrant_design;
+    let mut project = house();
+    project.plumbing.fire_enabled = true;
+    project.plumbing.hydrants = vec![Point::new(2.0, 6.0)];
+    let verdict = |project: &Project| {
+        crate::domain::verdict::plumbing_verdicts(project)
+            .into_iter()
+            .find(|v| v.element.contains("Hidrantes"))
+            .unwrap()
+    };
+
+    // One hydrant: the flow is one jet's, and the notes say so; they used
+    // to say two whatever was worked out.
+    let one = hydrant_design(&project).unwrap();
+    assert_eq!((one.jets, one.hydrant_count), (1, 1));
+    assert!(one.required_jets >= 2);
+    let notes = one.notes.join(" ");
+    assert!(
+        notes.contains("1 jato") && !notes.contains("2 jatos"),
+        "{notes}"
+    );
+    // ... and a separate check says the rule's jets are missing.
+    let jets = |project: &Project| {
+        verdict(project)
+            .checks
+            .into_iter()
+            .find(|c| c.name.contains("Jatos"))
+            .unwrap()
+    };
+    assert_eq!(jets(&project).light, crate::domain::verdict::Light::Red);
+
+    // Two hydrants: two jets, and the check passes.
+    project.plumbing.hydrants.push(Point::new(8.0, 9.0));
+    let two = hydrant_design(&project).unwrap();
+    assert_eq!((two.jets, two.hydrant_count), (2, 2));
+    assert!(two.notes.join(" ").contains("2 jatos"));
+    assert!(two.design_flow_l_min > one.design_flow_l_min);
+    assert_ne!(jets(&project).light, crate::domain::verdict::Light::Red);
+}

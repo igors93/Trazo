@@ -53,7 +53,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 9.3 | Medium | Georeference and sun | Photovoltaic orientation ignores true north (BUG-003) | ✅ |
 | 9.4 | Medium | Georeference and sun | Photovoltaic orientation assumes the southern hemisphere (BUG-003) | ✅ |
 | 9.5 | Low | Georeference and sun | Lighting uses the project ceiling height (BUG-005) | ✅ |
-| 10.1 | Medium | Fire hydrants | The report states two jets whatever was calculated | ⬜ |
+| 10.1 | Medium | Fire hydrants | The report states two jets whatever was calculated | ✅ |
 | 10.2 | High | Fire hydrants | The pressure check never compares the available pressure | ⬜ |
 | 11.1 | Low | 3D export | Each fragment is exported with its first vertex's material | ⬜ |
 | 12.1 | Medium | 7D assets | A 24-month warranty is invented for every asset | ⬜ |
@@ -435,7 +435,7 @@ These were recorded during #130–#134 in the [bug register](bug-register.md) an
 - **Location:** `src/domain/plumbing/hydrant.rs:251-252`, `:322`; `src/domain/verdict/plumbing.rs:551`
 - **Confirmed:** `jets = hydrant_count.clamp(1, rules.jets)`, so one hydrant gives a one-jet flow, while the notes and the verdict always say "2 jatos".
 - **Proposed fix:** Print the jets used, and check separately that the system provides the jets the rule requires.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the design notes, the plumbing panel, the fire sheet, the report, the MCP summary, the network analysis and the verdict now state the jets the flow was worked out for (`jets_text`: "1 jato", "2 jatos"). A separate verdict check, *Jatos simultâneos exigidos*, is red when the system has fewer hydrants than the simultaneous jets the rule requires, and the design warns about it; regression test `the_hydrant_report_states_the_jets_it_counted_and_checks_those_required`.
 
 ### 10.2 — The pressure check never compares the available pressure
 

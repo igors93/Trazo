@@ -1560,7 +1560,7 @@ fn pump_checks(
             _ => match &fire {
                 Some(f) => (
                     Some(f.design_flow_l_min / 60.0),
-                    format!("{} jatos simultâneos de hidrante (IT-22)", f.jets),
+                    format!("{} de hidrante (IT-22)", super::hydrant::jets_text(f.jets)),
                 ),
                 None => (None, String::new()),
             },

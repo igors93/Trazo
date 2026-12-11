@@ -549,10 +549,23 @@ fn hydrant_verdict(project: &Project) -> Option<Verdict> {
             "Pressão requerida no esguicho",
             fire.nozzle_head_mca / fire.max_nozzle_head_limit.max(1e-6),
             format!(
-                "2 jatos = {:.0} L/min · esguicho {:.0} mca · altura manométrica {:.1} mca.",
-                fire.design_flow_l_min, fire.nozzle_head_mca, fire.required_head_mca
+                "{} = {:.0} L/min · esguicho {:.0} mca · altura manométrica {:.1} mca.",
+                crate::domain::plumbing::hydrant::jets_text(fire.jets),
+                fire.design_flow_l_min,
+                fire.nozzle_head_mca,
+                fire.required_head_mca
             ),
             "CBPMESP IT-22/2025 itens 4.8.3, 4.8.8 e Hazen-Williams 4.8.10.2.".to_owned(),
+        ),
+        // The jets the rule asks for need as many hydrants (review 10.1).
+        Check::new(
+            "Jatos simultâneos exigidos",
+            f64::from(fire.required_jets) / (fire.hydrant_count.max(1) as f64),
+            format!(
+                "{} hidrante(s) para os {} jatos simultâneos da IT-22.",
+                fire.hydrant_count, fire.required_jets
+            ),
+            "CBPMESP IT-22/2025: jatos simultâneos mais desfavoráveis do sistema.".to_owned(),
         ),
     ];
     if !fire.speed_ok {
@@ -560,6 +573,9 @@ fn hydrant_verdict(project: &Project) -> Option<Verdict> {
     }
     if !fire.nozzle_head_ok {
         checks[1].light = Light::Red;
+    }
+    if fire.hydrant_count < fire.required_jets as usize {
+        checks[2].light = Light::Red;
     }
     Some(Verdict {
         discipline: Discipline::Plumbing,
