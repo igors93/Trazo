@@ -69,16 +69,49 @@ pub fn run_python_plugin(
         return Err(format!(
             "Plugin Python retornou erro ({}): {}",
             output.status,
-            stderr.trim()
+            preview(stderr.trim(), MAX_ERROR_CHARS)
         ));
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_response(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// The most characters of a plugin's error output shown to the person.
+const MAX_ERROR_CHARS: usize = 2000;
+
+/// The most characters of an unreadable reply quoted in the error.
+const MAX_REPLY_CHARS: usize = 200;
+
+/// The first `max` characters of `text`: cut by characters, never inside
+/// one, as cutting by bytes did (review 8.2).
+fn preview(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+/// The plugin's reply read from its standard output.
+fn parse_response(stdout: &str) -> Result<PluginResponse, String> {
     let trimmed = stdout.trim();
     serde_json::from_str::<PluginResponse>(trimmed).map_err(|e| {
         format!(
             "Resposta JSON inválida do plugin Python: {e} (saída: {})",
-            &trimmed[..trimmed.len().min(200)]
+            preview(trimmed, MAX_REPLY_CHARS)
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unreadable_reply_is_quoted_without_cutting_a_character() {
+        // Byte 200 falls inside the "é": slicing by bytes panicked here.
+        let reply = format!("{}é{}", "a".repeat(199), "z".repeat(50));
+        assert!(!reply.is_char_boundary(200));
+        let error = parse_response(&reply).unwrap_err();
+        let quoted = format!("{}é", "a".repeat(199));
+        assert!(error.contains(&quoted), "{error}");
+        assert!(!error.contains('z'));
+        assert_eq!(preview("ação", 2), "aç");
+    }
 }

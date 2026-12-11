@@ -46,7 +46,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 7.5 | High | 3D space frame | Every member gets the concrete modulus | ✅ |
 | 7.6 | Medium | 3D space frame | The analysis is solved again on every frame of the window | ✅ |
 | 8.1 | High | Python plugins | No timeout; the plugin runs on the interface thread | ⬜ |
-| 8.2 | High | Python plugins | Cutting the error preview at byte 200 can panic | ⬜ |
+| 8.2 | High | Python plugins | Cutting the error preview at byte 200 can panic | ✅ |
 | 8.3 | High | Python plugins | `python -I` is not a security sandbox | ⬜ |
 | 9.1 | Medium | Georeference and sun | The north arrow ignores its rotation (BUG-001) | ⬜ |
 | 9.2 | Medium | Georeference and sun | A second city leaves the georeference behind (BUG-002) | ⬜ |
@@ -373,7 +373,7 @@ The 3D frame is shown in the *Simulações avançadas* tab of the comfort window
 - **Location:** `crates/plugins/src/python_bridge.rs:78-84`
 - **Confirmed:** `&trimmed[..trimmed.len().min(200)]` slices bytes; when byte 200 falls inside an accented character the slice panics, and because the bridge runs on the interface thread (8.1) Trazo closes.
 - **Proposed fix:** `trimmed.chars().take(200).collect::<String>()`.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the unreadable reply is quoted by its first 200 characters, never cut inside one, and the plugin's error output shown when it fails is capped at 2000 characters, where it had no limit; regression test `an_unreadable_reply_is_quoted_without_cutting_a_character`.
 
 ### 8.3 — `python -I` is not a security sandbox
 
