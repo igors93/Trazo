@@ -41,6 +41,10 @@ Fixes from the [code review register](docs/review-register.md); the numbers refe
   - Only the beams that were modelled are analysed; the missing ones are suggested in a note (7.3).
   - Steel members take steel's modulus and their profile's section, and beams bend about their strong axis under gravity (7.5).
   - The frame is solved in the background, once per structure, instead of on every repaint of the window (7.6).
+- **Python plugins.**
+  - A plugin runs off the interface thread, with a *Cancelar* button while it runs, and its process is ended after 60 s. Its request and output travel on separate threads, so a plugin that writes before reading can no longer deadlock Trazo, and its changes apply only to the project it started on (8.1).
+  - An unreadable reply with an accented character at the cut no longer closes Trazo (8.2).
+  - Python plugins are no longer called isolated: the permission prompt warns that they run with full access to the computer, and `SECURITY.md` says so (8.3, partly: real OS isolation is still open; WASM plugins remain the sandboxed option).
 
 ## [0.4.0] - 2026-12-10
 
