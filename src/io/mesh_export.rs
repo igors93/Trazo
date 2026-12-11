@@ -121,36 +121,54 @@ fn collect_chunks(scene: &Scene3D, y_up: bool) -> Vec<ExportChunk> {
             if verts.is_empty() || indices.len() < 3 {
                 continue;
             }
-            let first = verts[0];
-            let mut positions = Vec::with_capacity(verts.len());
-            let mut normals = Vec::with_capacity(verts.len());
-            let mut uvs = Vec::with_capacity(verts.len());
-            for v in verts {
-                positions.push(convert_pos(v.pos, y_up));
-                normals.push(convert_norm(v.normal, y_up));
-                uvs.push(v.uv);
+            // Each triangle keeps its own vertices' material: one chunk per
+            // material of the fragment, not the first vertex's for all of
+            // it (review 11.1).
+            let mut by_material: BTreeMap<MatKey, Vec<[u32; 3]>> = BTreeMap::new();
+            for tri in indices.as_chunks::<3>().0 {
+                if tri.iter().any(|&i| i as usize >= verts.len()) {
+                    continue;
+                }
+                let v = verts[tri[0] as usize];
+                let key = MatKey {
+                    material_id: v.material_id,
+                    rgba_q: quantize_rgba(v.color),
+                    translucent,
+                };
+                by_material.entry(key).or_default().push(*tri);
             }
-            let valid_indices: Vec<u32> = indices
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .filter(|tri| {
-                    (tri[0] as usize) < verts.len()
-                        && (tri[1] as usize) < verts.len()
-                        && (tri[2] as usize) < verts.len()
-                })
-                .flat_map(|tri| *tri)
-                .collect();
-            if valid_indices.len() >= 3 {
+            let several = by_material.len() > 1;
+            for (n, (key, triangles)) in by_material.into_iter().enumerate() {
+                let mut remap = vec![u32::MAX; verts.len()];
+                let mut positions = Vec::new();
+                let mut normals = Vec::new();
+                let mut uvs = Vec::new();
+                let mut chunk_indices = Vec::with_capacity(triangles.len() * 3);
+                for &i in triangles.iter().flatten() {
+                    let slot = &mut remap[i as usize];
+                    if *slot == u32::MAX {
+                        let v = verts[i as usize];
+                        *slot = positions.len() as u32;
+                        positions.push(convert_pos(v.pos, y_up));
+                        normals.push(convert_norm(v.normal, y_up));
+                        uvs.push(v.uv);
+                    }
+                    chunk_indices.push(*slot);
+                }
+                let name = if several {
+                    format!("{base_name}{suffix}_{}", n + 1)
+                } else {
+                    format!("{base_name}{suffix}")
+                };
                 chunks.push(ExportChunk {
-                    name: format!("{base_name}{suffix}"),
-                    material_id: first.material_id,
-                    base_rgba: first.color,
+                    name,
+                    material_id: key.material_id,
+                    base_rgba: verts[triangles[0][0] as usize].color,
                     translucent,
                     positions,
                     normals,
                     uvs,
-                    indices: valid_indices,
+                    indices: chunk_indices,
                 });
             }
         }
@@ -656,6 +674,51 @@ mod tests {
     use crate::domain::fixtures::FixtureKind;
     use crate::domain::geometry::Point;
     use crate::domain::model::OpeningKind;
+
+    #[test]
+    fn each_material_of_a_fragment_is_exported_as_its_own() {
+        use crate::domain::view3d::Vertex3D;
+        let mut p = Project::default();
+        p.add_room(Point::new(0.0, 0.0), Point::new(5.0, 4.0), "Sala")
+            .unwrap();
+        let mut scene = Scene3D::build(&p, DisciplineFilter3D::All);
+        let key = *scene.fragments.keys().next().unwrap();
+        let base = fragment_name(key);
+        // Two triangles of one fragment, in two materials and colours.
+        let vertex = |x: f32, material_id: u32, color: [f32; 4]| Vertex3D {
+            pos: [x, 0.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.0, 0.0],
+            color,
+            plane_id: 0,
+            material_id,
+        };
+        let (red, blue) = ([1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
+        let fragment = scene.fragments.get_mut(&key).unwrap();
+        fragment.opaque_verts = vec![
+            vertex(0.0, 3, red),
+            vertex(1.0, 3, red),
+            vertex(2.0, 3, red),
+            vertex(5.0, 7, blue),
+            vertex(6.0, 7, blue),
+            vertex(7.0, 7, blue),
+        ];
+        fragment.opaque_indices = vec![0, 1, 2, 3, 4, 5];
+        fragment.translucent_verts.clear();
+        fragment.translucent_indices.clear();
+
+        let chunks: Vec<ExportChunk> = collect_chunks(&scene, false)
+            .into_iter()
+            .filter(|c| c.name == format!("{base}_1") || c.name == format!("{base}_2"))
+            .collect();
+        // The second triangle used to take the first one's material.
+        let found: Vec<(u32, [f32; 4], usize)> = chunks
+            .iter()
+            .map(|c| (c.material_id, c.base_rgba, c.positions.len()))
+            .collect();
+        assert_eq!(found, [(3, red, 3), (7, blue, 3)]);
+        assert!(chunks.iter().all(|c| c.indices == [0, 1, 2]));
+    }
 
     #[test]
     fn exports_valid_glb_gltf_obj_mtl_and_binary_stl_from_project() {

@@ -55,7 +55,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 9.5 | Low | Georeference and sun | Lighting uses the project ceiling height (BUG-005) | ✅ |
 | 10.1 | Medium | Fire hydrants | The report states two jets whatever was calculated | ✅ |
 | 10.2 | High | Fire hydrants | The pressure check never compares the available pressure | ✅ |
-| 11.1 | Low | 3D export | Each fragment is exported with its first vertex's material | ⬜ |
+| 11.1 | Low | 3D export | Each fragment is exported with its first vertex's material | ✅ |
 | 12.1 | Medium | 7D assets | A 24-month warranty is invented for every asset | ⬜ |
 | 12.2 | Low | 7D assets | At most 24 assets per run, from every fixture kind | ⬜ |
 | 13.1 | High | Model protection | The independent cross-check vanishes with real upper floors | ⬜ |
@@ -453,7 +453,7 @@ These were recorded during #130–#134 in the [bug register](bug-register.md) an
 - **Location:** `src/io/mesh_export.rs:124-155`
 - **Confirmed:** `material_id` and `base_rgba` come from `verts[0]` for the whole chunk although vertices carry their own.
 - **Proposed fix:** Split each fragment's triangles by material into separate primitives or groups.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: each fragment's triangles are grouped by their own vertices' material and colour, and each group becomes a chunk with only the vertices it uses, numbered after the fragment's name when there are several. The glTF/GLB nodes and materials, the OBJ groups and their MTL entries and the STL all come from those chunks; regression test `each_material_of_a_fragment_is_exported_as_its_own`.
 
 ## 12. 7D assets
 
