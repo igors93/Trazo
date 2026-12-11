@@ -47,7 +47,7 @@ impl FloorPlanApp {
             }
             "importar_pat" => {
                 let input = text(args, "caminho").ok_or("Informe 'caminho' do arquivo .pat.")?;
-                let path = std::path::PathBuf::from(input.trim());
+                let path = super::resolve_exact_path(&input)?;
                 let size = std::fs::metadata(&path).map_err(|e| format!("Não foi possível ler: {e}"))?.len();
                 if size > 4 * 1024 * 1024 {
                     return Err("Arquivo .pat grande demais (mais de 4 MB).".to_owned());
@@ -66,7 +66,7 @@ impl FloorPlanApp {
                 }
                 let content = write_pat(&self.project.pat_patterns);
                 let path = match text(args, "caminho") {
-                    Some(input) => resolve_path(&input, "pat"),
+                    Some(input) => resolve_path(&input, "pat")?,
                     None => unique_path(documents_dir().join(format!("{}-hachuras.pat", file_stem(&self.project.name)))),
                 };
                 self.prepare_output(&path)?;
@@ -138,7 +138,7 @@ impl FloorPlanApp {
             }
             "importar_cores" => {
                 let input = text(args, "caminho").ok_or("Informe 'caminho' do CSV (nome;#rrggbb).")?;
-                let path = std::path::PathBuf::from(input.trim());
+                let path = super::resolve_exact_path(&input)?;
                 let size = std::fs::metadata(&path).map_err(|e| format!("Não foi possível ler: {e}"))?.len();
                 if size > 1024 * 1024 {
                     return Err("Tabela de cores grande demais.".to_owned());

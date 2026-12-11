@@ -424,8 +424,67 @@ fn file_names_are_made_safe_and_unique() {
     std::fs::write(&first, b"x").unwrap();
     assert_eq!(unique_path(first.clone()), folder.join("planta (2).pdf"));
     let _ = std::fs::remove_dir_all(folder);
-    assert!(
-        resolve_path("casa", "trazo").ends_with("Trazo/casa.trazo")
-            || resolve_path("casa", "trazo").ends_with("Trazo\\casa.trazo")
+    // A bare name lands in Trazo's folder, with the extension.
+    assert_eq!(
+        resolve_path("casa", "trazo").unwrap(),
+        std::path::absolute(documents_dir())
+            .unwrap()
+            .join("casa.trazo")
     );
+}
+
+#[test]
+fn files_outside_trazos_folder_are_neither_read_nor_written() {
+    let mut app = app();
+    ok(
+        &mut app,
+        "criar_comodo",
+        json!({ "nome": "Sala", "x": 0, "y": 0, "largura": 4, "comprimento": 3 }),
+    );
+    // Next to Trazo's folder, which in tests is the temporary one.
+    let outside = std::env::temp_dir()
+        .parent()
+        .expect("the temporary folder has a parent")
+        .join(format!(
+            "trazo-escape-{}-{}",
+            std::process::id(),
+            crate::domain::guid::Guid::new()
+        ));
+    let named = |extension: &str| outside.with_extension(extension).display().to_string();
+    for (tool, args) in [
+        (
+            "exportar_planta",
+            json!({ "formato": "svg", "caminho": named("svg") }),
+        ),
+        (
+            "exportar_planta",
+            json!({ "formato": "svg", "caminho": "../trazo-escape.svg" }),
+        ),
+        ("salvar_projeto", json!({ "caminho": named("trazo") })),
+        ("abrir_projeto", json!({ "caminho": named("trazo") })),
+        ("importar_dxf", json!({ "caminho": named("dxf") })),
+        (
+            "publicar",
+            json!({ "acao": "importar_presets", "caminho": named("xml") }),
+        ),
+        (
+            "hachuras",
+            json!({ "acao": "importar_pat", "caminho": named("pat") }),
+        ),
+        (
+            "parametros",
+            json!({ "acao": "importar_valores_csv", "caminho": named("csv") }),
+        ),
+    ] {
+        let refused = run(&mut app, tool, args);
+        assert!(
+            refused.is_error && refused.text.contains("fora da pasta do Trazo"),
+            "{tool}: {}",
+            refused.text
+        );
+    }
+    for extension in ["svg", "trazo"] {
+        assert!(!outside.with_extension(extension).exists());
+    }
+    assert_eq!(app.project.rooms.len(), 1);
 }

@@ -153,7 +153,7 @@ impl FloorPlanApp {
                 let id = element_id(args, "id")?;
                 let svg = crate::domain::wall_shapes::curtain_elevation_svg(&self.project, id).ok_or("A parede não é uma fachada cortina.")?;
                 let path = match text(args, "caminho") {
-                    Some(input) => resolve_path(&input, "svg"),
+                    Some(input) => resolve_path(&input, "svg")?,
                     None => unique_path(documents_dir().join(format!("{}-fachada-cortina-{id}.svg", file_stem(&self.project.name)))),
                 };
                 self.prepare_output(&path)?;

@@ -162,7 +162,7 @@ impl FloorPlanApp {
                     base += 3 * r.triangles.len();
                 }
                 let path = match text(args, "caminho") {
-                    Some(input) => resolve_path(&input, "obj"),
+                    Some(input) => resolve_path(&input, "obj")?,
                     None => unique_path(
                         documents_dir()
                             .join(format!("{}-adaptativos.obj", file_stem(&self.project.name))),

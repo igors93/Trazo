@@ -189,7 +189,7 @@ impl FloorPlanApp {
             "obj" => {
                 let obj = self.project.family_obj(&[])?;
                 let path = match text(args, "caminho") {
-                    Some(input) => resolve_path(&input, "obj"),
+                    Some(input) => resolve_path(&input, "obj")?,
                     None => unique_path(documents_dir().join(format!("{}-familias.obj", file_stem(&self.project.name)))),
                 };
                 self.prepare_output(&path)?;
@@ -200,7 +200,7 @@ impl FloorPlanApp {
                 let name = text(args, "familia").ok_or("Informe 'familia'.")?;
                 let family = self.project.family_definition(&name).ok_or("Família não encontrada.")?;
                 let path = match text(args, "caminho") {
-                    Some(input) => resolve_path(&input, "trazof"),
+                    Some(input) => resolve_path(&input, "trazof")?,
                     None => unique_path(documents_dir().join(format!("{}.trazof", file_stem(&family.name)))),
                 };
                 self.prepare_output(&path)?;
@@ -208,7 +208,7 @@ impl FloorPlanApp {
                 Ok(ToolOutput::ok(format!("Família salva em {}", path.display())))
             }
             "abrir_trazof" => {
-                let path = resolve_path(&text(args, "caminho").ok_or("Informe 'caminho' do .trazof.")?, "trazof");
+                let path = resolve_path(&text(args, "caminho").ok_or("Informe 'caminho' do .trazof.")?, "trazof")?;
                 let raw = super::paths::read_bounded_string(&path, super::paths::MAX_MCP_IMPORT_BYTES)?;
                 let family = Family::from_trazof(&raw)?;
                 let name = family.name.clone();

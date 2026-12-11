@@ -1515,7 +1515,7 @@ fn catalogue() -> Vec<Tool> {
                 "formatos": { "type": "array", "items": { "type": "string", "enum": ["pdf", "pdfa", "svg", "dxf", "quantitativos_xlsx", "memorial"] }, "description": "Para criar_conjunto: formatos (padrão pdf)." },
                 "nome_arquivo": string("Para criar_conjunto: padrão de nome dos arquivos."),
                 "cor": { "type": "string", "enum": ["cor", "cinza", "preto_branco"], "description": "Para criar_conjunto: cores no papel." },
-                "pasta": string("Para publicar: pasta de saída (padrão Documentos\\Trazo)."),
+                "pasta": string("Para publicar: pasta de saída dentro de Documentos\\Trazo (padrão: uma pasta nova nela)."),
                 "caminho": string("Arquivo dos presets ou da região exportada."),
                 "formato": { "type": "string", "enum": ["svg", "dxf", "pdf"], "description": "Para exportar_regiao." },
                 "x1": number("Para exportar_regiao: canto."),
@@ -2212,7 +2212,7 @@ fn catalogue() -> Vec<Tool> {
             title: "Importar DXF",
             description: "Importa um arquivo DXF (paredes, linhas, polilinhas, círculos, arcos, splines, textos, cotas e camadas) para a planta atual, num único passo de desfazer.",
             properties: json!({
-                "caminho": string("Caminho do arquivo .dxf (relativo a Documentos\\Trazo ou absoluto)."),
+                "caminho": string("Caminho do arquivo .dxf dentro de Documentos\\Trazo (relativo a essa pasta)."),
             }),
             required: &["caminho"],
             read_only: false,

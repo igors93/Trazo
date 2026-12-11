@@ -214,7 +214,7 @@ impl FloorPlanApp {
                     return Err("Vista técnica não encontrada.".to_owned());
                 };
                 let path = match text(args, "caminho") {
-                    Some(input) => resolve_path(&input, &format),
+                    Some(input) => resolve_path(&input, &format)?,
                     None => unique_path(documents_dir().join(format!(
                         "{}-{}.{format}",
                         file_stem(&self.project.name),

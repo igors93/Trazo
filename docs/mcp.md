@@ -198,7 +198,7 @@ You and the assistant can edit the same plan at the same time without overwritin
 ## Conventions
 
 - Coordinates are in metres with **Y pointing up**, as in the status bar.
-- Files saved or exported without a full path go to `Documents\Trazo`.
+- The assistant reads and writes files only inside `Documents\Trazo`. A relative path is taken from that folder, and an absolute path must lead into it. A path with `..`, or one that leaves the folder through a link, is refused. Files saved or exported without a path go there too. To use a file from elsewhere, copy it into that folder or open it from the window.
 - `prancha` supports `listar_conjunto`, `adicionar_ao_conjunto`, `definir_situacao` and `exportar_conjunto`. To set `situacao: "liberado_obra"` while there are red checks, provide `id`, `revisor`, `registro_revisor` (numbered CREA/CAU) and `data_revisao`. A changed red result or sheet revision invalidates that release in exports.
 - Opening or creating a project refuses to drop unsaved changes unless the assistant explicitly asks to discard them.
 
@@ -206,7 +206,7 @@ You and the assistant can edit the same plan at the same time without overwritin
 
 For ease of use, the local server has no authentication. It only listens on this computer (`127.0.0.1`). To let an assistant analyse without changing anything, choose the read-only access mode in *Conectar uma IA*.
 
-While a tunnel is open, anyone who knows its full address, including the secret token, can read and edit the open plan and save or export files. Close the tunnel when you are done. See [SECURITY.md](../SECURITY.md) for how to report a vulnerability.
+While a tunnel is open, anyone who knows its full address, including the secret token, can read and edit the open plan and save or export files inside `Documents\Trazo`. Close the tunnel when you are done. See [SECURITY.md](../SECURITY.md) for how to report a vulnerability.
 
 ## Troubleshooting
 

@@ -146,7 +146,7 @@ impl FloorPlanApp {
                 );
                 let png = buf.to_png_bytes()?;
                 let path = match text(args, "caminho") {
-                    Some(p) => resolve_path(&p, "png"),
+                    Some(p) => resolve_path(&p, "png")?,
                     None => unique_path(
                         documents_dir().join(format!("{}-3d.png", file_stem(&self.project.name))),
                     ),
@@ -239,7 +239,7 @@ impl FloorPlanApp {
                     .clone();
                 let svg = crate::domain::views::camera_3d_svg(&self.project, &cam)?;
                 let path = match text(args, "caminho") {
-                    Some(p) => resolve_path(&p, "pdf"),
+                    Some(p) => resolve_path(&p, "pdf")?,
                     None => unique_path(documents_dir().join(format!(
                         "{}-{}.pdf",
                         file_stem(&self.project.name),

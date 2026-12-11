@@ -260,8 +260,8 @@ impl FloorPlanApp {
             }
             "exportar_csv" => {
                 let path = match text(args, "caminho") {
-                    Some(raw) => resolve_path(&raw, "csv"),
-                    None => unique_path(resolve_path("cabeamento-estruturado", "csv")),
+                    Some(raw) => resolve_path(&raw, "csv")?,
+                    None => unique_path(resolve_path("cabeamento-estruturado", "csv")?),
                 };
                 self.prepare_output(&path)?;
                 let csv = self.project.telecom_report_csv();
@@ -279,8 +279,8 @@ impl FloorPlanApp {
                 let is_svg = format == "svg";
                 let ext = if is_svg { "svg" } else { "pdf" };
                 let path = match text(args, "caminho") {
-                    Some(raw) => resolve_path(&raw, ext),
-                    None => unique_path(resolve_path("cabeamento-estruturado", ext)),
+                    Some(raw) => resolve_path(&raw, ext)?,
+                    None => unique_path(resolve_path("cabeamento-estruturado", ext)?),
                 };
                 self.prepare_output(&path)?;
                 let svg = telecom_diagram_svg(&self.project);

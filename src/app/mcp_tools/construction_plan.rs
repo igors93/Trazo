@@ -30,14 +30,14 @@ impl FloorPlanApp {
         args: &Value,
         suffix: &str,
         ext: &str,
-    ) -> std::path::PathBuf {
-        match text(args, "caminho") {
-            Some(raw) => super::resolve_path(&raw, ext),
+    ) -> Result<std::path::PathBuf, String> {
+        Ok(match text(args, "caminho") {
+            Some(raw) => super::resolve_path(&raw, ext)?,
             None => super::unique_path(super::documents_dir().join(format!(
                 "{}-{suffix}.{ext}",
                 super::file_stem(&self.project.name)
             ))),
-        }
+        })
     }
 
     pub(super) fn tool_construction_plan(&mut self, args: &Value) -> Result<ToolOutput, String> {
@@ -60,7 +60,7 @@ impl FloorPlanApp {
                             ));
                         }
                     };
-                    let path = self.construction_export_path(args, "catalogo-materiais", ext);
+                    let path = self.construction_export_path(args, "catalogo-materiais", ext)?;
                     self.prepare_output(&path)?;
                     match ext {
                         "csv" => std::fs::write(&path, materials_catalogue_csv(&self.project))
@@ -193,7 +193,7 @@ impl FloorPlanApp {
                             ));
                         }
                     };
-                    let path = self.construction_export_path(args, "lista-compras-etapas", ext);
+                    let path = self.construction_export_path(args, "lista-compras-etapas", ext)?;
                     self.prepare_output(&path)?;
                     match ext {
                         "csv" => std::fs::write(&path, stage_shopping_list_csv(&self.project))
@@ -297,7 +297,7 @@ impl FloorPlanApp {
                             ));
                         }
                     };
-                    let path = self.construction_export_path(args, "orcamento", ext);
+                    let path = self.construction_export_path(args, "orcamento", ext)?;
                     self.prepare_output(&path)?;
                     match ext {
                         "csv" => std::fs::write(&path, cost_estimate_csv(&self.project))
@@ -435,7 +435,7 @@ impl FloorPlanApp {
                     }
                     csv
                 } else if let Some(raw_path) = text(args, "caminho") {
-                    let resolved = super::resolve_path(&raw_path, "csv");
+                    let resolved = super::resolve_path(&raw_path, "csv")?;
                     super::paths::read_bounded_string(
                         &resolved,
                         super::paths::MAX_MCP_IMPORT_BYTES,
@@ -477,7 +477,7 @@ impl FloorPlanApp {
                             ));
                         }
                     };
-                    let path = self.construction_export_path(args, "cronograma", ext);
+                    let path = self.construction_export_path(args, "cronograma", ext)?;
                     self.prepare_output(&path)?;
                     match ext {
                         "csv" => std::fs::write(&path, construction_schedule_csv(&self.project))
@@ -605,7 +605,8 @@ impl FloorPlanApp {
                             ));
                         }
                     };
-                    let path = self.construction_export_path(args, "seguranca-nr18-licencas", ext);
+                    let path =
+                        self.construction_export_path(args, "seguranca-nr18-licencas", ext)?;
                     self.prepare_output(&path)?;
                     let svg = safety_permits_svg(&self.project);
                     if ext == "pdf" {
@@ -706,7 +707,7 @@ impl FloorPlanApp {
                 })
             }
             "pacote_obra" => {
-                let path = self.construction_export_path(args, "pacote-obra", "pdf");
+                let path = self.construction_export_path(args, "pacote-obra", "pdf")?;
                 self.prepare_output(&path)?;
                 let pages = export_construction_bundle_pdf(&self.project, &path)?;
                 Ok(ToolOutput::ok(format!(
@@ -748,7 +749,7 @@ impl FloorPlanApp {
                 }
                 let report = self.project.progress_report();
                 let exported = if let Some(ext) = export_ext {
-                    let path = self.construction_export_path(args, "diario-obra", ext);
+                    let path = self.construction_export_path(args, "diario-obra", ext)?;
                     self.prepare_output(&path)?;
                     match ext {
                         "csv" => std::fs::write(&path, progress_log_csv(&self.project))

@@ -38,7 +38,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 5.7 | High | LAN collaboration | A message that pauses for 120 ms is truncated and dropped | ✅ |
 | 6.1 | Medium | MCP dry-run | A simulation changes the undo and redo history | ✅ |
 | 6.2 | High | MCP dry-run | A simulation runs file, tab and history side effects for real | ✅ |
-| 6.3 | High | MCP files | File paths are not confined to Trazo's folder | ⬜ |
+| 6.3 | High | MCP files | File paths are not confined to Trazo's folder | ✅ |
 | 7.1 | High | 3D space frame | Fixed 18 kN nodal and 12 kN/m beam loads | ⬜ |
 | 7.2 | High | 3D space frame | Every storey uses the active floor's height | ⬜ |
 | 7.3 | High | 3D space frame | Beams the project does not have are added silently | ⬜ |
@@ -303,7 +303,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/app/mcp_tools/paths.rs:69-79`
 - **Confirmed:** `resolve_path` accepts absolute paths and relative paths with `..`; only paths without a folder land in `Documents\Trazo`. An assistant, including one connected through the tunnel, can read and write anywhere the user can.
 - **Proposed fix:** Canonicalise the final path and require it to stay inside the documents folder, or ask the person before reaching any other folder.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: `resolve_path` and the new `resolve_exact_path` (for names used as given, without an added extension) return an error unless the path leads into Trazo's folder. A relative path is taken from that folder; an absolute one must name it; `..` and empty paths are refused. The final path is compared first as written, case-insensitively on Windows, so a network share or another drive is refused without being reached. It is then compared with links followed, so a link inside the folder cannot lead out. Every assistant path now goes through them, including the reads and the rebar sheet export that used the raw text (`importar_tabela`, `importar_dicionario`, `importar_valores_csv`, `importar_pat`, `importar_cores`, `preencher_modelo`, `importar_presets`) and the `publicar` folder. In tests, Trazo's folder is the system's temporary one, so tests no longer write into the person's Documents. Regression tests `assistant_paths_stay_inside_trazos_folder` (relative, nested, absolute and differently cased paths inside; `..`, a sibling folder, other drives, a network share and, on Unix, a symbolic link outside) and `files_outside_trazos_folder_are_neither_read_nor_written` (eight tools given paths outside the folder).
 
 ## 7. 3D space frame
 

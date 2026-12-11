@@ -236,7 +236,7 @@ impl FloorPlanApp {
                 set(self, points, replace, interval, reference)
             }
             "importar_csv" | "importar_dxf" => {
-                let path = resolve_path(&text(args, "caminho").ok_or("Informe 'caminho'.")?, if action == "importar_csv" { "csv" } else { "dxf" });
+                let path = resolve_path(&text(args, "caminho").ok_or("Informe 'caminho'.")?, if action == "importar_csv" { "csv" } else { "dxf" })?;
                 let raw = super::paths::read_bounded_bytes(&path, super::paths::MAX_MCP_IMPORT_BYTES)?;
                 let text_content = String::from_utf8_lossy(&raw);
                 let points = if action == "importar_csv" { read_csv(&text_content)? } else { read_dxf(&text_content)? };

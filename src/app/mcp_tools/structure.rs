@@ -1354,7 +1354,7 @@ impl FloorPlanApp {
                     &stations,
                 )?;
                 if let Some(raw_path) = text(args, "caminho") {
-                    let path = std::path::PathBuf::from(raw_path);
+                    let path = super::resolve_exact_path(&raw_path)?;
                     self.prepare_output(&path)?;
                     let pdf = text(args, "formato")
                         .as_deref()

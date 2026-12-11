@@ -390,7 +390,7 @@ impl FloorPlanApp {
                 let (catalog, summary) = if let Some(csv_inline) = text(args, "csv") {
                     parse_classification_csv(&csv_inline, sys, &catalog_name)?
                 } else if let Some(raw_path) = text(args, "caminho") {
-                    let path = std::path::PathBuf::from(&raw_path);
+                    let path = super::resolve_exact_path(&raw_path)?;
                     let budget = crate::io::memory::MemoryBudget::for_file(
                         &path,
                         crate::io::memory::PROJECT_FACTOR,
@@ -476,8 +476,8 @@ impl FloorPlanApp {
                     "classificacao-bim"
                 };
                 let path = match text(args, "caminho") {
-                    Some(raw) => resolve_path(&raw, "csv"),
-                    None => unique_path(resolve_path(default_name, "csv")),
+                    Some(raw) => resolve_path(&raw, "csv")?,
+                    None => unique_path(resolve_path(default_name, "csv")?),
                 };
                 self.prepare_output(&path)?;
                 let content = if is_cobie {

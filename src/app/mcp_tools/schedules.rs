@@ -278,7 +278,7 @@ impl FloorPlanApp {
                     }
                 };
                 let path = match text(args, "caminho") {
-                    Some(input) => resolve_path(&input, &format),
+                    Some(input) => resolve_path(&input, &format)?,
                     None => unique_path(documents_dir().join(format!(
                         "{}-{}.{format}",
                         file_stem(&self.project.name),
@@ -296,7 +296,7 @@ impl FloorPlanApp {
             "preencher_modelo" => {
                 let input = text(args, "modelo")
                     .ok_or("Informe 'modelo': caminho do .odt com {{chaves}}.")?;
-                let template_path = std::path::PathBuf::from(input.trim());
+                let template_path = super::resolve_exact_path(&input)?;
                 let size = std::fs::metadata(&template_path)
                     .map_err(|e| format!("Não foi possível ler o modelo: {e}"))?
                     .len();
@@ -308,7 +308,7 @@ impl FloorPlanApp {
                 let values = template_values(&self.project);
                 let (document, missing) = office::fill_odt_template(&template, &values)?;
                 let path = match text(args, "caminho") {
-                    Some(input) => resolve_path(&input, "odt"),
+                    Some(input) => resolve_path(&input, "odt")?,
                     None => unique_path(
                         documents_dir()
                             .join(format!("{}-documento.odt", file_stem(&self.project.name))),

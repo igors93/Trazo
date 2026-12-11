@@ -65,7 +65,7 @@ impl FloorPlanApp {
             None => self.discipline,
         };
         let path = match text(args, "caminho") {
-            Some(input) => resolve_path(&input, ext),
+            Some(input) => resolve_path(&input, ext)?,
             None => unique_path(
                 documents_dir().join(format!("{}{suffix}.{ext}", file_stem(&self.project.name))),
             ),

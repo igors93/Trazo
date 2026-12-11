@@ -23,7 +23,7 @@ impl FloorPlanApp {
             return Ok(ToolOutput::ok("Estilo gráfico e tabelas do projeto.").with_structured(json!({"estilo":{"preset":match d.preset{DocStylePreset::AbntNbr6492=>"abnt",DocStylePreset::TrazoVisual=>"visual",DocStylePreset::ObraMonocromatico=>"monocromatico"},"monocromatico":d.monochrome,"unidade":if d.unit==DimensionUnit::Centimetres{"cm"}else{"m"},"terminacao":match d.tick{DimensionTick::Oblique45=>"obliqua",DimensionTick::Arrow=>"seta",DimensionTick::Dot=>"ponto"},"pena_parede_mm":d.wall_pen_mm,"pena_abertura_mm":d.opening_pen_mm,"pena_cota_mm":d.dimension_pen_mm,"pena_hachura_mm":d.hatch_pen_mm,"fonte":d.font_family},"configuracao_tabelas":{"areas":c.show_area_schedule,"esquadrias":c.show_openings_schedule,"comodos":c.show_rooms_schedule,"materiais":c.show_materials_schedule,"quantitativos":c.show_quantities_schedule,"perimetro":c.show_perimeter,"peitoril":c.show_sill,"ocupacao":c.show_occupancy,"perda_pct":c.waste_percent,"incluir_prancha":c.include_on_sheet},"tabelas":tables})));
         }
         if action == "exportar_protocolo" {
-            let path = resolve_path(&text(args, "caminho").ok_or("Informe caminho.")?, "csv");
+            let path = resolve_path(&text(args, "caminho").ok_or("Informe caminho.")?, "csv")?;
             if path.exists() && !flag(args, "sobrescrever") {
                 return Err("Arquivo já existe; use sobrescrever: true.".into());
             }

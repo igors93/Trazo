@@ -75,7 +75,7 @@ use args::{
     element_id, flag, from_model, number, quarter_turns, required_number, round, square_metres,
     text, to_model, xy,
 };
-use paths::{documents_dir, file_stem, resolve_path, unique_path};
+use paths::{documents_dir, file_stem, resolve_exact_path, resolve_path, unique_path};
 
 /// What a successful change reports.
 struct Change {
@@ -480,7 +480,7 @@ impl FloorPlanApp {
             "abrir_projeto" => {
                 let input =
                     text(args, "caminho").ok_or("Informe 'caminho' do arquivo .trazo ou .json.")?;
-                let path = resolve_path(&input, "trazo");
+                let path = resolve_path(&input, "trazo")?;
                 if !path.is_file() {
                     return Err(format!("Arquivo não encontrado: {}", path.display()));
                 }
@@ -519,7 +519,7 @@ impl FloorPlanApp {
             }
             "salvar_projeto" => {
                 let path = match text(args, "caminho") {
-                    Some(input) => resolve_path(&input, "trazo"),
+                    Some(input) => resolve_path(&input, "trazo")?,
                     None => match &self.file_path {
                         Some(path) => path.clone(),
                         None => unique_path(
@@ -545,7 +545,7 @@ impl FloorPlanApp {
             "ifc" => self.tool_ifc(args),
             "importar_dxf" => {
                 let input = text(args, "caminho").ok_or("Informe 'caminho' do arquivo DXF.")?;
-                let path = resolve_path(&input, "dxf");
+                let path = resolve_path(&input, "dxf")?;
                 let previous = self.project.clone();
                 match crate::io::dxf::import_file(&mut self.project, &path) {
                     Ok(report) => {

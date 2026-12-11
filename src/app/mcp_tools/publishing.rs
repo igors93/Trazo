@@ -84,7 +84,7 @@ impl FloorPlanApp {
                 let id = element_id(args, "id")?;
                 let set = self.project.publishing.sets.iter().find(|s| s.id == id).ok_or("Conjunto não encontrado.")?.clone();
                 let folder = match text(args, "pasta") {
-                    Some(path) => std::path::PathBuf::from(path.trim()),
+                    Some(path) => super::resolve_exact_path(&path)?,
                     None => documents_dir().join(format!("{}-publicacao-{}", file_stem(&self.project.name), publish::file_date())),
                 };
                 self.forbid_in_simulation(&format!("a pasta {}", folder.display()))?;
@@ -96,7 +96,7 @@ impl FloorPlanApp {
             "exportar_presets" => {
                 let xml = presets_xml(&self.project.publishing.sets);
                 let path = match text(args, "caminho") {
-                    Some(input) => super::resolve_path(&input, "xml"),
+                    Some(input) => super::resolve_path(&input, "xml")?,
                     None => super::unique_path(documents_dir().join(format!("{}-conjuntos.xml", file_stem(&self.project.name)))),
                 };
                 self.prepare_output(&path)?;
@@ -105,11 +105,12 @@ impl FloorPlanApp {
             }
             "importar_presets" => {
                 let input = text(args, "caminho").ok_or("Informe 'caminho' do XML.")?;
-                let size = std::fs::metadata(input.trim()).map_err(|e| format!("Não foi possível ler: {e}"))?.len();
+                let path = super::resolve_exact_path(&input)?;
+                let size = std::fs::metadata(&path).map_err(|e| format!("Não foi possível ler: {e}"))?.len();
                 if size > 1024 * 1024 {
                     return Err("Preset grande demais.".to_owned());
                 }
-                let xml = std::fs::read_to_string(input.trim()).map_err(|e| format!("Não foi possível ler: {e}"))?;
+                let xml = std::fs::read_to_string(&path).map_err(|e| format!("Não foi possível ler: {e}"))?;
                 let sets = parse_presets_xml(&xml)?;
                 self.apply_change(None, |project| {
                     let mut count = 0;
@@ -135,7 +136,7 @@ impl FloorPlanApp {
                     crate::domain::discipline::Discipline::default(),
                 );
                 let path = match text(args, "caminho") {
-                    Some(input) => super::resolve_path(&input, &format),
+                    Some(input) => super::resolve_path(&input, &format)?,
                     None => super::unique_path(documents_dir().join(format!("{}-regiao.{format}", file_stem(&self.project.name)))),
                 };
                 self.prepare_output(&path)?;

@@ -36,7 +36,7 @@ impl FloorPlanApp {
         suffix: &str,
     ) -> Result<std::path::PathBuf, String> {
         let path = match text(args, "caminho") {
-            Some(input) => resolve_path(&input, extension),
+            Some(input) => resolve_path(&input, extension)?,
             None => unique_path(documents_dir().join(format!(
                 "{}{suffix}.{extension}",
                 file_stem(&self.project.name)
@@ -171,7 +171,7 @@ impl FloorPlanApp {
             }
             "importar_dicionario" => {
                 let input = text(args, "caminho").ok_or("Informe 'caminho' do .trazoparams ou do .txt de parâmetros compartilhados do Revit.")?;
-                let path = std::path::PathBuf::from(input.trim());
+                let path = super::resolve_exact_path(&input)?;
                 let content = read_small_file(&path)?;
                 let dictionary = if content.trim_start().starts_with('{') {
                     parse_dictionary(&content)?
@@ -195,7 +195,7 @@ impl FloorPlanApp {
             }
             "importar_valores_csv" => {
                 let input = text(args, "caminho").ok_or("Informe 'caminho' do CSV.")?;
-                let content = read_small_file(std::path::Path::new(input.trim()))?;
+                let content = read_small_file(&super::resolve_exact_path(&input)?)?;
                 self.apply_change(Some("O CSV não mudou nada."), |project| {
                     let count = project.import_parameter_values_csv(&content)?;
                     Ok(Change::new(format!("{count} valor(es) importados.")))

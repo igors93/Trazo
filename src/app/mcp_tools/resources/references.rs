@@ -27,7 +27,7 @@ impl FloorPlanApp {
                 let path = resolve_path(
                     &text(args, "caminho").ok_or("Informe caminho ou aba.")?,
                     "trazo",
-                );
+                )?;
                 (
                     crate::io::xref::XrefManager::load_external_project(&path)?,
                     path.display().to_string(),
@@ -58,7 +58,7 @@ impl FloorPlanApp {
                 &self.project,
                 &self.compare_state.baseline_label,
             );
-            let path = resolve_path(&text(args, "caminho").ok_or("Informe caminho.")?, "svg");
+            let path = resolve_path(&text(args, "caminho").ok_or("Informe caminho.")?, "svg")?;
             if path.exists() && !flag(args, "sobrescrever") {
                 return Err("Arquivo já existe; use sobrescrever: true.".into());
             }
@@ -85,7 +85,7 @@ impl FloorPlanApp {
             let path = resolve_path(
                 &text(args, "caminho").ok_or("Informe caminho.")?,
                 if typ == "fundo" { "png" } else { "trazo" },
-            );
+            )?;
             let name = text(args, "nome").unwrap_or_else(|| {
                 path.file_stem()
                     .unwrap_or_default()

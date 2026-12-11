@@ -120,7 +120,7 @@ impl FloorPlanApp {
                 let item = self.project.sheet_set.sheets.iter().find(|s| s.id == id)
                     .ok_or_else(|| "Prancha não encontrada.".to_owned())?;
                 let path = match text(args, "caminho") {
-                    Some(input) => resolve_path(&input, &format),
+                    Some(input) => resolve_path(&input, &format)?,
                     None => unique_path(documents_dir().join(format!("{}-{}.{}", file_stem(&self.project.name), item.code.to_lowercase(), format))),
                 };
                 self.prepare_output(&path)?;

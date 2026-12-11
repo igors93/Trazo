@@ -35,7 +35,7 @@ impl FloorPlanApp {
             None => IfcSchema::Ifc4,
         };
         let path = match text(args, "caminho") {
-            Some(raw) => resolve_path(&raw, "ifc"),
+            Some(raw) => resolve_path(&raw, "ifc")?,
             None => unique_path(documents_dir().join(format!(
                 "{}-{}.ifc",
                 file_stem(&self.project.name),
@@ -83,7 +83,7 @@ impl FloorPlanApp {
 
     fn tool_ifc_import(&mut self, args: &Value) -> Result<ToolOutput, String> {
         let raw = text(args, "caminho").ok_or("Informe 'caminho' do arquivo .ifc a importar.")?;
-        let path = resolve_path(&raw, "ifc");
+        let path = resolve_path(&raw, "ifc")?;
         if !path.is_file() {
             return Err(format!("Arquivo IFC não encontrado: {}", path.display()));
         }
@@ -139,7 +139,7 @@ impl FloorPlanApp {
 
     fn tool_ifc_survey(&self, args: &Value) -> Result<ToolOutput, String> {
         let raw = text(args, "caminho").ok_or("Informe 'caminho' do arquivo .ifc para survey.")?;
-        let path = resolve_path(&raw, "ifc");
+        let path = resolve_path(&raw, "ifc")?;
         if !path.is_file() {
             return Err(format!("Arquivo IFC não encontrado: {}", path.display()));
         }

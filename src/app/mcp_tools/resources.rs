@@ -400,7 +400,7 @@ impl FloorPlanApp {
             return Ok(ToolOutput::ok("Modelos e exemplos disponíveis.").with_structured(json!({"modelos":ProjectTemplate::ALL.into_iter().enumerate().map(|(i,t)|json!({"id":i+1,"titulo":t.title(),"descricao":t.summary()})).collect::<Vec<_>>(),"exemplos":crate::domain::samples::SampleProject::ALL.into_iter().enumerate().map(|(i,t)|json!({"id":i+1,"titulo":t.title(),"arquivo":t.file_name()})).collect::<Vec<_>>(),"pessoais":self.user_templates.shown().iter().map(|p|p.display().to_string()).collect::<Vec<_>>()})));
         }
         if action == "salvar" {
-            let path = resolve_path(&text(args, "caminho").ok_or("Informe caminho.")?, "trazot");
+            let path = resolve_path(&text(args, "caminho").ok_or("Informe caminho.")?, "trazot")?;
             if !crate::io::templates::is_template_path(&path) {
                 return Err("Use extensão .trazot.".into());
             }
@@ -418,7 +418,7 @@ impl FloorPlanApp {
             return Err("Ação: listar, aplicar ou salvar.".into());
         }
         let mut project = if let Some(raw) = text(args, "caminho") {
-            crate::io::project_file::load(&resolve_path(&raw, "trazot"))?.0
+            crate::io::project_file::load(&resolve_path(&raw, "trazot")?)?.0
         } else {
             let index = element_id(args, "id")?
                 .checked_sub(1)
