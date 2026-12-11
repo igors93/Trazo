@@ -17,6 +17,14 @@ pub const DEFAULT_SERVICE_LIFE_YEARS: u32 = 50;
 /// Brazilian national grid average operational emission factor (kg CO2e / kWh, MCTI).
 pub const DEFAULT_GRID_KG_CO2_PER_KWH: f64 = 0.085;
 
+/// "24 meses", or that the warranty was not entered.
+pub fn warranty_text(months: Option<u32>) -> String {
+    match months {
+        Some(months) => format!("{months} meses"),
+        None => "não informada".to_owned(),
+    }
+}
+
 /// Post-handover As-Built asset record linked to an element GUID.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -30,7 +38,10 @@ pub struct AssetRecord {
     pub model: String,
     pub serial_number: String,
     pub install_date: String,
-    pub warranty_months: u32,
+    /// The warranty, in months, once the person enters it: `None` until
+    /// then, never a guess (review 12.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warranty_months: Option<u32>,
     pub manual_ref: String,
     pub location: String,
     pub notes: String,
@@ -479,7 +490,7 @@ pub fn populate_default_assets(project: &mut Project) -> usize {
         .filter_map(|a| a.element_guid.clone())
         .collect();
 
-    let candidates: Vec<(String, String, String, u32)> = project
+    let candidates: Vec<(String, String, String, Option<u32>)> = project
         .fixtures
         .iter()
         .filter_map(|f| {
@@ -489,7 +500,7 @@ pub fn populate_default_assets(project: &mut Project) -> usize {
             }
             let cat = f.kind.label().to_owned();
             let name = format!("{cat} #{}", f.id);
-            Some((guid, name, cat, 24))
+            Some((guid, name, cat, None))
         })
         .take(24)
         .collect();
@@ -532,12 +543,12 @@ pub fn lifecycle_om_csv(project: &Project) -> String {
 
     for a in &lc.assets {
         out.push_str(&format!(
-            "Ativo As-Built;{};{};{};{};Garantia {} meses ({});{}\n",
+            "Ativo As-Built;{};{};{};{};Garantia {} ({});{}\n",
             a.id,
             esc(&a.name),
             esc(&a.category),
             esc(a.element_guid.as_deref().unwrap_or("—")),
-            a.warranty_months,
+            warranty_text(a.warranty_months),
             esc(&a.serial_number),
             esc(&a.manual_ref)
         ));
@@ -586,6 +597,31 @@ pub fn lifecycle_om_csv(project: &Project) -> String {
 mod tests {
     use super::*;
     use crate::domain::samples::SampleProject;
+
+    #[test]
+    fn no_warranty_is_made_up_for_a_generated_asset() {
+        let mut p = Project::default();
+        p.add_fixture(
+            crate::domain::fixtures::FixtureKind::Panel,
+            crate::domain::geometry::Point::new(0.5, 0.5),
+            0.4,
+            0.15,
+            0,
+        )
+        .unwrap();
+        assert_eq!(populate_default_assets(&mut p), 1);
+        // It used to be 24 months for every asset.
+        let assets = &p.construction.lifecycle.assets;
+        assert!(assets.iter().all(|a| a.warranty_months.is_none()));
+        assert!(lifecycle_om_csv(&p).contains("Garantia não informada"));
+        // An older file, with its number, still reads.
+        let old: AssetRecord =
+            serde_json::from_str(r#"{"id":1,"name":"QDC","warranty_months":24}"#).unwrap();
+        assert_eq!(old.warranty_months, Some(24));
+        let unknown: AssetRecord = serde_json::from_str(r#"{"id":2,"name":"Bomba"}"#).unwrap();
+        assert_eq!(unknown.warranty_months, None);
+        assert_eq!(warranty_text(Some(60)), "60 meses");
+    }
 
     #[test]
     fn lifecycle_6d_lca_assets_nbr5674_maintenance_and_csv_work() {

@@ -56,7 +56,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 10.1 | Medium | Fire hydrants | The report states two jets whatever was calculated | ✅ |
 | 10.2 | High | Fire hydrants | The pressure check never compares the available pressure | ✅ |
 | 11.1 | Low | 3D export | Each fragment is exported with its first vertex's material | ✅ |
-| 12.1 | Medium | 7D assets | A 24-month warranty is invented for every asset | ⬜ |
+| 12.1 | Medium | 7D assets | A 24-month warranty is invented for every asset | ✅ |
 | 12.2 | Low | 7D assets | At most 24 assets per run, from every fixture kind | ⬜ |
 | 13.1 | High | Model protection | The independent cross-check vanishes with real upper floors | ⬜ |
 | 13.2 | Medium | Model protection | Any non-empty text is accepted as evidence | ⬜ |
@@ -463,7 +463,7 @@ These were recorded during #130–#134 in the [bug register](bug-register.md) an
 - **Location:** `src/domain/lifecycle.rs:481-514`
 - **Confirmed:** Every generated asset gets `warranty_months = 24`; the field is a plain `u32`, so "unknown" cannot be stored.
 - **Proposed fix:** Make the warranty optional and leave it empty until the person enters it.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: `warranty_months` is optional. Generated assets, and assets added by hand without one, have none, and the register and the O&M CSV say *não informada*. The asset form and each row of the register have a field for the warranty in months. Files with a number still read it; regression test `no_warranty_is_made_up_for_a_generated_asset`.
 
 ### 12.2 — At most 24 assets per run, from every fixture kind
 

@@ -1713,10 +1713,15 @@ impl FloorPlanApp {
 
         let name_id = egui::Id::unique("trazo_lc_asset_name");
         let serial_id = egui::Id::unique("trazo_lc_asset_serial");
+        let warranty_id = egui::Id::unique("trazo_lc_asset_warranty");
         let reno_id = egui::Id::unique("trazo_lc_reno_title");
         let mut new_asset_name: String = ui.ctx().data(|d| d.get_temp(name_id)).unwrap_or_default();
         let mut new_asset_serial: String =
             ui.ctx().data(|d| d.get_temp(serial_id)).unwrap_or_default();
+        let mut new_asset_warranty: String = ui
+            .ctx()
+            .data(|d| d.get_temp(warranty_id))
+            .unwrap_or_default();
         let mut new_reno_title: String = ui.ctx().data(|d| d.get_temp(reno_id)).unwrap_or_default();
 
         egui::ScrollArea::vertical()
@@ -1779,6 +1784,13 @@ impl FloorPlanApp {
                                 egui::TextEdit::singleline(&mut new_asset_serial)
                                     .desired_width(120.0),
                             );
+                            // Empty until the person knows it (review 12.1).
+                            ui.label("Garantia (meses):");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut new_asset_warranty)
+                                    .desired_width(48.0)
+                                    .hint_text("—"),
+                            );
                             if secondary_button(ui, "+ Adicionar ativo").clicked()
                                 && !new_asset_name.trim().is_empty()
                             {
@@ -1795,7 +1807,7 @@ impl FloorPlanApp {
                                     name: new_asset_name.trim().to_owned(),
                                     category: "Equipamento / Sistema".to_owned(),
                                     serial_number: new_asset_serial.trim().to_owned(),
-                                    warranty_months: 24,
+                                    warranty_months: new_asset_warranty.trim().parse().ok(),
                                     manual_ref: "Manual O&M".to_owned(),
                                     install_date: "As-Built".to_owned(),
                                     ..AssetRecord::default()
@@ -1803,27 +1815,55 @@ impl FloorPlanApp {
                                 self.record_change(before);
                                 new_asset_name.clear();
                                 new_asset_serial.clear();
+                                new_asset_warranty.clear();
                             }
                         });
                         ui.add_space(4.0);
                         let mut remove_asset_id: Option<u64> = None;
+                        let mut warranty_edit: Option<(u64, Option<u32>)> = None;
                         for asset in &self.project.construction.lifecycle.assets {
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(RichText::new(&asset.name).font(strong(11.5)));
                                 ui.label(
                                     RichText::new(format!(
-                                        "{} · Garantia {}m · GUID: {}",
+                                        "{} · GUID: {}",
                                         asset.category,
-                                        asset.warranty_months,
                                         asset.element_guid.as_deref().unwrap_or("—")
                                     ))
                                     .size(11.0)
                                     .color(MUTED),
                                 );
+                                ui.label(RichText::new("Garantia (meses):").size(11.0).color(MUTED));
+                                let mut months = asset
+                                    .warranty_months
+                                    .map(|m| m.to_string())
+                                    .unwrap_or_default();
+                                if ui
+                                    .add(
+                                        egui::TextEdit::singleline(&mut months)
+                                            .desired_width(40.0)
+                                            .hint_text("não informada"),
+                                    )
+                                    .changed()
+                                {
+                                    warranty_edit = Some((asset.id, months.trim().parse().ok()));
+                                }
                                 if ui.small_button("×").clicked() {
                                     remove_asset_id = Some(asset.id);
                                 }
                             });
+                        }
+                        if let Some((id, months)) = warranty_edit
+                            && let Some(asset) = self
+                                .project
+                                .construction
+                                .lifecycle
+                                .assets
+                                .iter_mut()
+                                .find(|a| a.id == id)
+                        {
+                            asset.warranty_months = months;
+                            self.mark_edited_outside_history();
                         }
                         if let Some(rid) = remove_asset_id {
                             let before = self.project.clone();
@@ -1952,6 +1992,7 @@ impl FloorPlanApp {
         ui.ctx().data_mut(|d| {
             d.insert_temp(name_id, new_asset_name);
             d.insert_temp(serial_id, new_asset_serial);
+            d.insert_temp(warranty_id, new_asset_warranty);
             d.insert_temp(reno_id, new_reno_title);
         });
     }
