@@ -1,5 +1,7 @@
 //! Versioned capability-based plugin ABI, sandboxed WASM runtime (`T-51`),
-//! and isolated Python add-in bridge (`T-52`) for Trazo (Phase 6.7).
+//! and Python add-in bridge (`T-52`) for Trazo (Phase 6.7). Only WASM
+//! plugins are sandboxed: a Python plugin is a program with the person's own
+//! access to the computer (review 8.3).
 
 pub mod python_bridge;
 pub mod wasm_sandbox;
@@ -22,7 +24,8 @@ pub const PLUGIN_ABI_VERSION: &str = "1.0";
 pub enum PluginRuntime {
     /// Pure-Rust fuel-metered WebAssembly sandbox (`*.wasm`).
     WasmSandbox,
-    /// Isolated Python 3 JSON-RPC subprocess (`python -I *.py`).
+    /// Python 3 JSON-RPC subprocess (`python -I *.py`). `-I` keeps the
+    /// person's Python environment out; it is not a sandbox.
     PythonWorker,
 }
 
@@ -30,7 +33,18 @@ impl PluginRuntime {
     pub fn label(self) -> &'static str {
         match self {
             Self::WasmSandbox => "WASM Sandbox",
-            Self::PythonWorker => "Python Isolado",
+            Self::PythonWorker => "Python (sem sandbox)",
+        }
+    }
+
+    /// What the person must know before approving a plugin of this kind, or
+    /// `None` when its runtime contains it (review 8.3).
+    pub fn trust_warning(self) -> Option<&'static str> {
+        match self {
+            Self::WasmSandbox => None,
+            Self::PythonWorker => Some(
+                "Plugins Python rodam como qualquer programa no seu computador: podem ler e gravar seus arquivos, usar a internet e abrir outros programas. As permissões abaixo valem só para o que o plugin pede ao Trazo. Aprove apenas plugins de quem você confia.",
+            ),
         }
     }
 }
@@ -393,6 +407,17 @@ mod tests {
             0x20, // 32 pages > 16
         ];
         assert!(wasm_sandbox::WasmModule::parse(&oversized_mem).is_err());
+    }
+
+    #[test]
+    fn python_plugins_are_not_presented_as_isolated() {
+        let python = PluginRuntime::PythonWorker;
+        assert!(!python.label().to_lowercase().contains("isolad"));
+        let warning = python.trust_warning().unwrap();
+        for risk in ["arquivos", "internet", "programas", "confia"] {
+            assert!(warning.contains(risk), "{warning}");
+        }
+        assert!(PluginRuntime::WasmSandbox.trust_warning().is_none());
     }
 
     #[test]

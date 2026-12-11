@@ -677,10 +677,16 @@ impl FloorPlanApp {
                 if !manifest.description.is_empty() {
                     ui.label(&manifest.description);
                 }
+                // A Python plugin is a program with the person's own access
+                // to the computer (review 8.3): say so before approval.
+                if let Some(warning) = manifest.runtime.trust_warning() {
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new(warning).color(super::theme::WARNING));
+                }
                 ui.add_space(6.0);
-                ui.label("Permissões solicitadas:");
+                ui.label("Permissões solicitadas ao Trazo:");
                 if manifest.permissions.is_empty() {
-                    ui.label("• Somente execução isolada sem acesso ao projeto");
+                    ui.label("• Nenhum acesso ao projeto");
                 } else {
                     for perm in &manifest.permissions {
                         ui.label(format!("• {}", perm.label()));

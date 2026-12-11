@@ -3,7 +3,7 @@ name = "trazo-plugins"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Versioned capability-based plugin ABI, sandboxed WASM runtime, and isolated Python add-in bridge for Trazo"
+description = "Versioned capability-based plugin ABI, sandboxed WASM runtime, and Python add-in bridge (not sandboxed) for Trazo"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

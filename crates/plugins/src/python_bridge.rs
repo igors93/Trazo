@@ -1,9 +1,12 @@
-//! Isolated Python add-in worker bridge over JSON-RPC stdin/stdout
+//! Python add-in worker bridge over JSON-RPC stdin/stdout
 //! (`ROADMAP T-52`, Phase 6.7).
 //!
 //! Launches Python with `-I` (isolated mode: ignores `PYTHONPATH`, user site
-//! directories, and environment tampering) so add-ins execute cleanly over
-//! Trazo's transactional JSON command protocol.
+//! directories and environment tampering) so add-ins run cleanly over
+//! Trazo's transactional JSON command protocol. `-I` is not a security
+//! sandbox (review 8.3): the script can still use files, the network and
+//! other programs with the person's own rights, which is why the permission
+//! prompt says so.
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -91,7 +94,7 @@ pub fn run_python_plugin(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Falha ao iniciar worker Python isolado: {e}"))?;
+        .map_err(|e| format!("Falha ao iniciar o plugin Python: {e}"))?;
 
     // A plugin that never reads its input makes this write wait until the
     // process ends; it then fails and the thread goes.

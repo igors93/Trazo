@@ -47,7 +47,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 7.6 | Medium | 3D space frame | The analysis is solved again on every frame of the window | ✅ |
 | 8.1 | High | Python plugins | No timeout; the plugin runs on the interface thread | ✅ |
 | 8.2 | High | Python plugins | Cutting the error preview at byte 200 can panic | ✅ |
-| 8.3 | High | Python plugins | `python -I` is not a security sandbox | ⬜ |
+| 8.3 | High | Python plugins | `python -I` is not a security sandbox | 🟡 |
 | 9.1 | Medium | Georeference and sun | The north arrow ignores its rotation (BUG-001) | ⬜ |
 | 9.2 | Medium | Georeference and sun | A second city leaves the georeference behind (BUG-002) | ⬜ |
 | 9.3 | Medium | Georeference and sun | Photovoltaic orientation ignores true north (BUG-003) | ⬜ |
@@ -381,7 +381,7 @@ The 3D frame is shown in the *Simulações avançadas* tab of the comfort window
 - **Location:** `crates/plugins/src/python_bridge.rs:43-54`
 - **Confirmed:** `-I` only ignores the user's Python environment and site packages; the script can still use files, the network and processes. The read/write permission prompt governs only the tool calls the plugin returns.
 - **Proposed fix:** Say so in the permission prompt and documentation, and run untrusted plugins with real OS isolation (or only as WASM).
-- **Status:** ⬜ Open.
+- **Status:** 🟡 Partly fixed: Trazo no longer presents Python plugins as isolated. The runtime is labelled *Python (sem sandbox)*, and before a Python plugin is approved the permission prompt warns that it runs like any program, with access to files, the internet and other programs. The prompt also says that the listed permissions cover only what the plugin asks Trazo. `SECURITY.md`, the crate's description and its code comments say the same; regression test `python_plugins_are_not_presented_as_isolated`. Still open: real OS isolation for Python plugins. The workspace forbids `unsafe` code, and there is no portable process sandbox without it; WASM remains the sandboxed way to run untrusted plugins.
 
 ## 9. Georeference and sun
 
