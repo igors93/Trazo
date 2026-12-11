@@ -31,6 +31,10 @@ Fixes from the [code review register](docs/review-register.md); the numbers refe
   - The host decides every element lock, so two people asking together never both own it (5.3).
   - Joining needs the pairing code the host shows; the host ties every message to the connection's identity, and a dropped connection frees its locks. The traffic is not encrypted (5.4).
   - Messages are capped at 64 MB and queued in bounded queues; each connection sends through its own writer with a timeout, so a slow peer no longer stalls the others; and a message that arrives with pauses is no longer cut (5.5–5.7).
+- **MCP dry runs and files.**
+  - A dry run (`dry_run: true` or the *Simulação* mode) leaves the undo and redo history exactly as it was, also when the simulated tool fails (6.1).
+  - A dry run writes nothing: a tool that would write a file, the personal library or the favourite families is refused, as are opening, saving or switching projects and tabs and undoing or redoing. The simulated edit no longer reaches the revision log (`mudancas_desde`), subscribers, LAN peers, the unsaved mark or the recovery draft (6.2).
+  - The assistant reads and writes files only inside `Documents\Trazo`. A path outside it, a path with `..` or one that leads out through a link is refused, including paths reached through a tunnel (6.3).
 
 ## [0.4.0] - 2026-12-10
 

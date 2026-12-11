@@ -73,7 +73,7 @@ Small, free or local models get lost in a long tool list. **Modo essencial**, in
 | --- | --- |
 | *Leitura e edição* (read-write, default) | Tools read and edit the project as described below. |
 | *Somente leitura* (read-only) | Read-only tools run; any tool that edits is refused with an explanation, so an assistant can only analyse. |
-| *Simulação (Dry-Run)* | An editing tool runs on a copy of the project, reports what it would add, remove and change (`dry_run`, `alteracoes_simuladas`) and is rolled back. The plan and the undo history stay as they were. |
+| *Simulação (Dry-Run)* | An editing tool runs on a copy of the project, reports what it would add, remove and change (`dry_run`, `alteracoes_simuladas`) and is rolled back. The plan, the undo history and the revision log stay as they were, and nothing is written to disk. A tool that would write a file, open, save or switch projects and tabs, or undo and redo is refused. |
 
 A client can also restrict its own requests with the `X-Trazo-Mode` HTTP header (`read-only` or `dry-run`), and a single editing call can pass `dry_run: true` to preview its effect. Neither can lift the mode chosen in the window.
 
