@@ -146,7 +146,9 @@ fn preliminary_column_actions(
 }
 
 /// One floor of the building on its own, for the 3D space frame (review
-/// 7.2, 7.4): where it stands and its own elements.
+/// 7.2, 7.4): where it stands, its own elements and their pre-sizing
+/// without the loads of the floors above, which the frame carries down its
+/// stacked columns itself (review 7.1).
 pub struct StoreyStructure {
     pub name: String,
     /// Elevation of the floor, and of the top of its columns, m.
@@ -154,12 +156,15 @@ pub struct StoreyStructure {
     pub top_z: f64,
     /// The floor's elements, in the active slots.
     pub plan: Project,
+    pub report: StructureReport,
 }
 
 impl Project {
     /// Every floor on its own, lowest first. A floor's columns rise from
     /// its elevation to the next floor's, or by its ceiling height at the
     /// top; a project without floors is one storey as tall as its columns.
+    /// The lowest floor's beams carry no walls of their own and the upper
+    /// ones' do, as in [`Project::structure_report`].
     pub fn storey_structures(&self) -> Vec<StoreyStructure> {
         let mut levels: Vec<&crate::domain::floors::FloorLevel> =
             self.floors.levels.iter().collect();
@@ -178,6 +183,7 @@ impl Project {
                 base_z: 0.0,
                 top_z,
                 plan,
+                report,
             }];
         }
         levels
@@ -189,6 +195,7 @@ impl Project {
                 } else {
                     self.floor_snapshot(level)
                 };
+                let report = plan.structure_report_with_incoming(&[], index > 0, false);
                 let top_z = levels.get(index + 1).map_or(
                     level.elevation_m + level.ceiling_height_m.max(2.0),
                     |next| next.elevation_m,
@@ -198,6 +205,7 @@ impl Project {
                     base_z: level.elevation_m,
                     top_z,
                     plan,
+                    report,
                 }
             })
             .collect()

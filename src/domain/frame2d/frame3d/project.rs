@@ -22,8 +22,8 @@ const ON_BEAM_M: f64 = 0.20;
 pub(super) enum Part {
     /// A column weighing `weight_kn_m`.
     Column { weight_kn_m: f64 },
-    /// A length of beam.
-    Beam,
+    /// A length of beam `beam` of storey `storey`.
+    Beam { storey: usize, beam: u64 },
 }
 
 /// The frame built from a project's floors.
@@ -172,6 +172,11 @@ impl<'a> FrameBuilder<'a> {
         }
     }
 
+    /// The top node of column `id` of `storey`.
+    pub fn column_top(&self, storey: usize, id: u64) -> Option<usize> {
+        self.column_tops.get(&(storey, id)).copied()
+    }
+
     /// The node a column at `center` stands on in storey `below`: the top
     /// of a column under it, or a point of a beam under it.
     fn support_below(&mut self, below: usize, center: Point) -> Option<usize> {
@@ -287,7 +292,10 @@ impl<'a> FrameBuilder<'a> {
                         pair[1],
                         0.0,
                     ));
-                    self.parts.push(Part::Beam);
+                    self.parts.push(Part::Beam {
+                        storey: index,
+                        beam: beam.id,
+                    });
                 }
             }
         }

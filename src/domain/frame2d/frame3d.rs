@@ -2,10 +2,13 @@
 //! `ux, uy, uz, rx, ry, rz`, Phase 6.6).
 //!
 //! Assembles the exact 12×12 Euler–Bernoulli 3D beam-column element stiffness
-//! matrix (axial `EA/L`, Saint-Venant torsion `GJ/L`, strong-axis bending
-//! `EI_z`, weak-axis bending `EI_y`), rotates via 3D direction cosines
-//! `T^T k_local T`, solves `K_ff u_f = F_f` by partial-pivoted Gaussian
-//! elimination, and recovers member internal forces (`N, Vy, Vz, T, My, Mz`).
+//! matrix (axial `EA/L`, Saint-Venant torsion `GJ/L`, bending in the local
+//! x–y plane with `EI_z` and in the local x–z plane with `EI_y`), rotates via
+//! 3D direction cosines `T^T k_local T`, solves `K_ff u_f = F_f` for every
+//! load case with one partial-pivoted Gaussian elimination, and recovers
+//! member internal forces (`N, Vy, Vz, T, My, Mz`) from the displacements and
+//! the fixed-end forces of the member loads. A project's frame is built floor
+//! by floor (`project`) and loaded with the pre-sizing's cases (`loads`).
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +20,7 @@ use crate::domain::{
     structure::{Beam, CONCRETE_KN_M3},
 };
 
+mod loads;
 mod project;
 
 /// 3D nodal coordinates and boundary fixity (`[ux, uy, uz, rx, ry, rz]`).
@@ -88,243 +92,356 @@ pub struct Frame3DResult {
     pub max_torsion_knm: f64,
     pub equilibrium_residual_kn: f64,
     pub summary: String,
+    /// The combination that gives the largest moment.
+    pub governing_combination: String,
     /// What the analysis left out or the person may want to model.
     pub notes: Vec<String>,
 }
 
-/// Solve an arbitrary 3D space frame using the Direct Stiffness Method (6 DOF/node).
-pub fn solve_frame_3d(nodes: &[Node3D], members: &[Member3D]) -> Result<Frame3DResult, String> {
-    let n_nodes = nodes.len();
-    if n_nodes < 2 || members.is_empty() {
+/// Solve an arbitrary 3D space frame using the Direct Stiffness Method (6 DOF/node),
+/// under the loads on its nodes and members: the solver alone, checked
+/// against closed forms by the tests.
+#[cfg(test)]
+fn solve_frame_3d(nodes: &[Node3D], members: &[Member3D]) -> Result<Frame3DResult, String> {
+    let case = LoadCase {
+        nodal: nodes.iter().map(|node| node.load).collect(),
+        gravity: members.iter().map(|m| m.qz_kn_m).collect(),
+    };
+    let solution = solve_cases(nodes, members, std::slice::from_ref(&case))?;
+    let only = Combination {
+        name: "carregamento aplicado".to_owned(),
+        factors: vec![1.0],
+        ultimate: true,
+        service: true,
+    };
+    let result = evaluate(
+        nodes,
+        members,
+        std::slice::from_ref(&case),
+        &solution,
+        std::slice::from_ref(&only),
+    );
+    let summary = format!(
+        "Pórtico 3D ({} nós, {} barras, {} GDL): desloc. máx. {:.2} mm · deriva lateral {:.2} mm · N_máx {:.1} kN · M_máx {:.1} kN·m · T_máx {:.2} kN·m.",
+        result.node_count,
+        result.member_count,
+        result.free_dofs,
+        result.max_displacement_mm,
+        result.max_lateral_drift_mm,
+        result.max_axial_kn,
+        result.max_moment_knm,
+        result.max_torsion_knm
+    );
+    Ok(Frame3DResult { summary, ..result })
+}
+
+/// The loads of one case: on each node, and a uniform downward load along
+/// each member (kN/m).
+struct LoadCase {
+    nodal: Vec<[f64; 6]>,
+    gravity: Vec<f64>,
+}
+
+/// A load combination: one factor per case, and whether it gives the
+/// design forces (ultimate) or the displacements (service).
+struct Combination {
+    name: String,
+    factors: Vec<f64>,
+    ultimate: bool,
+    service: bool,
+}
+
+/// The displacements of every case at every degree of freedom.
+struct Solution {
+    cases: Vec<Vec<f64>>,
+    free_dofs: usize,
+    residual_kn: f64,
+}
+
+/// The rotation and length of a member, or `None` when it cannot be one.
+fn member_geometry(nodes: &[Node3D], m: &Member3D) -> Option<([[f64; 3]; 3], f64)> {
+    if m.start_node == m.end_node {
+        return None;
+    }
+    let (a, b) = (nodes.get(m.start_node)?, nodes.get(m.end_node)?);
+    let (dx, dy, dz) = (b.x - a.x, b.y - a.y, b.z - a.z);
+    let l = (dx * dx + dy * dy + dz * dz).sqrt();
+    (l >= 1e-6).then(|| (rotation_3x3(dx, dy, dz, l), l))
+}
+
+fn dof_map(m: &Member3D) -> [usize; 12] {
+    std::array::from_fn(|k| {
+        if k < 6 {
+            m.start_node * 6 + k
+        } else {
+            m.end_node * 6 + k - 6
+        }
+    })
+}
+
+/// A downward load `q` (kN/m) along a member, in its local axes.
+fn local_load(rot: &[[f64; 3]; 3], q: f64) -> (f64, f64, f64) {
+    (-q * rot[0][2], -q * rot[1][2], -q * rot[2][2])
+}
+
+/// The end forces of a fully fixed member under a downward load `q`, in its
+/// local axes: what its ends must give it to hold the load.
+fn fixed_end_forces(rot: &[[f64; 3]; 3], l: f64, q: f64) -> [f64; 12] {
+    let (wx, wy, wz) = local_load(rot, q);
+    let (half, twelfth) = (l / 2.0, l * l / 12.0);
+    [
+        -wx * half,
+        -wy * half,
+        -wz * half,
+        0.0,
+        wz * twelfth,
+        -wy * twelfth,
+        -wx * half,
+        -wy * half,
+        -wz * half,
+        0.0,
+        -wz * twelfth,
+        wy * twelfth,
+    ]
+}
+
+/// A local 12-vector turned into global axes (`Tᵀ v`).
+fn to_global(rot: &[[f64; 3]; 3], local: &[f64; 12]) -> [f64; 12] {
+    let mut out = [0.0_f64; 12];
+    for block in 0..4 {
+        let off = block * 3;
+        for c in 0..3 {
+            out[off + c] = (0..3).map(|r| rot[r][c] * local[off + r]).sum();
+        }
+    }
+    out
+}
+
+/// Assembles the free degrees of freedom once and solves every load case
+/// with the same elimination.
+fn solve_cases(
+    nodes: &[Node3D],
+    members: &[Member3D],
+    cases: &[LoadCase],
+) -> Result<Solution, String> {
+    if nodes.len() < 2 || members.is_empty() {
         return Err("Pórtico 3D requer ao menos 2 nós e 1 barra.".to_owned());
     }
-    let total_dofs = n_nodes * 6;
-    let mut k_global = vec![0.0_f64; total_dofs * total_dofs];
-    let mut f_global = vec![0.0_f64; total_dofs];
-
-    for (ni, node) in nodes.iter().enumerate() {
-        for d in 0..6 {
-            f_global[ni * 6 + d] += node.load[d];
-        }
-    }
-
-    // Assemble element stiffness matrices and equivalent nodal gravity loads.
-    for m in members {
-        if m.start_node >= n_nodes || m.end_node >= n_nodes || m.start_node == m.end_node {
-            continue;
-        }
-        let na = &nodes[m.start_node];
-        let nb = &nodes[m.end_node];
-        let dx = nb.x - na.x;
-        let dy = nb.y - na.y;
-        let dz = nb.z - na.z;
-        let l = (dx * dx + dy * dy + dz * dz).sqrt();
-        if l < 1e-6 {
-            continue;
-        }
-        let rot = rotation_3x3(dx, dy, dz, l);
-        let k_loc = local_stiffness_12x12(m, l);
-        let k_glob = rotate_12x12(&k_loc, &rot);
-
-        let dof_map = [
-            m.start_node * 6,
-            m.start_node * 6 + 1,
-            m.start_node * 6 + 2,
-            m.start_node * 6 + 3,
-            m.start_node * 6 + 4,
-            m.start_node * 6 + 5,
-            m.end_node * 6,
-            m.end_node * 6 + 1,
-            m.end_node * 6 + 2,
-            m.end_node * 6 + 3,
-            m.end_node * 6 + 4,
-            m.end_node * 6 + 5,
-        ];
-        for r in 0..12 {
-            let gr = dof_map[r];
-            for c in 0..12 {
-                let gc = dof_map[c];
-                k_global[gr * total_dofs + gc] += k_glob[r][c];
-            }
-        }
-
-        // Equivalent nodal load for uniform downward gravity load qz_kn_m.
-        if m.qz_kn_m.abs() > 1e-9 {
-            let half_w = 0.5 * m.qz_kn_m * l;
-            f_global[m.start_node * 6 + 2] -= half_w;
-            f_global[m.end_node * 6 + 2] -= half_w;
-            // Fixed-end bending moment in global plane for horizontal beams.
-            let l_xy = (dx * dx + dy * dy).sqrt();
-            if l_xy > 1e-3 {
-                let fem = m.qz_kn_m * l_xy * l_xy / 12.0;
-                // Moment vector = r_hat x (-z_hat) = (-dy/l_xy, dx/l_xy, 0)
-                let ux = dx / l_xy;
-                let uy = dy / l_xy;
-                f_global[m.start_node * 6 + 3] += -uy * fem;
-                f_global[m.start_node * 6 + 4] += ux * fem;
-                f_global[m.end_node * 6 + 3] -= -uy * fem;
-                f_global[m.end_node * 6 + 4] -= ux * fem;
-            }
-        }
-    }
-
-    // Partition free DOFs.
-    let mut free_indices = Vec::new();
+    let total = nodes.len() * 6;
+    let mut index = vec![usize::MAX; total];
+    let mut free = Vec::new();
     for (ni, node) in nodes.iter().enumerate() {
         for (d, &fixed) in node.fixed.iter().enumerate() {
             if !fixed {
-                free_indices.push(ni * 6 + d);
+                index[ni * 6 + d] = free.len();
+                free.push(ni * 6 + d);
             }
         }
     }
-    let nf = free_indices.len();
+    let nf = free.len();
     if nf == 0 {
         return Err("Todos os graus de liberdade do pórtico 3D estão engastados.".to_owned());
     }
-
-    let mut k_ff = vec![0.0_f64; nf * nf];
-    let mut f_f = vec![0.0_f64; nf];
-    for (ri, &gr) in free_indices.iter().enumerate() {
-        f_f[ri] = f_global[gr];
-        for (ci, &gc) in free_indices.iter().enumerate() {
-            k_ff[ri * nf + ci] = k_global[gr * total_dofs + gc];
-        }
-    }
-
-    let u_f = solve_linear_system(nf, &mut k_ff, &mut f_f)?;
-    let mut u_all = vec![0.0_f64; total_dofs];
-    for (idx, &gdof) in free_indices.iter().enumerate() {
-        u_all[gdof] = u_f[idx];
-    }
-
-    // Global equilibrium check on free DOFs: ||K_ff * u_f - F_f||_inf.
-    let mut residual = 0.0_f64;
-    for &gr in &free_indices {
-        let mut ku = 0.0;
-        for gc in 0..total_dofs {
-            ku += k_global[gr * total_dofs + gc] * u_all[gc];
-        }
-        residual = residual.max((ku - f_global[gr]).abs());
-    }
-
-    // Extract nodal displacements and member internal forces.
-    let mut displacements = Vec::with_capacity(n_nodes);
-    let mut max_disp_m = 0.0_f64;
-    let mut max_drift_m = 0.0_f64;
-    for ni in 0..n_nodes {
-        let base = ni * 6;
-        let u = [
-            u_all[base],
-            u_all[base + 1],
-            u_all[base + 2],
-            u_all[base + 3],
-            u_all[base + 4],
-            u_all[base + 5],
-        ];
-        let total_t = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt();
-        let lateral = (u[0] * u[0] + u[1] * u[1]).sqrt();
-        max_disp_m = max_disp_m.max(total_t);
-        max_drift_m = max_drift_m.max(lateral);
-        displacements.push(u);
-    }
-
-    let mut member_forces = Vec::with_capacity(members.len());
-    let mut max_axial = 0.0_f64;
-    let mut max_moment = 0.0_f64;
-    let mut max_torsion = 0.0_f64;
-
-    for m in members {
-        if m.start_node >= n_nodes || m.end_node >= n_nodes || m.start_node == m.end_node {
-            continue;
-        }
-        let na = &nodes[m.start_node];
-        let nb = &nodes[m.end_node];
-        let dx = nb.x - na.x;
-        let dy = nb.y - na.y;
-        let dz = nb.z - na.z;
-        let l = (dx * dx + dy * dy + dz * dz).sqrt();
-        if l < 1e-6 {
-            continue;
-        }
-        let rot = rotation_3x3(dx, dy, dz, l);
-        let k_loc = local_stiffness_12x12(m, l);
-
-        let mut u_glob = [0.0_f64; 12];
-        for d in 0..6 {
-            u_glob[d] = u_all[m.start_node * 6 + d];
-            u_glob[6 + d] = u_all[m.end_node * 6 + d];
-        }
-        let u_loc = apply_rotation_vec(&rot, &u_glob);
-        let mut f_loc = [0.0_f64; 12];
-        for r in 0..12 {
-            let mut sum = 0.0;
-            for c in 0..12 {
-                sum += k_loc[r][c] * u_loc[c];
+    let nc = cases.len();
+    let mut k = vec![0.0_f64; nf * nf];
+    let mut f = vec![0.0_f64; nf * nc];
+    for (c, case) in cases.iter().enumerate() {
+        for (ni, load) in case.nodal.iter().enumerate() {
+            for (d, value) in load.iter().enumerate() {
+                if let Some(&row) = index.get(ni * 6 + d)
+                    && row != usize::MAX
+                {
+                    f[row * nc + c] += value;
+                }
             }
-            f_loc[r] = sum;
         }
-
-        let axial = f_loc[0].abs().max(f_loc[6].abs());
-        let shear = f_loc[1]
-            .abs()
-            .max(f_loc[2].abs())
-            .max(f_loc[7].abs())
-            .max(f_loc[8].abs());
-        let torsion = f_loc[3].abs().max(f_loc[9].abs());
-        let end_moment = f_loc[4]
-            .abs()
-            .max(f_loc[5].abs())
-            .max(f_loc[10].abs())
-            .max(f_loc[11].abs());
-        let midspan_bonus = if m.qz_kn_m.abs() > 1e-9 && (dx * dx + dy * dy).sqrt() > 1e-3 {
-            m.qz_kn_m.abs() * l * l / 8.0
-        } else {
-            0.0
-        };
-        let moment = end_moment.max(midspan_bonus * 0.65);
-
-        max_axial = max_axial.max(axial);
-        max_moment = max_moment.max(moment);
-        max_torsion = max_torsion.max(torsion);
-
-        member_forces.push(MemberForce3D {
-            member_id: m.id,
-            label: m.label.clone(),
-            length_m: l,
-            max_axial_kn: axial,
-            max_shear_kn: shear,
-            max_torsion_knm: torsion,
-            max_moment_knm: moment,
-        });
     }
-
-    let max_disp_mm = max_disp_m * 1000.0;
-    let max_drift_mm = max_drift_m * 1000.0;
-    let summary = format!(
-        "Pórtico 3D ({n_nodes} nós, {} barras, {nf} GDL): desloc. máx. {:.2} mm · deriva lateral {:.2} mm · N_máx {:.1} kN · M_máx {:.1} kN·m · T_máx {:.2} kN·m.",
-        member_forces.len(),
-        max_disp_mm,
-        max_drift_mm,
-        max_axial,
-        max_moment,
-        max_torsion
-    );
-
-    Ok(Frame3DResult {
-        node_count: n_nodes,
-        member_count: member_forces.len(),
+    for (mi, m) in members.iter().enumerate() {
+        let Some((rot, l)) = member_geometry(nodes, m) else {
+            continue;
+        };
+        let k_glob = rotate_12x12(&local_stiffness_12x12(m, l), &rot);
+        let dofs = dof_map(m).map(|dof| index[dof]);
+        for (r, &row) in dofs.iter().enumerate() {
+            if row == usize::MAX {
+                continue;
+            }
+            for (c, &col) in dofs.iter().enumerate() {
+                if col != usize::MAX {
+                    k[row * nf + col] += k_glob[r][c];
+                }
+            }
+        }
+        // A member load reaches the nodes as minus its fixed-end forces.
+        for (c, case) in cases.iter().enumerate() {
+            let q = case.gravity.get(mi).copied().unwrap_or(0.0);
+            if q.abs() < 1e-12 {
+                continue;
+            }
+            let fixed = to_global(&rot, &fixed_end_forces(&rot, l, q));
+            for (r, &row) in dofs.iter().enumerate() {
+                if row != usize::MAX {
+                    f[row * nc + c] -= fixed[r];
+                }
+            }
+        }
+    }
+    let (k_original, f_original) = (k.clone(), f.clone());
+    solve_linear_systems(nf, &mut k, &mut f, nc)?;
+    // Equilibrium on the free degrees of freedom: |K u − F|.
+    let mut residual_kn = 0.0_f64;
+    for row in 0..nf {
+        for c in 0..nc {
+            let ku: f64 = (0..nf)
+                .map(|col| k_original[row * nf + col] * f[col * nc + c])
+                .sum();
+            residual_kn = residual_kn.max((ku - f_original[row * nc + c]).abs());
+        }
+    }
+    let cases = (0..nc)
+        .map(|c| {
+            let mut u = vec![0.0_f64; total];
+            for (row, &dof) in free.iter().enumerate() {
+                u[dof] = f[row * nc + c];
+            }
+            u
+        })
+        .collect();
+    Ok(Solution {
+        cases,
         free_dofs: nf,
+        residual_kn,
+    })
+}
+
+/// What one member carries under a combination: `(|N|, |V|, |T|, |M|)`,
+/// the moment taken along the whole member, not only at its ends.
+fn member_extremes(
+    m: &Member3D,
+    rot: &[[f64; 3]; 3],
+    l: f64,
+    u_glob: &[f64; 12],
+    q: f64,
+) -> (f64, f64, f64, f64) {
+    let k_loc = local_stiffness_12x12(m, l);
+    let u_loc = apply_rotation_vec(rot, u_glob);
+    let fixed = fixed_end_forces(rot, l, q);
+    let f: [f64; 12] =
+        std::array::from_fn(|r| (0..12).map(|c| k_loc[r][c] * u_loc[c]).sum::<f64>() + fixed[r]);
+    let axial = f[0].abs().max(f[6].abs());
+    let shear = f[1].abs().max(f[2].abs()).max(f[7].abs()).max(f[8].abs());
+    let torsion = f[3].abs().max(f[9].abs());
+    // Bending at `x` from the start, from the start's forces and the load.
+    let (_, wy, wz) = local_load(rot, q);
+    let my = |x: f64| (f[4] + x * f[2] + wz * x * x / 2.0).abs();
+    let mz = |x: f64| (f[5] - x * f[1] - wy * x * x / 2.0).abs();
+    let mut moment = my(0.0).max(my(l)).max(mz(0.0)).max(mz(l));
+    for (shear_at_start, w, bend) in [
+        (f[2], wz, &my as &dyn Fn(f64) -> f64),
+        (-f[1], -wy, &mz as &dyn Fn(f64) -> f64),
+    ] {
+        if w.abs() > 1e-12 {
+            let x = -shear_at_start / w;
+            if x > 0.0 && x < l {
+                moment = moment.max(bend(x));
+            }
+        }
+    }
+    (axial, shear, torsion, moment)
+}
+
+/// The forces of every member enveloped over the ultimate combinations,
+/// and the largest displacements over the service ones.
+fn evaluate(
+    nodes: &[Node3D],
+    members: &[Member3D],
+    cases: &[LoadCase],
+    solution: &Solution,
+    combinations: &[Combination],
+) -> Frame3DResult {
+    let combined = |combination: &Combination| -> Vec<f64> {
+        let mut u = vec![0.0_f64; nodes.len() * 6];
+        for (factor, case) in combination.factors.iter().zip(&solution.cases) {
+            if factor.abs() > 1e-12 {
+                for (total, value) in u.iter_mut().zip(case) {
+                    *total += factor * value;
+                }
+            }
+        }
+        u
+    };
+    let mut forces: Vec<Option<MemberForce3D>> = vec![None; members.len()];
+    let (mut max_axial, mut max_moment, mut max_torsion) = (0.0_f64, 0.0_f64, 0.0_f64);
+    let mut governing = String::new();
+    let mut displacements = vec![[0.0_f64; 6]; nodes.len()];
+    let (mut max_disp_m, mut max_drift_m) = (0.0_f64, 0.0_f64);
+    for combination in combinations {
+        let u = combined(combination);
+        if combination.ultimate {
+            for (mi, m) in members.iter().enumerate() {
+                let Some((rot, l)) = member_geometry(nodes, m) else {
+                    continue;
+                };
+                let q: f64 = combination
+                    .factors
+                    .iter()
+                    .zip(cases)
+                    .map(|(factor, case)| factor * case.gravity.get(mi).copied().unwrap_or(0.0))
+                    .sum();
+                let u_glob = dof_map(m).map(|dof| u[dof]);
+                let (axial, shear, torsion, moment) = member_extremes(m, &rot, l, &u_glob, q);
+                let entry = forces[mi].get_or_insert_with(|| MemberForce3D {
+                    member_id: m.id,
+                    label: m.label.clone(),
+                    length_m: l,
+                    max_axial_kn: 0.0,
+                    max_shear_kn: 0.0,
+                    max_torsion_knm: 0.0,
+                    max_moment_knm: 0.0,
+                });
+                entry.max_axial_kn = entry.max_axial_kn.max(axial);
+                entry.max_shear_kn = entry.max_shear_kn.max(shear);
+                entry.max_torsion_knm = entry.max_torsion_knm.max(torsion);
+                entry.max_moment_knm = entry.max_moment_knm.max(moment);
+                max_axial = max_axial.max(axial);
+                if moment > max_moment {
+                    max_moment = moment;
+                    governing.clone_from(&combination.name);
+                }
+                max_torsion = max_torsion.max(torsion);
+            }
+        }
+        if combination.service {
+            let (nodal, _) = u.as_chunks::<6>();
+            let mut worst = 0.0_f64;
+            for node in nodal {
+                let total = (node[0] * node[0] + node[1] * node[1] + node[2] * node[2]).sqrt();
+                worst = worst.max(total);
+                max_drift_m = max_drift_m.max((node[0] * node[0] + node[1] * node[1]).sqrt());
+            }
+            if worst >= max_disp_m {
+                max_disp_m = worst;
+                displacements = nodal.to_vec();
+            }
+        }
+    }
+    let member_forces: Vec<MemberForce3D> = forces.into_iter().flatten().collect();
+    Frame3DResult {
+        node_count: nodes.len(),
+        member_count: member_forces.len(),
+        free_dofs: solution.free_dofs,
         displacements,
         member_forces,
-        max_displacement_mm: max_disp_mm,
-        max_lateral_drift_mm: max_drift_mm,
+        max_displacement_mm: max_disp_m * 1000.0,
+        max_lateral_drift_mm: max_drift_m * 1000.0,
         max_axial_kn: max_axial,
         max_moment_knm: max_moment,
         max_torsion_knm: max_torsion,
-        equilibrium_residual_kn: residual,
-        summary,
+        equilibrium_residual_kn: solution.residual_kn,
+        summary: String::new(),
+        governing_combination: governing,
         notes: Vec::new(),
-    })
+    }
 }
 
 /// Stiffness of one member, from its own material and section (review 7.5).
@@ -467,7 +584,8 @@ fn beam_section(project: &Project, beam: &Beam) -> Section {
 
 /// Builds and solves the 3D space frame of `project`: every floor's own
 /// columns and beams at its own elevation (review 7.2, 7.4), stacked where
-/// they line up.
+/// they line up, under the pre-sizing's own load cases combined by NBR 8681
+/// (review 7.1).
 pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, String> {
     let storeys = project.storey_structures();
     if storeys
@@ -487,41 +605,57 @@ pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, Stri
     let mut builder = project::FrameBuilder::new(&storeys);
     builder.columns(base);
     builder.beam_ends();
+    let mut nodal = loads::NodalLoads::default();
+    loads::point_loads(&mut builder, &storeys, &mut nodal);
     builder.beam_segments();
     let mut frame = builder.finish();
+    if frame.members.is_empty() {
+        return Err("Nenhum pilar ou viga apoiado para montar o pórtico espacial 3D.".to_owned());
+    }
     if project.floors.levels.len() <= 1 && settings.floors > 1 {
         frame.notes.push(format!(
             "O projeto indica {} pavimentos, mas só o desenhado entra no pórtico 3D: desenhe os outros para analisá-los.",
             settings.floors
         ));
     }
-
-    // Provisional loads, one storey at a time.
-    let v0 = project
-        .codes
-        .site
-        .wind_v0_ms
-        .unwrap_or(project.structure.wind.v0_ms);
-    let q_wind_kn_m2 = 0.613 * v0 * v0 * 1e-3;
-    for (storey, tops) in storeys.iter().zip(&frame.storey_tops) {
-        let height = storey.top_z - storey.base_z;
-        let wind_per_column = (q_wind_kn_m2 * height * 2.5).clamp(1.0, 25.0);
-        for &top in tops {
-            frame.nodes[top].load = [wind_per_column, 0.0, -18.0, 0.0, 0.0, 0.0];
-        }
+    if !settings.frame_rigid_joints {
+        frame.notes.push(
+            "As ligações entre vigas e pilares entram rígidas no pórtico 3D; ligações articuladas só os pórticos planos consideram."
+                .to_owned(),
+        );
     }
-    for (member, part) in frame.members.iter_mut().zip(&frame.parts) {
-        member.qz_kn_m = match *part {
-            project::Part::Column { weight_kn_m } => weight_kn_m,
-            project::Part::Beam => 12.0,
-        };
-    }
-    if frame.members.is_empty() {
-        return Err("Nenhum pilar ou viga apoiado para montar o pórtico espacial 3D.".to_owned());
-    }
-
-    let mut result = solve_frame_3d(&frame.nodes, &frame.members)?;
-    result.notes = frame.notes;
+    let report = project.cached_structure_report();
+    let mut notes = std::mem::take(&mut frame.notes);
+    let cases = loads::cases(
+        &frame,
+        &storeys,
+        nodal,
+        &report.loads.building_wind,
+        &mut notes,
+    );
+    let solution = solve_cases(&frame.nodes, &frame.members, &cases)?;
+    let combinations = loads::combinations(settings.occupancy);
+    let mut result = evaluate(
+        &frame.nodes,
+        &frame.members,
+        &cases,
+        &solution,
+        &combinations,
+    );
+    result.summary = format!(
+        "Pórtico 3D com {} pavimento(s), {} nós, {} barras e {} GDL, sob as cargas do pré-dimensionamento (G1, G2, Q e vento NBR 6123 por pavimento) combinadas pela NBR 8681: N_máx {:.1} kN · M_máx {:.1} kN·m ({}) · T_máx {:.2} kN·m nas combinações últimas; deslocamento máx. {:.2} mm e lateral {:.2} mm na combinação frequente.",
+        storeys.len(),
+        result.node_count,
+        result.member_count,
+        result.free_dofs,
+        result.max_axial_kn,
+        result.max_moment_knm,
+        result.governing_combination,
+        result.max_torsion_knm,
+        result.max_displacement_mm,
+        result.max_lateral_drift_mm
+    );
+    result.notes = notes;
     Ok(result)
 }
 
@@ -702,7 +836,12 @@ fn apply_rotation_vec(rot: &[[f64; 3]; 3], u_glob: &[f64; 12]) -> [f64; 12] {
     out
 }
 
-fn solve_linear_system(n: usize, a: &mut [f64], b: &mut [f64]) -> Result<Vec<f64>, String> {
+/// Solves `A X = B` for `cols` right-hand sides at once by partially
+/// pivoted Gaussian elimination; `b` (row-major, `n × cols`) becomes `X`.
+/// A pivot negligible next to the largest diagonal term means a mechanism.
+fn solve_linear_systems(n: usize, a: &mut [f64], b: &mut [f64], cols: usize) -> Result<(), String> {
+    let scale = (0..n).map(|i| a[i * n + i].abs()).fold(0.0_f64, f64::max);
+    let tiny = (scale * 1e-12).max(1e-300);
     for k in 0..n {
         let mut pivot_row = k;
         let mut pivot_val = a[k * n + k].abs();
@@ -713,7 +852,7 @@ fn solve_linear_system(n: usize, a: &mut [f64], b: &mut [f64]) -> Result<Vec<f64
                 pivot_row = r;
             }
         }
-        if pivot_val < 1e-12 {
+        if pivot_val < tiny {
             return Err(
                 "Matriz de rigidez 3D singular (estrutura hipostática ou mecanismo).".to_owned(),
             );
@@ -722,7 +861,9 @@ fn solve_linear_system(n: usize, a: &mut [f64], b: &mut [f64]) -> Result<Vec<f64
             for c in k..n {
                 a.swap(k * n + c, pivot_row * n + c);
             }
-            b.swap(k, pivot_row);
+            for c in 0..cols {
+                b.swap(k * cols + c, pivot_row * cols + c);
+            }
         }
         let diag = a[k * n + k];
         for r in (k + 1)..n {
@@ -734,18 +875,21 @@ fn solve_linear_system(n: usize, a: &mut [f64], b: &mut [f64]) -> Result<Vec<f64
             for c in (k + 1)..n {
                 a[r * n + c] -= factor * a[k * n + c];
             }
-            b[r] -= factor * b[k];
+            for c in 0..cols {
+                b[r * cols + c] -= factor * b[k * cols + c];
+            }
         }
     }
-    let mut x = vec![0.0_f64; n];
     for i in (0..n).rev() {
-        let mut sum = b[i];
-        for c in (i + 1)..n {
-            sum -= a[i * n + c] * x[c];
+        for c in 0..cols {
+            let mut sum = b[i * cols + c];
+            for j in (i + 1)..n {
+                sum -= a[i * n + j] * b[j * cols + c];
+            }
+            b[i * cols + c] = sum / a[i * n + i];
         }
-        x[i] = sum / a[i * n + i];
     }
-    Ok(x)
+    Ok(())
 }
 
 #[cfg(test)]

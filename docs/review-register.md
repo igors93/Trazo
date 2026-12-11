@@ -39,7 +39,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 6.1 | Medium | MCP dry-run | A simulation changes the undo and redo history | ✅ |
 | 6.2 | High | MCP dry-run | A simulation runs file, tab and history side effects for real | ✅ |
 | 6.3 | High | MCP files | File paths are not confined to Trazo's folder | ✅ |
-| 7.1 | High | 3D space frame | Fixed 18 kN nodal and 12 kN/m beam loads | ⬜ |
+| 7.1 | High | 3D space frame | Fixed 18 kN nodal and 12 kN/m beam loads | ✅ |
 | 7.2 | High | 3D space frame | Every storey uses the active floor's height | ✅ |
 | 7.3 | High | 3D space frame | Beams the project does not have are added silently | ✅ |
 | 7.4 | High | 3D space frame | The active floor's columns and beams are repeated on every storey | ✅ |
@@ -315,7 +315,7 @@ The 3D frame is shown in the *Simulações avançadas* tab of the comfort window
 - **Location:** `src/domain/frame2d/frame3d.rs:369-389`, `:444`, `:483`
 - **Confirmed:** Every upper node gets −18 kN, every beam 12 kN/m (10 kN/m for the fallback beams) and every column top the same wind force; wall, slab and equipment loads do not reach the analysis.
 - **Proposed fix:** Feed the frame from Trazo's load cases and combinations.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the frame takes the pre-sizing's own load cases, floor by floor. Each length of beam carries its span's `G1`, `G2` and `Q`, which include slabs, walls and the beam's weight. The concentrated loads of the spans and the roof reactions on columns fall on nodes, split into permanent and variable parts as the plane frames split them. Columns carry their own weight. Each storey's NBR 6123 wind along X and along Y is shared among the tops of its columns. The five cases are solved with one elimination and combined by NBR 8681: forces are enveloped over the ultimate combinations (the result names the one giving the largest moment), and displacements come from the frequent ones, as the plane frames take drift. Member forces now include the fixed-end forces of their loads; the old `0,65 · qL²/8` bonus is gone; regression test `the_frame_carries_the_projects_own_loads`.
 
 ### 7.2 — Every storey uses the active floor's height
 
