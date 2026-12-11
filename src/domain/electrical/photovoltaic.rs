@@ -534,16 +534,44 @@ fn estimate_monthly_consumption_kwh(project: &Project) -> f64 {
     }
 }
 
-/// Cardinal orientation label and transposition factor for a roof plane in the
-/// Southern Hemisphere (`downhill` is a unit vector in Trazo model coords, Y down = South).
-fn plane_orientation(downhill: Point, slope_percent: f64, latitude: f64) -> (&'static str, f64) {
+/// How a roof plane faces the sun.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PlaneOrientation {
+    label: &'static str,
+    /// Transposition factor relative to horizontal irradiation.
+    factor: f64,
+    /// It faces away from the equator, where it gets the least sun.
+    poleward: bool,
+}
+
+/// Below this latitude the sun passes on both sides of the zenith through
+/// the year and a plane's facing counts less, fading to nothing at the
+/// equator, degrees.
+const FULL_FACING_LATITUDE_DEG: f64 = 10.0;
+
+/// The facing of a roof plane that drains along `downhill` (model coords:
+/// +X to the plan's right, +Y down the plan). Its true bearing comes from
+/// `north_bearing`, where north lies clockwise from the plan's top, as the
+/// sun study takes it (review 9.3). The factor favours the face toward the
+/// equator, north of a southern site and south of a northern one, less and
+/// less near the equator (review 9.4).
+fn plane_orientation(
+    downhill: Point,
+    slope_percent: f64,
+    latitude: f64,
+    north_bearing: f64,
+) -> PlaneOrientation {
     let tilt_deg = (slope_percent / 100.0).atan().to_degrees();
     if tilt_deg < 2.0 {
-        return ("Plano", 1.00);
+        return PlaneOrientation {
+            label: "Plano",
+            factor: 1.00,
+            poleward: false,
+        };
     }
-    // Model coords: -Y is North, +Y is South, +X is East, -X is West.
-    let north_component = -downhill.y;
-    let east_component = downhill.x;
+    let plan_bearing = downhill.x.atan2(-downhill.y).to_degrees();
+    let azimuth = (plan_bearing - north_bearing).to_radians();
+    let (north_component, east_component) = (azimuth.cos(), azimuth.sin());
     let label = if north_component >= 0.70 {
         "Norte"
     } else if north_component <= -0.70 {
@@ -564,17 +592,27 @@ fn plane_orientation(downhill: Point, slope_percent: f64, latitude: f64) -> (&'s
         "Sudoeste"
     };
 
-    // Transposition efficiency relative to horizontal irradiation (Southern Hemisphere, lat <= 0).
+    let equator_component = if latitude > 0.0 {
+        -north_component
+    } else {
+        north_component
+    };
     let optimal_tilt = latitude.abs().clamp(8.0, 30.0);
-    let factor = if north_component >= 0.5 {
+    let sideways = (1.0 - 0.004 * tilt_deg).clamp(0.84, 0.98);
+    let facing = if equator_component >= 0.5 {
         let penalty = ((tilt_deg - optimal_tilt).abs() / 35.0).min(1.0);
         1.03 - 0.04 * penalty
-    } else if north_component <= -0.5 {
+    } else if equator_component <= -0.5 {
         (1.0 - 0.011 * tilt_deg).clamp(0.68, 0.96)
     } else {
-        (1.0 - 0.004 * tilt_deg).clamp(0.84, 0.98)
+        sideways
     };
-    (label, factor)
+    let weight = (latitude.abs() / FULL_FACING_LATITUDE_DEG).clamp(0.0, 1.0);
+    PlaneOrientation {
+        label,
+        factor: sideways + weight * (facing - sideways),
+        poleward: weight >= 0.5 && equator_component < 0.0 && east_component.abs() < 0.70,
+    }
 }
 
 /// Packs non-overlapping axis-aligned PV modules inside a roof plane polygon,
@@ -716,21 +754,24 @@ pub fn photovoltaic_report(project: &Project) -> PhotovoltaicReport {
         slope_percent: f64,
         area_m2: f64,
         orientation_factor: f64,
+        poleward: bool,
         candidates: Vec<[Point; 4]>,
     }
     let mut plane_pool: Vec<CandidatePlane> = Vec::new();
+    let (north_bearing, _) = crate::domain::comfort::solar::resolve_north_plan_bearing(project);
     for rp in &roof_plans {
         for (idx, plane) in rp.planes.iter().enumerate() {
-            let (orient_label, factor) =
-                plane_orientation(plane.downhill, rp.slope_percent, latitude);
+            let facing =
+                plane_orientation(plane.downhill, rp.slope_percent, latitude, north_bearing);
             let candidates = pack_panels_on_plane(&plane.polygon, mod_len, mod_wid);
             plane_pool.push(CandidatePlane {
                 roof_label: rp.label.clone(),
                 plane_index: idx + 1,
-                orientation_label: orient_label.to_owned(),
+                orientation_label: facing.label.to_owned(),
                 slope_percent: rp.slope_percent,
                 area_m2: plane.area_m2(),
-                orientation_factor: factor,
+                orientation_factor: facing.factor,
+                poleward: facing.poleward,
                 candidates,
             });
         }
@@ -749,7 +790,7 @@ pub fn photovoltaic_report(project: &Project) -> PhotovoltaicReport {
     let mut placements: Vec<PvPanelPlacement> = Vec::new();
     let mut planes: Vec<PvPlaneAllocation> = Vec::new();
     let mut weighted_orient_sum = 0.0;
-    let mut used_south = false;
+    let mut used_poleward = false;
 
     for cp in &plane_pool {
         let take = remaining.min(cp.candidates.len());
@@ -764,9 +805,7 @@ pub fn photovoltaic_report(project: &Project) -> PhotovoltaicReport {
         }
         if take > 0 {
             weighted_orient_sum += take as f64 * cp.orientation_factor;
-            if cp.orientation_label.contains("Sul") || cp.orientation_label.contains("Sud") {
-                used_south = true;
-            }
+            used_poleward |= cp.poleward;
         }
         planes.push(PvPlaneAllocation {
             roof_label: cp.roof_label.clone(),
@@ -881,11 +920,15 @@ pub fn photovoltaic_report(project: &Project) -> PhotovoltaicReport {
             modules_placed, modules_required, offset_percent
         ));
     }
-    if used_south {
-        warnings.push(
-            "Parte dos módulos foi alocada em água voltada para o Sul (menor insolação no Hemisfério Sul): prefira águas Norte, Leste ou Oeste quando possível."
-                .to_owned(),
-        );
+    if used_poleward {
+        let (away, toward) = if latitude > 0.0 {
+            ("Norte", "Sul")
+        } else {
+            ("Sul", "Norte")
+        };
+        warnings.push(format!(
+            "Parte dos módulos foi alocada em água voltada para o {away}, a que recebe menos sol nesta latitude: prefira águas {toward}, Leste ou Oeste quando possível."
+        ));
     }
     if inverter_kw > 8.0 && supply != Supply::Three {
         warnings.push(format!(
@@ -901,7 +944,7 @@ pub fn photovoltaic_report(project: &Project) -> PhotovoltaicReport {
 
     let light = if refused_above_limit || modules_placed < modules_required {
         Light::Red
-    } else if used_south || city_is_fallback || dc_ac_ratio > 1.25 {
+    } else if used_poleward || city_is_fallback || dc_ac_ratio > 1.25 {
         Light::Yellow
     } else {
         Light::Green
@@ -1493,6 +1536,77 @@ mod tests {
         );
         // Plan marks are generated for placed panels.
         assert!(!proj.pv_plan_marks().is_empty());
+    }
+
+    #[test]
+    fn roof_planes_face_true_north_and_the_equator_of_their_hemisphere() {
+        let (up, down) = (Point::new(0.0, -1.0), Point::new(0.0, 1.0));
+        // Draining toward the plan's top, north there: in São Paulo the
+        // best face.
+        let sao_paulo = plane_orientation(up, 30.0, -23.55, 0.0);
+        assert_eq!(sao_paulo.label, "Norte");
+        assert!(!sao_paulo.poleward);
+        // North at the plan's bottom: the same plane faces south, which it
+        // used to be taken for north.
+        let turned = plane_orientation(up, 30.0, -23.55, 180.0);
+        assert_eq!(turned.label, "Sul");
+        assert!(turned.poleward && turned.factor < sao_paulo.factor);
+        assert_eq!(plane_orientation(up, 30.0, -23.55, 90.0).label, "Oeste");
+        // North of the equator the south face is the good one.
+        let north_face = plane_orientation(up, 30.0, 20.0, 0.0);
+        let south_face = plane_orientation(down, 30.0, 20.0, 0.0);
+        assert!(south_face.factor > north_face.factor);
+        assert!(north_face.poleward && !south_face.poleward);
+        // Boa Vista, 2,8° N: still the south face, by a little.
+        assert!(
+            plane_orientation(down, 30.0, 2.82, 0.0).factor
+                > plane_orientation(up, 30.0, 2.82, 0.0).factor
+        );
+        // Macapá, on the equator: the face hardly matters and none warns.
+        let (n, s) = (
+            plane_orientation(up, 30.0, 0.03, 0.0),
+            plane_orientation(down, 30.0, 0.03, 0.0),
+        );
+        assert!((n.factor - s.factor).abs() < 0.01 && !n.poleward && !s.poleward);
+    }
+
+    #[test]
+    fn the_modules_go_on_the_plane_that_truly_faces_north() {
+        let mut proj = Project::default();
+        proj.set_terrain(Point::new(0.0, 0.0), Point::new(20.0, 20.0));
+        let mut roof = Roof::new(
+            Point::new(2.0, 2.0),
+            Point::new(14.0, 12.0),
+            RoofSide::North,
+            4.4,
+            2.8,
+        );
+        roof.style = RoofStyle::Gable;
+        roof.id = 1;
+        proj.structure.roofs.push(roof);
+        proj.electrical.pv.enabled = true;
+        proj.electrical.pv.monthly_consumption_kwh = Some(500.0);
+        // Fortaleza needs few enough modules for one plane.
+        proj.codes.site = SiteClimate::find_preset("fortaleza_ce")
+            .unwrap()
+            .to_site_climate();
+        let plane = |report: &PhotovoltaicReport| {
+            let planes: std::collections::BTreeSet<usize> =
+                report.placements.iter().map(|p| p.plane_index).collect();
+            assert_eq!(planes.len(), 1, "{:?}", report.placements);
+            planes.into_iter().next()
+        };
+        let plan_top_north = proj.photovoltaic_report();
+        // The plan is drawn with north at its bottom: the other plane faces north.
+        proj.comfort.solar.north_override_deg = Some(180.0);
+        let bottom_north = proj.photovoltaic_report();
+        assert_ne!(plane(&plan_top_north), plane(&bottom_north));
+        assert!(
+            bottom_north
+                .placements
+                .iter()
+                .all(|p| p.orientation_label == "Norte")
+        );
     }
 
     #[test]

@@ -50,8 +50,8 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 8.3 | High | Python plugins | `python -I` is not a security sandbox | 🟡 |
 | 9.1 | Medium | Georeference and sun | The north arrow ignores its rotation (BUG-001) | ✅ |
 | 9.2 | Medium | Georeference and sun | A second city leaves the georeference behind (BUG-002) | ✅ |
-| 9.3 | Medium | Georeference and sun | Photovoltaic orientation ignores true north (BUG-003) | ⬜ |
-| 9.4 | Medium | Georeference and sun | Photovoltaic orientation assumes the southern hemisphere (BUG-003) | ⬜ |
+| 9.3 | Medium | Georeference and sun | Photovoltaic orientation ignores true north (BUG-003) | ✅ |
+| 9.4 | Medium | Georeference and sun | Photovoltaic orientation assumes the southern hemisphere (BUG-003) | ✅ |
 | 9.5 | Low | Georeference and sun | Lighting uses the project ceiling height (BUG-005) | ⬜ |
 | 10.1 | Medium | Fire hydrants | The report states two jets whatever was calculated | ⬜ |
 | 10.2 | High | Fire hydrants | The pressure check never compares the available pressure | ⬜ |
@@ -409,7 +409,7 @@ These were recorded during #130–#134 in the [bug register](bug-register.md) an
 - **Location:** `src/domain/electrical/photovoltaic.rs:539-578`
 - **Confirmed:** `north_component = -downhill.y` treats the plan's −Y as north.
 - **Proposed fix:** Rotate the plane's downhill direction by the project's true north first.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed with 9.4: each roof plane's facing is its plan bearing taken from the north the sun study uses: an explicit north, the georeference, or the north arrow. The plan's top is used only when none is set; regression tests `roof_planes_face_true_north_and_the_equator_of_their_hemisphere` and `the_modules_go_on_the_plane_that_truly_faces_north`.
 
 ### 9.4 — Photovoltaic orientation assumes the southern hemisphere (BUG-003)
 
@@ -417,7 +417,7 @@ These were recorded during #130–#134 in the [bug register](bug-register.md) an
 - **Location:** `src/domain/electrical/photovoltaic.rs:568-576`
 - **Confirmed:** North-facing planes get the best factor whatever the latitude's sign (Boa Vista, Macapá).
 - **Proposed fix:** Favour the equator-facing orientation from the latitude, flattening the difference near the equator.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the factor favours the face toward the equator, north of a southern site and south of a northern one. Below 10° of latitude the gap between faces shrinks in proportion, to nothing on the equator (Macapá). The warning about a plane that gets the least sun names the right face for the hemisphere, and it is not given near the equator. South of 10° S with north at the plan's top the factors are unchanged; regression test `roof_planes_face_true_north_and_the_equator_of_their_hemisphere`.
 
 ### 9.5 — Lighting uses the project ceiling height (BUG-005)
 

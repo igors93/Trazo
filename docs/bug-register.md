@@ -32,7 +32,8 @@ This record was created during work on roadmap items #130–#134. It preserves t
 - **Observed:** `plane_orientation` treats model `-Y` as north and assumes the site is in the southern hemisphere. It does not account for project true north or positive latitudes such as Boa Vista and Macapá.
 - **Impact:** Panels may be assigned to the wrong roof plane, and the orientation factor may be overstated.
 - **Proposed fix:** Resolve the plan's true-north bearing before classifying each plane and account for the sign and near-equatorial magnitude of latitude.
-- **Recorded status:** Open.
+- **Fix recorded in [review 9.3 and 9.4](review-register.md#93--photovoltaic-orientation-ignores-true-north-bug-003):** each plane is classified from the north the sun study uses, and its factor favours the equator-facing side of the site's hemisphere, fading near the equator.
+- **Recorded status:** Fixed in review 9.3 and 9.4; retained for audit history.
 
 ## BUG-004 — External windows on a continuous shared wall were omitted
 
