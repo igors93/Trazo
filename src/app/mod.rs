@@ -429,6 +429,8 @@ pub struct FloorPlanApp {
     collab: crate::collab::CollabSession,
     plugins: trazo_plugins::PluginRegistry,
     pending_plugin_prompt: Option<(String, String)>,
+    /// The plugin command running off the interface thread, if any.
+    plugin_run: Option<lifecycle::PluginRun>,
     /// The outcome of the last action in the "Conectar uma IA" window.
     mcp_feedback: Option<(bool, String)>,
     /// The public tunnel for cloud assistants, while it runs.

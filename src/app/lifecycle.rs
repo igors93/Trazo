@@ -38,6 +38,16 @@ pub(super) fn split_recovery_drafts(
     }
 }
 
+/// A plugin command running off the interface thread (review 8.1).
+pub(super) struct PluginRun {
+    pub(super) plugin_id: String,
+    /// The project it was started on: its changes go nowhere else.
+    project_id: crate::app::tabs::ProjectId,
+    started: Instant,
+    control: trazo_plugins::RunControl,
+    outcome: mpsc::Receiver<Result<trazo_plugins::PluginResponse, String>>,
+}
+
 impl FloorPlanApp {
     pub fn new(context: &egui::Context) -> Self {
         Self::new_with_file(context, None)
@@ -262,6 +272,7 @@ impl FloorPlanApp {
                 reg
             },
             pending_plugin_prompt: None,
+            plugin_run: None,
             mcp_feedback: None,
             tunnel: None,
             tunnel_token,
@@ -513,18 +524,100 @@ impl FloorPlanApp {
         }
     }
 
-    /// Executes an already-approved plugin command and dispatches any returned
-    /// transactional MCP tool calls with undo & domain validation.
+    /// Starts an already-approved plugin command on a thread of its own
+    /// (review 8.1): the window keeps working, and the person can cancel it
+    /// while [`Self::poll_plugin_run`] waits for its answer.
     pub(super) fn execute_approved_plugin(&mut self, plugin_id: &str, command_id: &str) {
+        if let Some(run) = &self.plugin_run {
+            self.message = format!(
+                "Aguarde: o plugin '{}' ainda está em execução.",
+                run.plugin_id
+            );
+            return;
+        }
         let summary = self.plan_summary();
         let wasm_args = [
             self.project.rooms.len() as i32,
             self.project.walls.len() as i32,
         ];
-        match self
-            .plugins
-            .execute_command(plugin_id, command_id, summary, &wasm_args)
-        {
+        let registry = self.plugins.clone();
+        let control = trazo_plugins::RunControl::default();
+        let worker_control = control.clone();
+        let (tx, rx) = mpsc::channel();
+        let (worker_plugin, worker_command) = (plugin_id.to_owned(), command_id.to_owned());
+        let spawned = std::thread::Builder::new()
+            .name("trazo-plugin".to_owned())
+            .spawn(move || {
+                let outcome = registry.execute_command(
+                    &worker_plugin,
+                    &worker_command,
+                    summary,
+                    &wasm_args,
+                    &worker_control,
+                );
+                let _ = tx.send(outcome);
+            });
+        if let Err(error) = spawned {
+            self.message = format!("Não foi possível iniciar o plugin '{plugin_id}': {error}");
+            return;
+        }
+        self.plugin_run = Some(PluginRun {
+            plugin_id: plugin_id.to_owned(),
+            project_id: self.active_project_id(),
+            started: Instant::now(),
+            control,
+            outcome: rx,
+        });
+        self.message = format!("Plugin '{plugin_id}' em execução…");
+    }
+
+    /// Takes the answer of the running plugin when it has come, and applies
+    /// the changes it asks for to the project it was started on. While it
+    /// runs, a small window shows it and lets the person cancel it.
+    pub(super) fn poll_plugin_run(&mut self, ctx: &egui::Context) {
+        let Some(run) = &self.plugin_run else {
+            return;
+        };
+        let outcome = match run.outcome.try_recv() {
+            Ok(outcome) => outcome,
+            Err(mpsc::TryRecvError::Empty) => {
+                let mut cancel = false;
+                egui::Window::new("Plugin em execução")
+                    .id(egui::Id::unique("trazo_plugin_running"))
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -36.0])
+                    .show(ctx, |ui| {
+                        ui.label(format!(
+                            "'{}' · {} s",
+                            run.plugin_id,
+                            run.started.elapsed().as_secs()
+                        ));
+                        cancel = ui.button("Cancelar").clicked();
+                    });
+                if cancel {
+                    run.control.cancel();
+                }
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                return;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Err("o plugin parou sem responder.".to_owned())
+            }
+        };
+        let Some(run) = self.plugin_run.take() else {
+            return;
+        };
+        let plugin_id = run.plugin_id;
+        match outcome {
+            Ok(resp)
+                if !resp.tool_calls.is_empty() && self.active_project_id() != run.project_id =>
+            {
+                self.message = format!(
+                    "Plugin '{plugin_id}': {} (alterações não aplicadas: o projeto ativo mudou durante a execução).",
+                    resp.message
+                );
+            }
             Ok(resp) => {
                 let mut applied = 0usize;
                 for call in &resp.tool_calls {

@@ -45,7 +45,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 7.4 | High | 3D space frame | The active floor's columns and beams are repeated on every storey | ✅ |
 | 7.5 | High | 3D space frame | Every member gets the concrete modulus | ✅ |
 | 7.6 | Medium | 3D space frame | The analysis is solved again on every frame of the window | ✅ |
-| 8.1 | High | Python plugins | No timeout; the plugin runs on the interface thread | ⬜ |
+| 8.1 | High | Python plugins | No timeout; the plugin runs on the interface thread | ✅ |
 | 8.2 | High | Python plugins | Cutting the error preview at byte 200 can panic | ✅ |
 | 8.3 | High | Python plugins | `python -I` is not a security sandbox | ⬜ |
 | 9.1 | Medium | Georeference and sun | The north arrow ignores its rotation (BUG-001) | ⬜ |
@@ -365,7 +365,7 @@ The 3D frame is shown in the *Simulações avançadas* tab of the comfort window
 - **Location:** `crates/plugins/src/python_bridge.rs:56-65`; `src/app/lifecycle.rs:514-522`
 - **Confirmed:** The bridge writes the request and waits with `wait_with_output()` with no time limit, and `execute_approved_plugin` calls it on the interface thread. A plugin in an endless loop freezes Trazo; a plugin that writes a large output before reading its input can deadlock on the pipes.
 - **Proposed fix:** Run plugins off the interface thread with a deadline, cancellation and process termination, writing input and reading output concurrently.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: a plugin command runs on a thread of its own. While it runs, a small window shows it with a *Cancelar* button; a second command waits for the first. The answer is taken when it comes, and the changes it asks for are applied only to the project it was started on. The Python bridge writes the request and reads both output streams on threads of their own (keeping at most 16 MB of each), so neither side can block the other on a full pipe. It checks the process every 20 ms and ends it when the run is cancelled or passes 60 s. A program the plugin starts itself is not ended with it; regression tests `a_plugin_that_never_ends_is_stopped_at_its_deadline_or_when_cancelled`, `a_plugin_that_writes_before_reading_cannot_deadlock_the_pipes` and `a_plugin_runs_off_the_interface_thread_and_its_changes_land_when_it_answers` (they need Python, and return early without it).
 
 ### 8.2 — Cutting the error preview at byte 200 can panic
 

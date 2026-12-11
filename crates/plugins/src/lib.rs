@@ -6,6 +6,9 @@ pub mod wasm_sandbox;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -137,6 +140,41 @@ pub struct PluginResponse {
     pub tool_calls: Vec<PluginToolCall>,
 }
 
+/// How long a plugin process may run before it is ended (review 8.1).
+pub const DEFAULT_PLUGIN_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The limits of one plugin run: a deadline, and a flag the person sets to
+/// stop it. A stopped or late Python plugin's process is ended.
+#[derive(Clone, Debug)]
+pub struct RunControl {
+    pub timeout: Duration,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Default for RunControl {
+    fn default() -> Self {
+        Self::with_timeout(DEFAULT_PLUGIN_TIMEOUT)
+    }
+}
+
+impl RunControl {
+    pub fn with_timeout(timeout: Duration) -> Self {
+        Self {
+            timeout,
+            cancelled: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Asks the run to stop; every clone of this control sees it.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+}
+
 /// User approval state for a plugin's requested capabilities.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PermissionState {
@@ -222,13 +260,15 @@ impl PluginRegistry {
         self.manifests.iter().find(|m| m.id == plugin_id)
     }
 
-    /// Executes a command on an approved plugin (enforcing capability gating).
+    /// Executes a command on an approved plugin (enforcing capability gating),
+    /// within the limits of `control`.
     pub fn execute_command(
         &self,
         plugin_id: &str,
         command_id: &str,
         project_summary: Value,
         wasm_args: &[i32],
+        control: &RunControl,
     ) -> Result<PluginResponse, String> {
         let manifest = self
             .find(plugin_id)
@@ -286,7 +326,7 @@ impl PluginRegistry {
                     project_summary,
                     args: Value::Null,
                 };
-                python_bridge::run_python_plugin(&manifest.entry_path, &req)?
+                python_bridge::run_python_plugin(&manifest.entry_path, &req, control)?
             }
         };
 
@@ -382,15 +422,16 @@ mod tests {
         .unwrap();
 
         // Must fail before explicit user approval.
+        let control = RunControl::default();
         assert!(
-            reg.execute_command("calc-wasm", "calc", Value::Null, &[10, 5])
+            reg.execute_command("calc-wasm", "calc", Value::Null, &[10, 5], &control)
                 .is_err()
         );
 
         // Approve and run.
         reg.approve("calc-wasm");
         let resp = reg
-            .execute_command("calc-wasm", "calc", Value::Null, &[10, 5])
+            .execute_command("calc-wasm", "calc", Value::Null, &[10, 5], &control)
             .unwrap();
         assert!(resp.ok);
         assert_eq!(resp.value, Some(15));

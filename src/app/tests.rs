@@ -951,3 +951,77 @@ fn locked_layers_block_rotate_flip_transform_arrange_join_and_joined_corner_grip
         "corner grip shared with locked wall must not start dragging"
     );
 }
+
+#[test]
+fn a_plugin_runs_off_the_interface_thread_and_its_changes_land_when_it_answers() {
+    use trazo_plugins::{
+        PLUGIN_ABI_VERSION, PluginCommand, PluginManifest, PluginPermission, PluginRuntime,
+    };
+    if trazo_plugins::python_bridge::find_python().is_none() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!(
+        "trazo-slow-plugin-{}-{}",
+        std::process::id(),
+        crate::domain::guid::Guid::new()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("lento.py");
+    std::fs::write(
+        &script,
+        "import sys, json, time\n\
+         json.loads(sys.stdin.readline())\n\
+         time.sleep(1.5)\n\
+         print(json.dumps({'ok': True, 'message': 'feito', 'tool_calls': [\n\
+             {'tool': 'criar_comodo', 'arguments': {'nome': 'Sala', 'x': 0, 'y': 0, 'largura': 4, 'comprimento': 3}}]}))\n",
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut app = FloorPlanApp::new(&context);
+    app.plugins
+        .register(PluginManifest {
+            id: "lento".to_owned(),
+            name: "Lento".to_owned(),
+            version: "1.0.0".to_owned(),
+            abi_version: PLUGIN_ABI_VERSION.to_owned(),
+            runtime: PluginRuntime::PythonWorker,
+            entry_path: script,
+            description: String::new(),
+            permissions: vec![
+                PluginPermission::ReadProject,
+                PluginPermission::WriteProject,
+            ],
+            commands: vec![PluginCommand {
+                id: "rodar".to_owned(),
+                label: "Rodar".to_owned(),
+                description: String::new(),
+                export_fn: None,
+            }],
+        })
+        .unwrap();
+    app.plugins.approve("lento");
+
+    // The window does not wait for the plugin's 1,5 s.
+    let started = std::time::Instant::now();
+    app.request_plugin_command("lento", "rodar");
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert!(app.plugin_run.is_some() && app.project.rooms.is_empty());
+    // A second command waits for the first.
+    app.request_plugin_command("lento", "rodar");
+    assert!(
+        app.message.contains("ainda está em execução"),
+        "{}",
+        app.message
+    );
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while app.plugin_run.is_some() && std::time::Instant::now() < deadline {
+        context.begin_pass(egui::RawInput::default());
+        app.poll_plugin_run(&context);
+        context.end_pass().textures_delta.clear();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(app.plugin_run.is_none(), "the plugin never answered");
+    assert_eq!(app.project.rooms.len(), 1, "{}", app.message);
+    let _ = std::fs::remove_dir_all(dir);
+}

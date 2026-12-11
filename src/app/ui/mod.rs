@@ -218,6 +218,7 @@ impl FloorPlanApp {
         self.section_viewer_window(&context);
         self.view3d_window(&context);
         self.plugin_permission_modal(&context);
+        self.poll_plugin_run(&context);
     }
 
     fn show_ribbon_panel(&mut self, ui: &mut Ui) -> egui::InnerResponse<()> {
