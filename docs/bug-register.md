@@ -52,4 +52,5 @@ This record was created during work on roadmap items #130–#134. It preserves t
 - **Observed:** `lighting_report(project)` derives the luminaire mounting height from `project.wall_height`, even when the active floor or room has a different ceiling height.
 - **Impact:** The room index, utilisation factor, and maintained illuminance can be inaccurate in multi-storey projects or double-height rooms.
 - **Proposed fix:** Resolve mounting height for each room, using its enclosing walls or the active floor before the project default.
-- **Recorded status:** Open.
+- **Fix recorded in [review 9.5](review-register.md#95--lighting-uses-the-project-ceiling-height-bug-005):** the mounting height of each room comes from the mean height of its walls, or the active floor's ceiling height, before the project default.
+- **Recorded status:** Fixed in review 9.5; retained for audit history.

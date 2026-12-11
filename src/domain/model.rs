@@ -2837,6 +2837,27 @@ impl Project {
         }
     }
 
+    /// A room's ceiling height: the mean height of its walls, which a tall
+    /// or sloping wall raises, or the open floor's ceiling height when it
+    /// has none, m.
+    pub fn room_ceiling_height_m(&self, room: &Room) -> f64 {
+        let default_h = self
+            .active_floor()
+            .map(|f| f.ceiling_height_m)
+            .unwrap_or(self.wall_height);
+        let heights: Vec<f64> = room
+            .wall_ids
+            .iter()
+            .filter_map(|id| self.walls.iter().find(|w| w.id == *id))
+            .map(|wall| wall.mean_height(default_h))
+            .collect();
+        if heights.is_empty() {
+            default_h
+        } else {
+            heights.iter().sum::<f64>() / heights.len() as f64
+        }
+    }
+
     pub fn room_area(&self, room: &Room) -> Option<f64> {
         if let Some(poly) = self.room_polygon(room) {
             let area = super::geometry::polygon_area(&poly);

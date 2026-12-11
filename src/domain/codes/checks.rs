@@ -1012,7 +1012,7 @@ pub fn room_findings(project: &Project, room: &Room) -> Vec<CodeFinding> {
     }
 
     // 3. Minimum ceiling height
-    let ceiling_m = room_ceiling_height_m(project, room);
+    let ceiling_m = project.room_ceiling_height_m(room);
     let ceiling_mm = ceiling_m * MM_PER_M;
     if rule_kind.height_min > EPS && ceiling_mm + 1.0 < rule_kind.height_min {
         out.push(CodeFinding {
@@ -1154,26 +1154,6 @@ pub fn check_project_codes(project: &Project) -> CodeCheckReport {
         active_code,
         active_amendments,
         findings,
-    }
-}
-
-fn room_ceiling_height_m(project: &Project, room: &Room) -> f64 {
-    let default_h = project
-        .active_floor()
-        .map(|f| f.ceiling_height_m)
-        .unwrap_or(project.wall_height);
-    let mut sum = 0.0;
-    let mut count = 0usize;
-    for &wid in &room.wall_ids {
-        if let Some(wall) = project.walls.iter().find(|w| w.id == wid) {
-            sum += wall.mean_height(default_h);
-            count += 1;
-        }
-    }
-    if count > 0 {
-        sum / count as f64
-    } else {
-        default_h
     }
 }
 

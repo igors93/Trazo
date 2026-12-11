@@ -52,7 +52,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 9.2 | Medium | Georeference and sun | A second city leaves the georeference behind (BUG-002) | ✅ |
 | 9.3 | Medium | Georeference and sun | Photovoltaic orientation ignores true north (BUG-003) | ✅ |
 | 9.4 | Medium | Georeference and sun | Photovoltaic orientation assumes the southern hemisphere (BUG-003) | ✅ |
-| 9.5 | Low | Georeference and sun | Lighting uses the project ceiling height (BUG-005) | ⬜ |
+| 9.5 | Low | Georeference and sun | Lighting uses the project ceiling height (BUG-005) | ✅ |
 | 10.1 | Medium | Fire hydrants | The report states two jets whatever was calculated | ⬜ |
 | 10.2 | High | Fire hydrants | The pressure check never compares the available pressure | ⬜ |
 | 11.1 | Low | 3D export | Each fragment is exported with its first vertex's material | ⬜ |
@@ -425,7 +425,7 @@ These were recorded during #130–#134 in the [bug register](bug-register.md) an
 - **Location:** `src/domain/electrical/lighting.rs:314`
 - **Confirmed:** `hm = project.wall_height - work_plane` for every room.
 - **Proposed fix:** Resolve the mounting height per room and floor.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: each room's mounting height is its own ceiling height less the work plane. `Project::room_ceiling_height_m` gives the mean height of the room's walls, which a double-height or sloping wall raises, or the open floor's ceiling height. It was private to the code checks and is now shared with the lighting. The report's assumptions give the range of `hm` when rooms differ; regression test `each_room_is_lit_from_its_own_ceiling_height`.
 
 ## 10. Fire hydrants
 

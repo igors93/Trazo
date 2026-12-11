@@ -311,7 +311,10 @@ fn room_perimeter_m(project: &Project, room: &Room) -> f64 {
 /// Computes the ABNT NBR ISO/CIE 8995-1 Lumen Method lighting calculation for every room.
 pub fn lighting_report(project: &Project) -> LightingReport {
     let settings = project.electrical.lighting;
-    let hm = (project.wall_height - settings.work_plane_m).max(0.5);
+    // Each room's own mounting height: its walls' height, or the open
+    // floor's ceiling, less the work plane (review 9.5).
+    let mounting =
+        |room: &Room| (project.room_ceiling_height_m(room) - settings.work_plane_m).max(0.5);
     let fd = settings.maintenance_factor.clamp(0.50, 0.95);
     let efficacy = settings.lamp_efficacy_lm_w.max(20.0);
     let ceil_lm = settings.ceiling_lumens.max(100.0);
@@ -331,6 +334,7 @@ pub fn lighting_report(project: &Project) -> LightingReport {
             continue;
         }
         let perimeter = room_perimeter_m(project, room).max(4.0 * area.sqrt());
+        let hm = mounting(room);
         // Exact generalization of K = (a·b) / (hm·(a+b)) = 2·S / (hm·P).
         let k = (2.0 * area) / (hm * perimeter);
         let fu = utilization_factor(k, settings.reflectance);
@@ -451,11 +455,28 @@ pub fn lighting_report(project: &Project) -> LightingReport {
         });
     }
 
+    let heights = report.rooms.iter().map(|room| room.mounting_height_m).fold(
+        None,
+        |range: Option<(f64, f64)>, hm| {
+            Some(range.map_or((hm, hm), |(low, high)| (low.min(hm), high.max(hm))))
+        },
+    );
+    let hm_text = match heights {
+        Some((low, high)) if high - low > 0.005 => format!(
+            "altura útil hm de cada cômodo pelo pé-direito das suas paredes ({} a {} m)",
+            decimal(low, 2),
+            decimal(high, 2)
+        ),
+        Some((low, _)) => format!("altura útil hm = {} m", decimal(low, 2)),
+        None => format!(
+            "altura útil hm = {} m",
+            decimal((project.wall_height - settings.work_plane_m).max(0.5), 2)
+        ),
+    };
     report.assumptions = vec![
         format!(
-            "Método dos Lúmens (CIE / ABNT NBR ISO/CIE 8995-1:2013): plano de trabalho a {} m, altura útil hm = {} m, refletâncias {} e fator de manutenção Fd = {}.",
+            "Método dos Lúmens (CIE / ABNT NBR ISO/CIE 8995-1:2013): plano de trabalho a {} m, {hm_text}, refletâncias {} e fator de manutenção Fd = {}.",
             decimal(settings.work_plane_m, 2),
-            decimal(hm, 2),
             settings.reflectance.short(),
             decimal(fd, 2)
         ),
@@ -789,6 +810,47 @@ mod tests {
         assert!((textbook_fu - 0.5802).abs() < 0.002);
         assert!(r.calculated_lux > 500.0);
         assert!(r.light != Light::Red);
+    }
+
+    #[test]
+    fn each_room_is_lit_from_its_own_ceiling_height() {
+        let mut project = Project::default();
+        project.wall_height = 2.80;
+        project.set_terrain(Point::new(-1.0, -1.0), Point::new(20.0, 15.0));
+        project
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 4.0), "Quarto")
+            .unwrap();
+        let living = project
+            .add_room(Point::new(6.0, 0.0), Point::new(10.0, 4.0), "Sala")
+            .unwrap();
+        // A double-height living room.
+        let tall: Vec<u64> = project
+            .rooms
+            .iter()
+            .find(|r| r.id == living)
+            .unwrap()
+            .wall_ids
+            .clone();
+        for wall in project.walls.iter_mut().filter(|w| tall.contains(&w.id)) {
+            wall.height_m = Some(5.6);
+        }
+        let mounting = |project: &Project, name: &str| {
+            project
+                .lighting_report()
+                .rooms
+                .iter()
+                .find(|r| r.room_name == name)
+                .unwrap()
+                .mounting_height_m
+        };
+        assert!((mounting(&project, "Quarto") - 2.05).abs() < 1e-9);
+        // It used to be lit as if 2,80 m high too.
+        assert!((mounting(&project, "Sala") - 4.85).abs() < 1e-9);
+        // A floor 3,20 m high lifts the rooms whose walls follow it.
+        project.ensure_default_floor();
+        project.floors.levels[0].ceiling_height_m = 3.2;
+        assert!((mounting(&project, "Quarto") - 2.45).abs() < 1e-9);
+        assert!((mounting(&project, "Sala") - 4.85).abs() < 1e-9);
     }
 
     /// Worked example 2: 3 × 4 m kitchen (`hm = 2.05 m`, Medium 50/30/10, `Fd = 0.75`, target 300 lx).
