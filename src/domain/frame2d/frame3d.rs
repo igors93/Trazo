@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::model::Project;
+use crate::domain::{fixtures::Fixture, model::Project, steel_profiles, structure::Beam};
 
 /// 3D nodal coordinates and boundary fixity (`[ux, uy, uz, rx, ry, rz]`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,9 +36,11 @@ pub struct Member3D {
     pub g_kn_m2: f64,
     /// Cross-sectional area `A` (m²).
     pub area_m2: f64,
-    /// Strong-axis moment of inertia `I_z` (m⁴).
+    /// Moment of inertia for bending in the local x–y plane (m⁴): sideways
+    /// for a beam, along global Y for a column.
     pub iz_m4: f64,
-    /// Weak-axis moment of inertia `I_y` (m⁴).
+    /// Moment of inertia for bending in the local x–z plane (m⁴): vertical
+    /// for a beam, along global X for a column.
     pub iy_m4: f64,
     /// Torsional constant `J` (m⁴).
     pub j_m4: f64,
@@ -314,6 +316,134 @@ pub fn solve_frame_3d(nodes: &[Node3D], members: &[Member3D]) -> Result<Frame3DR
     })
 }
 
+/// Stiffness of one member, from its own material and section (review 7.5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Section {
+    e_kn_m2: f64,
+    g_kn_m2: f64,
+    area_m2: f64,
+    iz_m4: f64,
+    iy_m4: f64,
+    j_m4: f64,
+}
+
+impl Section {
+    fn member(self, id: usize, label: String, start: usize, end: usize, qz: f64) -> Member3D {
+        Member3D {
+            id,
+            label,
+            start_node: start,
+            end_node: end,
+            e_kn_m2: self.e_kn_m2,
+            g_kn_m2: self.g_kn_m2,
+            area_m2: self.area_m2,
+            iz_m4: self.iz_m4,
+            iy_m4: self.iy_m4,
+            j_m4: self.j_m4,
+            qz_kn_m: qz,
+        }
+    }
+}
+
+/// Saint-Venant torsion constant of an `a × b` rectangle.
+fn rectangle_torsion_m4(a: f64, b: f64) -> f64 {
+    let (long, short) = if a >= b { (a, b) } else { (b, a) };
+    let ratio = short / long;
+    long * short.powi(3) * (1.0 / 3.0 - 0.21 * ratio * (1.0 - ratio.powi(4) / 12.0))
+}
+
+/// Concrete modulus `Ecs` and shear modulus from the project's `fck`.
+fn concrete_moduli(project: &Project) -> (f64, f64) {
+    let e = project.structure.settings.modulus_kn_m2();
+    (e, e / (2.0 * (1.0 + 0.2)))
+}
+
+/// Steel modulus and shear modulus (NBR 8800: `E` = 200 GPa, `ν` = 0,3).
+fn steel_moduli() -> (f64, f64) {
+    let e = steel_profiles::STEEL_E_KN_M2;
+    (e, e / (2.0 * (1.0 + 0.3)))
+}
+
+/// A column: the steel profile the project gives it, or its concrete
+/// rectangle, turned as the fixture is. Bending is resisted along global X
+/// and Y as the plane frames do it.
+fn column_section(project: &Project, column: &Fixture) -> Section {
+    let profile = project
+        .structure
+        .steel_members
+        .get(&column.id)
+        .and_then(|spec| spec.resolve());
+    // `strong` resists movement along the fixture's depth, `weak` along
+    // its width.
+    let ((e, g), area, strong, weak, j) = match profile {
+        Some(profile) => (
+            steel_moduli(),
+            profile.area_m2(),
+            profile.ix_m4(),
+            profile.iy_m4(),
+            profile.torsion_j_mm4() * 1e-12,
+        ),
+        None => {
+            let (w, d) = (column.width.max(0.10), column.depth.max(0.10));
+            (
+                concrete_moduli(project),
+                w * d,
+                w * d.powi(3) / 12.0,
+                d * w.powi(3) / 12.0,
+                rectangle_torsion_m4(w, d),
+            )
+        }
+    };
+    let (sin, cos) = column.rotation_rad().sin_cos();
+    let along_x = (sin * sin / strong + cos * cos / weak).recip();
+    let along_y = (cos * cos / strong + sin * sin / weak).recip();
+    // A vertical member's local y is global Y and its local z global X.
+    Section {
+        e_kn_m2: e,
+        g_kn_m2: g,
+        area_m2: area,
+        iz_m4: along_y,
+        iy_m4: along_x,
+        j_m4: j,
+    }
+}
+
+/// A beam: its steel profile, strong axis vertical, or its concrete
+/// rectangle standing on its width. Gravity bends a horizontal member in
+/// its local x–z plane, so the vertical inertia goes to `iy_m4`.
+fn beam_section(project: &Project, beam: &Beam) -> Section {
+    let profile = project
+        .structure
+        .steel_members
+        .get(&beam.id)
+        .and_then(|spec| spec.resolve());
+    match profile {
+        Some(profile) => {
+            let (e, g) = steel_moduli();
+            Section {
+                e_kn_m2: e,
+                g_kn_m2: g,
+                area_m2: profile.area_m2(),
+                iz_m4: profile.iy_m4(),
+                iy_m4: profile.ix_m4(),
+                j_m4: profile.torsion_j_mm4() * 1e-12,
+            }
+        }
+        None => {
+            let (e, g) = concrete_moduli(project);
+            let (b, h) = (beam.width_m.max(0.10), beam.height_m.max(0.15));
+            Section {
+                e_kn_m2: e,
+                g_kn_m2: g,
+                area_m2: b * h,
+                iz_m4: h * b.powi(3) / 12.0,
+                iy_m4: b * h.powi(3) / 12.0,
+                j_m4: rectangle_torsion_m4(b, h),
+            }
+        }
+    }
+}
+
 /// Automatically builds and solves a 3D structural space frame from `project`
 /// columns, beams, storey elevations, concrete modulus, gravity loads, and lateral wind.
 pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, String> {
@@ -324,11 +454,6 @@ pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, Stri
         );
     }
 
-    // Concrete secant modulus Ecs ≈ 0.85 * 5600 * sqrt(fck) MPa -> kN/m².
-    let fck_mpa = project.structure.settings.fck_mpa.max(20.0);
-    let e_kn_m2 = 0.85 * 5600.0 * fck_mpa.sqrt() * 1000.0;
-    let g_kn_m2 = e_kn_m2 / (2.0 * (1.0 + 0.2));
-
     let storey_h = project
         .active_floor()
         .map(|f| f.ceiling_height_m)
@@ -337,12 +462,12 @@ pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, Stri
     let n_storeys = project.floors.levels.len().max(1);
 
     // Resolve XY coordinates of each structural column from its fixture.
-    let col_coords: Vec<(u64, crate::domain::geometry::Point, f64, f64)> = report
+    let col_coords: Vec<(u64, crate::domain::geometry::Point, Section)> = report
         .columns
         .iter()
         .filter_map(|col| {
             let fix = project.fixtures.iter().find(|f| f.id == col.id)?;
-            Some((col.id, fix.center, col.width_m, col.depth_m))
+            Some((col.id, fix.center, column_section(project, fix)))
         })
         .collect();
     if col_coords.is_empty() {
@@ -368,7 +493,7 @@ pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, Stri
     let q_wind_kn_m2 = 0.613 * v0 * v0 * 1e-3;
     let wind_per_col_kn = (q_wind_kn_m2 * storey_h * 2.5).clamp(1.0, 25.0);
 
-    for (ci, &(col_id, pos, w_m, d_m)) in col_coords.iter().enumerate() {
+    for (ci, &(col_id, pos, section)) in col_coords.iter().enumerate() {
         col_id_to_idx.insert(col_id, ci);
         let mut stack = Vec::with_capacity(n_storeys + 1);
         for level in 0..=n_storeys {
@@ -388,27 +513,14 @@ pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, Stri
             stack.push(id);
         }
 
-        let bx = w_m.max(0.19);
-        let by = d_m.max(0.19);
-        let area = bx * by;
-        let iz = bx * by.powi(3) / 12.0;
-        let iy = by * bx.powi(3) / 12.0;
-        let j = (iz + iy) * 0.28;
-
         for level in 0..n_storeys {
-            members.push(Member3D {
-                id: members.len() + 1,
-                label: format!("P{}-L{}", ci + 1, level + 1),
-                start_node: stack[level],
-                end_node: stack[level + 1],
-                e_kn_m2,
-                g_kn_m2,
-                area_m2: area,
-                iz_m4: iz,
-                iy_m4: iy,
-                j_m4: j,
-                qz_kn_m: 0.0,
-            });
+            members.push(section.member(
+                members.len() + 1,
+                format!("P{}-L{}", ci + 1, level + 1),
+                stack[level],
+                stack[level + 1],
+                0.0,
+            ));
         }
         col_nodes.push(stack);
     }
@@ -421,28 +533,17 @@ pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, Stri
         {
             let pair = (ia.min(ib), ia.max(ib));
             if connected_pairs.insert(pair) {
-                let b = beam.width_m.max(0.15);
-                let h = beam.height_m.max(0.35);
-                let area = b * h;
-                let iz = b * h.powi(3) / 12.0;
-                let iy = h * b.powi(3) / 12.0;
-                let j = 0.22 * b.powi(3) * h;
+                let section = beam_section(project, beam);
                 for (level, (&start_node, &end_node)) in
                     col_nodes[ia].iter().zip(&col_nodes[ib]).enumerate().skip(1)
                 {
-                    members.push(Member3D {
-                        id: members.len() + 1,
-                        label: format!("V{}-L{}", beam.id, level),
+                    members.push(section.member(
+                        members.len() + 1,
+                        format!("V{}-L{}", beam.id, level),
                         start_node,
                         end_node,
-                        e_kn_m2,
-                        g_kn_m2,
-                        area_m2: area,
-                        iz_m4: iz,
-                        iy_m4: iy,
-                        j_m4: j,
-                        qz_kn_m: 12.0,
-                    });
+                        12.0,
+                    ));
                 }
             }
         }
@@ -450,12 +551,16 @@ pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, Stri
 
     // Fallback: if no explicit beams snapped to columns, connect adjacent columns along grid lines.
     if connected_pairs.is_empty() && col_coords.len() >= 2 {
-        let b = 0.15_f64;
-        let h = 0.40_f64;
-        let area = b * h;
-        let iz = b * h.powi(3) / 12.0;
-        let iy = h * b.powi(3) / 12.0;
-        let j = 0.22 * b.powi(3) * h;
+        let fallback = Beam {
+            id: 0,
+            from: 0,
+            to: 0,
+            from_support: None,
+            to_support: None,
+            width_m: 0.15,
+            height_m: 0.40,
+        };
+        let section = beam_section(project, &fallback);
         for i in 0..col_coords.len() {
             for j_idx in (i + 1)..col_coords.len() {
                 let ca = col_coords[i].1;
@@ -469,19 +574,13 @@ pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, Stri
                         .enumerate()
                         .skip(1)
                     {
-                        members.push(Member3D {
-                            id: members.len() + 1,
-                            label: format!("V{}_{}-L{}", i + 1, j_idx + 1, level),
+                        members.push(section.member(
+                            members.len() + 1,
+                            format!("V{}_{}-L{}", i + 1, j_idx + 1, level),
                             start_node,
                             end_node,
-                            e_kn_m2,
-                            g_kn_m2,
-                            area_m2: area,
-                            iz_m4: iz,
-                            iy_m4: iy,
-                            j_m4: j,
-                            qz_kn_m: 10.0,
-                        });
+                            10.0,
+                        ));
                     }
                 }
             }
@@ -738,6 +837,57 @@ mod tests {
         assert!(res.equilibrium_residual_kn < 1e-6);
         assert!((res.max_moment_knm - 30.0).abs() < 1e-3);
         assert!((res.max_torsion_knm - 5.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn each_member_gets_its_own_material_and_section() {
+        use crate::domain::{
+            fixtures::FixtureKind, geometry::Point, steel_profiles::SteelMemberSpec,
+        };
+        let mut project = Project::default();
+        let beam = Beam {
+            id: 7,
+            from: 1,
+            to: 2,
+            from_support: None,
+            to_support: None,
+            width_m: 0.15,
+            height_m: 0.40,
+        };
+        // A concrete beam: the project's concrete, bent by gravity about its
+        // strong axis (it used to bend about the weak one).
+        let concrete = beam_section(&project, &beam);
+        assert_eq!(concrete.e_kn_m2, project.structure.settings.modulus_kn_m2());
+        assert!((concrete.iy_m4 - 0.15 * 0.40_f64.powi(3) / 12.0).abs() < 1e-12);
+        assert!(concrete.iy_m4 > 7.0 * concrete.iz_m4);
+        // The same beam in steel: steel's modulus and the profile's section.
+        project
+            .structure
+            .steel_members
+            .insert(7, SteelMemberSpec::default());
+        let profile = SteelMemberSpec::default().resolve().unwrap();
+        let steel = beam_section(&project, &beam);
+        assert_eq!(steel.e_kn_m2, steel_profiles::STEEL_E_KN_M2);
+        assert!((steel.iy_m4 - profile.ix_m4()).abs() < 1e-15);
+        assert!((steel.area_m2 - profile.area_m2()).abs() < 1e-15);
+
+        // A 20 × 40 cm concrete column, its long side along Y, is stiffest
+        // against movement along Y; turned a quarter, along X.
+        let standing = project
+            .add_fixture(FixtureKind::Column, Point::new(0.0, 0.0), 0.20, 0.40, 0)
+            .unwrap();
+        let turned = project
+            .add_fixture(FixtureKind::Column, Point::new(5.0, 0.0), 0.20, 0.40, 1)
+            .unwrap();
+        let section = |id| {
+            let column = project.fixtures.iter().find(|f| f.id == id).unwrap();
+            column_section(&project, column)
+        };
+        let (standing, turned) = (section(standing), section(turned));
+        let strong = 0.20 * 0.40_f64.powi(3) / 12.0;
+        assert!((standing.iz_m4 - strong).abs() < 1e-12, "{standing:?}");
+        assert!((turned.iy_m4 - strong).abs() < 1e-12, "{turned:?}");
+        assert_eq!(standing.e_kn_m2, concrete.e_kn_m2);
     }
 
     #[test]

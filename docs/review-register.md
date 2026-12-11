@@ -43,7 +43,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 7.2 | High | 3D space frame | Every storey uses the active floor's height | ⬜ |
 | 7.3 | High | 3D space frame | Beams the project does not have are added silently | ⬜ |
 | 7.4 | High | 3D space frame | The active floor's columns and beams are repeated on every storey | ⬜ |
-| 7.5 | High | 3D space frame | Every member gets the concrete modulus | ⬜ |
+| 7.5 | High | 3D space frame | Every member gets the concrete modulus | ✅ |
 | 7.6 | Medium | 3D space frame | The analysis is solved again on every frame of the window | ⬜ |
 | 8.1 | High | Python plugins | No timeout; the plugin runs on the interface thread | ⬜ |
 | 8.2 | High | Python plugins | Cutting the error preview at byte 200 can panic | ⬜ |
@@ -347,7 +347,7 @@ The 3D frame is shown in the *Simulações avançadas* tab of the comfort window
 - **Location:** `src/domain/frame2d/frame3d.rs:327-330`
 - **Confirmed:** `E` and `G` come from `fck` and are used for all columns and beams, including steel profiles, timber posts and LSF members.
 - **Proposed fix:** Resolve material, section and stiffness per member.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: each column and beam takes its own section and material. A member with a steel profile gets the steel modulus (200 GPa, `G` with ν = 0,3) and the profile's area, inertias and torsion constant; a concrete member gets the project's `Ecs` and its rectangle. Column inertias follow the fixture's turn, as in the plane frames. The review also found that beams were bent by gravity about their weak axis (`h·b³/12` was given to the vertical plane); the vertical inertia is now `b·h³/12`, or the profile's strong axis. Timber posts and light steel framing never entered the 3D frame (only *pilar* fixtures do), so none of them received the concrete modulus; regression test `each_member_gets_its_own_material_and_section`.
 
 ### 7.6 — The analysis is solved again on every frame of the window
 
