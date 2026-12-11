@@ -35,6 +35,12 @@ Fixes from the [code review register](docs/review-register.md); the numbers refe
   - A dry run (`dry_run: true` or the *Simulação* mode) leaves the undo and redo history exactly as it was, also when the simulated tool fails (6.1).
   - A dry run writes nothing: a tool that would write a file, the personal library or the favourite families is refused, as are opening, saving or switching projects and tabs and undoing or redoing. The simulated edit no longer reaches the revision log (`mudancas_desde`), subscribers, LAN peers, the unsaved mark or the recovery draft (6.2).
   - The assistant reads and writes files only inside `Documents\Trazo`. A path outside it, a path with `..` or one that leads out through a link is refused, including paths reached through a tunnel (6.3).
+- **3D space frame** (*Simulações avançadas* tab).
+  - The frame carries the project's own loads: each beam's `G1`, `G2` and `Q` from the pre-sizing, the concentrated loads on beams, the roof reactions on columns, the columns' weight and the NBR 6123 wind of every storey, combined by NBR 8681, instead of fixed 18 kN, 12 kN/m and wind values (7.1).
+  - Every floor stands at its own elevation with its own columns and beams, a column bearing on the column or beam under it, instead of the open floor's structure repeated at its height (7.2, 7.4).
+  - Only the beams that were modelled are analysed; the missing ones are suggested in a note (7.3).
+  - Steel members take steel's modulus and their profile's section, and beams bend about their strong axis under gravity (7.5).
+  - The frame is solved in the background, once per structure, instead of on every repaint of the window (7.6).
 
 ## [0.4.0] - 2026-12-10
 
