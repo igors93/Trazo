@@ -1053,6 +1053,9 @@ mod tests {
                 level.elevation_m = 0.0;
             }
         }
+        // The upper floor is open: its live ceiling height is the project's,
+        // which leaving the floor writes back to it.
+        project.wall_height = 2.7;
         // On the upper floor: a column bearing on a ground-floor beam, and
         // one over a room, with nothing under it.
         let below = project.storey_structures();
@@ -1131,12 +1134,14 @@ mod tests {
                 .collect();
             built.sort_unstable();
             built.dedup();
+            // Beams of one continuous line share its label.
             let mut own: Vec<&str> = storey
                 .plan
                 .valid_beams()
                 .map(|beam| labels[&beam.id].as_str())
                 .collect();
             own.sort_unstable();
+            own.dedup();
             assert_eq!(built, own, "{}", storey.name);
         }
         // The ground beam under the upper column is cut where it bears.
