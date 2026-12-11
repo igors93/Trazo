@@ -44,7 +44,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 7.3 | High | 3D space frame | Beams the project does not have are added silently | ✅ |
 | 7.4 | High | 3D space frame | The active floor's columns and beams are repeated on every storey | ✅ |
 | 7.5 | High | 3D space frame | Every member gets the concrete modulus | ✅ |
-| 7.6 | Medium | 3D space frame | The analysis is solved again on every frame of the window | ⬜ |
+| 7.6 | Medium | 3D space frame | The analysis is solved again on every frame of the window | ✅ |
 | 8.1 | High | Python plugins | No timeout; the plugin runs on the interface thread | ⬜ |
 | 8.2 | High | Python plugins | Cutting the error preview at byte 200 can panic | ⬜ |
 | 8.3 | High | Python plugins | `python -I` is not a security sandbox | ⬜ |
@@ -355,7 +355,7 @@ The 3D frame is shown in the *Simulações avançadas* tab of the comfort window
 - **Location:** `src/app/ui/comfort.rs:1531-1535`
 - **Confirmed (found during this review):** The tab calls `analyze_spda`, the insolation heatmap, the airflow builder and `analyze_project_frame_3d` each time it is drawn. The frame solver builds a dense `nf × nf` matrix and eliminates it in O(n³), so the window repeats that work at every repaint.
 - **Proposed fix:** Cache the results by project revision and compute them off the interface thread.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the background analysis worker has a 3D frame job, scheduled only when the tab asks for the frame. The result is kept in a cache under the structure's fingerprint, which already covers every input of the frame (all floors, settings and wind), so each structure is solved once. The tab shows the ready frame. While a changed structure is being solved, it shows the last frame marked as being recalculated, and on the first visit it shows a short note; the interface thread never solves it. The SPDA, insolation and ventilation analyses still run when the tab is drawn: they are linear in walls, surfaces and openings, not the cubic solve the finding is about; regression test `the_3d_frame_is_worked_out_once_off_the_interface_thread`.
 
 ## 8. Python plugins
 

@@ -1532,7 +1532,9 @@ impl FloorPlanApp {
         let spda = crate::domain::lightning::analyze_spda(&self.project);
         let heatmap = crate::domain::comfort::solar::build_insolation_heatmap(&self.project);
         let airflow = crate::domain::comfort::solar::build_cross_ventilation_airflow(&self.project);
-        let frame3d = crate::domain::frame2d::frame3d::analyze_project_frame_3d(&self.project);
+        // The space frame is solved off the interface thread and kept for
+        // the current structure (review 7.6): never once per repaint.
+        let (frame3d, frame3d_stale) = self.background.frame_3d_or_schedule(&self.project);
 
         egui::ScrollArea::vertical()
             .id_salt("comfort_advanced_sims_scroll")
@@ -1679,8 +1681,16 @@ impl FloorPlanApp {
                             RichText::new("4. Análise de Pórtico Espacial 3D (6 GDL/nó · Rigidez Direta)")
                                 .font(strong(12.5)),
                         );
-                        match &frame3d {
-                            Ok(res) => {
+                        if frame3d_stale {
+                            ui.label(
+                                RichText::new("Calculando o pórtico 3D da estrutura atual…")
+                                    .size(11.0)
+                                    .color(MUTED),
+                            );
+                        }
+                        match frame3d.as_deref() {
+                            None => {}
+                            Some(Ok(res)) => {
                                 ui.label(RichText::new(&res.summary).size(11.5).color(TEXT_2));
                                 for note in &res.notes {
                                     ui.label(RichText::new(note).size(11.0).color(WARNING));
@@ -1694,7 +1704,7 @@ impl FloorPlanApp {
                                     .color(SUCCESS),
                                 );
                             }
-                            Err(err) => {
+                            Some(Err(err)) => {
                                 ui.label(RichText::new(err).size(11.5).color(MUTED));
                             }
                         }

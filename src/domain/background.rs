@@ -1,5 +1,6 @@
 //! Background analysis worker (#108): computes structural reports,
-//! reinforcement proposals and electrical load schedules off the UI thread
+//! reinforcement proposals, electrical load schedules and, when asked, the
+//! 3D space frame (review 7.6) off the UI thread
 //! while feeding the shared content-fingerprinted caches (`domain::cache`),
 //! coalescing rapid edits ("latest wins") so large projects stay responsive.
 
@@ -11,10 +12,11 @@ use std::thread::{self, JoinHandle};
 
 use super::{
     cache::{
-        electrical_fingerprint, store_load_schedule, store_reinforcement_report,
-        store_structure_report, structure_fingerprint,
+        Frame3DOutcome, electrical_fingerprint, store_frame_3d, store_load_schedule,
+        store_reinforcement_report, store_structure_report, structure_fingerprint,
     },
     electrical::LoadSchedule,
+    frame2d::frame3d::analyze_project_frame_3d,
     model::Project,
     reinforcement::{ReinforcementReport, build_reinforcement_report},
     structure::StructureReport,
@@ -63,11 +65,13 @@ impl CancelToken {
 pub enum AnalysisKind {
     Structure,
     Electrical,
+    Frame3D,
 }
 
 struct PendingJobs {
     structure: Option<(u64, Project, CancelToken)>,
     electrical: Option<(u64, Project, CancelToken)>,
+    frame: Option<(u64, Project, CancelToken)>,
     shutdown: bool,
 }
 
@@ -77,10 +81,13 @@ struct WorkerState {
     notify: Condvar,
     running_structure: AtomicBool,
     running_electrical: AtomicBool,
+    running_frame: AtomicBool,
     active_structure_key: AtomicU64,
     active_electrical_key: AtomicU64,
+    active_frame_key: AtomicU64,
     active_structure_cancel: Mutex<CancelToken>,
     active_electrical_cancel: Mutex<CancelToken>,
+    active_frame_cancel: Mutex<CancelToken>,
     completed_jobs: AtomicU64,
     cancelled_jobs: AtomicU64,
     last_worker_thread_id: Mutex<Option<thread::ThreadId>>,
@@ -97,6 +104,7 @@ pub struct BackgroundAnalyzer {
     last_structure: Mutex<Option<Arc<StructureReport>>>,
     last_reinforcement: Mutex<Option<Arc<ReinforcementReport>>>,
     last_electrical: Mutex<Option<Arc<LoadSchedule>>>,
+    last_frame: Mutex<Option<Arc<Frame3DOutcome>>>,
 }
 
 impl Default for BackgroundAnalyzer {
@@ -111,15 +119,19 @@ impl BackgroundAnalyzer {
             jobs: Mutex::new(PendingJobs {
                 structure: None,
                 electrical: None,
+                frame: None,
                 shutdown: false,
             }),
             notify: Condvar::new(),
             running_structure: AtomicBool::new(false),
             running_electrical: AtomicBool::new(false),
+            running_frame: AtomicBool::new(false),
             active_structure_key: AtomicU64::new(0),
             active_electrical_key: AtomicU64::new(0),
+            active_frame_key: AtomicU64::new(0),
             active_structure_cancel: Mutex::new(CancelToken::new()),
             active_electrical_cancel: Mutex::new(CancelToken::new()),
+            active_frame_cancel: Mutex::new(CancelToken::new()),
             completed_jobs: AtomicU64::new(0),
             cancelled_jobs: AtomicU64::new(0),
             last_worker_thread_id: Mutex::new(None),
@@ -131,6 +143,7 @@ impl BackgroundAnalyzer {
             last_structure: Mutex::new(None),
             last_reinforcement: Mutex::new(None),
             last_electrical: Mutex::new(None),
+            last_frame: Mutex::new(None),
         }
     }
 
@@ -152,15 +165,16 @@ impl BackgroundAnalyzer {
         *guard = Some(Arc::new(wake));
     }
 
-    /// True while either structural or electrical analysis is queued or running.
+    /// True while a structural, electrical or 3D frame analysis is queued or running.
     pub fn is_busy(&self) -> bool {
         if self.state.running_structure.load(Ordering::Acquire)
             || self.state.running_electrical.load(Ordering::Acquire)
+            || self.state.running_frame.load(Ordering::Acquire)
         {
             return true;
         }
         let guard = self.state.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        guard.structure.is_some() || guard.electrical.is_some()
+        guard.structure.is_some() || guard.electrical.is_some() || guard.frame.is_some()
     }
 
     /// Human-readable status indicator for the status bar while computing.
@@ -179,6 +193,8 @@ impl BackgroundAnalyzer {
                 Some("Calculando estrutura...")
             } else if guard.electrical.is_some() {
                 Some("Calculando elétrica...")
+            } else if guard.frame.is_some() || self.state.running_frame.load(Ordering::Acquire) {
+                Some("Calculando pórtico 3D...")
             } else {
                 None
             }
@@ -250,6 +266,55 @@ impl BackgroundAnalyzer {
         self.state.notify.notify_one();
     }
 
+    /// Schedules the 3D space frame in the background, unless the current
+    /// structure's frame is cached or already being worked out.
+    pub fn schedule_frame_3d(&self, project: &Project) {
+        if project.peek_cached_frame_3d().is_some() {
+            return;
+        }
+        let key = structure_fingerprint(project);
+        if self.state.running_frame.load(Ordering::Acquire)
+            && self.state.active_frame_key.load(Ordering::Acquire) == key
+        {
+            return;
+        }
+        let mut guard = self.state.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.frame.as_ref().map(|(k, _, _)| *k) == Some(key) {
+            return;
+        }
+        self.state
+            .active_frame_cancel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancel();
+        if let Some((_, _, old_token)) = guard.frame.take() {
+            old_token.cancel();
+            self.state.cancelled_jobs.fetch_add(1, Ordering::AcqRel);
+        }
+        guard.frame = Some((key, project.clone(), CancelToken::new()));
+        drop(guard);
+        self.ensure_worker();
+        self.state.notify.notify_one();
+    }
+
+    /// Non-blocking 3D space frame fetch (review 7.6): the frame of the
+    /// current structure when it is ready; otherwise it is scheduled and the
+    /// last one worked out comes back marked stale (`true`), or `None` on
+    /// the first call.
+    pub fn frame_3d_or_schedule(&self, project: &Project) -> (Option<Arc<Frame3DOutcome>>, bool) {
+        if let Some(hit) = project.peek_cached_frame_3d() {
+            *self.last_frame.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&hit));
+            return (Some(hit), false);
+        }
+        self.schedule_frame_3d(project);
+        let previous = self
+            .last_frame
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        (previous, true)
+    }
+
     /// Cooperatively cancels any queued or in-flight background analyses.
     #[allow(dead_code)]
     pub fn cancel_all(&self) {
@@ -269,6 +334,15 @@ impl BackgroundAnalyzer {
             self.state.cancelled_jobs.fetch_add(1, Ordering::AcqRel);
         }
         if let Some((_, _, token)) = guard.electrical.take() {
+            token.cancel();
+            self.state.cancelled_jobs.fetch_add(1, Ordering::AcqRel);
+        }
+        self.state
+            .active_frame_cancel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancel();
+        if let Some((_, _, token)) = guard.frame.take() {
             token.cancel();
             self.state.cancelled_jobs.fetch_add(1, Ordering::AcqRel);
         }
@@ -382,7 +456,11 @@ fn worker_loop(state: Arc<WorkerState>) {
     loop {
         let next = {
             let mut guard = state.jobs.lock().unwrap_or_else(|e| e.into_inner());
-            while !guard.shutdown && guard.structure.is_none() && guard.electrical.is_none() {
+            while !guard.shutdown
+                && guard.structure.is_none()
+                && guard.electrical.is_none()
+                && guard.frame.is_none()
+            {
                 guard = state.notify.wait(guard).unwrap_or_else(|e| e.into_inner());
             }
             if guard.shutdown {
@@ -392,6 +470,8 @@ fn worker_loop(state: Arc<WorkerState>) {
                 (AnalysisKind::Structure, job)
             } else if let Some(job) = guard.electrical.take() {
                 (AnalysisKind::Electrical, job)
+            } else if let Some(job) = guard.frame.take() {
+                (AnalysisKind::Frame3D, job)
             } else {
                 continue;
             }
@@ -447,6 +527,27 @@ fn worker_loop(state: Arc<WorkerState>) {
                 }
                 state.running_electrical.store(false, Ordering::Release);
             }
+            (AnalysisKind::Frame3D, (key, project, token)) => {
+                *state
+                    .active_frame_cancel
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = token.clone();
+                state.active_frame_key.store(key, Ordering::Release);
+                state.running_frame.store(true, Ordering::Release);
+                if token.is_cancelled() {
+                    state.cancelled_jobs.fetch_add(1, Ordering::AcqRel);
+                } else {
+                    let outcome = Arc::new(analyze_project_frame_3d(&project));
+                    if token.is_cancelled() {
+                        state.cancelled_jobs.fetch_add(1, Ordering::AcqRel);
+                    } else {
+                        store_frame_3d(key, outcome);
+                        state.completed_jobs.fetch_add(1, Ordering::AcqRel);
+                        published = true;
+                    }
+                }
+                state.running_frame.store(false, Ordering::Release);
+            }
         }
 
         if published
@@ -465,6 +566,41 @@ mod tests {
     use super::*;
     use crate::domain::fixtures::FixtureKind;
     use crate::domain::geometry::Point;
+
+    #[test]
+    fn the_3d_frame_is_worked_out_once_off_the_interface_thread() {
+        let mut project = crate::domain::samples::SampleProject::CasaTerrea.build();
+        project.generate_structure();
+        // A concrete no other test uses, so no warm slot answers for it.
+        project.structure.settings.fck_mpa = 31.7;
+        let analyzer = BackgroundAnalyzer::new();
+
+        // The first repaint gets nothing yet and is not held up by the solve.
+        let (first, stale) = analyzer.frame_3d_or_schedule(&project);
+        assert!(first.is_none() && stale);
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while project.peek_cached_frame_3d().is_none() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let (ready, stale) = analyzer.frame_3d_or_schedule(&project);
+        assert!(!stale);
+        assert!(ready.is_some_and(|outcome| outcome.is_ok()));
+
+        // Every later repaint reuses it: nothing is solved again.
+        let solved = analyzer.completed_jobs();
+        for _ in 0..5 {
+            let (again, stale) = analyzer.frame_3d_or_schedule(&project);
+            assert!(again.is_some() && !stale);
+        }
+        assert_eq!(analyzer.completed_jobs(), solved);
+        assert!(!analyzer.is_busy());
+
+        // A change to the structure is worked out again, and meanwhile the
+        // last frame is shown, marked stale.
+        project.structure.settings.fck_mpa = 33.1;
+        let (previous, stale) = analyzer.frame_3d_or_schedule(&project);
+        assert!(previous.is_some() && stale);
+    }
 
     #[test]
     fn background_analyzer_computes_off_main_thread_populates_cache_and_wakes_ui() {

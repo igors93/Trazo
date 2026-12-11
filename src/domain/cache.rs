@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use super::conduits::PlanMark;
 use super::electrical::LoadSchedule;
 use super::fixtures::Fixture;
+use super::frame2d::frame3d::Frame3DResult;
 use super::geometry::Point;
 use super::grid_analysis::GridAnalysisReport;
 use super::model::{Project, Room, Wall};
@@ -584,6 +585,10 @@ static LOAD_SCHEDULE_CACHE: CacheSlot<LoadSchedule> = OnceLock::new();
 static STRUCTURE_REPORT_CACHE: CacheSlot<StructureReport> = OnceLock::new();
 static REINFORCEMENT_CACHE: CacheSlot<ReinforcementReport> = OnceLock::new();
 static GRID_ANALYSIS_CACHE: CacheSlot<GridAnalysisReport> = OnceLock::new();
+static FRAME_3D_CACHE: CacheSlot<Frame3DOutcome> = OnceLock::new();
+
+/// The 3D space frame of a project, or why it could not be built.
+pub type Frame3DOutcome = Result<Frame3DResult, String>;
 
 pub(crate) fn store_load_schedule(key: u64, schedule: Arc<LoadSchedule>) {
     let cache = LOAD_SCHEDULE_CACHE.get_or_init(|| Mutex::new(RingCache::new()));
@@ -603,7 +608,22 @@ pub(crate) fn store_reinforcement_report(key: u64, report: Arc<ReinforcementRepo
     guard.insert(key, report);
 }
 
+pub(crate) fn store_frame_3d(key: u64, outcome: Arc<Frame3DOutcome>) {
+    let cache = FRAME_3D_CACHE.get_or_init(|| Mutex::new(RingCache::new()));
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    guard.insert(key, outcome);
+}
+
 impl Project {
+    /// Non-blocking lookup of the 3D space frame worked out for the current
+    /// structure (review 7.6): its inputs are the structure's.
+    pub fn peek_cached_frame_3d(&self) -> Option<Arc<Frame3DOutcome>> {
+        let key = structure_fingerprint(self);
+        let cache = FRAME_3D_CACHE.get_or_init(|| Mutex::new(RingCache::new()));
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard.peek(key)
+    }
+
     /// Non-blocking cache lookup for [`Project::load_schedule`].
     pub fn peek_cached_load_schedule(&self) -> Option<Arc<LoadSchedule>> {
         let key = electrical_fingerprint(self);
