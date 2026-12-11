@@ -21,6 +21,7 @@ mod comfort;
 mod construction_plan;
 mod curtain;
 mod drawings;
+mod dry_run;
 mod editing;
 mod editing_aids;
 mod electrical;
@@ -120,14 +121,16 @@ impl FloorPlanApp {
         let dry_run = !is_ro_tool
             && (self.mcp_mode == crate::mcp::McpAccessMode::DryRun
                 || args.get("dry_run").and_then(Value::as_bool) == Some(true));
+        if dry_run {
+            return self.simulate_tool(name, args);
+        }
 
         let before = self.project.clone();
         let before_selection = self.selected();
-        let before_history_len = self.history.can_undo();
         // Changes made now are the assistant's, in the plan's log.
         self.mcp_running = Some(name.to_owned());
         let outcome = catch_unwind(AssertUnwindSafe(|| self.dispatch_tool(name, args)));
-        let mut output = match outcome {
+        let output = match outcome {
             Ok(Ok(output)) => output,
             Ok(Err(message)) => ToolOutput::error(message),
             Err(_) => {
@@ -141,50 +144,6 @@ impl FloorPlanApp {
                 )
             }
         };
-        if dry_run && !output.is_error {
-            let simulated = std::mem::replace(&mut self.project, before.clone());
-            self.set_selection_set(before_selection);
-            if !before_history_len && self.history.can_undo() {
-                self.history.clear();
-            }
-            let diff = crate::domain::compare::compare_projects(
-                &before,
-                &simulated,
-                "Antes da simulação".to_owned(),
-            );
-            let counts = diff.counts();
-            output.text = format!(
-                "[DRY-RUN · pré-visualização sem alterar o projeto]\n{}\nAlterações simuladas: +{} adicionado(s), -{} removido(s), ~{} modificado(s).",
-                output.text, counts.added, counts.removed, counts.modified
-            );
-            let dry_json = json!({
-                "dry_run": true,
-                "alteracoes_simuladas": {
-                    "adicionados": counts.added,
-                    "removidos": counts.removed,
-                    "modificados": counts.modified,
-                }
-            });
-            output.structured = Some(match output.structured.take() {
-                Some(Value::Object(mut map)) => {
-                    map.insert("dry_run".to_owned(), Value::Bool(true));
-                    map.insert(
-                        "alteracoes_simuladas".to_owned(),
-                        dry_json["alteracoes_simuladas"].clone(),
-                    );
-                    Value::Object(map)
-                }
-                Some(other) => json!({
-                    "dry_run": true,
-                    "resultado": other,
-                    "alteracoes_simuladas": dry_json["alteracoes_simuladas"],
-                }),
-                None => dry_json,
-            });
-            self.mcp_running = None;
-            self.message = format!("IA (Dry-Run) · {name} simulado sem alterar a planta.");
-            return output;
-        }
         let output = self.report_protection(&before, output);
         self.revalidate_selection();
         self.sync_inspector_fields();

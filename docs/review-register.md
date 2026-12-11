@@ -36,7 +36,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 5.5 | Medium | LAN collaboration | Incoming messages and queues have no size limit | ✅ |
 | 5.6 | Medium | LAN collaboration | Sending blocks under a shared lock with no write timeout | ✅ |
 | 5.7 | High | LAN collaboration | A message that pauses for 120 ms is truncated and dropped | ✅ |
-| 6.1 | Medium | MCP dry-run | A simulation changes the undo and redo history | ⬜ |
+| 6.1 | Medium | MCP dry-run | A simulation changes the undo and redo history | ✅ |
 | 6.2 | High | MCP dry-run | A simulation runs file, tab and history side effects for real | ⬜ |
 | 6.3 | High | MCP files | File paths are not confined to Trazo's folder | ⬜ |
 | 7.1 | High | 3D space frame | Fixed 18 kN nodal and 12 kN/m beam loads | ⬜ |
@@ -287,7 +287,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 - **Location:** `src/app/mcp_tools.rs:124-150`
 - **Confirmed:** `before_history_len` holds `can_undo()`, a boolean. With history present, the simulated edit's undo step stays (an undo that changes nothing) and the redo stack it cleared is lost. With nothing to undo, `history.clear()` also empties the redo stack.
 - **Proposed fix:** Run the simulation on an isolated copy of the project and history and restore both exactly.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: a dry run now has its own path (`simulate_tool`, in `src/app/mcp_tools/dry_run.rs`). The simulated tool records its undo step in an empty history, and the person's history is put back afterwards, so every undo and redo step returns exactly. The plan, selection and batch depth are also restored when the simulated tool fails or panics, which they were not before; regression test `a_dry_run_leaves_undo_and_redo_exactly_as_they_were`.
 
 ### 6.2 — A simulation runs file, tab and history side effects for real
 
