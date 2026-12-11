@@ -661,11 +661,13 @@ mod tests {
     #[test]
     fn no_warranty_is_made_up_for_a_generated_asset() {
         let mut p = Project::default();
+        let board = crate::domain::fixtures::FixtureKind::Panel;
+        let (width, depth) = board.default_size();
         p.add_fixture(
-            crate::domain::fixtures::FixtureKind::Panel,
+            board,
             crate::domain::geometry::Point::new(0.5, 0.5),
-            0.4,
-            0.15,
+            width,
+            depth,
             0,
         )
         .unwrap();
@@ -706,7 +708,8 @@ mod tests {
         // A board on another floor.
         let ground = p.ensure_default_floor();
         p.add_floor("Superior", true, false);
-        p.add_fixture(FixtureKind::Panel, Point::new(1.0, 1.0), 0.4, 0.15, 0)
+        let (width, depth) = FixtureKind::Panel.default_size();
+        p.add_fixture(FixtureKind::Panel, Point::new(1.0, 1.0), width, depth, 0)
             .unwrap();
         p.switch_floor(ground).unwrap();
         // A pump and a valve in the plumbing.
