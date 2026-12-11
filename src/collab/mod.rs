@@ -1504,8 +1504,11 @@ mod tests {
             ),
         };
         assert!(closed, "the host kept the connection open: {result:?}");
-        host.poll_incoming(&Project::default());
-        assert!(host.peers.is_empty());
+        // The closing reaches the host's queue soon after the socket shuts.
+        assert!(wait_until(|| {
+            host.poll_incoming(&Project::default());
+            host.peers.is_empty()
+        }));
         host.disconnect();
     }
 
@@ -1710,6 +1713,8 @@ mod tests {
             "nothing is held before the host decides"
         );
         let owner_on = |s: &CollabSession| s.locks.get("guid-wall").map(|l| l.owner_id.clone());
+        // The grant reaches everyone, the refusal only the other one, and
+        // either may come first.
         assert!(wait_until(|| {
             host.poll_incoming(&Project::default());
             ana.poll_incoming(&Project::default());
@@ -1719,6 +1724,7 @@ mod tests {
                 && owner_on(&bruno) == owner_on(&host)
                 && ana.pending_locks.is_empty()
                 && bruno.pending_locks.is_empty()
+                && ana.conflicts.len() + bruno.conflicts.len() > 0
         }));
         let owner = owner_on(&host).unwrap_or_default();
         assert!(owner == "peer-ana" || owner == "peer-bruno", "{owner}");
