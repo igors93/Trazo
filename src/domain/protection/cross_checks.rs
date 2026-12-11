@@ -24,19 +24,31 @@ pub struct CrossCheck {
 }
 
 /// The house's weight by the simple method: walls (net of openings) and
-/// slabs (self weight, finish and live load), times the floors the columns
-/// carry, kN. `None` when it cannot be compared fairly: no structure, or
-/// real upper floors that the active floor does not represent.
+/// slabs (self weight, finish and live load), kN. With real upper floors
+/// each is weighed on its own and added to the open one, as the simulation
+/// carries them down (review 13.1); otherwise the open floor counts as many
+/// times as the floors the columns carry. `None` when there is nothing to
+/// weigh.
 pub fn simple_weight_kn(project: &Project) -> Option<f64> {
     let settings = &project.structure.settings;
-    let real_upper_floors = project
-        .floors
-        .levels
-        .iter()
-        .any(|level| !level.data.beams.is_empty() || !level.data.slabs.is_empty());
-    if real_upper_floors {
-        return None;
-    }
+    let upper = project.structural_floors_above();
+    let total = if upper.is_empty() {
+        floor_weight_kn(project) * f64::from(settings.floors.max(1))
+    } else {
+        upper
+            .into_iter()
+            .map(|level| floor_weight_kn(&project.floor_snapshot(level)))
+            .sum::<f64>()
+            + floor_weight_kn(project)
+    };
+    (total > 0.0).then_some(total)
+}
+
+/// One floor's walls and slabs, kN, from the elements `plan` holds in its
+/// active slots.
+fn floor_weight_kn(plan: &Project) -> f64 {
+    let settings = &plan.structure.settings;
+    let project = plan;
     let storey = project.wall_height;
     let walls: f64 = project
         .walls
@@ -66,8 +78,7 @@ pub fn simple_weight_kn(project: &Project) -> Option<f64> {
             )
         })
         .sum();
-    let total = (walls + slabs) * f64::from(settings.floors.max(1));
-    (total > 0.0).then_some(total)
+    walls + slabs
 }
 
 /// What the detailed simulation carries to the ground, kN: the column
@@ -166,6 +177,24 @@ mod tests {
             .unwrap();
         project.generate_structure();
         project
+    }
+
+    #[test]
+    fn a_house_with_a_real_upper_floor_is_still_cross_checked() {
+        let mut project = house();
+        let single = simple_weight_kn(&project).unwrap();
+        let ground = project.ensure_default_floor();
+        project.add_floor("Superior", true, true);
+        project.generate_structure();
+        project.switch_floor(ground).unwrap();
+        // The upper floor is weighed too: the check used to give up here.
+        let both = simple_weight_kn(&project).unwrap();
+        assert!(both > single * 1.25, "{both} kN vs {single} kN");
+        let report = project.structure_report();
+        let checks = cross_checks(&project, &report);
+        assert!(!checks.is_empty());
+        // The simulation carries the upper floor down, so the two agree.
+        assert!(checks[0].utilisation <= 1.0, "{:?}", checks[0]);
     }
 
     #[test]

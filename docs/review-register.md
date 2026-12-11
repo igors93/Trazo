@@ -58,7 +58,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 11.1 | Low | 3D export | Each fragment is exported with its first vertex's material | ✅ |
 | 12.1 | Medium | 7D assets | A 24-month warranty is invented for every asset | ✅ |
 | 12.2 | Low | 7D assets | At most 24 assets per run, from every fixture kind | ✅ |
-| 13.1 | High | Model protection | The independent cross-check vanishes with real upper floors | ⬜ |
+| 13.1 | High | Model protection | The independent cross-check vanishes with real upper floors | ✅ |
 | 13.2 | Medium | Model protection | Any non-empty text is accepted as evidence | ⬜ |
 
 ## 1. Generative design
@@ -481,7 +481,7 @@ These were recorded during #130–#134 in the [bug register](bug-register.md) an
 - **Location:** `src/domain/protection/cross_checks.rs:32-38`; `src/domain/verdict/cross_checks.rs:22-28`
 - **Confirmed:** `simple_weight_kn` returns `None` when any floor has its own beams or slabs, and the verdict is then omitted without a word. Multi-storey projects, where the check matters most, lose rule #172 silently.
 - **Proposed fix:** Check per floor, or show the cross-check as not verified (yellow) with the reason.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed, per floor: with real upper floors, the simple weight adds each floor's own walls and slabs to the open floor's, as the simulation carries them down its columns. It used to give up and leave the verdict out without a word. The floors weighed are the ones the pre-sizing carries, those above the open floor with beams, slabs or columns of their own, now chosen by one shared function. Without them, the open floor still counts as many times as `pavimentos`; regression test `a_house_with_a_real_upper_floor_is_still_cross_checked`.
 
 ### 13.2 — Any non-empty text is accepted as evidence
 

@@ -229,7 +229,7 @@ impl Project {
         snap
     }
 
-    fn floor_snapshot(&self, level: &crate::domain::floors::FloorLevel) -> Project {
+    pub(crate) fn floor_snapshot(&self, level: &crate::domain::floors::FloorLevel) -> Project {
         let mut snap = Project::default();
         snap.wall_height = level.ceiling_height_m.max(2.0);
         snap.walls = level.data.walls.clone();
@@ -248,17 +248,16 @@ impl Project {
 
     /// The load path from the slabs (and any real upper floors above) down to
     /// the soil, and the pre-sizing checks of every element.
-    pub fn structure_report(&self) -> StructureReport {
-        // When real upper floors with structural elements exist above the
-        // active floor, propagate their actual column loads top-down instead
-        // of using the scalar `settings.floors` multiplier.
+    /// The floors above the open one that have structure of their own
+    /// (beams, slabs or columns): the ones the pre-sizing carries down onto
+    /// it instead of multiplying it by `settings.floors`.
+    pub(crate) fn structural_floors_above(&self) -> Vec<&crate::domain::floors::FloorLevel> {
         let active_id = self.floors.active_floor_id;
         let active_elev = self
             .active_floor()
             .map(|level| level.elevation_m)
             .unwrap_or(0.0);
-        let mut upper_levels: Vec<&crate::domain::floors::FloorLevel> = self
-            .floors
+        self.floors
             .levels
             .iter()
             .filter(|level| {
@@ -272,7 +271,14 @@ impl Project {
                             .iter()
                             .any(|f| f.kind == FixtureKind::Column))
             })
-            .collect();
+            .collect()
+    }
+
+    pub fn structure_report(&self) -> StructureReport {
+        // When real upper floors with structural elements exist above the
+        // active floor, propagate their actual column loads top-down instead
+        // of using the scalar `settings.floors` multiplier.
+        let mut upper_levels = self.structural_floors_above();
         if upper_levels.is_empty() {
             return self.structure_report_with_incoming(&[], false, true);
         }
