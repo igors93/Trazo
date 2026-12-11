@@ -1890,13 +1890,15 @@ mod tests {
             "the peer makes ids in its own range"
         );
         client.broadcast_edit(&before, &client_project, "Quarto");
+        // The client has both rooms before the host's acknowledgement of
+        // its own edit brings it the same revision.
         assert!(wait_until(|| {
             pump(&mut host, &mut host_project);
             pump(&mut client, &mut client_project);
             room_names(&host_project) == ["Cozinha", "Quarto", "Sala"]
                 && room_names(&client_project) == ["Cozinha", "Quarto", "Sala"]
+                && host.revision == client.revision
         }));
-        assert_eq!(host.revision, client.revision);
 
         // 4. An edit to an element the host has checked out is refused, and
         // the peer catches up with the host's project.
