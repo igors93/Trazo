@@ -48,7 +48,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 8.1 | High | Python plugins | No timeout; the plugin runs on the interface thread | ✅ |
 | 8.2 | High | Python plugins | Cutting the error preview at byte 200 can panic | ✅ |
 | 8.3 | High | Python plugins | `python -I` is not a security sandbox | 🟡 |
-| 9.1 | Medium | Georeference and sun | The north arrow ignores its rotation (BUG-001) | ⬜ |
+| 9.1 | Medium | Georeference and sun | The north arrow ignores its rotation (BUG-001) | ✅ |
 | 9.2 | Medium | Georeference and sun | A second city leaves the georeference behind (BUG-002) | ⬜ |
 | 9.3 | Medium | Georeference and sun | Photovoltaic orientation ignores true north (BUG-003) | ⬜ |
 | 9.4 | Medium | Georeference and sun | Photovoltaic orientation assumes the southern hemisphere (BUG-003) | ⬜ |
@@ -393,7 +393,7 @@ These were recorded during #130–#134 in the [bug register](bug-register.md) an
 - **Location:** `src/app/canvas/notes.rs:268-285`; `src/io/export.rs:1488-1499`
 - **Confirmed:** The canvas and the SVG export draw a fixed upward triangle.
 - **Proposed fix:** Rotate by the note's rotation or the project's true north.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the arrow on the plan and in the SVG (and so the PDF) points where the sun takes north (`north_arrow_bearing`). When north is set in the solar study or by the georeference, every arrow points there; otherwise each arrow follows its own rotation, which the sun follows too. The letter N stays upright beyond the tip. The annotations dialog shows the arrow's bearing and lets the person change it, except when the georeference or the solar study sets it; regression test `the_north_arrow_points_where_the_sun_takes_north`.
 
 ### 9.2 — A second city leaves the georeference behind (BUG-002)
 

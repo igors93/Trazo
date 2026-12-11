@@ -10,7 +10,8 @@ This record was created during work on roadmap items #130–#134. It preserves t
 - **Observed:** `AnnotationNote` stores `rotation_deg`, and the MCP annotations tool can edit it. The plan canvas and SVG exporter nevertheless draw `NorthArrow` pointing upward, without applying the note rotation or `project.true_north_deg()`.
 - **Impact:** The visible arrow can disagree with the solar calculation and with the georeferenced arrow on an ABNT sheet.
 - **Proposed fix:** Rotate the arrow vertices from the note or the project's true north, and expose rotation in the annotation inspector.
-- **Recorded status:** Open.
+- **Fix recorded in [review 9.1](review-register.md#91--the-north-arrow-ignores-its-rotation-bug-001):** the plan and the SVG turn the arrow to the north the solar study uses (an explicit north or the georeference, otherwise the arrow's own rotation), and the annotations dialog edits the arrow's bearing.
+- **Recorded status:** Fixed in review 9.1; retained for audit history.
 
 ## BUG-002 — Choosing a second city leaves the georeference behind
 

@@ -1486,15 +1486,19 @@ fn document_with_options(
                     );
                 }
                 NoteKind::Symbol(TechnicalSymbol::NorthArrow) => {
+                    // Turned to where north is, as the sun takes it; the
+                    // letter stays upright beyond the tip (review 9.1).
+                    let bearing = crate::domain::comfort::solar::north_arrow_bearing(project, note);
+                    let (sin, cos) = bearing.to_radians().sin_cos();
+                    let (lx, ly) = (x + 17.0 * sin, y - 17.0 * cos + 4.0);
                     let _ = writeln!(
                         svg,
-                        "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"11\" fill=\"#ffffff\" stroke=\"#1c2b3c\" stroke-width=\"1.2\"/><polygon points=\"{x:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\" fill=\"#1d2836\"/><text x=\"{x:.1}\" y=\"{:.1}\" font-family=\"Arial, sans-serif\" font-size=\"11\" font-weight=\"700\" fill=\"#1c2b3c\" text-anchor=\"middle\">{text}</text>",
+                        "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"11\" fill=\"#ffffff\" stroke=\"#1c2b3c\" stroke-width=\"1.2\"/><polygon points=\"{x:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\" fill=\"#1d2836\" transform=\"rotate({bearing:.1} {x:.1} {y:.1})\"/><text x=\"{lx:.1}\" y=\"{ly:.1}\" font-family=\"Arial, sans-serif\" font-size=\"11\" font-weight=\"700\" fill=\"#1c2b3c\" text-anchor=\"middle\">{text}</text>",
                         y - 9.0,
                         x + 5.0,
                         y + 6.0,
                         x - 5.0,
-                        y + 6.0,
-                        y - 14.0
+                        y + 6.0
                     );
                 }
                 NoteKind::Symbol(TechnicalSymbol::EntryArrow) => {
@@ -1785,6 +1789,33 @@ mod tests {
         let markup = document(&project).markup;
         assert!(markup.contains("Piso ceramico"));
         assert!(!markup.contains("Local da escada"));
+    }
+
+    #[test]
+    fn the_north_arrow_points_where_the_sun_takes_north() {
+        use crate::domain::notes::{NoteKind, TechnicalSymbol};
+        let mut project = Project::default();
+        project
+            .add_wall(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+            .unwrap();
+        let id = project
+            .add_note(
+                Point::new(1.0, 1.0),
+                "",
+                NoteKind::Symbol(TechnicalSymbol::NorthArrow),
+            )
+            .unwrap();
+        // Its own rotation, which the sun follows too: it used to point up.
+        project
+            .notes
+            .iter_mut()
+            .find(|n| n.id == id)
+            .unwrap()
+            .rotation_deg = 30.0;
+        assert!(document(&project).markup.contains("rotate(30.0 "));
+        // North set in the solar study turns every arrow to it.
+        project.comfort.solar.north_override_deg = Some(90.0);
+        assert!(document(&project).markup.contains("rotate(90.0 "));
     }
 
     /// A contact sheet exercises the production fixture exporter and provides

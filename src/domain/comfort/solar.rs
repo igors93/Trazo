@@ -538,6 +538,18 @@ pub fn resolve_north_plan_bearing(project: &Project) -> (f64, NorthSource) {
     (0.0, NorthSource::DefaultTopNorth)
 }
 
+/// Where a north arrow symbol points, in degrees clockwise from the plan's
+/// top (review 9.1): the project's north when it is set by hand or by the
+/// georeference, so every arrow agrees with the sun; otherwise the arrow's
+/// own rotation, which is what the sun follows then.
+pub fn north_arrow_bearing(project: &Project, note: &crate::domain::notes::AnnotationNote) -> f64 {
+    match resolve_north_plan_bearing(project) {
+        (bearing, NorthSource::Override | NorthSource::Georeference) => bearing,
+        _ if note.rotation_deg.is_finite() => note.rotation_deg.rem_euclid(360.0),
+        _ => 0.0,
+    }
+}
+
 /// Resolves latitude, optional longitude, human-readable location label and source.
 pub fn resolve_site_location(project: &Project) -> (f64, Option<f64>, String, LocationSource) {
     let site = &project.codes.site;

@@ -245,6 +245,38 @@ impl FloorPlanApp {
                                                     self.record_change(prev);
                                                 }
                                             }
+                                            // The north arrow's bearing, unless the
+                                            // georeference or the solar study sets it
+                                            // (review 9.1).
+                                            if matches!(note.kind, NoteKind::Symbol(TechnicalSymbol::NorthArrow)) {
+                                                use crate::domain::comfort::solar::{
+                                                    NorthSource, north_arrow_bearing,
+                                                    resolve_north_plan_bearing,
+                                                };
+                                                let (_, source) = resolve_north_plan_bearing(&self.project);
+                                                let governed = matches!(
+                                                    source,
+                                                    NorthSource::Override | NorthSource::Georeference
+                                                );
+                                                let mut bearing = north_arrow_bearing(&self.project, &note);
+                                                let response = ui
+                                                    .add_enabled(
+                                                        !governed,
+                                                        egui::DragValue::new(&mut bearing)
+                                                            .range(0.0..=359.9)
+                                                            .speed(1.0)
+                                                            .suffix("°"),
+                                                    )
+                                                    .on_hover_text("Rumo do norte: graus no sentido horário a partir do topo da planta")
+                                                    .on_disabled_hover_text("O norte vem da georreferência ou do ajuste do estudo solar");
+                                                if response.changed()
+                                                    && let Some(edited) =
+                                                        self.project.notes.iter_mut().find(|n| n.id == id)
+                                                {
+                                                    edited.rotation_deg = bearing;
+                                                    self.mark_edited_outside_history();
+                                                }
+                                            }
                                             if secondary_button(ui, "→").on_hover_text("Deslocar +0,50 m em X").clicked() {
                                                 let prev = self.project.clone();
                                                 if self.project.move_note(id, Point::new(0.5, 0.0)) {

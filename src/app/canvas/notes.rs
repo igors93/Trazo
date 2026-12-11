@@ -266,18 +266,19 @@ pub(super) fn paint_notes(painter: &Painter, view: ViewTransform, project: &Proj
                 );
             }
             NoteKind::Symbol(TechnicalSymbol::NorthArrow) => {
+                // Turned to where north is, as the sun takes it (review 9.1).
+                let bearing =
+                    crate::domain::comfort::solar::north_arrow_bearing(project, note) as f32;
+                let (sin, cos) = bearing.to_radians().sin_cos();
+                let turn = |x: f32, y: f32| pos + egui::vec2(x * cos - y * sin, x * sin + y * cos);
                 painter.circle(pos, 11.0, Color32::WHITE, ink);
                 painter.add(Shape::convex_polygon(
-                    vec![
-                        pos + egui::vec2(0.0, -9.0),
-                        pos + egui::vec2(5.0, 6.0),
-                        pos + egui::vec2(-5.0, 6.0),
-                    ],
+                    vec![turn(0.0, -9.0), turn(5.0, 6.0), turn(-5.0, 6.0)],
                     theme::WALL,
                     Stroke::NONE,
                 ));
                 painter.text(
-                    pos + egui::vec2(0.0, -17.0),
+                    turn(0.0, -17.0),
                     egui::Align2::CENTER_CENTER,
                     project.note_text(note).as_ref(),
                     theme::strong(11.0),
