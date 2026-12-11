@@ -123,6 +123,9 @@ pub struct HydrantNode {
     pub elevation_m: f64,
     pub head_loss_mca: f64,
     pub required_pump_mca: f64,
+    /// Pressure left at its nozzle: the reserve's height over it, plus a
+    /// modelled fire pump, less the losses on the way, mca (review 10.2).
+    pub available_mca: f64,
 }
 
 /// Full fire hydrant sizing result (CBPMESP IT-22/2025).
@@ -154,6 +157,15 @@ pub struct HydrantDesign {
     pub max_speed_limit: f64,
     pub max_nozzle_head_limit: f64,
     pub required_head_mca: f64,
+    /// Head of the modelled fire pump counted, when one covers the flow.
+    pub pump_head_mca: Option<f64>,
+    /// Pressure at the nozzle of the worst and of the best hydrant, mca.
+    pub worst_available_mca: f64,
+    pub best_available_mca: f64,
+    pub worst_hydrant: String,
+    pub best_hydrant: String,
+    /// Every nozzle gets at least the minimum and at most the maximum.
+    pub pressure_ok: bool,
     pub total_pipe_m: f64,
     pub hydrants: Vec<HydrantNode>,
     pub warnings: Vec<String>,
@@ -287,6 +299,37 @@ pub fn hydrant_design(project: &Project) -> Option<HydrantDesign> {
         .unwrap_or_else(|| hydrant_pts.first().copied().unwrap_or(Point::ORIGIN));
     let tank_z = project.plumbing.tank_base_m.unwrap_or(project.wall_height);
 
+    // A fire pump modelled with the plumbing equipment adds its head when
+    // its rated flow covers the design flow (review 10.2).
+    let mut pump_warnings = Vec::new();
+    let mut pump_head_mca: Option<f64> = None;
+    for pump in project
+        .plumbing
+        .equipment
+        .iter()
+        .filter(|e| e.kind == super::equipment::EquipmentKind::FirePump)
+    {
+        let name = if pump.label.trim().is_empty() {
+            "de incêndio".to_owned()
+        } else {
+            pump.label.clone()
+        };
+        match (pump.head_m, pump.flow_l_s) {
+            (None, _) => pump_warnings.push(format!(
+                "Bomba {name} sem altura manométrica informada: não entra na pressão dos hidrantes."
+            )),
+            (Some(_), Some(flow)) if flow * 60.0 + 1e-9 < design_flow_l_min => {
+                pump_warnings.push(format!(
+                    "Bomba {name} de {flow:.2} L/s não cobre os {:.2} L/s dos hidrantes: não entra na pressão deles.",
+                    design_flow_l_min / 60.0
+                ));
+            }
+            (Some(head), _) => {
+                pump_head_mca = Some(pump_head_mca.map_or(head, |best| best.max(head)));
+            }
+        }
+    }
+
     let j_per_m = hazen_williams_j(design_flow_l_min, hazen_c, main_dn_mm);
     let mut nodes = Vec::with_capacity(hydrant_pts.len());
     let mut total_pipe_m = 0.0;
@@ -306,8 +349,20 @@ pub fn hydrant_design(project: &Project) -> Option<HydrantDesign> {
             elevation_m: elev,
             head_loss_mca: loss_mca,
             required_pump_mca: need_mca,
+            available_mca: tank_z - elev + pump_head_mca.unwrap_or(0.0) - loss_mca,
         });
     }
+    let by_pressure =
+        |a: &&HydrantNode, b: &&HydrantNode| a.available_mca.total_cmp(&b.available_mca);
+    let worst = nodes.iter().min_by(by_pressure);
+    let best = nodes.iter().max_by(by_pressure);
+    let (worst_available_mca, worst_hydrant) =
+        worst.map_or((0.0, String::new()), |n| (n.available_mca, n.label.clone()));
+    let (best_available_mca, best_hydrant) =
+        best.map_or((0.0, String::new()), |n| (n.available_mca, n.label.clone()));
+    let pressure_ok = !nodes.is_empty()
+        && worst_available_mca + 1e-9 >= spec.nozzle_head
+        && best_available_mca <= rules.max_nozzle_head + 1e-9;
 
     if (hydrant_pts.len() as u32) < rules.jets {
         warnings_jets.push(format!(
@@ -332,10 +387,24 @@ pub fn hydrant_design(project: &Project) -> Option<HydrantDesign> {
             spec.nozzle_head, rules.max_nozzle_head
         ));
     }
-    if max_need_mca > tank_z && tank_z > 0.0 {
+    warnings.extend(pump_warnings);
+    if !nodes.is_empty() && worst_available_mca + 1e-9 < spec.nozzle_head {
+        let missing = spec.nozzle_head - worst_available_mca;
+        warnings.push(match pump_head_mca {
+            None => format!(
+                "Hidrantes IT-22: a reserva a {tank_z:.2} m deixa {worst_available_mca:.1} mca no esguicho de {worst_hydrant}, abaixo dos {:.0} mca exigidos: requer bomba de incêndio de {missing:.1} mca para {design_flow_l_min:.0} L/min.",
+                spec.nozzle_head
+            ),
+            Some(pump) => format!(
+                "Hidrantes IT-22: com a bomba de {pump:.1} mca chegam {worst_available_mca:.1} mca ao esguicho de {worst_hydrant}, abaixo dos {:.0} mca exigidos: faltam {missing:.1} mca.",
+                spec.nozzle_head
+            ),
+        });
+    }
+    if best_available_mca > rules.max_nozzle_head + 1e-9 {
         warnings.push(format!(
-            "Reserva elevada a {tank_z:.2} m não supre {:.1} mca por gravidade: requer bomba de incêndio de {:.1} mca para {:.0} L/min.",
-            max_need_mca, max_need_mca - tank_z, design_flow_l_min
+            "Hidrantes IT-22: chegam {best_available_mca:.1} mca ao esguicho de {best_hydrant}, acima do máximo de {:.0} mca: preveja válvula redutora de pressão.",
+            rules.max_nozzle_head
         ));
     }
     let notes = vec![
@@ -375,6 +444,12 @@ pub fn hydrant_design(project: &Project) -> Option<HydrantDesign> {
         max_speed_limit: rules.max_speed,
         max_nozzle_head_limit: rules.max_nozzle_head,
         required_head_mca: max_need_mca,
+        pump_head_mca,
+        worst_available_mca,
+        best_available_mca,
+        worst_hydrant,
+        best_hydrant,
+        pressure_ok,
         total_pipe_m,
         hydrants: nodes,
         warnings,

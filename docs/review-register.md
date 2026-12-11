@@ -54,7 +54,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 9.4 | Medium | Georeference and sun | Photovoltaic orientation assumes the southern hemisphere (BUG-003) | ✅ |
 | 9.5 | Low | Georeference and sun | Lighting uses the project ceiling height (BUG-005) | ✅ |
 | 10.1 | Medium | Fire hydrants | The report states two jets whatever was calculated | ✅ |
-| 10.2 | High | Fire hydrants | The pressure check never compares the available pressure | ⬜ |
+| 10.2 | High | Fire hydrants | The pressure check never compares the available pressure | ✅ |
 | 11.1 | Low | 3D export | Each fragment is exported with its first vertex's material | ⬜ |
 | 12.1 | Medium | 7D assets | A 24-month warranty is invented for every asset | ⬜ |
 | 12.2 | Low | 7D assets | At most 24 assets per run, from every fixture kind | ⬜ |
@@ -443,7 +443,7 @@ These were recorded during #130–#134 in the [bug register](bug-register.md) an
 - **Location:** `src/domain/verdict/plumbing.rs:531-563`
 - **Confirmed:** The check divides the specified nozzle pressure by the maximum allowed, which is green for every table value. The case where an elevated reserve cannot supply the required head is only a warning in the design (`hydrant.rs:311-316`) and does not reach the verdict.
 - **Proposed fix:** Compare the residual pressure available at the worst hydrant (gravity head or modelled pump) with the minimum and maximum.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: each hydrant gets the pressure left at its nozzle. That is the reserve's height over its valve, plus the head of a fire pump modelled with the plumbing equipment when the pump's rated flow covers the design flow, less the losses on the way; a pump without a head, or too small for the flow, is named in a warning and not counted. The verdict's *Pressão disponível no esguicho* compares the worst hydrant with the minimum and the best one with the maximum, and turns red when either fails. The design's warning says how much pump is missing, or calls for a pressure-reducing valve. The old gravity warning compared the head with the reserve's height above the floor instead of above the valve; it is replaced; regression test `the_hydrant_pressure_check_weighs_what_reaches_the_nozzles`.
 
 ## 11. 3D export
 

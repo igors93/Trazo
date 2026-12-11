@@ -284,3 +284,72 @@ fn the_hydrant_report_states_the_jets_it_counted_and_checks_those_required() {
     assert!(two.design_flow_l_min > one.design_flow_l_min);
     assert_ne!(jets(&project).light, crate::domain::verdict::Light::Red);
 }
+
+#[test]
+fn the_hydrant_pressure_check_weighs_what_reaches_the_nozzles() {
+    use super::equipment::{EquipmentKind, PlumbingEquipment, SystemClass};
+    use super::hydrant::hydrant_design;
+    use crate::domain::verdict::Light;
+    let mut project = house();
+    project.plumbing.fire_enabled = true;
+    project.plumbing.hydrants = vec![Point::new(2.0, 6.0), Point::new(8.0, 9.0)];
+    project.plumbing.tank_base_m = Some(3.0);
+    let pressure = |project: &Project| {
+        crate::domain::verdict::plumbing_verdicts(project)
+            .into_iter()
+            .find(|v| v.element.contains("Hidrantes"))
+            .unwrap()
+            .checks
+            .into_iter()
+            .find(|c| c.name.contains("Pressão"))
+            .unwrap()
+    };
+    let pump = |head: f64, flow: Option<f64>| PlumbingEquipment {
+        id: 900,
+        kind: EquipmentKind::FirePump,
+        at: Point::new(1.0, 1.0),
+        z_m: 0.0,
+        system: SystemClass::Fire,
+        dn_mm: None,
+        volume_l: None,
+        height_m: None,
+        flow_l_s: flow,
+        head_m: Some(head),
+        label: "BI-1".to_owned(),
+    };
+
+    // A reserve 3 m up gives a few mca at the nozzles, far below the
+    // minimum: the check used to be green whatever the reserve.
+    let gravity = hydrant_design(&project).unwrap();
+    assert!(!gravity.pressure_ok);
+    assert!(gravity.worst_available_mca < gravity.nozzle_head_mca);
+    assert_eq!(pressure(&project).light, Light::Red);
+    assert!(
+        gravity
+            .warnings
+            .iter()
+            .any(|w| w.contains("requer bomba de incêndio")),
+        "{:?}",
+        gravity.warnings
+    );
+
+    // A fire pump that covers the flow brings every nozzle into the range.
+    let head = gravity.nozzle_head_mca + 5.0;
+    project.plumbing.equipment = vec![pump(head, None)];
+    let pumped = hydrant_design(&project).unwrap();
+    assert_eq!(pumped.pump_head_mca, Some(head));
+    assert!(pumped.pressure_ok, "{pumped:?}");
+    assert_ne!(pressure(&project).light, Light::Red);
+
+    // One whose rated flow falls short does not count.
+    project.plumbing.equipment = vec![pump(head, Some(0.1))];
+    let short = hydrant_design(&project).unwrap();
+    assert_eq!(short.pump_head_mca, None);
+    assert!(!short.pressure_ok);
+
+    // Too much pressure at the best nozzle is caught too.
+    project.plumbing.equipment = vec![pump(gravity.max_nozzle_head_limit + 20.0, None)];
+    let strong = hydrant_design(&project).unwrap();
+    assert!(!strong.pressure_ok && strong.best_available_mca > strong.max_nozzle_head_limit);
+    assert_eq!(pressure(&project).light, Light::Red);
+}

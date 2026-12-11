@@ -528,6 +528,46 @@ fn horizontal_drain_check(rain: &crate::domain::plumbing::rainwater::Rainwater) 
     )
 }
 
+/// How close the nozzles come to the limits: the minimum over the pressure
+/// at the worst hydrant, or the pressure at the best one over the maximum.
+fn hydrant_pressure_ratio(fire: &crate::domain::plumbing::hydrant::HydrantDesign) -> f64 {
+    let short = if fire.worst_available_mca > 1e-9 {
+        fire.nozzle_head_mca / fire.worst_available_mca
+    } else {
+        f64::INFINITY
+    };
+    short.max(fire.best_available_mca / fire.max_nozzle_head_limit.max(1e-6))
+}
+
+fn hydrant_pressure_text(fire: &crate::domain::plumbing::hydrant::HydrantDesign) -> String {
+    let source = match fire.pump_head_mca {
+        Some(pump) => format!("reserva e bomba de {} mca", decimal(pump, 1)),
+        None => "só a reserva, sem bomba".to_owned(),
+    };
+    let mut text = format!(
+        "{} = {:.0} L/min · chegam {} mca ao esguicho de {}, o mais desfavorável ({source}); a IT-22 pede de {:.0} a {:.0} mca.",
+        crate::domain::plumbing::hydrant::jets_text(fire.jets),
+        fire.design_flow_l_min,
+        decimal(fire.worst_available_mca, 1),
+        fire.worst_hydrant,
+        fire.nozzle_head_mca,
+        fire.max_nozzle_head_limit
+    );
+    if fire.worst_available_mca < fire.nozzle_head_mca {
+        text.push_str(&format!(
+            " Faltam {} mca: preveja bomba de incêndio.",
+            decimal(fire.nozzle_head_mca - fire.worst_available_mca, 1)
+        ));
+    } else if fire.best_available_mca > fire.max_nozzle_head_limit {
+        text.push_str(&format!(
+            " No {} chegam {} mca: preveja válvula redutora.",
+            fire.best_hydrant,
+            decimal(fire.best_available_mca, 1)
+        ));
+    }
+    text
+}
+
 fn hydrant_verdict(project: &Project) -> Option<Verdict> {
     let fire = crate::domain::plumbing::hydrant::hydrant_design(project)?;
     let mut checks = vec![
@@ -545,16 +585,12 @@ fn hydrant_verdict(project: &Project) -> Option<Verdict> {
             ),
             "CBPMESP IT-22/2025 Tabelas 1, 2, 3 e item 4.8.12.".to_owned(),
         ),
+        // The pressure that reaches the nozzles, not the table's own
+        // value against its maximum (review 10.2).
         Check::new(
-            "Pressão requerida no esguicho",
-            fire.nozzle_head_mca / fire.max_nozzle_head_limit.max(1e-6),
-            format!(
-                "{} = {:.0} L/min · esguicho {:.0} mca · altura manométrica {:.1} mca.",
-                crate::domain::plumbing::hydrant::jets_text(fire.jets),
-                fire.design_flow_l_min,
-                fire.nozzle_head_mca,
-                fire.required_head_mca
-            ),
+            "Pressão disponível no esguicho",
+            hydrant_pressure_ratio(&fire),
+            hydrant_pressure_text(&fire),
             "CBPMESP IT-22/2025 itens 4.8.3, 4.8.8 e Hazen-Williams 4.8.10.2.".to_owned(),
         ),
         // The jets the rule asks for need as many hydrants (review 10.1).
@@ -571,7 +607,7 @@ fn hydrant_verdict(project: &Project) -> Option<Verdict> {
     if !fire.speed_ok {
         checks[0].light = Light::Red;
     }
-    if !fire.nozzle_head_ok {
+    if !fire.pressure_ok || !fire.nozzle_head_ok {
         checks[1].light = Light::Red;
     }
     if fire.hydrant_count < fire.required_jets as usize {
