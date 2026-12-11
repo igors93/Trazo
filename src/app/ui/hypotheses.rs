@@ -8,17 +8,42 @@ use super::super::{FloorPlanApp, theme::*};
 use super::safety::light_dot;
 use super::widgets::{primary_button, secondary_button};
 use crate::domain::model::Project;
-use crate::domain::protection::hypotheses::{self as hyp, HypothesisKey};
+use crate::domain::protection::hypotheses::{
+    self as hyp, EvidenceInput, EvidenceKind, HypothesisKey,
+};
 use crate::domain::verdict::Light;
+
+/// Evidence as the person fills it in: its kind and what that kind asks
+/// for (review 13.2).
+#[derive(Clone, Debug, Default)]
+pub(super) struct ProofForm {
+    kind: EvidenceKind,
+    text: String,
+    document: String,
+    reviewer: String,
+    registration: String,
+}
+
+impl ProofForm {
+    fn input(&self) -> EvidenceInput<'_> {
+        EvidenceInput {
+            kind: self.kind,
+            text: &self.text,
+            document: &self.document,
+            reviewer: &self.reviewer,
+            registration: &self.registration,
+        }
+    }
+}
 
 /// What the person asked for in the hypotheses panel.
 pub(super) enum HypothesisAction {
     /// Adopt the assistant's proposal, with evidence.
-    Confirm(HypothesisKey, String),
+    Confirm(HypothesisKey, ProofForm),
     /// Turn the assistant's proposal down.
     Reject(HypothesisKey),
     /// Back up the current value with evidence.
-    Evidence(HypothesisKey, String),
+    Evidence(HypothesisKey, ProofForm),
     /// Go back to the value Trazo can stand behind.
     Safe(HypothesisKey),
 }
@@ -133,29 +158,78 @@ pub(super) fn show(ui: &mut Ui, project: &Project) -> Option<HypothesisAction> {
     action
 }
 
-/// A text field for the evidence and its button; returns the text when the
-/// button is clicked.
+/// The evidence form: its kind (a statement, a document or a professional
+/// review) and the fields that kind asks for; returns it when the button is
+/// clicked.
 fn proof_row(
     ui: &mut Ui,
     salt: (&str, HypothesisKey),
     initial: String,
     button: &str,
-) -> Option<String> {
+) -> Option<ProofForm> {
     let id = egui::Id::unique(salt);
-    let mut text: String = ui.data(|d| d.get_temp(id)).unwrap_or(initial);
+    let mut form: ProofForm = ui.data(|d| d.get_temp(id)).unwrap_or(ProofForm {
+        text: initial,
+        ..ProofForm::default()
+    });
     let mut chosen = None;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label("Prova:");
-        ui.add(
-            egui::TextEdit::singleline(&mut text)
-                .hint_text("laudo da sondagem, nota fiscal, ensaio, fonte do valor")
-                .desired_width(280.0),
-        );
+        egui::ComboBox::from_id_salt(id.with("kind"))
+            .selected_text(form.kind.label())
+            .show_ui(ui, |ui| {
+                for kind in EvidenceKind::ALL {
+                    ui.selectable_value(&mut form.kind, kind, kind.label());
+                }
+            });
+        match form.kind {
+            EvidenceKind::Declared => {
+                ui.add(
+                    egui::TextEdit::singleline(&mut form.text)
+                        .hint_text("de onde vem o valor: laudo, nota fiscal, ensaio, fonte")
+                        .desired_width(260.0),
+                );
+            }
+            EvidenceKind::Document => {
+                ui.add(
+                    egui::TextEdit::singleline(&mut form.document)
+                        .hint_text("arquivo ou número do documento")
+                        .desired_width(180.0),
+                );
+                if secondary_button(ui, "Anexar…").clicked()
+                    && let Some(path) = rfd::FileDialog::new().pick_file()
+                {
+                    form.document = path.display().to_string();
+                }
+                ui.add(
+                    egui::TextEdit::singleline(&mut form.text)
+                        .hint_text("o que ele mostra (opcional)")
+                        .desired_width(160.0),
+                );
+            }
+            EvidenceKind::ProfessionalReview => {
+                ui.add(
+                    egui::TextEdit::singleline(&mut form.reviewer)
+                        .hint_text("nome do profissional")
+                        .desired_width(150.0),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut form.registration)
+                        .hint_text("CREA/CAU nº")
+                        .desired_width(100.0),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut form.text)
+                        .hint_text("o que foi revisado (opcional)")
+                        .desired_width(160.0),
+                );
+            }
+        }
         if primary_button(ui, button).clicked() {
-            chosen = Some(text.clone());
+            chosen = Some(form.clone());
         }
     });
-    ui.data_mut(|d| d.insert_temp(id, text));
+    ui.data_mut(|d| d.insert_temp(id, form));
     chosen
 }
 
@@ -166,7 +240,7 @@ impl FloorPlanApp {
         let previous = self.project.clone();
         let result = match action {
             HypothesisAction::Confirm(key, proof) => {
-                hyp::confirm_proposal(&mut self.project, key, &proof).map(|()| {
+                hyp::confirm_proposal(&mut self.project, key, &proof.input()).map(|()| {
                     format!(
                         "{} confirmada por você, com a prova informada.",
                         key.label()
@@ -181,7 +255,7 @@ impl FloorPlanApp {
                 ))
             }
             HypothesisAction::Evidence(key, proof) => {
-                hyp::give_evidence(&mut self.project, key, &proof)
+                hyp::give_evidence(&mut self.project, key, &proof.input())
                     .map(|()| format!("Prova registrada para {}.", key.label().to_lowercase()))
             }
             HypothesisAction::Safe(key) => match hyp::reference(key, &self.project) {

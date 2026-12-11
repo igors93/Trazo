@@ -452,7 +452,7 @@ mod tests {
         crate::domain::protection::hypotheses::give_evidence(
             &mut project,
             crate::domain::protection::hypotheses::HypothesisKey::SoilPressure,
-            "laudo SPT do vizinho",
+            &crate::domain::protection::hypotheses::EvidenceInput::declared("laudo SPT do vizinho"),
         )
         .unwrap();
         assert_eq!(project.set_presumed_soil(Some(red_profile())), None);

@@ -59,7 +59,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 12.1 | Medium | 7D assets | A 24-month warranty is invented for every asset | ✅ |
 | 12.2 | Low | 7D assets | At most 24 assets per run, from every fixture kind | ✅ |
 | 13.1 | High | Model protection | The independent cross-check vanishes with real upper floors | ✅ |
-| 13.2 | Medium | Model protection | Any non-empty text is accepted as evidence | ⬜ |
+| 13.2 | Medium | Model protection | Any non-empty text is accepted as evidence | ✅ |
 
 ## 1. Generative design
 
@@ -489,4 +489,4 @@ These were recorded during #130–#134 in the [bug register](bug-register.md) an
 - **Location:** `src/domain/protection/hypotheses.rs:622-686`
 - **Confirmed:** `confirm_proposal` and `give_evidence` accept any non-empty text and record it as `HypothesisSource::Person` evidence. Only the window calls them (MCP cannot), but "ok" and a soil survey report count the same.
 - **Proposed fix:** Distinguish declared evidence, attached documents and professional review, and show which one backs each value.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the person's evidence has a kind (`EvidenceKind`): a declaration, a document or a professional review, each with what it requires. A declaration must say where the value comes from in at least two words and eight letters, so "ok" or "sim" are refused. A document must be named, by file (an *Anexar…* button picks it) or by number. A review must name the professional and a numbered CREA or CAU registration, as sheet release already requires. The window asks for the kind and its fields, and every value shows which kind backs it ("declaração: …", "documento …", "revisão profissional de … (CREA …): …", or "citada pela IA: …"); records from before the kinds read as they were; regression test `evidence_has_to_say_something_and_shows_its_kind`.

@@ -178,6 +178,58 @@ impl HypothesisSource {
     }
 }
 
+/// What kind of evidence backs a value the person set (review 13.2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EvidenceKind {
+    /// The person's own statement of where the value comes from.
+    #[default]
+    Declared,
+    /// A document the person points to: a survey report, an invoice, a test.
+    Document,
+    /// A professional with a CREA or CAU registration reviewed the value.
+    ProfessionalReview,
+}
+
+impl EvidenceKind {
+    pub const ALL: [EvidenceKind; 3] = [
+        EvidenceKind::Declared,
+        EvidenceKind::Document,
+        EvidenceKind::ProfessionalReview,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Declared => "declaração",
+            Self::Document => "documento",
+            Self::ProfessionalReview => "revisão profissional",
+        }
+    }
+}
+
+/// Evidence as the person gives it in the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EvidenceInput<'a> {
+    pub kind: EvidenceKind,
+    /// What the value rests on, in the person's words.
+    pub text: &'a str,
+    /// The document: its file or its number.
+    pub document: &'a str,
+    /// The reviewing professional and their CREA/CAU registration.
+    pub reviewer: &'a str,
+    pub registration: &'a str,
+}
+
+impl<'a> EvidenceInput<'a> {
+    /// A statement in the person's words.
+    pub fn declared(text: &'a str) -> Self {
+        Self {
+            text,
+            ..Self::default()
+        }
+    }
+}
+
 /// The origin of one hypothesis.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HypothesisRecord {
@@ -186,6 +238,43 @@ pub struct HypothesisRecord {
     /// What backs the value up: a soil survey, an invoice, a test, the city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<String>,
+    /// Which kind of evidence the person gave; `None` for an assistant's
+    /// citation or a record from before the kinds (review 13.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_kind: Option<EvidenceKind>,
+    /// The document pointed to, for [`EvidenceKind::Document`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<String>,
+    /// The professional and registration, for
+    /// [`EvidenceKind::ProfessionalReview`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewer: Option<(String, String)>,
+}
+
+impl HypothesisRecord {
+    /// The evidence as it is shown: its kind and what backs it.
+    pub fn evidence_text(&self) -> Option<String> {
+        let text = self.evidence.as_deref()?;
+        Some(match (self.evidence_kind, self.source) {
+            (Some(EvidenceKind::Document), _) => {
+                let document = self.document.as_deref().unwrap_or("");
+                if text == document || text.is_empty() {
+                    format!("documento {document}")
+                } else {
+                    format!("documento {document} ({text})")
+                }
+            }
+            (Some(EvidenceKind::ProfessionalReview), _) => {
+                let (name, registration) = self
+                    .reviewer
+                    .as_ref()
+                    .map_or(("", ""), |(n, r)| (n.as_str(), r.as_str()));
+                format!("revisão profissional de {name} ({registration}): {text}")
+            }
+            (_, HypothesisSource::Assistant) => format!("citada pela IA: {text}"),
+            _ => format!("declaração: {text}"),
+        })
+    }
 }
 
 /// The origin of every hypothesis that is not simply Trazo's default.
@@ -256,7 +345,7 @@ pub fn evidence(key: HypothesisKey, project: &Project) -> Option<String> {
         .protection
         .hypotheses
         .record(key)
-        .evidence
+        .evidence_text()
         .or_else(|| project_evidence(key, project))
 }
 
@@ -277,7 +366,7 @@ pub fn track_changes(previous: &Project, current: &mut Project, source: Hypothes
             key,
             HypothesisRecord {
                 source,
-                evidence: None,
+                ..HypothesisRecord::default()
             },
         );
     }
@@ -299,6 +388,7 @@ pub fn cite_evidence(previous: &Project, current: &mut Project, cited: &str) {
             HypothesisRecord {
                 source: HypothesisSource::Assistant,
                 evidence: Some(cited.to_owned()),
+                ..HypothesisRecord::default()
             },
         );
     }
@@ -618,19 +708,75 @@ pub fn hold_favourable_changes(
     held
 }
 
+/// The fewest letters a statement needs to say where a value comes from:
+/// "ok" or "sim" say nothing.
+const MIN_STATEMENT_LETTERS: usize = 8;
+
+/// The record the person's evidence makes, or why it is not enough
+/// (review 13.2): a statement must say where the value comes from, a
+/// document must be named, and a review must name a professional with a
+/// numbered CREA or CAU registration.
+fn person_evidence(input: &EvidenceInput) -> Result<HypothesisRecord, String> {
+    let text = input.text.trim();
+    let (document, reviewer) = match input.kind {
+        EvidenceKind::Declared => {
+            let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+            if letters < MIN_STATEMENT_LETTERS || text.split_whitespace().count() < 2 {
+                return Err(
+                    "Diga de onde vem o valor: o laudo da sondagem, a nota fiscal do concreto, o ensaio ou a fonte. Um \"ok\" não é prova."
+                        .to_owned(),
+                );
+            }
+            (None, None)
+        }
+        EvidenceKind::Document => {
+            let document = input.document.trim();
+            if document.is_empty() {
+                return Err(
+                    "Informe o documento: o arquivo ou o número do laudo, da nota fiscal ou do ensaio."
+                        .to_owned(),
+                );
+            }
+            (Some(document.to_owned()), None)
+        }
+        EvidenceKind::ProfessionalReview => {
+            if !crate::domain::sheet_set::valid_reviewer(input.reviewer, input.registration) {
+                return Err(
+                    "Informe o profissional e o registro CREA ou CAU com número.".to_owned(),
+                );
+            }
+            (
+                None,
+                Some((
+                    input.reviewer.trim().to_owned(),
+                    input.registration.trim().to_owned(),
+                )),
+            )
+        }
+    };
+    let evidence = if text.is_empty() {
+        document
+            .clone()
+            .unwrap_or_else(|| "revisão do valor".to_owned())
+    } else {
+        text.to_owned()
+    };
+    Ok(HypothesisRecord {
+        source: HypothesisSource::Person,
+        evidence: Some(evidence),
+        evidence_kind: Some(input.kind),
+        document,
+        reviewer,
+    })
+}
+
 /// The person adopts a proposal, with the evidence that backs it up.
 pub fn confirm_proposal(
     project: &mut Project,
     key: HypothesisKey,
-    evidence: &str,
+    evidence: &EvidenceInput,
 ) -> Result<(), String> {
-    let evidence = evidence.trim();
-    if evidence.is_empty() {
-        return Err(
-            "Informe a prova: o laudo da sondagem, a nota fiscal do concreto, o ensaio ou a fonte do valor."
-                .to_owned(),
-        );
-    }
+    let record = person_evidence(evidence)?;
     let mut draft = project.clone();
     let proposal = draft
         .protection
@@ -638,13 +784,7 @@ pub fn confirm_proposal(
         .take_proposal(key)
         .ok_or("Não há proposta para essa hipótese.")?;
     set_value(key, &mut draft, proposal.value)?;
-    draft.protection.hypotheses.set(
-        key,
-        HypothesisRecord {
-            source: HypothesisSource::Person,
-            evidence: Some(evidence.to_owned()),
-        },
-    );
+    draft.protection.hypotheses.set(key, record);
     if let Some(refused) = contests(&draft)
         .into_iter()
         .find(|c| c.key == key && c.normative)
@@ -664,19 +804,10 @@ pub fn reject_proposal(project: &mut Project, key: HypothesisKey) -> bool {
 pub fn give_evidence(
     project: &mut Project,
     key: HypothesisKey,
-    evidence: &str,
+    evidence: &EvidenceInput,
 ) -> Result<(), String> {
-    let evidence = evidence.trim();
-    if evidence.is_empty() {
-        return Err("Informe de onde vem o valor.".to_owned());
-    }
-    project.protection.hypotheses.set(
-        key,
-        HypothesisRecord {
-            source: HypothesisSource::Person,
-            evidence: Some(evidence.to_owned()),
-        },
-    );
+    let record = person_evidence(evidence)?;
+    project.protection.hypotheses.set(key, record);
     Ok(())
 }
 
@@ -716,6 +847,7 @@ mod tests {
             HypothesisRecord {
                 source: HypothesisSource::Person,
                 evidence: Some("nota fiscal do concreto usinado C30".to_owned()),
+                ..HypothesisRecord::default()
             },
         );
         track_changes(&before, &mut after, HypothesisSource::Assistant);
@@ -741,6 +873,7 @@ mod tests {
             HypothesisRecord {
                 source: HypothesisSource::Person,
                 evidence: Some("laudo de sondagem SP-01".to_owned()),
+                ..HypothesisRecord::default()
             },
         );
         assert!(
@@ -759,6 +892,7 @@ mod tests {
             HypothesisRecord {
                 source: HypothesisSource::Assistant,
                 evidence: Some("a família disse que a casa é leve".to_owned()),
+                ..HypothesisRecord::default()
             },
         );
         assert!(
@@ -766,6 +900,57 @@ mod tests {
                 .iter()
                 .any(|c| c.key == HypothesisKey::LiveLoad && c.normative)
         );
+    }
+
+    #[test]
+    fn evidence_has_to_say_something_and_shows_its_kind() {
+        let mut project = Project::default();
+        project.structure.settings.fck_mpa = 30.0;
+        let key = HypothesisKey::ConcreteStrength;
+        let contested = |project: &Project| contests(project).iter().any(|c| c.key == key);
+        // "ok" used to count as much as a laboratory report.
+        for nothing in ["ok", "  ", "sim 1"] {
+            assert!(give_evidence(&mut project, key, &EvidenceInput::declared(nothing)).is_err());
+        }
+        assert!(contested(&project));
+        // A document must be named, and a review needs a numbered CREA/CAU.
+        let document = |name| EvidenceInput {
+            kind: EvidenceKind::Document,
+            document: name,
+            ..EvidenceInput::default()
+        };
+        let review = |registration| EvidenceInput {
+            kind: EvidenceKind::ProfessionalReview,
+            text: "traço e ensaio de compressão",
+            reviewer: "Ana Souza",
+            registration,
+            ..EvidenceInput::default()
+        };
+        assert!(give_evidence(&mut project, key, &document(" ")).is_err());
+        assert!(give_evidence(&mut project, key, &review("CREA")).is_err());
+
+        // Each kind is kept and shown as what it is.
+        give_evidence(
+            &mut project,
+            key,
+            &EvidenceInput::declared("nota fiscal da concreteira"),
+        )
+        .unwrap();
+        assert!(evidence(key, &project).unwrap().starts_with("declaração:"));
+        assert!(!contested(&project));
+        give_evidence(&mut project, key, &document("NF-123.pdf")).unwrap();
+        assert!(
+            evidence(key, &project)
+                .unwrap()
+                .contains("documento NF-123.pdf")
+        );
+        give_evidence(&mut project, key, &review("CREA-SP 123456")).unwrap();
+        let shown = evidence(key, &project).unwrap();
+        assert!(
+            shown.contains("revisão profissional de Ana Souza (CREA-SP 123456)"),
+            "{shown}"
+        );
+        assert!(!contested(&project));
     }
 
     #[test]
@@ -793,9 +978,21 @@ mod tests {
         assert!((current.structure.settings.fck_mpa - 20.0).abs() < 1e-9);
         assert_eq!(current.protection.hypotheses.proposals().len(), 1);
 
-        assert!(confirm_proposal(&mut current, HypothesisKey::SoilPressure, "  ").is_err());
         assert!(
-            confirm_proposal(&mut current, HypothesisKey::SoilPressure, "laudo SPT SP-01").is_ok()
+            confirm_proposal(
+                &mut current,
+                HypothesisKey::SoilPressure,
+                &EvidenceInput::declared("  ")
+            )
+            .is_err()
+        );
+        assert!(
+            confirm_proposal(
+                &mut current,
+                HypothesisKey::SoilPressure,
+                &EvidenceInput::declared("laudo SPT SP-01")
+            )
+            .is_ok()
         );
         assert!((current.structure.settings.soil_kpa - 300.0).abs() < 1e-9);
         assert!(current.protection.hypotheses.proposals().is_empty());
@@ -812,7 +1009,14 @@ mod tests {
         let mut current = previous.clone();
         current.structure.settings.live_kn_m2 = 1.0;
         assert_eq!(hold_favourable_changes(&previous, &mut current).len(), 1);
-        assert!(confirm_proposal(&mut current, HypothesisKey::LiveLoad, "medição").is_err());
+        assert!(
+            confirm_proposal(
+                &mut current,
+                HypothesisKey::LiveLoad,
+                &EvidenceInput::declared("medição da carga no local")
+            )
+            .is_err()
+        );
         assert!(reject_proposal(&mut current, HypothesisKey::LiveLoad));
         assert!(current.protection.hypotheses.proposals().is_empty());
     }
@@ -839,6 +1043,7 @@ mod tests {
             HypothesisRecord {
                 source: HypothesisSource::Assistant,
                 evidence: None,
+                ..HypothesisRecord::default()
             },
         );
         let lines = origin_lines(&project);

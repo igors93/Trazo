@@ -403,7 +403,8 @@ impl SheetItem {
     }
 }
 
-fn valid_reviewer(name: &str, registration: &str) -> bool {
+/// A reviewer named, with a CREA or CAU registration that has a number.
+pub(crate) fn valid_reviewer(name: &str, registration: &str) -> bool {
     let reg = registration.trim().to_uppercase();
     !name.trim().is_empty()
         && (reg.starts_with("CREA") || reg.starts_with("CAU"))

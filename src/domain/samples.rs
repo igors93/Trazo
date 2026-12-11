@@ -683,7 +683,11 @@ fn build_area_gourmet() -> Project {
             "mapa de isopletas da NBR 6123 para o local da obra: 35 m/s (projeto de referência)",
         ),
     ] {
-        let _ = crate::domain::protection::hypotheses::give_evidence(&mut project, key, evidence);
+        let _ = crate::domain::protection::hypotheses::give_evidence(
+            &mut project,
+            key,
+            &crate::domain::protection::hypotheses::EvidenceInput::declared(evidence),
+        );
     }
 
     // Sanitary fixtures, gourmet counter/dining furniture and 2D pool outline.
