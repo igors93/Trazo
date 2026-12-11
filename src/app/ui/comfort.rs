@@ -1682,6 +1682,9 @@ impl FloorPlanApp {
                         match &frame3d {
                             Ok(res) => {
                                 ui.label(RichText::new(&res.summary).size(11.5).color(TEXT_2));
+                                for note in &res.notes {
+                                    ui.label(RichText::new(note).size(11.0).color(WARNING));
+                                }
                                 ui.label(
                                     RichText::new(format!(
                                         "Resíduo de equilíbrio global: {:.2e} kN · {} barras analisadas em 3D (axial, cortante biaxial, torção e flexão oblíqua).",

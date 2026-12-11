@@ -41,7 +41,7 @@ Findings keep their number for life. When one is fixed, its row in the summary c
 | 6.3 | High | MCP files | File paths are not confined to Trazo's folder | ✅ |
 | 7.1 | High | 3D space frame | Fixed 18 kN nodal and 12 kN/m beam loads | ⬜ |
 | 7.2 | High | 3D space frame | Every storey uses the active floor's height | ⬜ |
-| 7.3 | High | 3D space frame | Beams the project does not have are added silently | ⬜ |
+| 7.3 | High | 3D space frame | Beams the project does not have are added silently | ✅ |
 | 7.4 | High | 3D space frame | The active floor's columns and beams are repeated on every storey | ⬜ |
 | 7.5 | High | 3D space frame | Every member gets the concrete modulus | ✅ |
 | 7.6 | Medium | 3D space frame | The analysis is solved again on every frame of the window | ⬜ |
@@ -331,7 +331,7 @@ The 3D frame is shown in the *Simulações avançadas* tab of the comfort window
 - **Location:** `src/domain/frame2d/frame3d.rs:451-490`
 - **Confirmed:** With no beam joining two columns, every pair of aligned columns up to 8 m apart is joined by a 15 × 40 cm beam, which can also jump over a column between them.
 - **Proposed fix:** Offer such beams as modelling suggestions; analyse only what was modelled.
-- **Status:** ⬜ Open.
+- **Status:** ✅ Fixed: the frame analyses only the beams that were modelled. When no beam joins the columns, they are analysed standing alone and the result carries a note, shown in the tab, that lists the beams that could join them: aligned pairs 0,5 to 8 m apart, now skipping a pair with another column between them; regression test `only_modelled_beams_are_analysed_and_the_missing_ones_suggested`.
 
 ### 7.4 — The active floor's columns and beams are repeated on every storey
 

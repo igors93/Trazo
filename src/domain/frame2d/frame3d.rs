@@ -9,7 +9,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::{fixtures::Fixture, model::Project, steel_profiles, structure::Beam};
+use crate::domain::{
+    fixtures::Fixture, geometry::Point, model::Project, steel_profiles, structure::Beam,
+};
 
 /// 3D nodal coordinates and boundary fixity (`[ux, uy, uz, rx, ry, rz]`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -80,6 +82,8 @@ pub struct Frame3DResult {
     pub max_torsion_knm: f64,
     pub equilibrium_residual_kn: f64,
     pub summary: String,
+    /// What the analysis left out or the person may want to model.
+    pub notes: Vec<String>,
 }
 
 /// Solve an arbitrary 3D space frame using the Direct Stiffness Method (6 DOF/node).
@@ -313,6 +317,7 @@ pub fn solve_frame_3d(nodes: &[Node3D], members: &[Member3D]) -> Result<Frame3DR
         max_torsion_knm: max_torsion,
         equilibrium_residual_kn: residual,
         summary,
+        notes: Vec::new(),
     })
 }
 
@@ -549,45 +554,66 @@ pub fn analyze_project_frame_3d(project: &Project) -> Result<Frame3DResult, Stri
         }
     }
 
-    // Fallback: if no explicit beams snapped to columns, connect adjacent columns along grid lines.
+    // Only what was modelled is analysed (review 7.3): columns with no beam
+    // stand alone, and the beams that would join them are only suggested.
+    let mut notes = Vec::new();
     if connected_pairs.is_empty() && col_coords.len() >= 2 {
-        let fallback = Beam {
-            id: 0,
-            from: 0,
-            to: 0,
-            from_support: None,
-            to_support: None,
-            width_m: 0.15,
-            height_m: 0.40,
-        };
-        let section = beam_section(project, &fallback);
-        for i in 0..col_coords.len() {
-            for j_idx in (i + 1)..col_coords.len() {
-                let ca = col_coords[i].1;
-                let cb = col_coords[j_idx].1;
-                let d = ca.distance(cb);
-                let aligned = (ca.x - cb.x).abs() < 0.35 || (ca.y - cb.y).abs() < 0.35;
-                if aligned && d > 0.5 && d <= 8.0 {
-                    for (level, (&start_node, &end_node)) in col_nodes[i]
-                        .iter()
-                        .zip(&col_nodes[j_idx])
-                        .enumerate()
-                        .skip(1)
-                    {
-                        members.push(section.member(
-                            members.len() + 1,
-                            format!("V{}_{}-L{}", i + 1, j_idx + 1, level),
-                            start_node,
-                            end_node,
-                            10.0,
-                        ));
-                    }
-                }
+        let labels = project.structure_labels();
+        let columns: Vec<(String, Point)> = col_coords
+            .iter()
+            .map(|&(id, center, _)| {
+                let label = labels.get(&id).cloned().unwrap_or_else(|| format!("#{id}"));
+                (label, center)
+            })
+            .collect();
+        notes.extend(beam_suggestions("Planta", &columns));
+    }
+
+    let mut result = solve_frame_3d(&nodes, &members)?;
+    result.notes = notes;
+    Ok(result)
+}
+
+/// The most beams a suggestion lists.
+const MAX_SUGGESTED_BEAMS: usize = 8;
+
+/// A note for a storey whose columns no beam joins: the pairs a beam could
+/// join, aligned, 0,5 to 8 m apart and with no other column between them.
+/// They are suggestions to model, never added to the analysis.
+fn beam_suggestions(storey: &str, columns: &[(String, Point)]) -> Option<String> {
+    if columns.len() < 2 {
+        return None;
+    }
+    let mut pairs = Vec::new();
+    for (i, (label_a, a)) in columns.iter().enumerate() {
+        for (label_b, b) in &columns[i + 1..] {
+            let distance = a.distance(*b);
+            let aligned = (a.x - b.x).abs() < 0.35 || (a.y - b.y).abs() < 0.35;
+            let blocked = columns.iter().any(|(_, c)| {
+                let (nearest, t) = crate::domain::geometry::nearest_point_on_segment(*c, *a, *b);
+                t > 1e-6 && t < 1.0 - 1e-6 && nearest.distance(*c) < 0.35
+            });
+            if aligned && distance > 0.5 && distance <= 8.0 && !blocked {
+                pairs.push(format!("{label_a}–{label_b}"));
             }
         }
     }
-
-    solve_frame_3d(&nodes, &members)
+    let total = pairs.len();
+    pairs.truncate(MAX_SUGGESTED_BEAMS);
+    let mut note = format!(
+        "{storey}: nenhuma viga liga os pilares, que o pórtico 3D analisa isolados; ele só considera o que foi modelado."
+    );
+    if !pairs.is_empty() {
+        note.push_str(&format!(
+            " Vigas que poderiam ligá-los: {}",
+            pairs.join(", ")
+        ));
+        if total > pairs.len() {
+            note.push_str(&format!(" e mais {}", total - pairs.len()));
+        }
+        note.push('.');
+    }
+    Some(note)
 }
 
 fn local_stiffness_12x12(m: &Member3D, l: f64) -> [[f64; 12]; 12] {
@@ -888,6 +914,32 @@ mod tests {
         assert!((standing.iz_m4 - strong).abs() < 1e-12, "{standing:?}");
         assert!((turned.iy_m4 - strong).abs() < 1e-12, "{turned:?}");
         assert_eq!(standing.e_kn_m2, concrete.e_kn_m2);
+    }
+
+    #[test]
+    fn only_modelled_beams_are_analysed_and_the_missing_ones_suggested() {
+        use crate::domain::fixtures::FixtureKind;
+        let mut project = Project::default();
+        let ids: Vec<u64> = [0.0, 4.0, 8.0]
+            .into_iter()
+            .map(|x| {
+                project
+                    .add_fixture(FixtureKind::Column, Point::new(x, 0.0), 0.20, 0.20, 0)
+                    .unwrap()
+            })
+            .collect();
+        let result = analyze_project_frame_3d(&project).expect("columns alone still solve");
+        // Three columns and nothing else: no beam was invented.
+        assert_eq!(result.member_count, 3, "{result:?}");
+        let labels = project.structure_labels();
+        let pair = |a: usize, b: usize| format!("{}–{}", labels[&ids[a]], labels[&ids[b]]);
+        let notes = result.notes.join(" ");
+        assert!(
+            notes.contains(&pair(0, 1)) && notes.contains(&pair(1, 2)),
+            "{notes}"
+        );
+        // A beam would pass over the middle column: not suggested.
+        assert!(!notes.contains(&pair(0, 2)), "{notes}");
     }
 
     #[test]
