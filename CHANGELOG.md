@@ -53,6 +53,13 @@ Fixes from the [code review register](docs/review-register.md); the numbers refe
 - **Fire hydrants.**
   - The notes, sheets, report and verdict state the jets the flow was worked out for, and a new check is red when there are fewer hydrants than the simultaneous jets IT-22 requires (10.1).
   - The pressure check compares the pressure that reaches the worst and best nozzles (reserve height over the valve plus a modelled fire pump that covers the flow, less losses) with IT-22's minimum and maximum (10.2).
+- **3D export.** Each part of the model is exported with its own triangles' materials and colours, instead of its first vertex's for all of it (11.1).
+- **7D assets.**
+  - An asset's warranty stays empty until the person enters it, instead of an invented 24 months; the register and the asset form have a field for it (12.1).
+  - "Gerar ativos As-Built" registers every piece of equipment on every floor (air conditioners, boards, racks, tanks, pumps and reservoirs) with no cap, and no longer furniture, appliances or structure (12.2).
+- **Model protection.**
+  - The independent cross-check also runs with real upper floors, weighing each floor on its own, instead of disappearing (13.1).
+  - Evidence for a calculation hypothesis is a declaration, a document or a professional review with a CREA/CAU number; "ok" is no longer accepted, and each value shows which kind backs it (13.2).
 
 ## [0.4.0] - 2026-12-10
 
