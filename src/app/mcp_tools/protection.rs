@@ -75,34 +75,14 @@ impl FloorPlanApp {
     /// Adds what the action made worse to the answer and shows it on screen
     /// (#170): worse checks, supporting elements removed, hypotheses changed.
     fn report_action(&mut self, before: &Project, mut output: ToolOutput) -> ToolOutput {
-        let report = action_report(before, &self.project);
-        if report.is_empty() {
+        let Some((summary, report_json)) = worsened_report(before, &self.project) else {
             return output;
-        }
-        let summary = report.summary();
+        };
         output.text.push('\n');
         output.text.push_str(&summary);
         output.text.push_str(
             " Explique isso à pessoa em palavras simples e proponha como corrigir antes de seguir.",
         );
-        let worsened: Vec<Value> = report
-            .worsened
-            .iter()
-            .map(|w| {
-                json!({
-                    "elemento": w.element,
-                    "verificacao": w.check,
-                    "antes": w.before.map(|l| l.key()),
-                    "depois": w.after.key(),
-                    "o_que_fazer": w.simple,
-                })
-            })
-            .collect();
-        let report_json = json!({
-            "verificacoes_piores": worsened,
-            "elementos_removidos": report.removed,
-            "hipoteses_alteradas": report.hypotheses,
-        });
         output.structured = Some(match output.structured.take() {
             Some(Value::Object(mut map)) => {
                 map.insert("seguranca_piorou".to_owned(), report_json);
@@ -343,4 +323,35 @@ impl FloorPlanApp {
             "deixadas_de_fora": run.left_out,
         })))
     }
+}
+
+/// What going from `before` to `after` makes worse, by the checks that run
+/// after every edit (#170): its summary and the data the assistant reads;
+/// `None` when nothing got worse. Previews of targeted edits show it too.
+pub(super) fn worsened_report(before: &Project, after: &Project) -> Option<(String, Value)> {
+    let report = action_report(before, after);
+    if report.is_empty() {
+        return None;
+    }
+    let worsened: Vec<Value> = report
+        .worsened
+        .iter()
+        .map(|w| {
+            json!({
+                "elemento": w.element,
+                "verificacao": w.check,
+                "antes": w.before.map(|l| l.key()),
+                "depois": w.after.key(),
+                "o_que_fazer": w.simple,
+            })
+        })
+        .collect();
+    Some((
+        report.summary(),
+        json!({
+            "verificacoes_piores": worsened,
+            "elementos_removidos": report.removed,
+            "hipoteses_alteradas": report.hypotheses,
+        }),
+    ))
 }

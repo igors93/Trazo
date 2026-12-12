@@ -115,6 +115,7 @@ pub(crate) struct ViewTab {
     pub(crate) hidden_layers: Vec<u64>,
     pub(crate) selection: Option<Selection>,
     pub(crate) selection_extra: Vec<Selection>,
+    pub(crate) selection_origin: super::selection::SelectionOrigin,
     pub(crate) scale: f32,
     pub(crate) pan: egui::Vec2,
     pub(crate) fit_pending: bool,
@@ -134,6 +135,7 @@ impl ViewTab {
             hidden_layers: Vec::new(),
             selection: None,
             selection_extra: Vec::new(),
+            selection_origin: super::selection::SelectionOrigin::default(),
             scale: 60.0,
             pan: egui::Vec2::ZERO,
             fit_pending: true,
@@ -303,6 +305,7 @@ impl FloorPlanApp {
             hidden_layers: std::mem::take(&mut self.active_hidden_layers),
             selection: self.selection.take(),
             selection_extra: std::mem::take(&mut self.selection_extra),
+            selection_origin: self.selection_origin,
             scale: self.scale,
             pan: self.pan,
             fit_pending: self.fit_pending,
@@ -321,6 +324,7 @@ impl FloorPlanApp {
         self.active_hidden_layers = view.hidden_layers;
         self.selection = view.selection;
         self.selection_extra = view.selection_extra;
+        self.selection_origin = view.selection_origin;
         self.scale = view.scale;
         self.pan = view.pan;
         self.fit_pending = view.fit_pending;

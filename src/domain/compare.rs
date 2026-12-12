@@ -180,6 +180,13 @@ pub fn compare_projects(
                 || (bo.width() - co.width()).abs() > 0.01
                 || bo.flip_side != co.flip_side
                 || bo.flip_hinge != co.flip_hinge
+                // Changing only the sill, the height or the typology is a
+                // modification too.
+                || bo.height() != co.height()
+                || (bo.sill() - co.sill()).abs() > 0.005
+                || bo.effective_door_type() != co.effective_door_type()
+                || bo.effective_window_type() != co.effective_window_type()
+                || bo.window_open_graphic != co.window_open_graphic
             {
                 openings_modified += 1;
             }
@@ -278,7 +285,7 @@ pub fn compare_projects(
                 (None, None) => false,
                 _ => true,
             };
-            if br.name != cr.name || area_changed {
+            if br.name != cr.name || area_changed || br.finishes != cr.finishes {
                 rooms_modified.push(RoomDiffEntry {
                     name: if br.name == cr.name {
                         cr.name.clone()
@@ -538,5 +545,31 @@ mod tests {
         assert!(svg.contains("data-diff=\"added\""));
         assert!(svg.contains("data-diff=\"removed\""));
         assert!(svg.contains("data-diff=\"modified\""));
+    }
+
+    #[test]
+    fn a_sill_or_finish_change_alone_is_a_modification() {
+        let mut v1 = Project::default();
+        let room = v1
+            .add_room(Point::new(0.0, 0.0), Point::new(4.0, 3.0), "Cozinha")
+            .unwrap();
+        let wall = v1.rooms[0].wall_ids[0];
+        let window = v1
+            .add_opening(wall, crate::domain::model::OpeningKind::Window, 0.5)
+            .unwrap();
+        let mut v2 = v1.clone();
+        v2.set_opening_heights(window, None, Some(1.2)).unwrap();
+        assert_eq!(compare_projects(&v1, &v2, "v1").openings_modified, 1);
+
+        let mut v3 = v1.clone();
+        v3.set_room_finishes(
+            room,
+            Some(crate::domain::finishes::RoomFinishes {
+                floor: "Porcelanato".to_owned(),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        assert_eq!(compare_projects(&v1, &v3, "v1").rooms_modified.len(), 1);
     }
 }

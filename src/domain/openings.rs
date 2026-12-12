@@ -97,6 +97,27 @@ impl DoorType {
         }
     }
 
+    /// The name the assistant uses for the typology (MCP `tipo_porta`);
+    /// `from_str_loose` reads it back.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Swing => "giro",
+            Self::DoubleSwing => "dupla",
+            Self::UnevenSwing => "desigual",
+            Self::OpposingSwing => "oposta",
+            Self::Sliding => "correr",
+            Self::DoubleSliding => "correr_dupla",
+            Self::BypassSliding => "bypass",
+            Self::PocketSliding => "correr_embutida",
+            Self::SlidingGlass => "balcao_vidro",
+            Self::Pivot => "pivotante",
+            Self::Bifold => "sanfonada",
+            Self::DoubleBifold => "camarao_dupla",
+            Self::OverheadGarage => "garagem",
+            Self::Revolving => "giratoria",
+        }
+    }
+
     pub fn category(self) -> &'static str {
         match self {
             Self::Swing
@@ -237,6 +258,22 @@ impl WindowType {
         }
     }
 
+    /// The name the assistant uses for the typology (MCP `tipo_janela`);
+    /// `from_str_loose` reads it back.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Sliding => "correr",
+            Self::Basculante => "basculante",
+            Self::MaximAr => "maxim_ar",
+            Self::Casement => "abrir",
+            Self::TiltTurn => "oscilo_batente",
+            Self::Fixed => "fixa",
+            Self::BayWindow => "bay_window",
+            Self::GardenWindow => "jardim",
+            Self::WindowWall => "window_wall",
+        }
+    }
+
     pub fn from_str_loose(value: &str) -> Option<Self> {
         match value.trim().to_lowercase().as_str() {
             "correr" | "sliding" => Some(Self::Sliding),
@@ -345,6 +382,11 @@ mod tests {
             assert!(!dt.label().is_empty());
             assert!(!dt.short_label().is_empty());
             assert!(dt.typical_width() >= 0.60);
+            // The assistant's name reads back to the same typology.
+            assert_eq!(DoorType::from_str_loose(dt.key()), Some(dt));
+        }
+        for wt in WindowType::ALL {
+            assert_eq!(WindowType::from_str_loose(wt.key()), Some(wt));
         }
 
         let mut project = Project::default();

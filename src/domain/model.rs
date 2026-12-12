@@ -14,6 +14,9 @@ mod elements;
 mod fragment;
 mod groups;
 mod modify;
+mod opening_placement;
+mod property_changes;
+mod room_faces;
 mod rooms;
 mod shared_walls;
 mod site;
@@ -24,6 +27,9 @@ pub use changes::ChangeSet;
 pub use constraints::{Constraint, ConstraintKind, Entity, Vertex};
 pub use fragment::Fragment;
 pub use groups::Group;
+pub use opening_placement::Interference;
+pub use property_changes::{COVERAGE as PROPERTY_COVERAGE, PropertyChange, PropertyValue};
+pub use room_faces::RoomSide;
 pub use rooms::RoomStencil;
 
 /// Versão mais recente do formato `.trazo` gravado em disco.
@@ -1027,6 +1033,17 @@ impl OpeningKind {
             Self::Gap => "Vão livre",
 
             Self::Gate => "Portão",
+        }
+    }
+
+    /// The name the assistant uses for the kind (MCP `tipo`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Door => "porta",
+            Self::Window => "janela",
+            Self::SaloonDoor => "porta_vai_e_vem",
+            Self::Gap => "vao_livre",
+            Self::Gate => "portao",
         }
     }
 

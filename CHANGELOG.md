@@ -8,6 +8,12 @@ Fixes from the [code review register](docs/review-register.md); the numbers refe
 
 ### Added
 
+- **Targeted edits through MCP, from lookup to verification** ([MCP precision plan](docs/mcp-precision-plan.md), P0). The catalogue grows from 107 to 110 tools.
+  - `consultar_elementos` finds the element a person refers to on every floor, by type, GUID, id, name, frame code, adjoining rooms and the captured selection, without committing a drag in progress. Each result carries its GUID, local id, floor, position, relationships, current properties and why it matched; several results are returned as candidates of an ambiguous reference.
+  - `preparar_edicao` simulates a typed operation (`ajustar_abertura`: sill, height, width, door and window typology; `ajustar_acabamentos`: room finishes) on an element named by type and GUID and returns a reference bound to the project, floor and revision. `aplicar_edicao` applies it, or a direct operation with explicit context, through the editor's own path as one revision and one undo step, after checking project, floor, revision and target and simulating the edit again against its preview. A floor or project switch or an intervening edit returns a recoverable conflict before the model changes.
+  - Previews, receipts, dry runs and `mudancas_desde` share one property-level comparison by element identity: each changed property with its value before and after, its unit, whether it was requested or an effect on a linked element (and the relationship that caused it), requested and effective values when Trazo adjusts one, and the properties the comparison covers.
+  - Errors from the new tools carry `estado`, `codigo`, `campo` and `detalhes` (expected unit and range, accepted values, candidates, the changes since the revision); a value already in effect answers `sem_efeito`.
+  - `obter_planta`, `mudancas_desde` and the new tools return `projeto_id`, `projeto_guid`, `pavimento_id` and `revisao` (`projeto.id` stays); the selection says who made it (`usuario` or `ia`).
 - **The built-in assistant runs tools for remote models (review 2.2).** Requests to an OpenAI-compatible endpoint or to Anthropic carry the MCP server guidance, the project summary and the tools `tools/list` offers (the essential set in essential mode, only reading tools in read-only mode). The tools the model calls run in the open project through the MCP runner, with the access mode, validation, undo and the AI highlight, and their results go back to the model until it answers, at most 8 rounds per message.
 
 ### Fixed
@@ -53,6 +59,7 @@ Fixes from the [code review register](docs/review-register.md); the numbers refe
 - **Fire hydrants.**
   - The notes, sheets, report and verdict state the jets the flow was worked out for, and a new check is red when there are fewer hydrants than the simultaneous jets IT-22 requires (10.1).
   - The pressure check compares the pressure that reaches the worst and best nozzles (reserve height over the valve plus a modelled fire pump that covers the flow, less losses) with IT-22's minimum and maximum (10.2).
+- **MCP dry runs and comparisons see sill, height and typology changes.** A dry run that changed only an opening's sill, height or door or window typology, or a room's finishes, reported no modification; dry runs now count changes by element identity and list them property by property, and the version comparison counts those changes too.
 - **3D export.** Each part of the model is exported with its own triangles' materials and colours, instead of its first vertex's for all of it (11.1).
 - **7D assets.**
   - An asset's warranty stays empty until the person enters it, instead of an invented 24 months; the register and the asset form have a field for it (12.1).

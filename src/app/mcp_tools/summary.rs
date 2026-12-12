@@ -191,6 +191,10 @@ impl FloorPlanApp {
             .filter(|r| r.severity != crate::domain::dependencies::ReviewSeverity::Info)
             .count();
         json!({
+            // The context targeted edits are bound to (with `revisao`);
+            // `projeto.id` stays for current clients.
+            "projeto_id": pid,
+            "pavimento_id": project.floors.active_floor_id,
             "projeto_guid": project.project_guid().to_uuid_string(),
             "projeto_ifc_global_id": project.project_guid().to_ifc_global_id(),
             "espessura_parede_m": round(self.project.masonry.thickness()),
@@ -247,6 +251,8 @@ impl FloorPlanApp {
             },
             // What the person has selected on screen, so "this one" makes sense.
             "selecao": self.selected().iter().map(|item| item.id()).collect::<Vec<_>>(),
+            // Who made it: "usuario" when the person pointed at it.
+            "selecao_por": (!self.selected().is_empty()).then(|| self.selection_origin.key()),
             "grupos": project
                 .groups
                 .iter()

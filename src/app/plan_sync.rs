@@ -39,16 +39,28 @@ pub(super) struct PlanChange {
     pub markups_added: Vec<u64>,
     pub markups_removed: Vec<u64>,
     pub markups_changed: Vec<u64>,
+    /// The changed elements' properties, before and after: the comparison
+    /// edit previews and receipts use too.
+    pub properties: Vec<crate::domain::model::PropertyChange>,
 }
 
-/// An element as the assistant reads it: its id and kind.
-fn element_json(item: &Selection) -> Value {
-    json!({ "id": item.id(), "tipo": item.kind().singular().to_lowercase() })
+/// An element as the assistant reads it: its id, kind and GUID.
+fn element_json(project: &Project, item: &Selection) -> Value {
+    json!({
+        "id": item.id(),
+        "tipo": item.kind().singular().to_lowercase(),
+        "guid": project.guid_of(item.id()).map(|guid| guid.to_uuid_string()),
+    })
 }
 
 impl PlanChange {
-    fn to_json(&self) -> Value {
-        let list = |items: &[Selection]| items.iter().map(element_json).collect::<Vec<_>>();
+    fn to_json(&self, project: &Project) -> Value {
+        let list = |items: &[Selection]| {
+            items
+                .iter()
+                .map(|item| element_json(project, item))
+                .collect::<Vec<_>>()
+        };
         json!({
             "revisao": self.revision,
             "aba": self.tab,
@@ -65,6 +77,11 @@ impl PlanChange {
             "marcacoes_adicionadas": self.markups_added,
             "marcacoes_removidas": self.markups_removed,
             "marcacoes_alteradas": self.markups_changed,
+            "propriedades": self
+                .properties
+                .iter()
+                .map(|change| super::mcp_tools::property_change_json(project, change))
+                .collect::<Vec<_>>(),
         })
     }
 }
@@ -85,6 +102,13 @@ impl FloorPlanApp {
             return;
         }
         let changes = self.project.changes_since(before);
+        let properties = if replaced {
+            Vec::new()
+        } else {
+            self.project
+                .property_changes_since(before, &changes.changed)
+                .changes
+        };
         let floor = self
             .project
             .active_floor()
@@ -139,6 +163,7 @@ impl FloorPlanApp {
                 .filter(|m| previous_marks.get(&m.id).is_some_and(|b| **b != **m))
                 .map(|m| m.id)
                 .collect(),
+            properties,
         });
         while log.changes.len() > LOG_SIZE {
             log.changes.pop_front();
@@ -179,7 +204,7 @@ impl FloorPlanApp {
             .changes
             .iter()
             .filter(|change| change.revision > since)
-            .map(PlanChange::to_json)
+            .map(|change| change.to_json(&self.project))
             .collect();
         let by_person = self
             .plan_log
@@ -189,6 +214,8 @@ impl FloorPlanApp {
             .count();
         Ok(json!({
             "projeto_id": self.active_project_id(),
+            "projeto_guid": self.project.project_guid().to_uuid_string(),
+            "pavimento_id": self.project.floors.active_floor_id,
             "aba_ativa": self.active_tab() + 1,
             "revisao_atual": current,
             "desde": since,

@@ -11,9 +11,12 @@ use crate::mcp::protocol;
 const MAX_ACTIONS: usize = 200;
 
 /// Tools that act on files, history or the whole project, which a batch
-/// cannot undo as one step.
-const OUTSIDE_BATCH: [&str; 14] = [
+/// cannot undo as one step, and the targeted edits, which bind themselves
+/// to the revision they were based on.
+const OUTSIDE_BATCH: [&str; 16] = [
     "executar_lote",
+    "preparar_edicao",
+    "aplicar_edicao",
     "abas",
     "pavimentos",
     "novo_projeto",
@@ -108,6 +111,7 @@ impl FloorPlanApp {
         let before = self.project.clone();
         let (dirty, recovery) = (self.dirty, self.recovery_pending);
         let selection = self.selected();
+        let selection_origin = self.selection_origin;
         let plan_log = self.plan_log.clone();
         let sync_report = self.sync_report.clone();
         self.batch_depth += 1;
@@ -128,6 +132,7 @@ impl FloorPlanApp {
                 self.plan_log = plan_log;
                 self.sync_report = sync_report;
                 self.set_selection_set(selection);
+                self.selection_origin = selection_origin;
                 return Err(format!(
                     "Ação {} ({name}) falhou: {error} Nenhuma ação do lote foi aplicada.",
                     index + 1

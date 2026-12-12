@@ -30,6 +30,26 @@ impl BoxSelect {
     }
 }
 
+/// Who made the current selection: the person on screen or the assistant
+/// (with `selecionar` or an edit). The assistant reads it to tell "this
+/// door", the one the person pointed at, from one it selected itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SelectionOrigin {
+    #[default]
+    Person,
+    Assistant,
+}
+
+impl SelectionOrigin {
+    /// The name the assistant reads (`usuario` or `ia`).
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Person => "usuario",
+            Self::Assistant => "ia",
+        }
+    }
+}
+
 /// "1 parede", "3 paredes"...
 fn counted(count: usize, kind: ElementKind) -> String {
     let (one, many) = match kind {
@@ -67,8 +87,23 @@ impl FloorPlanApp {
 
     /// Selects one element, or nothing.
     pub(super) fn set_selection(&mut self, item: Option<Selection>) {
+        self.note_selection_origin(item.as_slice());
         self.selection = item;
         self.selection_extra.clear();
+    }
+
+    /// Records who picks `items`: whoever is acting now, unless the new
+    /// selection only drops elements (a deleted element leaving it, or the
+    /// selection cleared), which keeps the origin it had.
+    fn note_selection_origin(&mut self, items: &[Selection]) {
+        if items.iter().all(|item| self.is_selected(*item)) {
+            return;
+        }
+        self.selection_origin = if self.mcp_running.is_some() {
+            SelectionOrigin::Assistant
+        } else {
+            SelectionOrigin::Person
+        };
     }
 
     pub(super) fn clear_selection(&mut self) {
@@ -84,6 +119,7 @@ impl FloorPlanApp {
             }
             unique.push(item);
         }
+        self.note_selection_origin(&unique);
         self.selection = unique.pop();
         self.selection_extra = unique;
     }
@@ -115,6 +151,11 @@ impl FloorPlanApp {
 
     /// The panel fields and the status line follow a new selection.
     pub(super) fn after_selection_change(&mut self) {
+        // The person picked it, even when it was already selected (a click
+        // on what the assistant had selected makes it theirs).
+        if self.mcp_running.is_none() && self.selection.is_some() {
+            self.selection_origin = SelectionOrigin::Person;
+        }
         self.sync_inspector_fields();
         self.message = if self.is_multi_selection() {
             format!(

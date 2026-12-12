@@ -246,6 +246,8 @@ pub struct FloorPlanApp {
     selection: Option<Selection>,
     /// The other selected elements when several are (see `selection`).
     selection_extra: Vec<Selection>,
+    /// Who made the selection: the person or the assistant.
+    selection_origin: selection::SelectionOrigin,
     /// Which kinds a selection box or "select all" picks.
     selection_filter: crate::domain::element::SelectionFilter,
     /// The selection box being drawn.
@@ -518,6 +520,9 @@ pub struct FloorPlanApp {
     /// That tool runs as a dry run: it may not write files nor tell LAN
     /// peers about its edit (review 6.2).
     mcp_simulating: bool,
+    /// Edits the assistant prepared with `preparar_edicao`, waiting for
+    /// `aplicar_edicao`.
+    prepared_edits: mcp_tools::PreparedEdits,
     /// The first pick of a constraint tool.
     constraint_pick: Option<tools::ConstraintPick>,
     /// The distances of the constraints, as typed in the properties panel.

@@ -85,10 +85,17 @@ ao mesmo projeto (arquitetura, elétrica, hidráulica, estrutura, fundações). 
 listar projetos e abas vinculadas, abrir novas visões sincronizadas (acao nova_visao) sem \
 duplicar dados, ou configurar disciplina e pavimento; use pavimentos para criar ou trocar de \
 andar; use dependencias para consultar vínculos entre disciplinas, atualizações automáticas e \
-elementos que exigem revisão manual. Guarde a 'revisao' e o 'projeto_id' de obter_planta e, \
-antes de cada nova rodada de edições, chame mudancas_desde com ela para ver o que mudou \
-(origem 'usuario' ou outra aba). Clientes que assinam o recurso trazo://planta recebem um \
-aviso a cada mudança.";
+elementos que exigem revisão manual. Guarde a 'revisao', o 'projeto_id' e o 'pavimento_id' de \
+obter_planta e, antes de cada nova rodada de edições, chame mudancas_desde com ela para ver o \
+que mudou (origem 'usuario' ou outra aba). Clientes que assinam o recurso trazo://planta \
+recebem um aviso a cada mudança.
+Edição pontual (\"mude só o peitoril da janela da cozinha para 1,20 m\"): localize o alvo com \
+consultar_elementos (vários resultados = referência ambígua: diferencie pelo pavimento, cômodos \
+ou GUID; 'selecao' com origem 'usuario' resolve \"esta porta\"), simule com preparar_edicao \
+(contexto com projeto_id, pavimento_id e revisao_esperada; alvo com tipo e guid; operacao \
+tipada) e aplique com aplicar_edicao(referencia). O recibo lista cada propriedade alterada com \
+antes e depois; confira que só mudou o que foi pedido. Um conflito (estado 'conflito') não \
+altera nada: veja as mudanças, consulte de novo e prepare outra edição.";
 
 /// Answers one transport message using Trazo's MCP methods.
 pub fn handle_text(text: &str, run: &mut ToolRunner) -> Option<String> {
@@ -257,6 +264,7 @@ impl Tool {
 
 mod extended;
 mod prompts;
+mod targeted;
 
 fn catalogue() -> Vec<Tool> {
     let id_of = |what: &str| integer(&format!("Id {what} (veja obter_planta)."));
@@ -580,7 +588,7 @@ fn catalogue() -> Vec<Tool> {
         Tool {
             name: "selecionar",
             title: "Selecionar na tela",
-            description: "Seleciona elementos na tela do usuário para mostrar do que você está falando (não altera a planta). Use ids, guid (UUID ou IFC GlobalId de 22 caracteres), tipo ou tudo; sem nada, limpa a seleção. obter_planta devolve em 'selecao' o que o usuário selecionou.",
+            description: "Seleciona elementos na tela do usuário para mostrar do que você está falando (não altera a planta). Use ids, guid (UUID ou IFC GlobalId de 22 caracteres), tipo ou tudo; sem nada, limpa a seleção. obter_planta devolve em 'selecao' o que está selecionado e em 'selecao_por' quem selecionou (usuario ou ia).",
             properties: json!({
                 "ids": ids(),
                 "guid": string("UUID ou IFC GlobalId (22 caracteres) do elemento a localizar e selecionar."),
@@ -2245,6 +2253,7 @@ fn catalogue() -> Vec<Tool> {
         }
     }
     tools.extend(extended::catalogue());
+    tools.extend(targeted::catalogue());
     tools
 }
 
@@ -2343,7 +2352,7 @@ mod tests {
     fn tool_catalogue_is_well_formed() {
         let tools = tools();
         let names = tool_names();
-        assert_eq!(tools.len(), 107);
+        assert_eq!(tools.len(), 110);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
@@ -2408,7 +2417,7 @@ mod tests {
             &mut run,
         )
         .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 107);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 110);
     }
 }
 

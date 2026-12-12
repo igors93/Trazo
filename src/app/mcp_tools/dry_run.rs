@@ -33,37 +33,9 @@ impl FloorPlanApp {
             self.message = format!("IA (Dry-Run) · {name} não pode ser simulado.");
             return output;
         }
-        let before = self.project.clone();
-        let selection = self.selected();
-        let batch_depth = self.batch_depth;
-        // The simulated edit is not one the plan's log, the subscribers,
-        // the unsaved mark or the recovery draft should ever hear of.
-        let plan_log = self.plan_log.clone();
-        let (dirty, recovery_pending) = (self.dirty, self.recovery_pending);
-        let sync_report = self.sync_report.clone();
-        let edit_notice = self.edit_notice.clone();
-        let tab_floor = self.active_tab_floor_id;
-        // The simulated edit records its undo step in an empty history of
-        // its own, so the person's undo and redo steps come back untouched
-        // (review 6.1).
-        let history = std::mem::replace(&mut self.history, History::new());
         self.mcp_running = Some(name.to_owned());
-        self.mcp_simulating = true;
-        let outcome = catch_unwind(AssertUnwindSafe(|| self.dispatch_tool(name, args)));
-        self.mcp_simulating = false;
+        let (outcome, simulated) = self.simulate_on_plan(|app| app.dispatch_tool(name, args));
         self.mcp_running = None;
-        // Put back whether the tool succeeded, failed or panicked.
-        let simulated = std::mem::replace(&mut self.project, before);
-        self.history = history;
-        self.batch_depth = batch_depth;
-        self.plan_log = plan_log;
-        self.dirty = dirty;
-        self.recovery_pending = recovery_pending;
-        self.sync_report = sync_report;
-        self.edit_notice = edit_notice;
-        self.active_tab_floor_id = tab_floor;
-        self.set_selection_set(selection);
-        self.sync_inspector_fields();
         let mut output = match outcome {
             Ok(Ok(output)) => output,
             Ok(Err(message)) => ToolOutput::error(message),
@@ -76,20 +48,28 @@ impl FloorPlanApp {
             self.message = format!("IA (Dry-Run) · {}", crate::i18n::tr_text(first));
             return output;
         }
-        let diff = crate::domain::compare::compare_projects(
-            &self.project,
-            &simulated,
-            "Antes da simulação".to_owned(),
-        );
-        let counts = diff.counts();
+        // By element identity, property by property: the comparison edit
+        // receipts and the revision log use too.
+        let identity = simulated.changes_since(&self.project);
+        let properties = simulated.property_changes_since(&self.project, &identity.changed);
         output.text = format!(
             "[DRY-RUN · pré-visualização sem alterar o projeto]\n{}\nAlterações simuladas: +{} adicionado(s), -{} removido(s), ~{} modificado(s).",
-            output.text, counts.added, counts.removed, counts.modified
+            output.text,
+            identity.added.len(),
+            identity.removed.len(),
+            identity.changed.len()
         );
         let changes = json!({
-            "adicionados": counts.added,
-            "removidos": counts.removed,
-            "modificados": counts.modified,
+            "adicionados": identity.added.len(),
+            "removidos": identity.removed.len(),
+            "modificados": identity.changed.len(),
+            "propriedades": properties
+                .changes
+                .iter()
+                .map(|change| super::receipts::property_change_json(&simulated, change))
+                .collect::<Vec<_>>(),
+            "alterados_sem_detalhe": super::receipts::elements_json(&simulated, &properties.undetailed),
+            "cobertura": super::receipts::coverage_json(),
         });
         output.structured = Some(match output.structured.take() {
             Some(Value::Object(mut map)) => {
@@ -106,6 +86,45 @@ impl FloorPlanApp {
         });
         self.message = format!("IA (Dry-Run) · {name} simulado sem alterar a planta.");
         output
+    }
+
+    /// Runs `run` on the plan and then puts back everything it touched,
+    /// whether it succeeded, failed or panicked; returns its outcome and the
+    /// plan as it left it. The edit is one the plan's log, the subscribers,
+    /// LAN peers, the unsaved mark and the recovery draft never hear of,
+    /// and it records its undo step in an empty history of its own, so the
+    /// person's undo and redo steps come back untouched (review 6.1).
+    /// Simulations nest: an inner one puts back the outer one's state.
+    pub(super) fn simulate_on_plan<T>(
+        &mut self,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> (std::thread::Result<T>, crate::domain::model::Project) {
+        let before = self.project.clone();
+        let selection = self.selected();
+        let selection_origin = self.selection_origin;
+        let batch_depth = self.batch_depth;
+        let plan_log = self.plan_log.clone();
+        let (dirty, recovery_pending) = (self.dirty, self.recovery_pending);
+        let sync_report = self.sync_report.clone();
+        let edit_notice = self.edit_notice.clone();
+        let tab_floor = self.active_tab_floor_id;
+        let history = std::mem::replace(&mut self.history, History::new());
+        let simulating = std::mem::replace(&mut self.mcp_simulating, true);
+        let outcome = catch_unwind(AssertUnwindSafe(|| run(self)));
+        self.mcp_simulating = simulating;
+        let simulated = std::mem::replace(&mut self.project, before);
+        self.history = history;
+        self.batch_depth = batch_depth;
+        self.plan_log = plan_log;
+        self.dirty = dirty;
+        self.recovery_pending = recovery_pending;
+        self.sync_report = sync_report;
+        self.edit_notice = edit_notice;
+        self.active_tab_floor_id = tab_floor;
+        self.set_selection_set(selection);
+        self.selection_origin = selection_origin;
+        self.sync_inspector_fields();
+        (outcome, simulated)
     }
 
     /// Refuses, in a dry run, to write `what` (a file, the personal

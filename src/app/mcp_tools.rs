@@ -23,9 +23,11 @@ mod curtain;
 mod drawings;
 mod dry_run;
 mod editing;
+mod edit_operations;
 mod editing_aids;
 mod electrical;
 mod electrical_advanced;
+mod element_query;
 mod exporting;
 mod families;
 #[cfg(test)]
@@ -44,6 +46,8 @@ mod plumbing_network;
 mod project_docs;
 mod protection;
 mod publishing;
+mod receipts;
+pub(super) use receipts::property_change_json;
 mod resources;
 mod roof_plan;
 mod rooms_walls;
@@ -57,6 +61,10 @@ mod site_model;
 mod structure;
 mod summary;
 mod tabs;
+mod targeted_edit;
+#[cfg(test)]
+mod targeted_tests;
+pub(super) use targeted_edit::PreparedEdits;
 mod telecom;
 mod terrain;
 #[cfg(test)]
@@ -109,7 +117,11 @@ impl FloorPlanApp {
     /// plan as it was instead of taking the app down.
     pub(super) fn run_mcp_tool(&mut self, name: &str, args: &Value) -> ToolOutput {
         self.sync_markup_context();
-        self.commit_item_drag();
+        // The element query reads the committed plan and leaves a drag in
+        // progress on screen alone; every other tool commits it first.
+        if name != "consultar_elementos" {
+            self.commit_item_drag();
+        }
         let is_ro_tool = protocol::is_read_only(name);
         if self.mcp_mode == crate::mcp::McpAccessMode::ReadOnly && !is_ro_tool {
             let output = ToolOutput::error(format!(
@@ -127,6 +139,7 @@ impl FloorPlanApp {
 
         let before = self.project.clone();
         let before_selection = self.selected();
+        let before_selection_origin = self.selection_origin;
         // Changes made now are the assistant's, in the plan's log.
         self.mcp_running = Some(name.to_owned());
         let outcome = catch_unwind(AssertUnwindSafe(|| self.dispatch_tool(name, args)));
@@ -139,6 +152,7 @@ impl FloorPlanApp {
                 self.batch_depth = 0;
                 self.note_plan_change(&broken, false);
                 self.set_selection_set(before_selection.clone());
+                self.selection_origin = before_selection_origin;
                 ToolOutput::error(
                     "Erro interno do Trazo ao executar a ferramenta; a planta foi mantida como estava.",
                 )
@@ -366,6 +380,9 @@ impl FloorPlanApp {
             "mover_elemento" => self.tool_move(args),
             "selecionar" => self.tool_select(args),
             "executar_lote" => self.tool_batch(args),
+            "consultar_elementos" => self.tool_query_elements(args),
+            "preparar_edicao" => self.tool_prepare_edit(args),
+            "aplicar_edicao" => self.tool_apply_edit(args),
             "mudancas_desde" => {
                 let data = self.plan_changes_since(args)?;
                 let count = data["mudancas"].as_array().map_or(0, Vec::len);

@@ -10,7 +10,7 @@ use eframe::egui;
 
 use super::{
     CreationState, DocDialog, FloorPlanApp, McpStatus, RibbonTab, Tool, ai_activity, key_sequences,
-    markups, pacing, plan_sync, tabs, theme, ui,
+    markups, mcp_tools, pacing, plan_sync, selection, tabs, theme, ui,
 };
 use crate::{
     domain::{fixtures::FixtureKind, history::History, model::Project},
@@ -122,6 +122,7 @@ impl FloorPlanApp {
             creation_state: CreationState::Idle,
             selection: None,
             selection_extra: Vec::new(),
+            selection_origin: selection::SelectionOrigin::default(),
             selection_filter: preferences.selection_filter,
             box_select: None,
             item_drag: None,
@@ -321,6 +322,7 @@ impl FloorPlanApp {
             plan_log: plan_sync::PlanLog::default(),
             mcp_running: None,
             mcp_simulating: false,
+            prepared_edits: mcp_tools::PreparedEdits::default(),
             constraint_pick: None,
             constraint_texts: std::collections::HashMap::new(),
             tabs: vec![None],
