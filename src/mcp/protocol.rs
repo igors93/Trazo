@@ -95,7 +95,11 @@ ou GUID; 'selecao' com origem 'usuario' resolve \"esta porta\"), simule com prep
 (contexto com projeto_id, pavimento_id e revisao_esperada; alvo com tipo e guid; operacao \
 tipada) e aplique com aplicar_edicao(referencia). O recibo lista cada propriedade alterada com \
 antes e depois; confira que só mudou o que foi pedido. Um conflito (estado 'conflito') não \
-altera nada: veja as mudanças, consulte de novo e prepare outra edição.";
+altera nada: veja as mudanças, consulte de novo e prepare outra edição. Para mover ou alargar \
+aberturas por medidas use posicionar_abertura e ajustar_abertura (abre_para, dobradica, \
+ancora_largura); para \"40 cm mais larga do lado do corredor\" use redimensionar_comodo com \
+vizinho; para \"a janela marcada em azul\" ou um ponto da imagem, consultar_elementos com \
+marcacao ou ponto_px.";
 
 /// Answers one transport message using Trazo's MCP methods.
 pub fn handle_text(text: &str, run: &mut ToolRunner) -> Option<String> {
@@ -281,11 +285,17 @@ fn catalogue() -> Vec<Tool> {
         Tool {
             name: "imagem_da_planta",
             title: "Imagem da planta",
-            description: "Imagem PNG da planta como na exportação, respeitando a disciplina da aba ativa ou a disciplina informada, para conferir visualmente o resultado.",
+            description: "Imagem PNG da planta como na exportação, respeitando a disciplina da aba ativa ou a disciplina informada, inteira ou recortada numa região, num elemento ou numa marcação. Devolve também o contexto (projeto, pavimento, revisão), os limites da imagem na planta, a transformacao de pixels para metros e os elementos visíveis com GUID e posição em pixels; com referencias=true desenha o id (#41) de cada um. Use a transformacao com consultar_elementos(ponto_px) para saber o que está num ponto da imagem.",
             properties: json!({
                 "tamanho_max": integer("Lado maior da imagem em pixels, de 256 a 2048. Padrão 1024."),
                 "incluir_marcacoes": boolean("Inclui as marcações visíveis no PNG (padrão true), independentemente da opção de exportação."),
                 "disciplina": { "type": "string", "enum": ["tudo", "arquitetura", "eletrica", "hidraulica", "estrutura", "fundacoes"], "description": "Opcional: disciplina a renderizar (padrão: disciplina da aba ativa)." },
+                "regiao": { "type": "object", "properties": { "x1": { "type": "number" }, "y1": { "type": "number" }, "x2": { "type": "number" }, "y2": { "type": "number" } }, "required": ["x1", "y1", "x2", "y2"], "description": "Recorte por região: dois cantos opostos em metros (Y para cima)." },
+                "alvo_guid": string("Recorte em volta de um elemento do pavimento ativo (UUID ou IFC GlobalId)."),
+                "alvo_id": integer("Recorte em volta de um elemento pelo id local."),
+                "marcacao_id": integer("Recorte em volta de uma marcação."),
+                "margem_m": number("Margem em volta do elemento ou da marcação, de 0 a 50 m (padrão 1)."),
+                "referencias": boolean("Desenha o id de cada elemento visível (#41) na imagem."),
             }),
             required: &[],
             read_only: true,

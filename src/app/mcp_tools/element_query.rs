@@ -10,21 +10,28 @@
 //! switched to them, the way `obter_marcacoes` reads markups.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};
 
 use super::receipts::{element_type, properties_json};
 use super::targeted_edit::{EditError, check_fields, strict_bool, strict_count, strict_text};
-use super::xy;
+use super::{round, to_model, xy};
 use crate::app::FloorPlanApp;
 use crate::domain::{
     element::Element,
+    geometry::{Point, nearest_point_on_segment},
     guid::Guid,
     model::{OpeningKind, Project, Room},
 };
 use crate::mcp::ToolOutput;
 
-const QUERY_FIELDS: [&str; 10] = [
+const QUERY_FIELDS: [&str; 15] = [
+    "ponto",
+    "ponto_px",
+    "transformacao",
+    "raio_m",
+    "marcacao",
     "projeto_id",
     "pavimento_id",
     "tipo",
@@ -137,6 +144,65 @@ pub(super) struct Filters {
     /// Folded; every one must be a room the element adjoins.
     pub rooms: Vec<String>,
     pub selection: bool,
+    /// A plan point (model coordinates) and how far from it to look.
+    pub point: Option<(Point, f64)>,
+    /// Elements a review mark points at.
+    pub markup: Option<MarkupFilter>,
+}
+
+/// Which review marks a query follows to the elements they point at.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct MarkupFilter {
+    pub id: Option<u64>,
+    pub color: Option<[u8; 3]>,
+}
+
+/// How far `element` is from `point` (model coordinates): 0 inside a room,
+/// an object or the thickness of a wall or opening; `None` for a room the
+/// point is not in.
+fn distance_to(project: &Project, element: Element, point: Point) -> Option<f64> {
+    let to_segment = |a: Point, b: Point| {
+        let (closest, _) = nearest_point_on_segment(point, a, b);
+        closest.distance(point)
+    };
+    match element {
+        Element::Room(id) => (project.room_at(point) == Some(id)).then_some(0.0),
+        Element::Wall(id) => {
+            let wall = project.walls.iter().find(|wall| wall.id == id)?;
+            Some((to_segment(wall.start, wall.end) - wall.thickness() / 2.0).max(0.0))
+        }
+        Element::Opening(id) => {
+            let opening = project.openings.iter().find(|opening| opening.id == id)?;
+            let wall = project
+                .walls
+                .iter()
+                .find(|wall| wall.id == opening.wall_id)?;
+            let direction = wall.end.minus(wall.start).normalized()?;
+            let start = project.opening_start_offset(id)?;
+            let a = wall.start.translated(direction.scaled(start));
+            let b = a.translated(direction.scaled(opening.width()));
+            Some((to_segment(a, b) - wall.thickness() / 2.0).max(0.0))
+        }
+        Element::Fixture(id) => {
+            let fixture = project.fixtures.iter().find(|fixture| fixture.id == id)?;
+            let (low, high) = fixture.bounds();
+            let dx = (low.x - point.x).max(point.x - high.x).max(0.0);
+            let dy = (low.y - point.y).max(point.y - high.y).max(0.0);
+            Some(dx.hypot(dy))
+        }
+        _ => None,
+    }
+}
+
+/// Which element answers first when several are as near: an opening, an
+/// object, a wall, then the room around them.
+fn priority(element: Element) -> u8 {
+    match element {
+        Element::Opening(_) => 0,
+        Element::Fixture(_) => 1,
+        Element::Wall(_) => 2,
+        _ => 3,
+    }
 }
 
 /// One floor of the plan, as the query reads it.
@@ -167,6 +233,66 @@ pub(super) struct Candidate {
     pub element: Element,
     pub floor: usize,
     pub reasons: Vec<String>,
+    /// From the queried point, when there is one.
+    pub distance: Option<f64>,
+}
+
+/// Where an opening sits along its wall, as positioning requests measure
+/// it: its jambs from the wall's ends along the centreline and from the
+/// faces of the walls joined there, the free stretch its start jamb may
+/// take, and for doors the room on each side and the hinge jamb.
+fn opening_placement_json(project: &Project, id: u64) -> Value {
+    let Some(opening) = project.openings.iter().find(|opening| opening.id == id) else {
+        return Value::Null;
+    };
+    let Some(wall) = project.walls.iter().find(|wall| wall.id == opening.wall_id) else {
+        return Value::Null;
+    };
+    let length = wall.length();
+    let start = project.opening_start_offset(id).unwrap_or_default();
+    let end = length - start - opening.width();
+    let (start_margin, end_margin) = (
+        project.wall_end_margin(wall.id, true),
+        project.wall_end_margin(wall.id, false),
+    );
+    let free: Vec<Value> = project
+        .opening_placement_limits(id, wall.id, opening.width())
+        .map(|limits| {
+            limits
+                .free
+                .iter()
+                .map(|(a, b)| json!({ "min": round(*a), "max": round(*b) }))
+                .collect()
+        })
+        .unwrap_or_default();
+    let door = opening.kind.is_door().then(|| {
+        let (left, right) = super::edit_operations::rooms_beside(project, id);
+        let name = |room: Option<u64>| {
+            room.and_then(|r| project.rooms.iter().find(|x| x.id == r))
+                .map_or_else(|| "exterior".to_owned(), |r| r.display_name().to_owned())
+        };
+        let (swing, other) = if opening.flip_side {
+            (right, left)
+        } else {
+            (left, right)
+        };
+        json!({
+            "abre_para": name(swing),
+            "outro_lado": name(other),
+            "dobradica": if opening.flip_hinge { "fim_parede" } else { "inicio_parede" },
+        })
+    });
+    json!({
+        "parede_comprimento_m": round(length),
+        "inicio_parede": xy(wall.start),
+        "fim_parede": xy(wall.end),
+        "batente_inicio_m": round(start),
+        "batente_fim_m": round(end),
+        "batente_inicio_face_m": round(start - start_margin),
+        "batente_fim_face_m": round(end - end_margin),
+        "faixa_livre_batente_inicio_m": free,
+        "porta": door,
+    })
 }
 
 /// The rooms whose outline includes wall `wall_id`.
@@ -315,6 +441,8 @@ impl Filters {
             });
         }
         if self.kind.is_none()
+            && self.point.is_none()
+            && self.markup.is_none()
             && self.guid.is_none()
             && self.id.is_none()
             && !self.selection
@@ -413,15 +541,64 @@ impl FloorPlanApp {
                 .chain(project.walls.iter().map(|wall| Element::Wall(wall.id)))
                 .chain(project.openings.iter().map(|o| Element::Opening(o.id)))
                 .chain(project.fixtures.iter().map(|f| Element::Fixture(f.id)));
+            // The elements the matching review marks point at, by mark.
+            let marked: Option<HashMap<Element, Vec<String>>> = filters.markup.map(|wanted| {
+                let mut marked: HashMap<Element, Vec<String>> = HashMap::new();
+                for markup in project.markups.iter().filter(|m| {
+                    wanted.id.is_none_or(|id| id == m.id)
+                        && wanted.color.is_none_or(|color| color == m.color)
+                }) {
+                    let label = format!(
+                        "marcação M{} (#{:02x}{:02x}{:02x})",
+                        markup.id, markup.color[0], markup.color[1], markup.color[2]
+                    );
+                    let mut elements = markup.related_elements(project);
+                    elements.extend(markup.linked_elements.iter().copied());
+                    for element in elements {
+                        let labels = marked.entry(element).or_default();
+                        if !labels.contains(&label) {
+                            labels.push(label.clone());
+                        }
+                    }
+                }
+                marked
+            });
             for element in elements {
-                if let Some(reasons) = filters.reasons(self, floor, &frame_codes, element) {
+                let distance = match filters.point {
+                    Some((point, radius)) => match distance_to(project, element, point) {
+                        Some(distance) if distance <= radius + 1e-9 => Some(distance),
+                        _ => continue,
+                    },
+                    None => None,
+                };
+                let marks = match &marked {
+                    Some(marked) => match marked.get(&element) {
+                        Some(labels) => labels.clone(),
+                        None => continue,
+                    },
+                    None => Vec::new(),
+                };
+                if let Some(mut reasons) = filters.reasons(self, floor, &frame_codes, element) {
+                    if let Some(distance) = distance {
+                        reasons.push(format!("a {} m do ponto", round(distance)).replace('.', ","));
+                    }
+                    reasons.extend(marks);
                     found.push(Candidate {
                         element,
                         floor: index,
                         reasons,
+                        distance,
                     });
                 }
             }
+        }
+        if filters.point.is_some() {
+            found.sort_by(|a, b| {
+                a.distance
+                    .unwrap_or_default()
+                    .total_cmp(&b.distance.unwrap_or_default())
+                    .then(priority(a.element).cmp(&priority(b.element)))
+            });
         }
         found
     }
@@ -457,7 +634,11 @@ impl FloorPlanApp {
                     .collect();
                 (
                     room.map(|room| room.display_name().to_owned()),
-                    json!({ "centro": room.and_then(|room| project.room_centroid(room)).map(xy) }),
+                    json!({
+                        "centro": room.and_then(|room| project.room_centroid(room)).map(xy),
+                        // Sides, clear and centreline dimensions (rectangular rooms).
+                        "medidas": super::edit_operations::faces_json(project, id),
+                    }),
                     json!({ "paredes": walls, "aberturas": openings, "vizinhos": neighbours }),
                 )
             }
@@ -495,7 +676,10 @@ impl FloorPlanApp {
                     .map(|frame| frame.code.clone());
                 (
                     code.clone(),
-                    json!({ "centro": center.map(xy) }),
+                    json!({
+                        "centro": center.map(xy),
+                        "ao_longo_da_parede": opening_placement_json(project, id),
+                    }),
                     json!({
                         "parede": wall.map(|wall| element_ref(Element::Wall(wall.id))),
                         "comodos": rooms,
@@ -526,6 +710,7 @@ impl FloorPlanApp {
             "relacoes": relations,
             "propriedades": properties_json(project, element),
             "motivos": candidate.reasons,
+            "distancia_m": candidate.distance.map(round),
         })
     }
 
@@ -625,7 +810,114 @@ impl FloorPlanApp {
                 ));
             }
         };
+        let radius = super::targeted_edit::strict_number(map, "raio_m", "", "m", (0.0, 50.0))?
+            .unwrap_or(0.5);
+        let read_xy =
+            |value: &Value, x: &str, y: &str, field: &str| -> Result<(f64, f64), EditError> {
+                let object = value.as_object().ok_or_else(|| {
+                    EditError::refused(
+                        "valor_invalido",
+                        format!("'{field}' deve ser um objeto {{{x}, {y}}}."),
+                        Some(field),
+                        json!({}),
+                    )
+                })?;
+                let read = |key: &str| {
+                    super::targeted_edit::strict_number(object, key, field, "m", (-1.0e7, 1.0e7))?
+                        .ok_or_else(|| {
+                            EditError::refused(
+                                "campo_obrigatorio",
+                                format!("Informe '{field}.{key}'."),
+                                Some(&format!("{field}.{key}")),
+                                json!({}),
+                            )
+                        })
+                };
+                Ok((read(x)?, read(y)?))
+            };
+        let point = match (map.get("ponto"), map.get("ponto_px")) {
+            (Some(_), Some(_)) => {
+                return Err(EditError::refused(
+                    "combinacao_incompativel",
+                    "Use 'ponto' (metros) ou 'ponto_px' (pixels da imagem), não os dois.",
+                    Some("ponto_px"),
+                    json!({}),
+                ));
+            }
+            (Some(value), None) => {
+                let (x, y) = read_xy(value, "x", "y", "ponto")?;
+                Some((to_model(x, y), radius))
+            }
+            (None, Some(value)) => {
+                let (px, py) = read_xy(value, "px", "py", "ponto_px")?;
+                let transform = map.get("transformacao").ok_or_else(|| {
+                    EditError::refused(
+                        "campo_obrigatorio",
+                        "Com 'ponto_px', passe a 'transformacao' devolvida por imagem_da_planta.",
+                        Some("transformacao"),
+                        json!({}),
+                    )
+                })?;
+                let scale = transform
+                    .get("px_por_m")
+                    .and_then(Value::as_f64)
+                    .filter(|scale| *scale > 0.0)
+                    .ok_or_else(|| {
+                        EditError::refused(
+                            "valor_invalido",
+                            "'transformacao.px_por_m' deve ser um número positivo.",
+                            Some("transformacao.px_por_m"),
+                            json!({}),
+                        )
+                    })?;
+                let origin = transform.get("origem").cloned().unwrap_or(Value::Null);
+                let (ox, oy) = read_xy(&origin, "x", "y", "transformacao.origem")?;
+                Some((to_model(ox + px / scale, oy - py / scale), radius))
+            }
+            (None, None) => None,
+        };
+        let markup = match map.get("marcacao") {
+            None | Some(Value::Null) => None,
+            Some(Value::Number(_)) => Some(MarkupFilter {
+                id: strict_count(map, "marcacao", "")?,
+                color: None,
+            }),
+            Some(Value::String(raw)) => Some(MarkupFilter {
+                id: None,
+                color: Some(super::markups::color(raw).map_err(|message| {
+                    EditError::refused("valor_invalido", message, Some("marcacao"), json!({}))
+                })?),
+            }),
+            Some(Value::Object(object)) => {
+                check_fields(object, &["id", "cor"], "marcacao")?;
+                Some(MarkupFilter {
+                    id: strict_count(object, "id", "marcacao")?,
+                    color: strict_text(object, "cor", "marcacao", 40)?
+                        .map(|raw| {
+                            super::markups::color(&raw).map_err(|message| {
+                                EditError::refused(
+                                    "valor_invalido",
+                                    message,
+                                    Some("marcacao.cor"),
+                                    json!({}),
+                                )
+                            })
+                        })
+                        .transpose()?,
+                })
+            }
+            Some(other) => {
+                return Err(EditError::refused(
+                    "valor_invalido",
+                    "'marcacao' é o id de uma marcação, uma cor ou {id, cor}.",
+                    Some("marcacao"),
+                    json!({ "recebido": other }),
+                ));
+            }
+        };
         let filters = Filters {
+            point,
+            markup,
             kind,
             guid,
             id: strict_count(map, "id", "")?,

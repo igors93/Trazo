@@ -243,7 +243,12 @@ pub(super) fn strict_text(
     }
 }
 
-pub(super) fn required<T>(value: Option<T>, prefix: &str, key: &str, details: Value) -> Result<T, EditError> {
+pub(super) fn required<T>(
+    value: Option<T>,
+    prefix: &str,
+    key: &str,
+    details: Value,
+) -> Result<T, EditError> {
     value.ok_or_else(|| {
         let field = path(prefix, key);
         EditError::refused(
@@ -255,7 +260,10 @@ pub(super) fn required<T>(value: Option<T>, prefix: &str, key: &str, details: Va
     })
 }
 
-pub(super) fn object<'a>(args: &'a Value, key: &str) -> Result<Option<&'a Map<String, Value>>, EditError> {
+pub(super) fn object<'a>(
+    args: &'a Value,
+    key: &str,
+) -> Result<Option<&'a Map<String, Value>>, EditError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Object(map)) => Ok(Some(map)),
@@ -979,7 +987,11 @@ impl FloorPlanApp {
         base_revision: u64,
         checks: (Vec<Value>, bool),
     ) -> (String, Value) {
-        let requested: Vec<&str> = resolved.requested.iter().map(|(name, _, _)| *name).collect();
+        let requested: Vec<&str> = resolved
+            .requested
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect();
         let changes: Vec<Value> = effects
             .changes
             .iter()

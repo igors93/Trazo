@@ -128,7 +128,12 @@ fn text_value(text: &str) -> PropertyValue {
     }
 }
 
-fn refused(code: &'static str, message: impl Into<String>, field: &str, details: Value) -> EditError {
+fn refused(
+    code: &'static str,
+    message: impl Into<String>,
+    field: &str,
+    details: Value,
+) -> EditError {
     EditError::refused(code, message, Some(field), details)
 }
 
@@ -263,7 +268,11 @@ impl Operation {
                 insert(&mut map, "largura_m", edit.width);
                 insert(&mut map, "ancora_largura", edit.width_anchor.clone());
                 insert(&mut map, "tipo_porta", edit.door_type.map(DoorType::key));
-                insert(&mut map, "tipo_janela", edit.window_type.map(WindowType::key));
+                insert(
+                    &mut map,
+                    "tipo_janela",
+                    edit.window_type.map(WindowType::key),
+                );
                 insert(&mut map, "grafica_aberta", edit.open_graphic);
                 insert(&mut map, "abre_para", edit.swings_into.clone());
                 insert(&mut map, "dobradica", edit.hinge.clone());
@@ -308,7 +317,8 @@ impl Operation {
                 insert(
                     &mut map,
                     "medida",
-                    edit.clear.map(|clear| if clear { "interna" } else { "eixo" }),
+                    edit.clear
+                        .map(|clear| if clear { "interna" } else { "eixo" }),
                 );
                 insert(&mut map, "eixo", edit.axis.clone());
                 if !edit.preserve.is_empty() {
@@ -513,7 +523,9 @@ impl Operation {
                             if keep.min.is_none() && keep.min_area.is_none() {
                                 return Err(refused(
                                     "campo_obrigatorio",
-                                    format!("Informe '{prefix}.minimo_m' ou '{prefix}.area_minima_m2'."),
+                                    format!(
+                                        "Informe '{prefix}.minimo_m' ou '{prefix}.area_minima_m2'."
+                                    ),
                                     &format!("{prefix}.minimo_m"),
                                     json!({}),
                                 ));
@@ -594,7 +606,10 @@ enum PlaceReference {
     WallEnd,
     /// Where the opening's start jamb was (`from`), moving towards the
     /// wall's end or start.
-    Current { towards_end: bool, from: f64 },
+    Current {
+        towards_end: bool,
+        from: f64,
+    },
     /// Another opening's jambs (`start`, `end` on the wall), with this one
     /// towards the wall's end from it (`after`) or towards its start.
     Opening {
@@ -667,7 +682,9 @@ impl PlaceSpec {
                     from - distance
                 }
             }
-            PlaceReference::Opening { after, start, end, .. } => {
+            PlaceReference::Opening {
+                after, start, end, ..
+            } => {
                 if after {
                     end + distance - point
                 } else {
@@ -698,7 +715,9 @@ impl PlaceSpec {
                     from - offset
                 }
             }
-            PlaceReference::Opening { after, start, end, .. } => {
+            PlaceReference::Opening {
+                after, start, end, ..
+            } => {
                 if after {
                     offset + point - end
                 } else {
@@ -715,8 +734,15 @@ pub(super) enum Action {
     /// A new width, kept centred (the inspector's and P0's behaviour).
     OpeningWidth(f64),
     /// Wall, width and start-jamb offset, set together.
-    OpeningPlace { wall: u64, width: f64, offset: f64 },
-    OpeningHeights { height: Option<f64>, sill: Option<f64> },
+    OpeningPlace {
+        wall: u64,
+        width: f64,
+        offset: f64,
+    },
+    OpeningHeights {
+        height: Option<f64>,
+        sill: Option<f64>,
+    },
     DoorType(DoorType),
     WindowType(WindowType),
     OpenGraphic(bool),
@@ -726,7 +752,10 @@ pub(super) enum Action {
         flip_hinge: Option<bool>,
     },
     Finishes(FinishEdit),
-    RoomFace { side: RoomSide, distance: f64 },
+    RoomFace {
+        side: RoomSide,
+        distance: f64,
+    },
 }
 
 impl Action {
@@ -835,7 +864,10 @@ pub(super) struct CheckOutcome {
 
 fn opening_frame(project: &Project, id: u64) -> Option<(Frame, f64)> {
     let opening = project.openings.iter().find(|opening| opening.id == id)?;
-    let wall = project.walls.iter().find(|wall| wall.id == opening.wall_id)?;
+    let wall = project
+        .walls
+        .iter()
+        .find(|wall| wall.id == opening.wall_id)?;
     let frame = Frame {
         length: wall.length(),
         width: opening.width(),
@@ -850,8 +882,8 @@ impl Check {
         let id = element.id();
         match self {
             Self::Placement { spec, requested } => {
-                let effective = opening_frame(project, id)
-                    .map(|(frame, offset)| spec.distance(frame, offset));
+                let effective =
+                    opening_frame(project, id).map(|(frame, offset)| spec.distance(frame, offset));
                 let differs = effective.is_none_or(|e| (e - requested).abs() > 1e-3);
                 CheckOutcome {
                     json: json!({
@@ -978,7 +1010,11 @@ pub(super) struct Resolved {
 }
 
 /// Requested values the plan has a different value for.
-pub(super) fn adjustments(project: &Project, target: Element, requested: &[Requested]) -> Vec<Value> {
+pub(super) fn adjustments(
+    project: &Project,
+    target: Element,
+    requested: &[Requested],
+) -> Vec<Value> {
     requested
         .iter()
         .filter_map(|(name, unit, requested)| {
@@ -1049,12 +1085,15 @@ fn rooms_named<'a>(project: &'a Project, name: &str) -> Vec<&'a Room> {
 }
 
 fn room_names(rooms: &[&Room]) -> Vec<String> {
-    rooms.iter().map(|room| room.display_name().to_owned()).collect()
+    rooms
+        .iter()
+        .map(|room| room.display_name().to_owned())
+        .collect()
 }
 
 /// The room on each side of an opening's wall: along the wall's left
 /// normal and opposite it.
-fn rooms_beside(project: &Project, opening_id: u64) -> (Option<u64>, Option<u64>) {
+pub(super) fn rooms_beside(project: &Project, opening_id: u64) -> (Option<u64>, Option<u64>) {
     let Some(opening) = project.openings.iter().find(|o| o.id == opening_id) else {
         return (None, None);
     };
@@ -1075,22 +1114,44 @@ fn rooms_beside(project: &Project, opening_id: u64) -> (Option<u64>, Option<u64>
 
 fn room_label(project: &Project, room: Option<u64>) -> String {
     room.and_then(|id| project.rooms.iter().find(|r| r.id == id))
-        .map_or_else(|| "exterior".to_owned(), |room| room.display_name().to_owned())
+        .map_or_else(
+            || "exterior".to_owned(),
+            |room| room.display_name().to_owned(),
+        )
 }
 
 /// Whether the jamb at the wall's end (rather than its start) is the one
 /// `side` names in plan terms (Y up): esquerda, direita, superior, inferior.
-fn end_jamb_is(project: &Project, opening_id: u64, side: &str, field: &str) -> Result<bool, EditError> {
+fn end_jamb_is(
+    project: &Project,
+    opening_id: u64,
+    side: &str,
+    field: &str,
+) -> Result<bool, EditError> {
     let opening = project
         .openings
         .iter()
         .find(|o| o.id == opening_id)
-        .ok_or_else(|| refused("alvo_nao_encontrado", "Abertura não encontrada.", field, json!({})))?;
+        .ok_or_else(|| {
+            refused(
+                "alvo_nao_encontrado",
+                "Abertura não encontrada.",
+                field,
+                json!({}),
+            )
+        })?;
     let wall = project
         .walls
         .iter()
         .find(|w| w.id == opening.wall_id)
-        .ok_or_else(|| refused("alvo_nao_encontrado", "Parede não encontrada.", field, json!({})))?;
+        .ok_or_else(|| {
+            refused(
+                "alvo_nao_encontrado",
+                "Parede não encontrada.",
+                field,
+                json!({}),
+            )
+        })?;
     // Along the wall, start to end, in plan terms (Y up).
     let (dx, dy) = (wall.end.x - wall.start.x, -(wall.end.y - wall.start.y));
     let along = match side {
@@ -1105,7 +1166,11 @@ fn end_jamb_is(project: &Project, opening_id: u64, side: &str, field: &str) -> R
             "valor_invalido",
             format!(
                 "A parede é perpendicular a esse sentido: '{side}' não distingue os batentes. Use {}, ou batente_inicio/batente_fim.",
-                if dx.abs() < dy.abs() { "superior ou inferior" } else { "esquerda ou direita" }
+                if dx.abs() < dy.abs() {
+                    "superior ou inferior"
+                } else {
+                    "esquerda ou direita"
+                }
             ),
             field,
             json!({ "aceitos": if dx.abs() < dy.abs() { ["superior", "inferior"] } else { ["esquerda", "direita"] } }),
@@ -1124,10 +1189,12 @@ fn ranges_json(spec: &PlaceSpec, frame: Frame, free: &[(f64, f64)]) -> Value {
         })
         .collect();
     ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
-    json!(ranges
-        .into_iter()
-        .map(|(a, b)| json!({ "min": round(a), "max": round(b) }))
-        .collect::<Vec<_>>())
+    json!(
+        ranges
+            .into_iter()
+            .map(|(a, b)| json!({ "min": round(a), "max": round(b) }))
+            .collect::<Vec<_>>()
+    )
 }
 
 fn interference_json(project: &Project, interference: Interference) -> Value {
@@ -1135,7 +1202,10 @@ fn interference_json(project: &Project, interference: Interference) -> Value {
         Interference::Opening(id) => {
             let mut value = element_json(project, Element::Opening(id));
             if let Value::Object(map) = &mut value {
-                map.insert("motivo".to_owned(), json!("abertura vizinha (10 cm entre aberturas)"));
+                map.insert(
+                    "motivo".to_owned(),
+                    json!("abertura vizinha (10 cm entre aberturas)"),
+                );
             }
             value
         }
@@ -1151,7 +1221,11 @@ impl Operation {
     /// Resolves the operation against `project` for `element`: refuses
     /// what the element cannot take and turns references, directions and
     /// sides into concrete steps.
-    pub(super) fn resolve(&self, project: &Project, element: Element) -> Result<Resolved, EditError> {
+    pub(super) fn resolve(
+        &self,
+        project: &Project,
+        element: Element,
+    ) -> Result<Resolved, EditError> {
         let found = super::receipts::element_type(project, element);
         let incompatible_target = |applies: Value| {
             refused(
@@ -1195,7 +1269,9 @@ impl Operation {
             }
             (Self::RoomFace(edit), Element::Room(id)) => resolve_room_face(project, id, edit, self),
             (Self::Opening(_) | Self::Place(_), _) => Err(incompatible_target(openings)),
-            (Self::Finishes(_) | Self::RoomFace(_), _) => Err(incompatible_target(json!(["comodo"]))),
+            (Self::Finishes(_) | Self::RoomFace(_), _) => {
+                Err(incompatible_target(json!(["comodo"])))
+            }
         }
     }
 }
@@ -1207,7 +1283,14 @@ fn resolve_opening(project: &Project, id: u64, edit: &OpeningEdit) -> Result<Res
         .openings
         .iter()
         .find(|opening| opening.id == id)
-        .ok_or_else(|| refused("alvo_nao_encontrado", "Abertura não encontrada.", "alvo", json!({})))?;
+        .ok_or_else(|| {
+            refused(
+                "alvo_nao_encontrado",
+                "Abertura não encontrada.",
+                "alvo",
+                json!({}),
+            )
+        })?;
     let kind = opening.kind;
     let incompatible = |field: &str, applies: &[&str]| {
         let field = format!("operacao.{field}");
@@ -1267,7 +1350,12 @@ fn resolve_opening(project: &Project, id: u64, edit: &OpeningEdit) -> Result<Res
             actions.push(Action::OpeningWidth(width));
         } else {
             let (frame, offset) = opening_frame(project, id).ok_or_else(|| {
-                refused("alvo_nao_encontrado", "Parede da abertura não encontrada.", "alvo", json!({}))
+                refused(
+                    "alvo_nao_encontrado",
+                    "Parede da abertura não encontrada.",
+                    "alvo",
+                    json!({}),
+                )
             })?;
             let end_fixed = match anchor {
                 "batente_inicio" => false,
@@ -1288,7 +1376,9 @@ fn resolve_opening(project: &Project, id: u64, edit: &OpeningEdit) -> Result<Res
             let new_offset = spec.offset(new_frame, kept);
             let limits = project
                 .opening_placement_limits(id, opening.wall_id, width)
-                .map_err(|message| refused("recusado_pelo_modelo", message, "operacao", json!({})))?;
+                .map_err(|message| {
+                    refused("recusado_pelo_modelo", message, "operacao", json!({}))
+                })?;
             if !limits.allows(new_offset) {
                 let interference = limits.interference_at(new_offset);
                 return Err(refused(
@@ -1339,7 +1429,11 @@ fn resolve_opening(project: &Project, id: u64, edit: &OpeningEdit) -> Result<Res
         });
     }
     if let Some(door) = edit.door_type {
-        requested.push(("tipo_porta", None, PropertyValue::Text(door.key().to_owned())));
+        requested.push((
+            "tipo_porta",
+            None,
+            PropertyValue::Text(door.key().to_owned()),
+        ));
         actions.push(Action::DoorType(door));
     }
     if let Some(window_type) = edit.window_type {
@@ -1371,7 +1465,9 @@ fn resolve_opening(project: &Project, id: u64, edit: &OpeningEdit) -> Result<Res
             (true, true) => {
                 return Err(refused(
                     "valor_invalido",
-                    format!("Os dois lados da parede correspondem a \"{wanted}\"; use o nome completo."),
+                    format!(
+                        "Os dois lados da parede correspondem a \"{wanted}\"; use o nome completo."
+                    ),
                     "operacao.abre_para",
                     json!({ "lados": [room_label(project, left), room_label(project, right)] }),
                 ));
@@ -1457,7 +1553,14 @@ fn resolve_place(project: &Project, id: u64, edit: &PlaceEdit) -> Result<Resolve
         .openings
         .iter()
         .find(|opening| opening.id == id)
-        .ok_or_else(|| refused("alvo_nao_encontrado", "Abertura não encontrada.", "alvo", json!({})))?;
+        .ok_or_else(|| {
+            refused(
+                "alvo_nao_encontrado",
+                "Abertura não encontrada.",
+                "alvo",
+                json!({}),
+            )
+        })?;
     let kind = opening.kind;
     let wall_id = match element_ref(
         project,
@@ -1524,8 +1627,15 @@ fn resolve_place(project: &Project, id: u64, edit: &PlaceEdit) -> Result<Resolve
                     let rooms = rooms_named(project, room);
                     let [room_ref] = rooms.as_slice() else {
                         return Err(refused(
-                            if rooms.is_empty() { "alvo_nao_encontrado" } else { "alvo_ambiguo" },
-                            format!("'em_direcao_a': {} cômodo(s) chamados \"{room}\" no pavimento ativo.", rooms.len()),
+                            if rooms.is_empty() {
+                                "alvo_nao_encontrado"
+                            } else {
+                                "alvo_ambiguo"
+                            },
+                            format!(
+                                "'em_direcao_a': {} cômodo(s) chamados \"{room}\" no pavimento ativo.",
+                                rooms.len()
+                            ),
                             "operacao.em_direcao_a",
                             json!({ "candidatos": room_names(&rooms) }),
                         ));
@@ -1534,17 +1644,33 @@ fn resolve_place(project: &Project, id: u64, edit: &PlaceEdit) -> Result<Resolve
                         .walls
                         .iter()
                         .find(|w| w.id == wall_id)
-                        .ok_or_else(|| refused("alvo_nao_encontrado", "Parede não encontrada.", "alvo", json!({})))?;
+                        .ok_or_else(|| {
+                            refused(
+                                "alvo_nao_encontrado",
+                                "Parede não encontrada.",
+                                "alvo",
+                                json!({}),
+                            )
+                        })?;
                     let target = project.room_centroid(room_ref).ok_or_else(|| {
-                        refused("valor_invalido", "O cômodo não tem centro.", "operacao.em_direcao_a", json!({}))
+                        refused(
+                            "valor_invalido",
+                            "O cômodo não tem centro.",
+                            "operacao.em_direcao_a",
+                            json!({}),
+                        )
                     })?;
-                    let (_, t) =
-                        crate::domain::geometry::nearest_point_on_segment(target, wall.start, wall.end);
+                    let (_, t) = crate::domain::geometry::nearest_point_on_segment(
+                        target, wall.start, wall.end,
+                    );
                     let along = t * frame.length - (current + opening.width() / 2.0);
                     if along.abs() < 0.05 {
                         return Err(refused(
                             "valor_invalido",
-                            format!("\"{}\" fica de frente para a abertura: diga o sentido com 'sentido'.", room_ref.display_name()),
+                            format!(
+                                "\"{}\" fica de frente para a abertura: diga o sentido com 'sentido'.",
+                                room_ref.display_name()
+                            ),
                             "operacao.em_direcao_a",
                             json!({ "aceitos": ["inicio_parede", "fim_parede"] }),
                         ));
@@ -1608,7 +1734,9 @@ fn resolve_place(project: &Project, id: u64, edit: &PlaceEdit) -> Result<Resolve
             let end = start + reference.width();
             let after = match &edit.direction {
                 Some(direction) => direction == "fim_parede",
-                None if !moving_wall => current + opening.width() / 2.0 > reference.t * frame.length,
+                None if !moving_wall => {
+                    current + opening.width() / 2.0 > reference.t * frame.length
+                }
                 None => {
                     return Err(refused(
                         "campo_obrigatorio",
@@ -1630,7 +1758,12 @@ fn resolve_place(project: &Project, id: u64, edit: &PlaceEdit) -> Result<Resolve
             }
         }
     };
-    if face && !matches!(reference, PlaceReference::WallStart | PlaceReference::WallEnd) {
+    if face
+        && !matches!(
+            reference,
+            PlaceReference::WallStart | PlaceReference::WallEnd
+        )
+    {
         return Err(refused(
             "combinacao_incompativel",
             "'medida' face_interna vale só para inicio_parede ou fim_parede.",
@@ -1697,7 +1830,11 @@ fn resolve_place(project: &Project, id: u64, edit: &PlaceEdit) -> Result<Resolve
     if let PlaceReference::Current { towards_end, .. } = reference {
         notes.insert(
             "sentido".to_owned(),
-            json!(if towards_end { "fim_parede" } else { "inicio_parede" }),
+            json!(if towards_end {
+                "fim_parede"
+            } else {
+                "inicio_parede"
+            }),
         );
     }
     notes.insert(
@@ -1719,9 +1856,8 @@ fn resolve_place(project: &Project, id: u64, edit: &PlaceEdit) -> Result<Resolve
     if edit.width.is_some() {
         requested.push(("largura_m", Some("m"), PropertyValue::Number(width)));
     }
-    let in_effect = !moving_wall
-        && (offset - current).abs() < SAME
-        && (width - opening.width()).abs() < SAME;
+    let in_effect =
+        !moving_wall && (offset - current).abs() < SAME && (width - opening.width()).abs() < SAME;
     notes.insert("ajustado".to_owned(), json!(adjusted));
     Ok(Resolved {
         actions: vec![Action::OpeningPlace {
@@ -1792,9 +1928,9 @@ fn resolve_room_face(
     edit: &RoomFaceEdit,
     operation: &Operation,
 ) -> Result<Resolved, EditError> {
-    let faces = project.room_faces(id).map_err(|message| {
-        refused("recusado_pelo_modelo", message, "alvo", json!({}))
-    })?;
+    let faces = project
+        .room_faces(id)
+        .map_err(|message| refused("recusado_pelo_modelo", message, "alvo", json!({})))?;
     let parse_side = |raw: &Option<String>| raw.as_deref().and_then(RoomSide::from_key);
     let mut side = parse_side(&edit.side);
     if let Some(fixed) = parse_side(&edit.fixed_side) {
@@ -1832,12 +1968,13 @@ fn resolve_room_face(
             .map(|face| {
                 (
                     face.side.key().to_owned(),
-                    json!(face
-                        .neighbours
-                        .iter()
-                        .filter_map(|r| project.rooms.iter().find(|room| room.id == *r))
-                        .map(|room| room.display_name())
-                        .collect::<Vec<_>>()),
+                    json!(
+                        face.neighbours
+                            .iter()
+                            .filter_map(|r| project.rooms.iter().find(|room| room.id == *r))
+                            .map(|room| room.display_name())
+                            .collect::<Vec<_>>()
+                    ),
                 )
             })
             .collect::<Map<_, _>>()
@@ -1864,14 +2001,22 @@ fn resolve_room_face(
         if side.is_some_and(|s| s != found) {
             return Err(refused(
                 "combinacao_incompativel",
-                format!("\"{name}\" fica no lado {}, não no lado pedido.", found.key()),
+                format!(
+                    "\"{name}\" fica no lado {}, não no lado pedido.",
+                    found.key()
+                ),
                 "operacao.vizinho",
                 json!({ "lado_do_vizinho": found.key() }),
             ));
         }
         side = Some(found);
     }
-    if let Some(wall) = element_ref(project, edit.wall_guid.as_deref(), edit.wall_id, "operacao.parede_guid")? {
+    if let Some(wall) = element_ref(
+        project,
+        edit.wall_guid.as_deref(),
+        edit.wall_id,
+        "operacao.parede_guid",
+    )? {
         let found = faces
             .faces
             .iter()
@@ -1926,7 +2071,10 @@ fn resolve_room_face(
             let alternatives: Vec<(RoomSide, Result<Value, String>)> = candidates
                 .iter()
                 .map(|&candidate| {
-                    (candidate, alternative(project, id, candidate, distance_for(candidate), operation))
+                    (
+                        candidate,
+                        alternative(project, id, candidate, distance_for(candidate), operation),
+                    )
                 })
                 .collect();
             let feasible: Vec<RoomSide> = alternatives
@@ -1981,7 +2129,11 @@ fn resolve_room_face(
         let rooms = rooms_named(project, &keep.room);
         let [room] = rooms.as_slice() else {
             return Err(refused(
-                if rooms.is_empty() { "alvo_nao_encontrado" } else { "alvo_ambiguo" },
+                if rooms.is_empty() {
+                    "alvo_nao_encontrado"
+                } else {
+                    "alvo_ambiguo"
+                },
                 format!(
                     "'preservar': {} cômodo(s) chamados \"{}\" no pavimento ativo.",
                     rooms.len(),
@@ -2010,11 +2162,12 @@ fn resolve_room_face(
     notes.insert("variacao_m".to_owned(), json!(round(distance)));
     notes.insert(
         "paredes_movidas".to_owned(),
-        json!(face
-            .walls
-            .iter()
-            .map(|w| element_json(project, Element::Wall(*w)))
-            .collect::<Vec<_>>()),
+        json!(
+            face.walls
+                .iter()
+                .map(|w| element_json(project, Element::Wall(*w)))
+                .collect::<Vec<_>>()
+        ),
     );
     notes.insert("medidas_antes".to_owned(), faces_json(project, id));
     Ok(Resolved {

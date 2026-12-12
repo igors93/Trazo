@@ -226,9 +226,7 @@ impl Project {
             .find(|opening| opening.id == id)
             .ok_or("Abertura não encontrada.")?;
         let kind: OpeningKind = opening.kind;
-        if !width.is_finite()
-            || width < kind.min_width() - 1e-4
-            || width > kind.max_width() + 1e-4
+        if !width.is_finite() || width < kind.min_width() - 1e-4 || width > kind.max_width() + 1e-4
         {
             return Err(format!(
                 "A largura de {} deve ficar entre {} e {} m.",
@@ -304,7 +302,9 @@ mod tests {
         assert!((project.wall_end_margin(wall, true) - half).abs() < 1e-9);
 
         let door = project.add_opening(wall, OpeningKind::Door, 0.25).unwrap();
-        let window = project.add_opening(wall, OpeningKind::Window, 0.75).unwrap();
+        let window = project
+            .add_opening(wall, OpeningKind::Window, 0.75)
+            .unwrap();
         let limits = project.opening_placement_limits(door, wall, 0.9).unwrap();
         assert!((limits.free[0].0 - half).abs() < 1e-9);
         // The window (1.20 m at 3.00 m) leaves the door up to 3.00 - 0.60 - 0.10 - 0.90.

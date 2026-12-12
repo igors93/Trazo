@@ -41,6 +41,16 @@ impl RoomSide {
         }
     }
 
+    /// The side's place in [`RoomSide::ALL`].
+    fn index(self) -> usize {
+        match self {
+            Self::Left => 0,
+            Self::Right => 1,
+            Self::Up => 2,
+            Self::Down => 3,
+        }
+    }
+
     pub fn opposite(self) -> Self {
         match self {
             Self::Left => Self::Right,
@@ -98,11 +108,7 @@ pub struct RoomFaces {
 
 impl RoomFaces {
     pub fn face(&self, side: RoomSide) -> &RoomFace {
-        let index = RoomSide::ALL
-            .iter()
-            .position(|s| *s == side)
-            .unwrap_or_default();
-        &self.faces[index]
+        &self.faces[side.index()]
     }
 
     /// The width (`width == true`) or depth, between centrelines or clear.
@@ -181,7 +187,7 @@ impl Project {
                 }
             })
             .collect();
-        let face = |side: RoomSide| &faces[RoomSide::ALL.iter().position(|s| *s == side).unwrap()];
+        let face = |side: RoomSide| &faces[side.index()];
         let width_clear = face(RoomSide::Right).inner - face(RoomSide::Left).inner;
         let depth_clear = face(RoomSide::Down).inner - face(RoomSide::Up).inner;
         Ok(RoomFaces {
@@ -204,10 +210,7 @@ impl Project {
         let faces = self.room_faces(id)?;
         let face = faces.face(side);
         if face.walls.is_empty() {
-            return Err(format!(
-                "O cômodo não tem parede no lado {}.",
-                side.key()
-            ));
+            return Err(format!("O cômodo não tem parede no lado {}.", side.key()));
         }
         if faces.dimension(side.bounds_width(), false) + distance < 0.5 {
             return Err("O cômodo ficaria com menos de 0,50 m.".to_owned());
@@ -245,7 +248,9 @@ mod tests {
         assert!((faces.width_axis - 3.0).abs() < 1e-9);
         assert!((faces.width_clear - (3.0 - right.thickness)).abs() < 1e-9);
 
-        project.move_room_face(kitchen, RoomSide::Right, 0.4).unwrap();
+        project
+            .move_room_face(kitchen, RoomSide::Right, 0.4)
+            .unwrap();
         let after = project.room_faces(kitchen).unwrap();
         assert!((after.width_axis - 3.4).abs() < 1e-6);
         let hall_after = project.room_faces(hall).unwrap();

@@ -22,8 +22,8 @@ mod construction_plan;
 mod curtain;
 mod drawings;
 mod dry_run;
-mod editing;
 mod edit_operations;
+mod editing;
 mod editing_aids;
 mod electrical;
 mod electrical_advanced;
@@ -41,6 +41,7 @@ mod parameters;
 mod paths;
 mod patterns;
 mod phasing;
+mod plan_image;
 mod plumbing;
 mod plumbing_network;
 mod project_docs;
@@ -63,6 +64,8 @@ mod summary;
 mod tabs;
 mod targeted_edit;
 #[cfg(test)]
+mod targeted_p1_tests;
+#[cfg(test)]
 mod targeted_tests;
 pub(super) use targeted_edit::PreparedEdits;
 mod telecom;
@@ -75,7 +78,6 @@ mod wall_shapes;
 
 use crate::{
     domain::{geometry::format_meters, model::Project},
-    io::export,
     mcp::{ToolOutput, protocol},
 };
 pub(super) use args::optional_count;
@@ -199,37 +201,7 @@ impl FloorPlanApp {
                 let text = serde_json::to_string_pretty(&summary).unwrap_or_default();
                 Ok(ToolOutput::ok(text).with_structured(summary))
             }
-            "imagem_da_planta" => {
-                let side = number(args, "tamanho_max")?
-                    .unwrap_or(1024.0)
-                    .clamp(256.0, 2048.0);
-                let discipline = match text(args, "disciplina") {
-                    Some(raw) => crate::domain::discipline::Discipline::from_key(&raw).ok_or(
-                        "'disciplina' deve ser tudo, arquitetura, eletrica, hidraulica, estrutura ou fundacoes.",
-                    )?,
-                    None => self.discipline,
-                };
-                let view = if discipline == self.discipline {
-                    self.active_export_view()
-                } else {
-                    export::ExportView::for_discipline(&self.project, discipline)
-                };
-                let mut preview_project = self.project.clone();
-                preview_project.markup_settings.export = args
-                    .get("incluir_marcacoes")
-                    .map(|_| flag(args, "incluir_marcacoes"))
-                    .unwrap_or(true);
-                let png = export::png_preview_for_view(&preview_project, &view, side as u32)?;
-                Ok(ToolOutput::ok(format!(
-                    "Imagem da planta \"{}\" (vista {}) com {} cômodos, {} paredes e {} aberturas.",
-                    self.project.name,
-                    discipline.label().to_lowercase(),
-                    self.project.rooms.len(),
-                    self.project.walls.len(),
-                    self.project.openings.len()
-                ))
-                .with_image(png))
-            }
+            "imagem_da_planta" => self.tool_plan_image(args),
             "definir_terreno" => self.tool_terrain(args),
             "criar_comodo" => self.tool_create_room(args),
             "criar_parede" => self.tool_create_wall(args),

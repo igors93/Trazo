@@ -146,7 +146,10 @@ pub fn opening_properties(project: &Project, opening: &Opening) -> Vec<Property>
             project
                 .room_beside_opening(opening.id, true)
                 .and_then(|id| project.rooms.iter().find(|room| room.id == id))
-                .map_or_else(|| "exterior".to_owned(), |room| room.display_name().to_owned()),
+                .map_or_else(
+                    || "exterior".to_owned(),
+                    |room| room.display_name().to_owned(),
+                ),
         )
     } else {
         PropertyValue::None

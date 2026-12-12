@@ -99,6 +99,39 @@ struct SvgDocument {
     markup: String,
     width: u32,
     height: u32,
+    /// The plan point (model coordinates) at the drawing's top-left corner.
+    origin: Point,
+    pixels_per_meter: f64,
+}
+
+/// Where a preview's pixels lie on the plan, for an assistant matching what
+/// it sees in the image to elements.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PreviewFrame {
+    pub width_px: u32,
+    pub height_px: u32,
+    /// Image pixels per metre of plan.
+    pub pixels_per_meter: f64,
+    /// The plan point (model coordinates, Y down) at pixel (0, 0).
+    pub origin: Point,
+}
+
+impl PreviewFrame {
+    /// Pixel of plan point `point` (model coordinates).
+    pub fn pixel(&self, point: Point) -> (f64, f64) {
+        (
+            (point.x - self.origin.x) * self.pixels_per_meter,
+            (point.y - self.origin.y) * self.pixels_per_meter,
+        )
+    }
+
+    /// Plan point (model coordinates) at pixel (`px`, `py`).
+    pub fn plan_point(&self, px: f64, py: f64) -> Point {
+        Point::new(
+            self.origin.x + px / self.pixels_per_meter,
+            self.origin.y + py / self.pixels_per_meter,
+        )
+    }
 }
 
 fn escaped(value: &str) -> String {
@@ -287,10 +320,21 @@ fn write_discipline_overlay_svg(
 
 #[cfg(test)]
 fn document(project: &Project) -> SvgDocument {
-    document_with_options(project, None, &project.name, None)
+    document_with_options(project, None, &project.name, None, None, &[])
 }
 
 fn document_for_view(project: &Project, view: &ExportView) -> SvgDocument {
+    document_for_view_framed(project, view, None, &[])
+}
+
+/// The view drawn over `frame` (model coordinates) instead of everything,
+/// with `labels` marked on it.
+fn document_for_view_framed(
+    project: &Project,
+    view: &ExportView,
+    frame: Option<(Point, Point)>,
+    labels: &[(Point, String)],
+) -> SvgDocument {
     let base = project_on_floor(project, view.floor_id);
     let title = if view.title.trim().is_empty() {
         project.name.as_str()
@@ -310,10 +354,12 @@ fn document_for_view(project: &Project, view: &ExportView) -> SvgDocument {
             Some((&overlay, view.discipline)),
             title,
             subtitle,
+            frame,
+            labels,
         )
     } else {
         let shown = base.for_view(view.discipline, &view.hidden_layers);
-        document_with_options(&shown, None, title, subtitle)
+        document_with_options(&shown, None, title, subtitle, frame, labels)
     }
 }
 
@@ -322,14 +368,34 @@ fn document_with_options(
     focused_overlay: Option<(&Project, Discipline)>,
     title: &str,
     subtitle: Option<&str>,
+    frame: Option<(Point, Point)>,
+    labels: &[(Point, String)],
 ) -> SvgDocument {
     let bounds_source = focused_overlay.map_or(project, |(overlay, _)| overlay);
-    let (min, max) = markups::bounds(bounds_source)
-        .or_else(|| markups::bounds(project))
-        .unwrap_or((Point::new(0.0, 0.0), Point::new(9.0, 6.0)));
-    let span_x = (max.x - min.x).max(6.0);
-    let span_y = (max.y - min.y).max(4.0);
-    let pixels_per_meter = PIXELS_PER_METER.min(5000.0 / span_x).min(5000.0 / span_y);
+    let (min, max) = frame.unwrap_or_else(|| {
+        markups::bounds(bounds_source)
+            .or_else(|| markups::bounds(project))
+            .unwrap_or((Point::new(0.0, 0.0), Point::new(9.0, 6.0)))
+    });
+    let (span_x, span_y, pixels_per_meter) = if frame.is_some() {
+        // A crop: drawn finer, about 1600 px across, so a small region
+        // still reads.
+        let span_x = (max.x - min.x).max(0.5);
+        let span_y = (max.y - min.y).max(0.5);
+        let scale = (1600.0 / span_x.max(span_y))
+            .clamp(PIXELS_PER_METER, 800.0)
+            .min(5000.0 / span_x)
+            .min(5000.0 / span_y);
+        (span_x, span_y, scale)
+    } else {
+        let span_x = (max.x - min.x).max(6.0);
+        let span_y = (max.y - min.y).max(4.0);
+        (
+            span_x,
+            span_y,
+            PIXELS_PER_METER.min(5000.0 / span_x).min(5000.0 / span_y),
+        )
+    };
     let wall_width = (pixels_per_meter * WALL_THICKNESS_METERS).clamp(1.0, 12.0);
     let width = (span_x * pixels_per_meter + MARGIN * 2.0).ceil() as u32;
     let height = (span_y * pixels_per_meter + MARGIN * 2.0).ceil() as u32;
@@ -1587,11 +1653,26 @@ fn document_with_options(
         );
     }
     markups::write(&mut svg, bounds_source, point, 12.0);
+    for (at, label) in labels {
+        let (x, y) = point(*at);
+        let _ = writeln!(
+            svg,
+            "<g data-reference=\"{0}\"><circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"5\" fill=\"#d6336c\" stroke=\"#ffffff\" stroke-width=\"1.5\"/><text x=\"{1:.1}\" y=\"{2:.1}\" font-family=\"Arial, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#d6336c\" stroke=\"#ffffff\" stroke-width=\"3\" paint-order=\"stroke\">{0}</text></g>",
+            escaped(label),
+            x + 7.0,
+            y - 6.0
+        );
+    }
     svg.push_str("</svg>");
     SvgDocument {
         markup: svg,
         width,
         height,
+        origin: Point::new(
+            min.x - MARGIN / pixels_per_meter,
+            min.y - MARGIN / pixels_per_meter,
+        ),
+        pixels_per_meter,
     }
 }
 
@@ -1696,16 +1777,29 @@ pub fn png_preview(project: &Project, max_side: u32) -> Result<Vec<u8>, String> 
         .map_err(|error| error.to_string())
 }
 
-/// Preview PNG bytes rendered for a specific discipline/view (with faded
-/// architectural underlay for specialized tabs).
-pub fn png_preview_for_view(
+/// A preview PNG of `view` (with the faded architectural underlay of
+/// specialised tabs) over `frame` (model coordinates; everything when
+/// `None`), with `labels` marked, and where its pixels lie on the plan.
+pub fn png_preview_framed(
     project: &Project,
     view: &ExportView,
     max_side: u32,
-) -> Result<Vec<u8>, String> {
-    render_document(&document_for_view(project, view), Some(max_side))?
-        .encode_png()
-        .map_err(|error| error.to_string())
+    frame: Option<(Point, Point)>,
+    labels: &[(Point, String)],
+) -> Result<(Vec<u8>, PreviewFrame), String> {
+    let document = document_for_view_framed(project, view, frame, labels);
+    let pixmap = render_document(&document, Some(max_side))?;
+    let scale = f64::from(pixmap.width()) / f64::from(document.width.max(1));
+    let png = pixmap.encode_png().map_err(|error| error.to_string())?;
+    Ok((
+        png,
+        PreviewFrame {
+            width_px: pixmap.width(),
+            height_px: pixmap.height(),
+            pixels_per_meter: document.pixels_per_meter * scale,
+            origin: document.origin,
+        },
+    ))
 }
 
 pub(crate) fn write_single_svg_pdf(markup: &str, path: &Path) -> Result<(), String> {
