@@ -323,6 +323,7 @@ impl FloorPlanApp {
             mcp_running: None,
             mcp_simulating: false,
             prepared_edits: mcp_tools::PreparedEdits::default(),
+            idempotency: mcp_tools::IdempotencyLog::default(),
             constraint_pick: None,
             constraint_texts: std::collections::HashMap::new(),
             tabs: vec![None],

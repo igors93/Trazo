@@ -18,6 +18,8 @@ mod batch;
 mod classification;
 mod codes;
 mod comfort;
+mod controls;
+pub(super) use controls::{IdempotencyLog, without_nulls as drop_nulls};
 mod construction_plan;
 mod curtain;
 mod drawings;
@@ -65,6 +67,8 @@ mod tabs;
 mod targeted_edit;
 #[cfg(test)]
 mod targeted_p1_tests;
+#[cfg(test)]
+mod targeted_p2_tests;
 #[cfg(test)]
 mod targeted_tests;
 pub(super) use targeted_edit::PreparedEdits;
@@ -116,8 +120,48 @@ impl Change {
 
 impl FloorPlanApp {
     /// Runs one tool for the assistant. A panic inside a tool leaves the
-    /// plan as it was instead of taking the app down.
+    /// plan as it was instead of taking the app down. The runner reads
+    /// `chave_idempotencia` and `compacto` for every tool (see `controls`).
     pub(super) fn run_mcp_tool(&mut self, name: &str, args: &Value) -> ToolOutput {
+        let compact = args.get("compacto") == Some(&Value::Bool(true));
+        let (args, key) = match controls::split_key(args) {
+            Ok(split) => split,
+            Err(refused) => return refused,
+        };
+        // Only real edits are kept: reading changes nothing to repeat, and
+        // a simulation applies nothing.
+        let simulated = self.mcp_mode == crate::mcp::McpAccessMode::DryRun
+            || args.get("dry_run").and_then(Value::as_bool) == Some(true);
+        let key = key.filter(|_| !protocol::is_read_only(name) && !simulated);
+        let project = self.active_project_id();
+        if let Some(key) = &key {
+            match self.idempotency.check(key, name, &args, project) {
+                controls::Retry::New => {}
+                controls::Retry::Same(output) => {
+                    let mut output = controls::repeated(output);
+                    if compact {
+                        controls::compact(&mut output);
+                    }
+                    self.message = "IA · resposta repetida (chave_idempotencia).".to_owned();
+                    return output;
+                }
+                controls::Retry::Reused { tool } => return controls::reused(key, &tool),
+            }
+        }
+        let mut output = self.run_mcp_tool_once(name, &args);
+        if let Some(key) = key
+            && !output.is_error
+        {
+            self.idempotency
+                .keep(key, name, args, project, output.clone());
+        }
+        if compact {
+            controls::compact(&mut output);
+        }
+        output
+    }
+
+    fn run_mcp_tool_once(&mut self, name: &str, args: &Value) -> ToolOutput {
         self.sync_markup_context();
         // The element query reads the committed plan and leaves a drag in
         // progress on screen alone; every other tool commits it first.
@@ -197,7 +241,34 @@ impl FloorPlanApp {
         }
         match name {
             "obter_planta" => {
-                let summary = self.plan_summary();
+                let mut summary = self.plan_summary();
+                if let Some(wanted) = args.get("secoes").filter(|value| !value.is_null()) {
+                    use crate::mcp::protocol::contract::{PLAN_CONTEXT, PLAN_SECTIONS};
+                    let wanted: Vec<&str> = wanted
+                        .as_array()
+                        .map(|items| items.iter().filter_map(Value::as_str).collect())
+                        .unwrap_or_default();
+                    if wanted.is_empty() {
+                        return Err(format!(
+                            "'secoes' é uma lista com partes da planta: {}.",
+                            PLAN_SECTIONS.join(", ")
+                        ));
+                    }
+                    if let Some(unknown) = wanted
+                        .iter()
+                        .find(|section| !PLAN_SECTIONS.contains(section))
+                    {
+                        return Err(format!(
+                            "Seção desconhecida '{unknown}'. Seções: {}.",
+                            PLAN_SECTIONS.join(", ")
+                        ));
+                    }
+                    if let Value::Object(map) = &mut summary {
+                        map.retain(|key, _| {
+                            PLAN_CONTEXT.contains(&key.as_str()) || wanted.contains(&key.as_str())
+                        });
+                    }
+                }
                 let text = serde_json::to_string_pretty(&summary).unwrap_or_default();
                 Ok(ToolOutput::ok(text).with_structured(summary))
             }

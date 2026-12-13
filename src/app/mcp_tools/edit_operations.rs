@@ -15,6 +15,10 @@
 //! - `redimensionar_comodo`: one side of a rectangular room moved by a
 //!   distance or to a final clear or centreline dimension, keeping the
 //!   measurements the request names; without a side, the feasible sides.
+//!
+//! The arguments, their units, ranges and accepted values come from the
+//! shared contract (`crate::mcp::protocol::contract`) that `tools/list`
+//! advertises, so what is advertised is what is accepted.
 
 use serde_json::{Map, Value, json};
 
@@ -32,88 +36,8 @@ use crate::domain::{
     model::{Interference, OpeningKind, Project, PropertyValue, Room, RoomSide},
     openings::{DoorType, WindowType},
 };
+use crate::mcp::protocol::contract::{self, Field, Kind};
 
-pub(super) const OPERATIONS: [&str; 4] = [
-    "ajustar_abertura",
-    "posicionar_abertura",
-    "ajustar_acabamentos",
-    "redimensionar_comodo",
-];
-const OPENING_FIELDS: [&str; 10] = [
-    "tipo",
-    "peitoril_m",
-    "altura_m",
-    "largura_m",
-    "ancora_largura",
-    "tipo_porta",
-    "tipo_janela",
-    "grafica_aberta",
-    "abre_para",
-    "dobradica",
-];
-const PLACE_FIELDS: [&str; 13] = [
-    "tipo",
-    "referencia",
-    "distancia_m",
-    "ponto",
-    "medida",
-    "sentido",
-    "em_direcao_a",
-    "referencia_guid",
-    "referencia_id",
-    "parede_guid",
-    "parede_id",
-    "largura_m",
-    "ajuste_permitido",
-];
-const FINISH_FIELDS: [&str; 8] = [
-    "tipo",
-    "acabamento_piso",
-    "acabamento_parede",
-    "acabamento_teto",
-    "rodape",
-    "rodape_cm",
-    "impermeabilizacao",
-    "notas_acabamento",
-];
-const ROOM_FIELDS: [&str; 11] = [
-    "tipo",
-    "lado",
-    "lado_fixo",
-    "vizinho",
-    "parede_guid",
-    "parede_id",
-    "variacao_m",
-    "dimensao_m",
-    "medida",
-    "eixo",
-    "preservar",
-];
-const PRESERVE_FIELDS: [&str; 4] = ["comodo", "minimo_m", "area_minima_m2", "medida"];
-const REFERENCES: [&str; 4] = ["inicio_parede", "fim_parede", "posicao_atual", "abertura"];
-const ANCHORS: [&str; 7] = [
-    "centro",
-    "batente_inicio",
-    "batente_fim",
-    "esquerda",
-    "direita",
-    "superior",
-    "inferior",
-];
-const HINGES: [&str; 6] = [
-    "inicio_parede",
-    "fim_parede",
-    "esquerda",
-    "direita",
-    "superior",
-    "inferior",
-];
-const SIDES: [&str; 4] = ["esquerda", "direita", "superior", "inferior"];
-
-/// Ranges the domain accepts (`set_opening_heights`, `editar_comodo`).
-const SILL_RANGE: (f64, f64) = (0.0, 2.5);
-const HEIGHT_RANGE: (f64, f64) = (0.3, 3.5);
-const BASEBOARD_RANGE: (f64, f64) = (0.0, 50.0);
 /// Below this, two lengths are the same (m).
 const SAME: f64 = 1e-6;
 
@@ -146,20 +70,99 @@ fn invalid_choice(field: &str, raw: &str, accepted: &[&str]) -> EditError {
     )
 }
 
-/// A choice among `accepted`, folded as people type it.
-fn choice(
+/// The contract's fields of operation `name` (none for an unknown one).
+fn fields_of(name: &str) -> &'static [Field] {
+    contract::operation(name).map_or(&[], |operation| operation.fields)
+}
+
+/// The names an operation's object accepts: `tipo` and its fields.
+fn accepted(fields: &[Field]) -> Vec<&'static str> {
+    let mut names = vec!["tipo"];
+    names.extend(contract::names(fields));
+    names
+}
+
+fn off_contract(prefix: &str, key: &str) -> EditError {
+    let field = format!("{prefix}.{key}");
+    EditError::refused(
+        "erro_interno",
+        format!("'{field}' não está no contrato da ferramenta."),
+        Some(&field),
+        json!({}),
+    )
+}
+
+/// Argument `key` of `map`, read as its contract field in `fields` says:
+/// a number within its range and unit.
+fn read_number(
     map: &Map<String, Value>,
+    fields: &'static [Field],
     key: &str,
-    accepted: &[&str],
+    prefix: &str,
+) -> Result<Option<f64>, EditError> {
+    match contract::find(fields, key).map(|field| field.kind) {
+        Some(Kind::Number { unit, min, max }) => strict_number(map, key, prefix, unit, (min, max)),
+        _ => Err(off_contract(prefix, key)),
+    }
+}
+
+/// Text within its length, empty text kept (it clears).
+fn read_text(
+    map: &Map<String, Value>,
+    fields: &'static [Field],
+    key: &str,
+    prefix: &str,
 ) -> Result<Option<String>, EditError> {
-    let field = format!("operacao.{key}");
-    match strict_text(map, key, "operacao", 60)? {
+    match contract::find(fields, key).map(|field| field.kind) {
+        Some(Kind::Text { max }) => strict_text(map, key, prefix, max),
+        _ => Err(off_contract(prefix, key)),
+    }
+}
+
+/// A whole number from 0 up.
+fn read_count(
+    map: &Map<String, Value>,
+    fields: &'static [Field],
+    key: &str,
+    prefix: &str,
+) -> Result<Option<u64>, EditError> {
+    match contract::find(fields, key).map(|field| field.kind) {
+        Some(Kind::Count) => strict_count(map, key, prefix),
+        _ => Err(off_contract(prefix, key)),
+    }
+}
+
+/// `true` or `false`.
+fn read_flag(
+    map: &Map<String, Value>,
+    fields: &'static [Field],
+    key: &str,
+    prefix: &str,
+) -> Result<Option<bool>, EditError> {
+    match contract::find(fields, key).map(|field| field.kind) {
+        Some(Kind::Flag) => strict_bool(map, key, prefix),
+        _ => Err(off_contract(prefix, key)),
+    }
+}
+
+/// One of the contract's values, folded as people type it.
+fn read_choice(
+    map: &Map<String, Value>,
+    fields: &'static [Field],
+    key: &str,
+    prefix: &str,
+) -> Result<Option<String>, EditError> {
+    let Some(Kind::Choice(values)) = contract::find(fields, key).map(|field| field.kind) else {
+        return Err(off_contract(prefix, key));
+    };
+    let field = format!("{prefix}.{key}");
+    match strict_text(map, key, prefix, 60)? {
         Some(raw) => {
             let value = fold(&raw).replace(['-', ' '], "_");
-            if accepted.contains(&value.as_str()) {
+            if values.contains(&value.as_str()) {
                 Ok(Some(value))
             } else {
-                Err(invalid_choice(&field, &raw, accepted))
+                Err(invalid_choice(&field, &raw, values))
             }
         }
         None => Ok(None),
@@ -345,6 +348,7 @@ impl Operation {
     }
 
     pub(super) fn parse(args: &Value) -> Result<Self, EditError> {
+        let names: Vec<&str> = contract::OPERATIONS.iter().map(|o| o.name).collect();
         let map = required(
             object(args, "operacao")?,
             "",
@@ -355,52 +359,47 @@ impl Operation {
             strict_text(map, "tipo", "operacao", 40)?,
             "operacao",
             "tipo",
-            json!({ "aceitos": OPERATIONS }),
+            json!({ "aceitos": names }),
         )?;
         let p = "operacao";
+        let fields = fields_of(&kind);
+        if fields.is_empty() {
+            return Err(invalid_choice("operacao.tipo", &kind, &names));
+        }
+        check_fields(map, &accepted(fields), p)?;
+        let number = |key: &str| read_number(map, fields, key, p);
+        let text = |key: &str| read_text(map, fields, key, p);
+        let count = |key: &str| read_count(map, fields, key, p);
+        let flag = |key: &str| read_flag(map, fields, key, p);
+        let pick = |key: &str| read_choice(map, fields, key, p);
+        let named = |key: &str| -> Result<Option<String>, EditError> {
+            Ok(text(key)?.filter(|value| !value.is_empty()))
+        };
         match kind.as_str() {
             "ajustar_abertura" => {
-                check_fields(map, &OPENING_FIELDS, p)?;
-                let door_type = match strict_text(map, "tipo_porta", p, 40)? {
-                    Some(raw) => Some(
-                        DoorType::from_str_loose(&raw.replace(['-', ' '], "_")).ok_or_else(
-                            || {
-                                invalid_choice(
-                                    "operacao.tipo_porta",
-                                    &raw,
-                                    &DoorType::ALL.map(DoorType::key),
-                                )
-                            },
-                        )?,
-                    ),
+                let door_type = match pick("tipo_porta")? {
+                    Some(raw) => Some(DoorType::from_str_loose(&raw).ok_or_else(|| {
+                        invalid_choice("operacao.tipo_porta", &raw, &contract::DOOR_TYPES)
+                    })?),
                     None => None,
                 };
-                let window_type = match strict_text(map, "tipo_janela", p, 40)? {
-                    Some(raw) => Some(
-                        WindowType::from_str_loose(&raw.replace(['-', ' '], "_")).ok_or_else(
-                            || {
-                                invalid_choice(
-                                    "operacao.tipo_janela",
-                                    &raw,
-                                    &WindowType::ALL.map(WindowType::key),
-                                )
-                            },
-                        )?,
-                    ),
+                let window_type = match pick("tipo_janela")? {
+                    Some(raw) => Some(WindowType::from_str_loose(&raw).ok_or_else(|| {
+                        invalid_choice("operacao.tipo_janela", &raw, &contract::WINDOW_TYPES)
+                    })?),
                     None => None,
                 };
                 let edit = OpeningEdit {
-                    sill: strict_number(map, "peitoril_m", p, "m", SILL_RANGE)?,
-                    height: strict_number(map, "altura_m", p, "m", HEIGHT_RANGE)?,
+                    sill: number("peitoril_m")?,
+                    height: number("altura_m")?,
                     // Each kind's own range is checked against the target.
-                    width: strict_number(map, "largura_m", p, "m", (0.01, 100.0))?,
-                    width_anchor: choice(map, "ancora_largura", &ANCHORS)?,
+                    width: number("largura_m")?,
+                    width_anchor: pick("ancora_largura")?,
                     door_type,
                     window_type,
-                    open_graphic: strict_bool(map, "grafica_aberta", p)?,
-                    swings_into: strict_text(map, "abre_para", p, 200)?
-                        .filter(|room| !room.is_empty()),
-                    hinge: choice(map, "dobradica", &HINGES)?,
+                    open_graphic: flag("grafica_aberta")?,
+                    swings_into: named("abre_para")?,
+                    hinge: pick("dobradica")?,
                 };
                 if edit.width_anchor.is_some() && edit.width.is_none() {
                     return Err(refused(
@@ -415,21 +414,20 @@ impl Operation {
                         "campo_obrigatorio",
                         "Informe ao menos uma propriedade da abertura a ajustar.",
                         "operacao",
-                        json!({ "aceitos": &OPENING_FIELDS[1..] }),
+                        json!({ "aceitos": contract::names(fields) }),
                     ));
                 }
                 Ok(Self::Opening(edit))
             }
             "posicionar_abertura" => {
-                check_fields(map, &PLACE_FIELDS, p)?;
                 let reference = required(
-                    choice(map, "referencia", &REFERENCES)?,
+                    pick("referencia")?,
                     p,
                     "referencia",
-                    json!({ "aceitos": REFERENCES }),
+                    json!({ "campo": contract::schema(&fields[0]) }),
                 )?;
                 let distance = required(
-                    strict_number(map, "distancia_m", p, "m", (0.0, 1000.0))?,
+                    number("distancia_m")?,
                     p,
                     "distancia_m",
                     json!({ "unidade": "m" }),
@@ -437,45 +435,41 @@ impl Operation {
                 Ok(Self::Place(PlaceEdit {
                     reference,
                     distance,
-                    point: choice(map, "ponto", &["batente_proximo", "centro"])?,
-                    measure: choice(map, "medida", &["eixo", "face_interna"])?,
-                    direction: choice(map, "sentido", &["inicio_parede", "fim_parede"])?,
-                    towards_room: strict_text(map, "em_direcao_a", p, 200)?
-                        .filter(|room| !room.is_empty()),
-                    reference_guid: strict_text(map, "referencia_guid", p, 64)?
-                        .filter(|guid| !guid.is_empty()),
-                    reference_id: strict_count(map, "referencia_id", p)?,
-                    wall_guid: strict_text(map, "parede_guid", p, 64)?
-                        .filter(|guid| !guid.is_empty()),
-                    wall_id: strict_count(map, "parede_id", p)?,
-                    width: strict_number(map, "largura_m", p, "m", (0.01, 100.0))?,
-                    adjust: strict_bool(map, "ajuste_permitido", p)?.unwrap_or(false),
+                    point: pick("ponto")?,
+                    measure: pick("medida")?,
+                    direction: pick("sentido")?,
+                    towards_room: named("em_direcao_a")?,
+                    reference_guid: named("referencia_guid")?,
+                    reference_id: count("referencia_id")?,
+                    wall_guid: named("parede_guid")?,
+                    wall_id: count("parede_id")?,
+                    width: number("largura_m")?,
+                    adjust: flag("ajuste_permitido")?.unwrap_or(false),
                 }))
             }
             "ajustar_acabamentos" => {
-                check_fields(map, &FINISH_FIELDS, p)?;
                 let edit = FinishEdit {
-                    floor: strict_text(map, "acabamento_piso", p, 200)?,
-                    wall: strict_text(map, "acabamento_parede", p, 200)?,
-                    ceiling: strict_text(map, "acabamento_teto", p, 200)?,
-                    baseboard: strict_text(map, "rodape", p, 200)?,
-                    baseboard_cm: strict_number(map, "rodape_cm", p, "cm", BASEBOARD_RANGE)?,
-                    waterproofing: strict_bool(map, "impermeabilizacao", p)?,
-                    notes: strict_text(map, "notas_acabamento", p, 4000)?,
+                    floor: text("acabamento_piso")?,
+                    wall: text("acabamento_parede")?,
+                    ceiling: text("acabamento_teto")?,
+                    baseboard: text("rodape")?,
+                    baseboard_cm: number("rodape_cm")?,
+                    waterproofing: flag("impermeabilizacao")?,
+                    notes: text("notas_acabamento")?,
                 };
                 if edit == FinishEdit::default() {
                     return Err(refused(
                         "campo_obrigatorio",
                         "Informe ao menos um acabamento a ajustar.",
                         "operacao",
-                        json!({ "aceitos": &FINISH_FIELDS[1..] }),
+                        json!({ "aceitos": contract::names(fields) }),
                     ));
                 }
                 Ok(Self::Finishes(edit))
             }
-            "redimensionar_comodo" => {
-                check_fields(map, &ROOM_FIELDS, p)?;
-                let clear = choice(map, "medida", &["interna", "eixo"])?.map(|m| m == "interna");
+            _ => {
+                let clear = pick("medida")?.map(|m| m == "interna");
+                let preserve_fields: &'static [Field] = &contract::PRESERVE;
                 let preserve = match map.get("preservar") {
                     None | Some(Value::Null) => Vec::new(),
                     Some(Value::Array(items)) => items
@@ -488,37 +482,27 @@ impl Operation {
                                     "valor_invalido",
                                     format!("'{prefix}' deve ser um objeto."),
                                     &prefix,
-                                    json!({ "campos": PRESERVE_FIELDS }),
+                                    json!({ "campos": contract::names(preserve_fields) }),
                                 )
                             })?;
-                            check_fields(item, &PRESERVE_FIELDS, &prefix)?;
+                            check_fields(item, &contract::names(preserve_fields), &prefix)?;
                             let keep = Preserve {
                                 room: required(
-                                    strict_text(item, "comodo", &prefix, 200)?
+                                    read_text(item, preserve_fields, "comodo", &prefix)?
                                         .filter(|room| !room.is_empty()),
                                     &prefix,
                                     "comodo",
                                     json!({}),
                                 )?,
-                                min: strict_number(item, "minimo_m", &prefix, "m", (0.0, 1000.0))?,
-                                min_area: strict_number(
+                                min: read_number(item, preserve_fields, "minimo_m", &prefix)?,
+                                min_area: read_number(
                                     item,
+                                    preserve_fields,
                                     "area_minima_m2",
                                     &prefix,
-                                    "m²",
-                                    (0.0, 100_000.0),
                                 )?,
-                                clear: match strict_text(item, "medida", &prefix, 20)?.as_deref() {
-                                    None | Some("interna") => true,
-                                    Some("eixo") => false,
-                                    Some(other) => {
-                                        return Err(invalid_choice(
-                                            &format!("{prefix}.medida"),
-                                            other,
-                                            &["interna", "eixo"],
-                                        ));
-                                    }
-                                },
+                                clear: read_choice(item, preserve_fields, "medida", &prefix)?
+                                    .is_none_or(|measure| measure == "interna"),
                             };
                             if keep.min.is_none() && keep.min_area.is_none() {
                                 return Err(refused(
@@ -543,15 +527,15 @@ impl Operation {
                     }
                 };
                 let edit = RoomFaceEdit {
-                    side: choice(map, "lado", &SIDES)?,
-                    fixed_side: choice(map, "lado_fixo", &SIDES)?,
-                    neighbour: strict_text(map, "vizinho", p, 200)?.filter(|n| !n.is_empty()),
-                    wall_guid: strict_text(map, "parede_guid", p, 64)?.filter(|g| !g.is_empty()),
-                    wall_id: strict_count(map, "parede_id", p)?,
-                    change: strict_number(map, "variacao_m", p, "m", (-50.0, 50.0))?,
-                    dimension: strict_number(map, "dimensao_m", p, "m", (0.5, 500.0))?,
+                    side: pick("lado")?,
+                    fixed_side: pick("lado_fixo")?,
+                    neighbour: named("vizinho")?,
+                    wall_guid: named("parede_guid")?,
+                    wall_id: count("parede_id")?,
+                    change: number("variacao_m")?,
+                    dimension: number("dimensao_m")?,
                     clear,
-                    axis: choice(map, "eixo", &["largura", "profundidade"])?,
+                    axis: pick("eixo")?,
                     preserve,
                 };
                 match (edit.change, edit.dimension) {
@@ -591,7 +575,6 @@ impl Operation {
                 }
                 Ok(Self::RoomFace(edit))
             }
-            other => Err(invalid_choice("operacao.tipo", other, &OPERATIONS)),
         }
     }
 }

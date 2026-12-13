@@ -99,7 +99,12 @@ altera nada: veja as mudanças, consulte de novo e prepare outra edição. Para 
 aberturas por medidas use posicionar_abertura e ajustar_abertura (abre_para, dobradica, \
 ancora_largura); para \"40 cm mais larga do lado do corredor\" use redimensionar_comodo com \
 vizinho; para \"a janela marcada em azul\" ou um ponto da imagem, consultar_elementos com \
-marcacao ou ponto_px.";
+marcacao ou ponto_px. O prompt editar_projeto_existente traz esse roteiro passo a passo.
+Várias mudanças que dependem umas das outras vão num executar_lote: dê 'nome' às ações e use \
+{\"$ref\": \"nome.campo\"} nas seguintes; o lote vira uma revisão e um desfazer, ou nada se uma \
+ação falhar. Em qualquer edição, chave_idempotencia permite repetir a chamada com segurança \
+quando a resposta se perde, e compacto=true (com obter_planta secoes e os filtros de \
+consultar_elementos) traz só o necessário.";
 
 /// Answers one transport message using Trazo's MCP methods.
 pub fn handle_text(text: &str, run: &mut ToolRunner) -> Option<String> {
@@ -266,6 +271,7 @@ impl Tool {
     }
 }
 
+pub mod contract;
 mod extended;
 mod prompts;
 mod targeted;
@@ -276,8 +282,11 @@ fn catalogue() -> Vec<Tool> {
         Tool {
             name: "obter_planta",
             title: "Obter planta",
-            description: "Estado atual da planta: projeto, terreno, cômodos, paredes e aberturas, com ids, coordenadas (metros, Y para cima), medidas e áreas. Use antes de editar.",
-            properties: json!({}),
+            description: "Estado atual da planta: projeto, terreno, cômodos, paredes e aberturas, com ids, coordenadas (metros, Y para cima), medidas e áreas. Use antes de editar. Para não ler tudo, peça só as secoes necessárias (o contexto projeto_id, pavimento_id e revisao vem sempre) e use compacto; para achar um elemento específico, consultar_elementos.",
+            properties: json!({
+                "secoes": { "type": "array", "items": { "type": "string", "enum": contract::PLAN_SECTIONS }, "description": "Só estas partes da planta, além do contexto." },
+                "compacto": boolean("Resposta enxuta, sem campos nulos."),
+            }),
             required: &[],
             read_only: true,
             destructive: false,
@@ -495,7 +504,7 @@ fn catalogue() -> Vec<Tool> {
         Tool {
             name: "editar_comodo",
             title: "Editar cômodo",
-            description: "Renomeia um cômodo, muda sua largura/comprimento (movendo paredes e mantendo portas/janelas) e/ou configura seus acabamentos (preset ou especificações de piso, parede, teto, rodapé e impermeabilização).",
+            description: "Renomeia um cômodo, muda sua largura/comprimento (movendo paredes e mantendo portas/janelas) e/ou configura seus acabamentos (preset ou especificações de piso, parede, teto, rodapé e impermeabilização). Para \"40 cm mais larga do lado do corredor\" ou uma troca pontual de acabamento com conferência, prefira preparar_edicao/aplicar_edicao (redimensionar_comodo, ajustar_acabamentos): escolhem o lado pelo vizinho, preservam medidas pedidas e devolvem o recibo.",
             properties: json!({
                 "id": id_of("do cômodo"),
                 "nome": string("Opcional: novo nome."),
@@ -532,7 +541,7 @@ fn catalogue() -> Vec<Tool> {
         Tool {
             name: "editar_abertura",
             title: "Editar porta ou janela",
-            description: "Muda largura, posição ao longo da parede, altura, peitoril, tipologia de porta/janela ou inverte lado de abertura e dobradiça.",
+            description: "Muda largura, posição ao longo da parede, altura, peitoril, tipologia de porta/janela ou inverte lado de abertura e dobradiça. Para um pedido pontual que precisa de conferência (\"só o peitoril da janela da cozinha para 1,20 m\", \"a porta abre para a sala\", \"30 cm do canto\"), prefira consultar_elementos, preparar_edicao e aplicar_edicao: identificam a abertura pelo GUID e devolvem o recibo de cada propriedade.",
             properties: json!({
                 "id": id_of("da porta ou janela"),
                 "largura": number("Opcional: nova largura em metros."),
@@ -552,7 +561,7 @@ fn catalogue() -> Vec<Tool> {
         Tool {
             name: "mover_elemento",
             title: "Mover elemento",
-            description: "Desloca um elemento (parede, cômodo, terreno, porta ou janela). Portas e janelas só deslizam ao longo da parede; cômodos com paredes compartilhadas não se movem sozinhos; nada sai do terreno.",
+            description: "Desloca um elemento (parede, cômodo, terreno, porta ou janela). Portas e janelas só deslizam ao longo da parede; cômodos com paredes compartilhadas não se movem sozinhos; nada sai do terreno. Para mover uma porta ou janela por uma medida (\"20 cm em direção ao corredor\", \"30 cm do canto\"), use posicionar_abertura em preparar_edicao/aplicar_edicao.",
             properties: json!({
                 "id": id_of("do elemento"),
                 "dx": number("Deslocamento em X, em metros."),
@@ -576,7 +585,7 @@ fn catalogue() -> Vec<Tool> {
         Tool {
             name: "executar_lote",
             title: "Executar em lote",
-            description: "Executa várias ferramentas em sequência numa só chamada, como um único passo de desfazer: se uma falhar, nada é aplicado. Use para montar de uma vez um ambiente inteiro (cômodos, aberturas, objetos). Não aceita novo_projeto, abrir_projeto, salvar_projeto, exportar_planta, desfazer, refazer nem lotes dentro de lotes.",
+            description: "Executa várias ferramentas em sequência numa só chamada, como uma transação: se uma falhar, nada é aplicado e nada chega a outras abas, assinantes ou colegas na rede; se todas derem certo, o lote vira uma revisão e um passo de desfazer. Dê 'nome' a uma ação para usar o que ela devolveu nas seguintes: {\"$ref\": \"sala.paredes.0\"} (ou o texto \"$sala.id\") vira a primeira parede criada pela ação 'sala'. Ações que gravam arquivos (exportar_planta, salvar_projeto, exportações) vão no fim e rodam depois que o lote é confirmado; numa simulação (dry_run) não rodam. Com dry_run o lote inteiro é simulado. A resposta traz o resultado de cada ação e a mudança líquida propriedade por propriedade. Use chave_idempotencia para repetir com segurança se a resposta se perder. Não aceita novo_projeto, abrir_projeto, abas, pavimentos, desfazer, refazer, preparar_edicao, aplicar_edicao nem lotes dentro de lotes.",
             properties: json!({
                 "acoes": {
                     "type": "array",
@@ -585,11 +594,14 @@ fn catalogue() -> Vec<Tool> {
                         "type": "object",
                         "properties": {
                             "ferramenta": string("Nome da ferramenta, ex.: criar_comodo."),
-                            "argumentos": { "type": "object", "description": "Os argumentos dessa ferramenta." },
+                            "argumentos": { "type": "object", "description": "Os argumentos dessa ferramenta; {\"$ref\": \"nome.campo\"} usa o resultado de uma ação anterior." },
+                            "nome": string("Opcional: nome do resultado desta ação (letras minúsculas, dígitos e _), como parede_nova."),
                         },
                         "required": ["ferramenta"],
                     },
                 },
+                "chave_idempotencia": string("Opcional, até 128 caracteres: repetir com a mesma chave devolve a resposta original sem aplicar de novo."),
+                "compacto": boolean("Resposta enxuta, sem campos nulos."),
             }),
             required: &["acoes"],
             read_only: false,
@@ -2280,16 +2292,27 @@ pub fn tools() -> Vec<Value> {
     catalogue()
         .iter()
         .filter(|tool| !essential || ESSENTIAL_TOOLS.contains(&tool.name))
-        .map(Tool::definition)
+        .map(|tool| {
+            let mut definition = tool.definition();
+            // What the answers carry, for the tools with a shared contract.
+            if let Some(output) = contract::output_schema(tool.name) {
+                definition["outputSchema"] = output;
+            }
+            definition
+        })
         .collect()
 }
 
 /// The tools a small, free or local model needs to design a house, have
 /// Trazo check it and hand the family the guide (#167). Every other tool
 /// still runs when called; it is only left out of the list.
-pub const ESSENTIAL_TOOLS: [&str; 16] = [
+pub const ESSENTIAL_TOOLS: [&str; 19] = [
     "obter_planta",
     "imagem_da_planta",
+    // Targeted edits: find, preview and apply a change to the plan (P2).
+    "consultar_elementos",
+    "preparar_edicao",
+    "aplicar_edicao",
     "definir_terreno",
     "criar_comodo",
     "editar_comodo",

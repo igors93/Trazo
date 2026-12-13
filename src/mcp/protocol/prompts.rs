@@ -1,11 +1,35 @@
-//! MCP prompts (#166): the guided workflow an assistant follows to turn a
-//! family's description into a checked house and clear building
-//! instructions, without the family touching a drawing tool.
+//! MCP prompts: the guided workflows an assistant follows. `projetar_casa`
+//! (#166) turns a family's description into a checked house and clear
+//! building instructions, without the family touching a drawing tool;
+//! `editar_projeto_existente` (plan P2) finds, edits and verifies elements
+//! of a project that already exists.
 
 use serde_json::{Value, json};
 
-/// The one prompt Trazo offers.
+/// The prompt for a house started from scratch.
 pub const DESIGN_HOUSE: &str = "projetar_casa";
+
+/// The prompt for changing a project that exists.
+pub const EDIT_EXISTING: &str = "editar_projeto_existente";
+
+const EDIT_WORKFLOW: &str = "\
+Você vai alterar um projeto que já existe no Trazo. Faça só o que foi pedido, no elemento certo, e prove o que mudou.
+
+1. Situe-se. Chame consultar_elementos (ou obter_planta com as secoes de que precisa) e guarde o 'contexto': projeto_id, pavimento_id e revisao. \
+Se a pessoa disse \"este\", \"esta porta\" ou \"aqui\", use consultar_elementos com selecao=true (origem 'usuario' é o que ela apontou), com marcacao (\"a janela marcada em azul\") ou com ponto/ponto_px de uma imagem_da_planta.
+
+2. Encontre o alvo. Filtre por tipo, nome, comodos e pavimento_id. Mais de um resultado é uma referência ambígua: diferencie pelo pavimento, pelos cômodos ou pela posição, ou pergunte à pessoa mostrando os candidatos. Nunca escolha ao acaso.
+
+3. Prepare. Chame preparar_edicao com o contexto, o alvo (tipo e guid) e a operação tipada: ajustar_abertura, posicionar_abertura, ajustar_acabamentos ou redimensionar_comodo, nas unidades do pedido. \
+Se o pedido exige manter uma medida (\"sem estreitar o corredor abaixo de 90 cm\"), use preservar. Leia o recibo: alteracoes (antes e depois), efeitos em elementos ligados, ajustes, verificacoes e avisos de segurança.
+
+4. Confira antes de aplicar. A prévia deve mudar só o que foi pedido. Se aparecer um efeito inesperado, um ajuste ou um aviso, explique à pessoa e pergunte antes de seguir.
+
+5. Aplique. Chame aplicar_edicao com a referencia (e uma chave_idempotencia, para repetir com segurança se a resposta se perder). Confira que confere_com_previa é true e conte à pessoa o que mudou, com os valores antes e depois.
+
+6. Se houver conflito. Estado 'conflito' quer dizer que a planta mudou (outra edição, outro pavimento ou projeto): nada foi alterado. Veja mudancas_desde, consulte de novo e prepare outra edição; não insista com a referência antiga.
+
+Para várias mudanças que dependem umas das outras, use executar_lote com nomes e {\"$ref\": ...}; ele aplica tudo ou nada e devolve a mudança líquida. Nunca mude hipóteses de cálculo sem um dado real informado pela pessoa.";
 
 const WORKFLOW: &str = "\
 Você vai projetar uma casa para uma família que provavelmente não estudou engenharia e tem poucos recursos. \
@@ -34,6 +58,15 @@ Nunca minimize um vermelho, nunca invente uma prova e nunca diga que a casa est�
 pub(super) fn prompts_list() -> Value {
     json!({
         "prompts": [{
+            "name": EDIT_EXISTING,
+            "title": "Editar um projeto existente com conferência",
+            "description": "Roteiro para achar o elemento a que a pessoa se refere, preparar a mudança pedida, conferir o recibo e aplicar, tratando ambiguidades e conflitos.",
+            "arguments": [{
+                "name": "pedido",
+                "description": "O que a pessoa pediu, com as palavras dela: \"mude só o peitoril da janela da cozinha para 1,20 m\".",
+                "required": false,
+            }],
+        }, {
             "name": DESIGN_HOUSE,
             "title": "Projetar uma casa com segurança",
             "description": "Roteiro para transformar a descrição de uma família numa casa desenhada, comparada, conferida pelo Trazo e num guia de obra em linguagem simples.",
@@ -52,6 +85,25 @@ pub(super) fn prompts_get(params: &Value) -> Result<Value, (i64, String)> {
         .get("name")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    if name == EDIT_EXISTING {
+        let request = params
+            .get("arguments")
+            .and_then(|a| a.get("pedido"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|d| !d.is_empty());
+        let text = match request {
+            Some(asked) => format!("{EDIT_WORKFLOW}\n\nO pedido: {asked}"),
+            None => EDIT_WORKFLOW.to_owned(),
+        };
+        return Ok(json!({
+            "description": "Editar um projeto existente: achar, preparar, conferir e aplicar.",
+            "messages": [{
+                "role": "user",
+                "content": { "type": "text", "text": text },
+            }],
+        }));
+    }
     if name != DESIGN_HOUSE {
         return Err((-32602, format!("Prompt desconhecido: {name}")));
     }
@@ -81,7 +133,13 @@ mod tests {
     #[test]
     fn the_design_prompt_is_listed_and_carries_the_family_description() {
         let listed = prompts_list();
-        assert_eq!(listed["prompts"][0]["name"], DESIGN_HOUSE);
+        assert!(
+            listed["prompts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|prompt| prompt["name"] == DESIGN_HOUSE)
+        );
         let got = prompts_get(&json!({
             "name": DESIGN_HOUSE,
             "arguments": { "descricao": "terreno de 5 por 25 metros, dois quartos" }
@@ -91,5 +149,26 @@ mod tests {
         assert!(text.contains("revisar_projeto"));
         assert!(text.contains("5 por 25"));
         assert!(prompts_get(&json!({ "name": "outro" })).is_err());
+    }
+
+    #[test]
+    fn the_editing_prompt_walks_through_find_prepare_and_apply() {
+        let listed = prompts_list();
+        assert_eq!(listed["prompts"][0]["name"], EDIT_EXISTING);
+        let got = prompts_get(&json!({
+            "name": EDIT_EXISTING,
+            "arguments": { "pedido": "só o peitoril da janela da cozinha" }
+        }))
+        .unwrap();
+        let text = got["messages"][0]["content"]["text"].as_str().unwrap();
+        for tool in [
+            "consultar_elementos",
+            "preparar_edicao",
+            "aplicar_edicao",
+            "mudancas_desde",
+        ] {
+            assert!(text.contains(tool), "{tool}");
+        }
+        assert!(text.contains("peitoril da janela da cozinha"));
     }
 }

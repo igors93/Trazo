@@ -169,18 +169,23 @@ impl FloorPlanApp {
             self.edit_notice = Some(summary);
         }
         self.sync_report = sync;
-        self.note_plan_change(&previous, false);
-        // An AI batch records itself as one step when it ends.
+        // An AI batch publishes itself when it ends, as one transaction:
+        // one revision, one undo step and one message to LAN peers, and
+        // nothing at all when an action fails (plan P2).
+        let in_batch = self.batch_depth > 0;
+        if !in_batch {
+            self.note_plan_change(&previous, false);
+        }
         let change_label = crate::domain::history::describe_change(&previous, &self.project);
         // LAN peers get the edit as operations on the elements it changed
         // (review 5.1), worked out before `previous` goes to the history;
         // a dry run's edit is taken back, so they never hear of it.
-        if self.collab.is_active() && !self.mcp_simulating {
+        if self.collab.is_active() && !self.mcp_simulating && !in_batch {
             self.project.ensure_all_guids();
             self.collab
                 .broadcast_edit(&previous, &self.project, change_label.clone());
         }
-        if self.batch_depth == 0 {
+        if !in_batch {
             self.history.record_labeled(previous, change_label);
         }
         self.mark_edited_outside_history();

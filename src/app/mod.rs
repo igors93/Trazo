@@ -523,6 +523,8 @@ pub struct FloorPlanApp {
     /// Edits the assistant prepared with `preparar_edicao`, waiting for
     /// `aplicar_edicao`.
     prepared_edits: mcp_tools::PreparedEdits,
+    /// Answers kept under their `chave_idempotencia`, for retries.
+    idempotency: mcp_tools::IdempotencyLog,
     /// The first pick of a constraint tool.
     constraint_pick: Option<tools::ConstraintPick>,
     /// The distances of the constraints, as typed in the properties panel.

@@ -318,4 +318,65 @@ impl FloorPlanApp {
                 .then(|| round(areas.projection / areas.terrain * 100.0)),
         })
     }
+
+    /// A compact plan for a model's context: the context an edit is bound
+    /// to, the floors, the selection, the counts and an index of the rooms;
+    /// `obter_planta(secoes)` and `consultar_elementos` give the rest.
+    pub(in crate::app) fn compact_plan_summary(&self) -> Value {
+        let full = self.plan_summary();
+        let mut compact = serde_json::Map::new();
+        for key in [
+            "projeto_id",
+            "pavimento_id",
+            "projeto_guid",
+            "revisao",
+            "aba_ativa",
+            "disciplina",
+            "projeto",
+            "pavimento_ativo",
+            "pavimentos",
+            "selecao",
+            "selecao_por",
+            "area_util_m2",
+            "area_construida_m2",
+        ] {
+            if let Some(value) = full.get(key).filter(|value| !value.is_null()) {
+                compact.insert(key.to_owned(), value.clone());
+            }
+        }
+        let count = |key: &str| full[key].as_array().map_or(0, Vec::len);
+        compact.insert(
+            "contagens".to_owned(),
+            json!({
+                "comodos": count("comodos"),
+                "paredes": count("paredes"),
+                "aberturas": count("aberturas"),
+                "objetos": count("objetos"),
+            }),
+        );
+        let rooms: Vec<Value> = full["comodos"]
+            .as_array()
+            .map(|rooms| {
+                rooms
+                    .iter()
+                    .map(|room| {
+                        json!({
+                            "id": room["id"],
+                            "guid": room["guid"],
+                            "nome": room["nome"],
+                            "area_m2": room["area_m2"],
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        compact.insert("comodos".to_owned(), Value::Array(rooms));
+        compact.insert(
+            "como_ler_mais".to_owned(),
+            json!(
+                "obter_planta com secoes (ex.: [\"aberturas\"]) ou consultar_elementos com filtros"
+            ),
+        );
+        Value::Object(compact)
+    }
 }

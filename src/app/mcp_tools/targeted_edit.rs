@@ -31,33 +31,11 @@ use crate::domain::{
     model::{Project, PropertyChange, PropertyValue},
 };
 use crate::mcp::ToolOutput;
+use crate::mcp::protocol::contract;
 
 /// How many prepared edits wait for `aplicar_edicao`; older ones expire.
 const MAX_PREPARED: usize = 32;
 
-/// What `contexto` takes: the context `consultar_elementos` and the other
-/// targeted tools return can be passed back as it is (`revisao` then
-/// stands for `revisao_esperada`; `pavimento` and `aba_ativa` are only
-/// informative).
-const CONTEXT_FIELDS: [&str; 7] = [
-    "projeto_id",
-    "projeto_guid",
-    "pavimento_id",
-    "revisao_esperada",
-    "revisao",
-    "pavimento",
-    "aba_ativa",
-];
-const TARGET_FIELDS: [&str; 4] = ["tipo", "guid", "id", "comodo"];
-const TARGET_KINDS: [&str; 7] = [
-    "janela",
-    "porta",
-    "porta_vai_e_vem",
-    "vao_livre",
-    "portao",
-    "abertura",
-    "comodo",
-];
 // ---------------------------------------------------------------------------
 // Errors
 
@@ -300,9 +278,9 @@ struct Target {
 }
 
 fn parse_context(args: &Value) -> Result<EditContext, EditError> {
-    let example = json!({ "campos": CONTEXT_FIELDS, "veja": "consultar_elementos ou obter_planta devolvem o contexto atual" });
+    let example = json!({ "campos": contract::names(&contract::CONTEXT), "veja": "consultar_elementos ou obter_planta devolvem o contexto atual" });
     let map = required(object(args, "contexto")?, "", "contexto", example.clone())?;
-    check_fields(map, &CONTEXT_FIELDS, "contexto")?;
+    check_fields(map, &contract::names(&contract::CONTEXT), "contexto")?;
     let expected = strict_count(map, "revisao_esperada", "contexto")?;
     let returned = strict_count(map, "revisao", "contexto")?;
     if let (Some(expected), Some(returned)) = (expected, returned)
@@ -339,20 +317,20 @@ fn parse_context(args: &Value) -> Result<EditContext, EditError> {
 fn parse_target(args: &Value) -> Result<TargetRequest, EditError> {
     let example = json!({ "exemplo": { "tipo": "janela", "guid": "UUID de consultar_elementos" } });
     let map = required(object(args, "alvo")?, "", "alvo", example.clone())?;
-    check_fields(map, &TARGET_FIELDS, "alvo")?;
+    check_fields(map, &contract::names(&contract::TARGET), "alvo")?;
     let kind = required(
         strict_text(map, "tipo", "alvo", 40)?,
         "alvo",
         "tipo",
-        json!({ "aceitos": TARGET_KINDS }),
+        json!({ "aceitos": contract::TARGET_KINDS }),
     )?;
     let kind = fold(&kind).replace(['-', ' '], "_");
-    if !TARGET_KINDS.contains(&kind.as_str()) {
+    if !contract::TARGET_KINDS.contains(&kind.as_str()) {
         return Err(EditError::refused(
             "valor_invalido",
             format!("'alvo.tipo' desconhecido: '{kind}'."),
             Some("alvo.tipo"),
-            json!({ "aceitos": TARGET_KINDS }),
+            json!({ "aceitos": contract::TARGET_KINDS }),
         ));
     }
     let request = TargetRequest {
@@ -1159,7 +1137,14 @@ impl FloorPlanApp {
         let map = args.as_object().unwrap_or(&empty);
         check_fields(
             map,
-            &["contexto", "alvo", "operacao", "projeto_id", "dry_run"],
+            &[
+                "contexto",
+                "alvo",
+                "operacao",
+                "projeto_id",
+                "dry_run",
+                "compacto",
+            ],
             "",
         )?;
         let context = parse_context(args)?;
@@ -1235,7 +1220,11 @@ impl FloorPlanApp {
                         json!({ "aceitos": [["referencia"], ["contexto", "alvo", "operacao"]] }),
                     ));
                 }
-                check_fields(map, &["referencia", "projeto_id", "dry_run"], "")?;
+                check_fields(
+                    map,
+                    &["referencia", "projeto_id", "dry_run", "compacto"],
+                    "",
+                )?;
                 let reference = required(
                     strict_text(map, "referencia", "", 64)?,
                     "",

@@ -359,19 +359,43 @@ fn parse_reply(body: &Value) -> Result<RemoteReply, String> {
     Ok(reply)
 }
 
+/// The built-in assistant's own tool: the rest of an answer cut to fit.
+const READ_REST: &str = "ler_resultado";
+
+/// How many cut answers are kept for `ler_resultado`.
+const KEPT_RESULTS: usize = 16;
+
 /// What goes back to the model for one tool's answer: its text and its
-/// structured data, cut to `TOOL_RESULT_MAX_CHARS`.
+/// structured data as compact JSON, without null fields (plan P2).
 fn tool_result_content(output: &crate::mcp::ToolOutput) -> String {
     let mut content = output.text.clone();
     if let Some(structured) = &output.structured {
+        let mut lean = structured.clone();
+        super::mcp_tools::drop_nulls(&mut lean);
         content.push('\n');
-        content.push_str(&structured.to_string());
-    }
-    if content.chars().count() > TOOL_RESULT_MAX_CHARS {
-        content = content.chars().take(TOOL_RESULT_MAX_CHARS).collect();
-        content.push_str(" … (resultado cortado)");
+        content.push_str(&lean.to_string());
     }
     content
+}
+
+/// The definition of `ler_resultado`, offered to remote models next to
+/// the MCP tools.
+fn read_rest_tool() -> Value {
+    json!({
+        "name": READ_REST,
+        "title": "Ler o resto de um resultado",
+        "description": "Lê um trecho de um resultado de ferramenta que veio cortado por ser grande demais: passe a 'referencia' e o 'inicio' que o corte indicou. Prefira pedir menos dados (secoes, filtros, compacto) quando der.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "referencia": { "type": "string", "description": "A referência do resultado cortado, como r3." },
+                "inicio": { "type": "integer", "minimum": 0, "description": "O primeiro caractere a ler." },
+                "tamanho": { "type": "integer", "minimum": 1, "maximum": TOOL_RESULT_MAX_CHARS, "description": "Quantos caracteres ler (padrão e máximo 16000)." },
+            },
+            "required": ["referencia"],
+        },
+        "annotations": { "title": "Ler o resto de um resultado", "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false },
+    })
 }
 
 /// Session-only configuration & conversation history for the embedded assistant dock.
@@ -387,6 +411,11 @@ pub struct AssistantState {
     /// What the remote model has been told and has answered, sent back with
     /// each request so it can follow the conversation.
     transcript: Vec<Turn>,
+    /// Tool answers too long for the model's context, whole, by reference,
+    /// for `ler_resultado`.
+    kept_results: std::collections::VecDeque<(String, String)>,
+    /// References handed out so far.
+    kept_count: u64,
     /// Rounds of tool calls the current message has started.
     tool_rounds: usize,
     pending: Option<mpsc::Receiver<Result<RemoteReply, String>>>,
@@ -410,6 +439,8 @@ impl Default for AssistantState {
             }],
             show_settings: false,
             transcript: Vec::new(),
+            kept_results: std::collections::VecDeque::new(),
+            kept_count: 0,
             tool_rounds: 0,
             pending: None,
         }
@@ -419,6 +450,62 @@ impl Default for AssistantState {
 impl AssistantState {
     pub fn is_busy(&self) -> bool {
         self.pending.is_some()
+    }
+
+    /// `content` cut to the model's share of context; the whole answer is
+    /// kept under a reference `ler_resultado` reads the rest from.
+    fn fit_result(&mut self, content: String) -> String {
+        let total = content.chars().count();
+        if total <= TOOL_RESULT_MAX_CHARS {
+            return content;
+        }
+        self.kept_count += 1;
+        let reference = format!("r{}", self.kept_count);
+        let first: String = content.chars().take(TOOL_RESULT_MAX_CHARS).collect();
+        self.kept_results.push_back((reference.clone(), content));
+        while self.kept_results.len() > KEPT_RESULTS {
+            self.kept_results.pop_front();
+        }
+        format!(
+            "{first} … (resultado cortado: {TOOL_RESULT_MAX_CHARS} de {total} caracteres; para o resto chame {READ_REST} com referencia='{reference}' e inicio={TOOL_RESULT_MAX_CHARS})"
+        )
+    }
+
+    /// `ler_resultado`: a stretch of a kept answer, and whether the call
+    /// was wrong.
+    fn read_rest(&self, args: &Value) -> (String, bool) {
+        let Some(reference) = args.get("referencia").and_then(Value::as_str) else {
+            return ("Informe 'referencia', como r3.".to_owned(), true);
+        };
+        let Some((_, content)) = self.kept_results.iter().find(|(r, _)| r == reference) else {
+            return (
+                format!(
+                    "O resultado '{reference}' não está mais guardado; chame a ferramenta de novo, pedindo menos dados."
+                ),
+                true,
+            );
+        };
+        let start = args.get("inicio").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let size = args
+            .get("tamanho")
+            .and_then(Value::as_u64)
+            .map_or(TOOL_RESULT_MAX_CHARS, |size| {
+                (size as usize).clamp(1, TOOL_RESULT_MAX_CHARS)
+            });
+        let total = content.chars().count();
+        if start >= total {
+            return (
+                format!("O resultado '{reference}' tem {total} caracteres; 'inicio' passa do fim."),
+                true,
+            );
+        }
+        let piece: String = content.chars().skip(start).take(size).collect();
+        let end = start + piece.chars().count();
+        let mut answer = format!("[{reference}: caracteres {start} a {end} de {total}]\n{piece}");
+        if end < total {
+            answer.push_str(&format!(" … (continua: inicio={end})"));
+        }
+        (answer, false)
     }
 }
 
@@ -802,20 +889,24 @@ impl FloorPlanApp {
     /// read-only mode.
     fn assistant_tools(&self) -> Vec<Value> {
         let read_only = self.mcp_mode == crate::mcp::McpAccessMode::ReadOnly;
-        crate::mcp::protocol::tools()
+        let mut tools: Vec<Value> = crate::mcp::protocol::tools()
             .into_iter()
             .filter(|tool| {
                 !read_only || tool.pointer("/annotations/readOnlyHint") == Some(&Value::Bool(true))
             })
-            .collect()
+            .collect();
+        tools.push(read_rest_tool());
+        tools
     }
 
     /// Sends the recent conversation, the MCP guidance, the current project
     /// summary and the tools to the remote model on a background thread.
     fn send_to_remote_model(&mut self) {
-        let summary = self.plan_summary();
+        // Compact: the context and an index of the plan; the rest is read
+        // with obter_planta(secoes) or consultar_elementos when needed.
+        let summary = self.compact_plan_summary();
         let system_ctx = format!(
-            "{}\n\nVocê está no assistente integrado à janela do Trazo e pode chamar as ferramentas oferecidas; cada chamada roda no projeto aberto, com as mesmas validações e o mesmo desfazer de um assistente MCP. Responda em português. Resumo determinístico do projeto atual:\n{}",
+            "{}\n\nVocê está no assistente integrado à janela do Trazo e pode chamar as ferramentas oferecidas; cada chamada roda no projeto aberto, com as mesmas validações e o mesmo desfazer de um assistente MCP. Peça só os dados de que precisa (obter_planta com secoes, consultar_elementos com filtros, compacto=true); um resultado grande demais vem cortado com uma referência para ler o resto com ler_resultado. Responda em português. Resumo compacto do projeto atual:\n{}",
             crate::mcp::protocol::instructions(),
             serde_json::to_string(&summary).unwrap_or_default()
         );
@@ -884,9 +975,12 @@ impl FloorPlanApp {
         self.assistant.tool_rounds += 1;
         let mut results = Vec::with_capacity(calls.len());
         for call in &calls {
-            let (content, is_error) = if call.arguments.is_object() {
+            let (content, is_error) = if call.name == READ_REST {
+                self.assistant.read_rest(&call.arguments)
+            } else if call.arguments.is_object() {
                 let output = self.run_mcp_tool(&call.name, &call.arguments);
-                (tool_result_content(&output), output.is_error)
+                let content = tool_result_content(&output);
+                (self.assistant.fit_result(content), output.is_error)
             } else {
                 (
                     format!(
@@ -1094,6 +1188,73 @@ impl FloorPlanApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_tool_answer_is_cut_and_the_rest_read_with_ler_resultado() {
+        let mut app = FloorPlanApp::new(&egui::Context::default());
+        // Many rooms make obter_planta longer than the model's share.
+        for index in 0..60 {
+            let x = f64::from(index % 10) * 5.0;
+            let y = f64::from(index / 10) * 5.0;
+            let created = app.run_mcp_tool(
+                "criar_comodo",
+                &json!({ "nome": format!("Quarto {index}"), "x": x, "y": y, "largura": 4, "comprimento": 4 }),
+            );
+            assert!(!created.is_error, "{}", created.text);
+        }
+        app.take_remote_reply(RemoteReply {
+            text: String::new(),
+            calls: vec![ToolCall {
+                id: "p1".to_owned(),
+                name: "obter_planta".to_owned(),
+                arguments: json!({}),
+            }],
+        });
+        let cut = match app.assistant.transcript.last() {
+            Some(Turn::ToolResults(results)) => results[0].content.clone(),
+            _ => panic!("no tool result"),
+        };
+        assert!(
+            cut.contains("ler_resultado") && cut.contains("referencia='r1'"),
+            "{}",
+            &cut[cut.len() - 200..]
+        );
+        assert!(cut.chars().count() < TOOL_RESULT_MAX_CHARS + 300);
+        // Answers carry no null fields.
+        assert!(!cut.contains(":null"));
+
+        // The model reads on from where the answer was cut.
+        app.take_remote_reply(RemoteReply {
+            text: String::new(),
+            calls: vec![ToolCall {
+                id: "p2".to_owned(),
+                name: READ_REST.to_owned(),
+                arguments: json!({ "referencia": "r1", "inicio": TOOL_RESULT_MAX_CHARS }),
+            }],
+        });
+        match app.assistant.transcript.last() {
+            Some(Turn::ToolResults(results)) => {
+                assert!(!results[0].is_error, "{}", results[0].content);
+                assert!(
+                    results[0]
+                        .content
+                        .starts_with(&format!("[r1: caracteres {TOOL_RESULT_MAX_CHARS} a"))
+                );
+            }
+            _ => panic!("no tool result"),
+        }
+        assert!(app.assistant.read_rest(&json!({ "referencia": "r9" })).1);
+        // The tool is offered, and the model starts from a compact summary.
+        assert!(
+            app.assistant_tools()
+                .iter()
+                .any(|tool| tool["name"] == READ_REST)
+        );
+        let compact = app.compact_plan_summary();
+        assert_eq!(compact["contagens"]["comodos"], 60);
+        assert!(compact.get("paredes").is_none());
+        assert!(compact.to_string().len() < app.plan_summary().to_string().len() / 3);
+    }
 
     #[test]
     fn remote_requests_carry_the_recent_conversation() {

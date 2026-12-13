@@ -25,38 +25,7 @@ use crate::domain::{
     model::{OpeningKind, Project, Room},
 };
 use crate::mcp::ToolOutput;
-
-const QUERY_FIELDS: [&str; 15] = [
-    "ponto",
-    "ponto_px",
-    "transformacao",
-    "raio_m",
-    "marcacao",
-    "projeto_id",
-    "pavimento_id",
-    "tipo",
-    "guid",
-    "id",
-    "nome",
-    "comodos",
-    "selecao",
-    "limite",
-    "dry_run",
-];
-
-/// The kinds `tipo` accepts, in the singular.
-pub(super) const KIND_NAMES: [&str; 10] = [
-    "comodo",
-    "parede",
-    "abertura",
-    "porta",
-    "janela",
-    "porta_vai_e_vem",
-    "vao_livre",
-    "portao",
-    "objeto",
-    "todos",
-];
+use crate::mcp::protocol::contract;
 
 const DEFAULT_LIMIT: u64 = 50;
 const MAX_LIMIT: u64 = 500;
@@ -763,14 +732,21 @@ impl FloorPlanApp {
     fn query_elements(&self, args: &Value) -> Result<ToolOutput, EditError> {
         let empty = Map::new();
         let map = args.as_object().unwrap_or(&empty);
-        check_fields(map, &QUERY_FIELDS, "")?;
+        let mut accepted = contract::names(&contract::QUERY);
+        accepted.push("dry_run");
+        check_fields(map, &accepted, "")?;
         let kind = match strict_text(map, "tipo", "", 40)? {
             Some(raw) => KindFilter::parse(&raw).map_err(|()| {
                 EditError::refused(
                     "valor_invalido",
                     format!("'tipo' desconhecido: '{raw}'."),
                     Some("tipo"),
-                    json!({ "aceitos": KIND_NAMES }),
+                    json!({
+                        "aceitos": match contract::find(&contract::QUERY, "tipo").map(|f| f.kind) {
+                            Some(contract::Kind::Choice(values)) => values.to_vec(),
+                            _ => Vec::new(),
+                        },
+                    }),
                 )
             })?,
             None => None,
@@ -936,10 +912,33 @@ impl FloorPlanApp {
         }
         let floors = self.query_floors(strict_count(map, "pavimento_id", "")?)?;
         let found = self.query_candidates(&floors, &filters);
+        let compact = strict_bool(map, "compacto", "")?.unwrap_or(false);
         let shown: Vec<Value> = found
             .iter()
             .take(limit as usize)
-            .map(|candidate| self.candidate_json(&floors, candidate))
+            .map(|candidate| {
+                let full = self.candidate_json(&floors, candidate);
+                if !compact {
+                    return full;
+                }
+                // Enough to pick the element and say why.
+                let mut slim = serde_json::Map::new();
+                for key in [
+                    "tipo",
+                    "guid",
+                    "id",
+                    "nome",
+                    "pavimento_id",
+                    "pavimento",
+                    "motivos",
+                    "distancia_m",
+                ] {
+                    if let Some(value) = full.get(key).filter(|value| !value.is_null()) {
+                        slim.insert(key.to_owned(), value.clone());
+                    }
+                }
+                Value::Object(slim)
+            })
             .collect();
         let lines: Vec<String> = found
             .iter()
