@@ -191,9 +191,10 @@ fn file_writing_actions_go_last_and_run_after_the_batch_commits() {
         "argumentos": { "nome": "Sala", "x": 0, "y": 0, "largura": 4, "comprimento": 3 },
     });
     // Outside the Trazo documents folder: the export fails after the commit.
+    // ".." is refused on every system; "C:/..." is a relative path on Linux.
     let export = json!({
         "ferramenta": "exportar_planta",
-        "argumentos": { "formato": "svg", "caminho": "C:/fora/da/pasta/planta.svg" },
+        "argumentos": { "formato": "svg", "caminho": "../fora/planta.svg" },
     });
 
     // A file written before the plan's actions would show a plan that
